@@ -84,7 +84,8 @@
 
             var token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
             var deviceId = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_device_id");
-            _stores = await MyStoresHttp.GetMyStoresAsync(token, deviceId);
+            var result = await MyStoresHttp.GetMyStoresAsync(token, deviceId);
+            _stores = result.Stores.ToList();
             if (_stores.Count > 0) StateHasChanged();
         }
         catch { /* fail-open — section ẩn */ }

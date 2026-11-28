@@ -22,6 +22,19 @@ const check = (n, p, d = '') => {
     console.log(`[${p ? 'PASS' : 'FAIL'}] ${n}${d ? ' — ' + String(d).slice(0, 300) : ''}`);
 };
 
+// ── L1: API — my-stores response có totalPointBalance + customerName ────────
+try {
+    const api = process.env.API_URL || 'https://api2.khachvip.online';
+    const r = await fetch(`${api}/api/customers/my-stores`, {
+        headers: { 'X-Customer-Device-Id': crypto.randomUUID() },
+    });
+    const body = r.ok ? await r.json() : null;
+    check('L1 my-stores response shape: stores + customerName + totalPointBalance',
+        r.ok && Array.isArray(body?.stores) && 'totalPointBalance' in (body ?? {})
+            && 'customerName' in (body ?? {}),
+        `status=${r.status} keys=${body ? Object.keys(body).join(',') : '-'}`);
+} catch (e) { check('L1 my-stores shape', false, e.message); }
+
 // ── L2: static markers ─────────────────────────────────────────────────────
 try {
     const js = await fetch(`${KHACHLINK}/js/cart-animation.js`);
@@ -38,6 +51,11 @@ try {
         buf.includes('AlsoAllow') && buf.includes('EffectiveShowCart'));
     check('L2 WASM contains loyalty-summary testid',
         buf.includes(utf16('loyalty-summary')));
+    // 2026-11-28 follow-up: tổng điểm cross-tenant + tên + breakdown markers
+    check('L2 WASM contains loyalty-store-breakdown + loyalty-customer-name markers',
+        buf.includes(utf16('loyalty-store-breakdown')) && buf.includes(utf16('loyalty-customer-name')));
+    check('L2 WASM contains hero-total-hint marker',
+        buf.includes(utf16('hero-total-hint')));
 } catch (e) { check('L2 static fetch', false, e.message); }
 
 // ── L4: UI flow (Playwright) ───────────────────────────────────────────────

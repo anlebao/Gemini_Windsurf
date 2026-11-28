@@ -17,12 +17,33 @@ public class MyStoresHttpService(IHttpClientFactory httpClientFactory, ILogger<M
 
     private static readonly JsonSerializerOptions _jsonOpts = new() { PropertyNameCaseInsensitive = true };
 
-    public async Task<List<MyStoreItem>> GetMyStoresAsync(string? customerToken, string? customerDeviceId,
+    // 2026-11-28: cache 30s — Profile hero + MyStoresSection + LoyaltyCard cùng
+    // gọi endpoint này; 1 fetch dùng chung cho cả 3 (scoped = per-app trong WASM).
+    private MyStoresResult? _cache;
+    private string? _cacheKey;
+    private DateTime _cacheAt = DateTime.MinValue;
+    private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(30);
+
+    public async Task<MyStoresResult> GetMyStoresAsync(string? customerToken, string? customerDeviceId,
         CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(customerToken) && string.IsNullOrEmpty(customerDeviceId))
-            return [];
+            return MyStoresResult.Empty;
 
+        var key = $"{customerToken}|{customerDeviceId}";
+        if (_cache != null && _cacheKey == key && DateTime.UtcNow - _cacheAt < CacheTtl)
+            return _cache;
+
+        var result = await FetchAsync(customerToken, customerDeviceId, ct);
+        _cache = result;
+        _cacheKey = key;
+        _cacheAt = DateTime.UtcNow;
+        return result;
+    }
+
+    private async Task<MyStoresResult> FetchAsync(string? customerToken, string? customerDeviceId,
+        CancellationToken ct)
+    {
         try
         {
             var result = await SendAsync(customerToken, customerDeviceId, ct);
@@ -31,16 +52,16 @@ public class MyStoresHttpService(IHttpClientFactory httpClientFactory, ILogger<M
                 // Token invalid/expired → retry guest-level (deviceId only)
                 result = await SendAsync(null, customerDeviceId, ct);
             }
-            return result ?? [];
+            return result ?? MyStoresResult.Empty;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Error loading my-stores — section hides");
-            return [];
+            return MyStoresResult.Empty;
         }
     }
 
-    private async Task<List<MyStoreItem>?> SendAsync(string? token, string? deviceId, CancellationToken ct)
+    private async Task<MyStoresResult?> SendAsync(string? token, string? deviceId, CancellationToken ct)
     {
         var req = new HttpRequestMessage(HttpMethod.Get, "/api/customers/my-stores");
         if (!string.IsNullOrEmpty(token)) req.Headers.Add("X-Customer-Token", token);
@@ -49,14 +70,27 @@ public class MyStoresHttpService(IHttpClientFactory httpClientFactory, ILogger<M
         var resp = await _httpClient.SendAsync(req, ct);
         if (!resp.IsSuccessStatusCode) return null;
         var data = await resp.Content.ReadFromJsonAsync<MyStoresResponse>(_jsonOpts, ct);
-        return data?.Stores;
+        if (data == null) return null;
+        return new MyStoresResult(data.Stores ?? [], data.CustomerName, data.TotalPointBalance);
     }
 
-    // === Response DTOs — mirror Gateway MyStoreDto ===
+    // === Response DTOs — mirror Gateway MyStoreDto / MyStoresResult ===
+
+    /// <summary>2026-11-28: result gộp — stores + customerName + totalPointBalance
+    /// (tổng điểm mọi tenant — fix "panel chỉ hiện điểm 1 cửa hàng").</summary>
+    public sealed record MyStoresResult(
+        IReadOnlyList<MyStoreItem> Stores,
+        string? CustomerName,
+        int TotalPointBalance)
+    {
+        public static readonly MyStoresResult Empty = new([], null, 0);
+    }
 
     public class MyStoresResponse
     {
         public List<MyStoreItem> Stores { get; set; } = new();
+        public string? CustomerName { get; set; }
+        public int TotalPointBalance { get; set; }
     }
 
     public class MyStoreItem

@@ -11,6 +11,7 @@
 @inject NavigationManager Navigation
 @inject PWAService PWA
 @inject CommunityHttpService CommunityHttp
+@inject MyStoresHttpService MyStoresHttp
 
 <PageTitle>Tài khoản của tôi</PageTitle>
 
@@ -70,6 +71,10 @@
                         <div>
                             <span class="display-6 fw-bold text-primary" data-testid="hero-points">@_pointBalance</span>
                             <span class="text-muted ms-1">điểm</span>
+                            @if (_showsTotalPoints)
+                            {
+                                <div class="text-muted" style="font-size:0.7rem;" data-testid="hero-total-hint">tất cả cửa hàng</div>
+                            }
                         </div>
                         @if (_loyaltyProgress != null && _loyaltyProgress.NextTierThreshold > _pointBalance)
                         {
@@ -464,6 +469,9 @@
     private string? _phoneNumber;
     private string _tier = "Bronze";
     private int _pointBalance = 0;
+    /// <summary>2026-11-28: true khi hero hiện TỔNG điểm cross-tenant (> số dư
+    /// tenant resolve được) — label += "tất cả cửa hàng".</summary>
+    private bool _showsTotalPoints = false;
     private string _identityLevel = "Social";
 
     // Contextual profile cards
@@ -618,18 +626,19 @@
                         var prefsTask = LoadNotificationPrefsAsync();
                         var communityTask = LoadCommunityAsync(token);
                         var loyaltyTask = LoadLoyaltyProgressAsync(client, token);
+                        var storesTask = LoadStoresSummaryAsync(token);
                         var ctx = await TryLoadContextAsync(client, token);
                         if (ctx != null)
                         {
                             ApplyContext(ctx);
-                            await Task.WhenAll(prefsTask, communityTask, loyaltyTask);
+                            await Task.WhenAll(prefsTask, communityTask, loyaltyTask, storesTask);
                         }
                         else
                         {
                             var pushTask = LoadPushStatusAsync(client, token);
                             var ordersTask = LoadActiveOrderCountAsync(client, token);
                             var missionsTask = LoadMissionSignalsAsync(client, token);
-                            await Task.WhenAll(pushTask, prefsTask, communityTask, ordersTask, missionsTask, loyaltyTask);
+                            await Task.WhenAll(pushTask, prefsTask, communityTask, ordersTask, missionsTask, loyaltyTask, storesTask);
                             BuildContextCards(ordersTask.Result, missionsTask.Result);
                         }
                     }
@@ -668,6 +677,55 @@
         }
         catch { /* non-critical — hero falls back to plain points */ }
     }
+
+    /// <summary>2026-11-28 (user report): hero chỉ hiện 10 điểm trong khi khách
+    /// có 31 ở 2 shop — /api/loyalty/my là per-tenant. Hero hiện TỔNG điểm
+    /// (Σ my-stores) + name fallback theo deviceId khi record resolve tên rỗng.
+    /// Fail-open — lỗi giữ nguyên số per-tenant.</summary>
+    private async Task LoadStoresSummaryAsync(string token)
+    {
+        try
+        {
+            var result = await MyStoresHttp.GetMyStoresAsync(token, _customerDeviceId);
+            if (result.TotalPointBalance > _pointBalance)
+            {
+                _pointBalance = result.TotalPointBalance;
+                _showsTotalPoints = true;
+                _tier = CalcTier(_pointBalance);
+                var next = NextThresholdFor(_tier);
+                _loyaltyProgress = new LoyaltyProgressDto
+                {
+                    NextTierThreshold = next,
+                    ProgressPercent = next > 0
+                        ? Math.Min(100, (int)((double)_pointBalance / next * 100)) : 100
+                };
+            }
+            if (string.IsNullOrWhiteSpace(_customerName)
+                && !string.IsNullOrWhiteSpace(result.CustomerName))
+            {
+                _customerName = result.CustomerName;
+            }
+        }
+        catch { /* non-critical — giữ số per-tenant */ }
+    }
+
+    /// <summary>Tier ladder — giữ đồng bộ LoyaltyController.CalcTier +
+    /// ProfileContextCardBuilder (Silver 1000 / Gold 5000 / Platinum 20000).</summary>
+    private static string CalcTier(int points) => points switch
+    {
+        >= 20000 => "Platinum",
+        >= 5000 => "Gold",
+        >= 1000 => "Silver",
+        _ => "Bronze"
+    };
+
+    private static int NextThresholdFor(string tier) => tier switch
+    {
+        "Bronze" => 1000,
+        "Silver" => 5000,
+        "Gold" => 20000,
+        _ => 0
+    };
 
     private string GetTierRingColor() => _tier switch
     {

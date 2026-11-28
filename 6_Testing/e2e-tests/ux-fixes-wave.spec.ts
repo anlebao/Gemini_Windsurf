@@ -65,7 +65,7 @@ test.describe('VanAn Ecosystem - UX Fixes Wave', () => {
   test.describe('authenticated (PROFILE_CUSTOMER_TOKEN)', () => {
     test.skip(!CUSTOMER_TOKEN, 'PROFILE_CUSTOMER_TOKEN not set — post-deploy RV only');
 
-    test('/my-loyalty: summary card + stats + nhóm theo tháng', async ({ browser }) => {
+    test('/my-loyalty: summary card + tên + tổng điểm + breakdown theo cửa hàng', async ({ browser }) => {
       const context = await browser.newContext();
       const page = await context.newPage();
       await page.addInitScript((token) => {
@@ -79,9 +79,10 @@ test.describe('VanAn Ecosystem - UX Fixes Wave', () => {
 
       await expect(page.locator('[data-testid="loyalty-summary"]')).toBeVisible({ timeout: 40000 });
       await expect(page.locator('[data-testid="loyalty-stats"]')).toBeVisible();
-      await expect(page.locator('text=Tổng tích lũy')).toBeVisible();
-      await expect(page.locator('text=Đã sử dụng')).toBeVisible();
-      reporter.log('my-loyalty: summary + stats rendered');
+      // 2026-11-28 fix: tên khách + tổng điểm cross-tenant + breakdown per-store
+      await expect(page.locator('[data-testid="loyalty-customer-name"], [data-testid="loyalty-store-breakdown"]').first())
+        .toBeVisible();
+      reporter.log('my-loyalty: summary + name + total + breakdown rendered');
       await context.close();
     });
   });

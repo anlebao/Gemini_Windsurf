@@ -19,6 +19,15 @@ namespace VanAn.Gateway.Services
         /// <summary>"Alliance" khi điểm lấy từ AllianceWallet breakdown; ngược lại "Silo".</summary>
         string Mode);
 
+    /// <summary>Response gộp — 2026-11-28: += customerName (first non-empty FullName
+    /// theo deviceId — /api/loyalty/my chỉ resolve 1 customer record nên có thể
+    /// thiếu tên) + totalPointBalance (Σ điểm mọi tenant — khách muốn thấy tổng,
+    /// không phải chỉ số dư của tenant resolve được).</summary>
+    public sealed record MyStoresResult(
+        IReadOnlyList<MyStoreDto> Stores,
+        string? CustomerName,
+        int TotalPointBalance);
+
     /// <summary>
     /// "Cửa hàng của tôi" (2026-11-28): union 3 nguồn PG theo customer deviceId —
     /// ① Orders.CustomerDeviceId (cover cả guest checkout) ② Customers.DeviceId →
@@ -29,7 +38,7 @@ namespace VanAn.Gateway.Services
     /// </summary>
     public interface IMyStoresService
     {
-        Task<IReadOnlyList<MyStoreDto>> GetMyStoresAsync(Guid deviceId, CancellationToken ct = default);
+        Task<MyStoresResult> GetMyStoresAsync(Guid deviceId, CancellationToken ct = default);
     }
 
     public class MyStoresService(
@@ -40,7 +49,7 @@ namespace VanAn.Gateway.Services
     {
         private const int MaxStores = 50;
 
-        public async Task<IReadOnlyList<MyStoreDto>> GetMyStoresAsync(Guid deviceId, CancellationToken ct = default)
+        public async Task<MyStoresResult> GetMyStoresAsync(Guid deviceId, CancellationToken ct = default)
         {
             // ── ① Orders theo device (guest + logged — CustomerDeviceId luôn ghi) ──
             var did = deviceId.ToString().ToLowerInvariant();
@@ -67,8 +76,14 @@ namespace VanAn.Gateway.Services
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(c => c.DeviceId == deviceId)
-                .Select(c => new { c.Id, c.TenantId })
+                .Select(c => new { c.Id, c.TenantId, c.FullName })
                 .ToListAsync(ct);
+
+            // 2026-11-28: tên khách — record được token resolve có thể FullName rỗng
+            // (guest register ở tenant khác) → lấy bất kỳ FullName non-empty nào.
+            var customerName = customerRows
+                .Select(c => c.FullName)
+                .FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
 
             var siloByTenant = new Dictionary<Guid, int>();
             if (customerRows.Count > 0)
@@ -107,11 +122,11 @@ namespace VanAn.Gateway.Services
                 .Union(allianceByTenant.Keys)
                 .ToList();
             if (tenantIds.Count == 0)
-                return [];
+                return new MyStoresResult([], customerName, 0);
 
             var infoMap = await tenantSearch.GetStoreInfoMapAsync(tenantIds, ct);
 
-            return tenantIds
+            var stores = tenantIds
                 .Select(tid =>
                 {
                     ordersByTenant.TryGetValue(tid, out var o);
@@ -130,6 +145,8 @@ namespace VanAn.Gateway.Services
                 .Take(MaxStores)
                 .Cast<MyStoreDto>()
                 .ToList();
+
+            return new MyStoresResult(stores, customerName, stores.Sum(s => s.PointBalance));
         }
     }
 }

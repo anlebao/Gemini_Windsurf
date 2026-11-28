@@ -68,8 +68,15 @@ namespace VanAn.Gateway.Controllers
                     return Unauthorized(new { error = "Thiếu X-Customer-Token hoặc X-Customer-Device-Id header." });
                 }
 
-                var stores = await myStores.GetMyStoresAsync(deviceId.Value, ct);
-                return Ok(new { stores });
+                // 2026-11-28: result gồm stores + customerName + totalPointBalance
+                // (additive — client cũ chỉ đọc .stores vẫn hoạt động).
+                var result = await myStores.GetMyStoresAsync(deviceId.Value, ct);
+                return Ok(new
+                {
+                    stores = result.Stores,
+                    customerName = result.CustomerName,
+                    totalPointBalance = result.TotalPointBalance
+                });
             }
             catch (Exception ex)
             {

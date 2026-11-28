@@ -9,6 +9,7 @@
 @inject NavigationManager Navigation
 @inject SocialAuthHttpService SocialAuthHttp
 @inject LoyaltyModeHttpService LoyaltyModeHttp
+@inject MyStoresHttpService MyStoresHttp
 @using Microsoft.AspNetCore.Components.Web
 
 <PageTitle>Lịch sử tích điểm</PageTitle>
@@ -38,25 +39,52 @@
                are demo/placeholder UI. Only History section is kept (real data).
                Redeem section was also broken (calls deprecated /api/loyalty/redeem → 410). *@
 
-            @* 2026-11-28: summary header — số dư + tier + progress + tổng tích/dùng
-               (trước đây chỉ list phẳng — khách không nắm được tổng quan). *@
+            @* 2026-11-28: summary header — tên khách + TỔNG điểm mọi cửa hàng
+               (/api/loyalty/my chỉ trả số dư 1 tenant resolve được → khách thấy 10
+               trong khi thực tế có 31 ở 2 shop — fix bằng my-stores totalPointBalance)
+               + breakdown per-store + tổng tích/dùng. *@
             <VanAnCard Shadow="true" CssClass="mb-3" data-testid="loyalty-summary">
+                @if (!string.IsNullOrWhiteSpace(_displayName))
+                {
+                    <div class="fw-semibold mb-1" data-testid="loyalty-customer-name">
+                        <i class="bi bi-person-circle me-1 text-muted"></i>@_displayName
+                    </div>
+                }
                 <div class="d-flex align-items-end justify-content-between">
                     <div>
-                        <div class="text-muted small">Số dư điểm</div>
-                        <span class="display-6 fw-bold text-primary">@_loyalty.PointBalance.ToString("N0")</span>
+                        <div class="text-muted small">@(HasMultiStore ? "Tổng điểm (tất cả cửa hàng)" : "Số dư điểm")</div>
+                        <span class="display-6 fw-bold text-primary">@DisplayPoints.ToString("N0")</span>
                     </div>
-                    <span class="badge @GetTierBadgeClass() fs-6">@_loyalty.Tier</span>
+                    <span class="badge @GetTierBadgeClass() fs-6">@DisplayTier</span>
                 </div>
-                @if (_loyalty.NextTierThreshold > _loyalty.PointBalance)
+                @if (NextThreshold > DisplayPoints)
                 {
                     <div class="progress mt-2" style="height:8px;">
                         <div class="progress-bar" role="progressbar"
-                             style="width:@Math.Clamp(_loyalty.ProgressPercent, 0, 100)%"
-                             aria-valuenow="@_loyalty.ProgressPercent" aria-valuemin="0" aria-valuemax="100"></div>
+                             style="width:@Math.Clamp(DisplayProgress, 0, 100)%"
+                             aria-valuenow="@DisplayProgress" aria-valuemin="0" aria-valuemax="100"></div>
                     </div>
                     <div class="text-muted small mt-1">
-                        còn @(_loyalty.NextTierThreshold - _loyalty.PointBalance).ToString("N0") điểm lên hạng kế
+                        còn @(NextThreshold - DisplayPoints).ToString("N0") điểm lên hạng kế
+                    </div>
+                }
+                @if (_myStores.Count > 0)
+                {
+                    <div class="mt-3 pt-2 border-top" data-testid="loyalty-store-breakdown">
+                        <div class="text-muted mb-1" style="font-size:0.75rem;">Điểm theo cửa hàng — đổi tại shop đã tặng</div>
+                        @foreach (var s in _myStores)
+                        {
+                            <div class="d-flex align-items-center py-1">
+                                <i class="bi bi-shop me-2 text-muted"></i>
+                                <span class="flex-grow-1 small text-truncate">@s.Name</span>
+                                <span class="fw-bold small">@s.PointBalance.ToString("N0") điểm</span>
+                                @if (!string.IsNullOrEmpty(s.Slug))
+                                {
+                                    <a href="/store/@s.Slug" class="btn btn-link btn-sm p-0 ms-2"
+                                       data-testid="loyalty-store-go-@s.TenantId">Đổi</a>
+                                }
+                            </div>
+                        }
                     </div>
                 }
                 <div class="d-flex gap-3 mt-3 pt-2 border-top" data-testid="loyalty-stats">
@@ -140,6 +168,40 @@
     private bool _isAllianceMode = false;
     private LoyaltyData? _loyalty;
 
+    // 2026-11-28: cross-tenant tổng điểm + tên khách (my-stores union —
+    // /api/loyalty/my chỉ trả 1 tenant → khách thấy 10 thay vì 31).
+    private List<MyStoresHttpService.MyStoreItem> _myStores = new();
+    private int _totalFromStores;
+    private string? _customerName;
+    private string? _phoneNumber;
+
+    private string? _displayName =>
+        !string.IsNullOrWhiteSpace(_customerName) ? _customerName
+        : !string.IsNullOrWhiteSpace(_phoneNumber) ? _phoneNumber : null;
+
+    /// <summary>Tổng điểm — max(total my-stores, balance tenant hiện tại) để
+    /// không bao giờ hiển thị ít hơn số dư API loyalty trả.</summary>
+    private int DisplayPoints => Math.Max(_totalFromStores, _loyalty?.PointBalance ?? 0);
+    private bool HasMultiStore => _myStores.Count > 1;
+    private string DisplayTier => CalcTier(DisplayPoints);
+    private int NextThreshold => DisplayTier switch
+    {
+        "Bronze" => 1000,
+        "Silver" => 5000,
+        "Gold" => 20000,
+        _ => 0
+    };
+    private int DisplayProgress => NextThreshold > 0
+        ? Math.Min(100, (int)((double)DisplayPoints / NextThreshold * 100)) : 100;
+
+    private static string CalcTier(int points) => points switch
+    {
+        >= 20000 => "Platinum",
+        >= 5000 => "Gold",
+        >= 1000 => "Silver",
+        _ => "Bronze"
+    };
+
     // Tiered Auth Phase 3: Redeem state
     private int _redeemPoints;
     private string? _redeemError;
@@ -185,14 +247,35 @@
 
             var client = HttpClientFactory.CreateClient("gateway");
             client.DefaultRequestHeaders.Add("X-Customer-Token", token);
-            var resp = await client.GetAsync("/api/loyalty/my");
+            var deviceId = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_device_id");
 
+            // Parallel: loyalty (history + per-tenant balance) + customers/me (tên)
+            // + my-stores (tổng điểm cross-tenant + tên fallback theo deviceId).
+            var loyaltyTask = client.GetAsync("/api/loyalty/my");
+            var meTask = client.GetAsync("/api/customers/me");
+            var storesTask = MyStoresHttp.GetMyStoresAsync(token, deviceId);
+            await Task.WhenAll(loyaltyTask, meTask, storesTask);
+
+            var resp = loyaltyTask.Result;
             if (resp.IsSuccessStatusCode)
             {
                 _loyalty = await resp.Content.ReadFromJsonAsync<LoyaltyData>();
                 _isLoggedIn = true;
             }
             else { _isLoggedIn = false; }
+
+            if (meTask.Result.IsSuccessStatusCode)
+            {
+                var me = await meTask.Result.Content.ReadFromJsonAsync<CustomerMe>();
+                _customerName = me?.FullName;
+                _phoneNumber = me?.PhoneNumber;
+            }
+
+            var storesResult = storesTask.Result;
+            _myStores = storesResult.Stores.Where(s => s.PointBalance > 0).ToList();
+            _totalFromStores = storesResult.TotalPointBalance;
+            if (string.IsNullOrWhiteSpace(_customerName))
+                _customerName = storesResult.CustomerName;
         }
         finally { _loading = false; }
     }
@@ -255,7 +338,7 @@
         await LoadLoyalty();
     }
 
-    private string GetTierBadgeClass() => _loyalty?.Tier switch
+    private string GetTierBadgeClass() => DisplayTier switch
     {
         "Platinum" => "bg-info text-dark",
         "Gold"     => "bg-warning text-dark",
@@ -264,6 +347,13 @@
     };
 
     private record TierInfo(string Name, string BadgeClass, string Threshold, string Benefit);
+
+    /// <summary>/api/customers/me — chỉ cần tên + SĐT cho header.</summary>
+    private class CustomerMe
+    {
+        public string? FullName { get; set; }
+        public string? PhoneNumber { get; set; }
+    }
 
     private class LoyaltyData
     {

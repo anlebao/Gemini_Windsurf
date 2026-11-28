@@ -73,10 +73,11 @@ public class MyStoresServiceTests : IDisposable
         return order;
     }
 
-    private void SeedCustomerWithPoints(Guid tenantGuid, int points, Guid? deviceId = null)
+    private void SeedCustomerWithPoints(Guid tenantGuid, int points, Guid? deviceId = null,
+        string name = "Khách Test")
     {
-        var customer = new Customer(new TenantId(tenantGuid), "Khách Test", "0901234567");
-        customer.UpdateCustomerDetails("Khách Test", "0901234567", null, "standard",
+        var customer = new Customer(new TenantId(tenantGuid), name, "0901234567");
+        customer.UpdateCustomerDetails(name, "0901234567", null, "standard",
             deviceId ?? _deviceId, isActive: true);
         _db.Customers.Add(customer);
         _db.SaveChanges();
@@ -113,7 +114,9 @@ public class MyStoresServiceTests : IDisposable
     public async Task Empty_Device_Returns_Empty()
     {
         var result = await Build().GetMyStoresAsync(_deviceId);
-        Assert.Empty(result);
+        Assert.Empty(result.Stores);
+        Assert.Null(result.CustomerName);
+        Assert.Equal(0, result.TotalPointBalance);
     }
 
     // ═══ 2. Chỉ orders → count/spent/lastOrderAt, Mode=Silo, 0 điểm ═════════
@@ -127,7 +130,7 @@ public class MyStoresServiceTests : IDisposable
 
         var result = await Build().GetMyStoresAsync(_deviceId);
 
-        var store = Assert.Single(result);
+        var store = Assert.Single(result.Stores);
         Assert.Equal(t1, store.TenantId);
         Assert.Equal("An Tâm", store.Name);
         Assert.Equal("an-tam", store.Slug);
@@ -151,7 +154,7 @@ public class MyStoresServiceTests : IDisposable
 
         var result = await Build().GetMyStoresAsync(_deviceId);
 
-        var store = Assert.Single(result);
+        var store = Assert.Single(result.Stores);
         Assert.Equal(t1, store.TenantId);
         Assert.Equal(1, store.OrderCount);
         Assert.Equal(100_000m, store.TotalSpent);
@@ -168,7 +171,7 @@ public class MyStoresServiceTests : IDisposable
 
         var result = await Build().GetMyStoresAsync(_deviceId);
 
-        var store = Assert.Single(result);
+        var store = Assert.Single(result.Stores);
         Assert.Equal(0, store.OrderCount);
         Assert.Equal(120, store.PointBalance);
     }
@@ -181,7 +184,7 @@ public class MyStoresServiceTests : IDisposable
         SeedCustomerWithPoints(t1, 75);
         StubStoreInfo((t1, "Tích điểm chưa mua", "silo-only"));
 
-        var store = Assert.Single(await Build().GetMyStoresAsync(_deviceId));
+        var store = Assert.Single((await Build().GetMyStoresAsync(_deviceId)).Stores);
         Assert.Equal(0, store.OrderCount);
         Assert.Equal(75, store.PointBalance);
         Assert.Equal("Silo", store.Mode);
@@ -195,7 +198,7 @@ public class MyStoresServiceTests : IDisposable
         StubAllianceWallet((t1, 300));
         StubStoreInfo((t1, "Liên minh", "alliance"));
 
-        var store = Assert.Single(await Build().GetMyStoresAsync(_deviceId));
+        var store = Assert.Single((await Build().GetMyStoresAsync(_deviceId)).Stores);
         Assert.Equal(300, store.PointBalance);
         Assert.Equal("Alliance", store.Mode);
     }
@@ -209,7 +212,7 @@ public class MyStoresServiceTests : IDisposable
         StubAllianceWallet((t1, 999));
         StubStoreInfo((t1, "Cả hai nguồn", "both"));
 
-        var store = Assert.Single(await Build().GetMyStoresAsync(_deviceId));
+        var store = Assert.Single((await Build().GetMyStoresAsync(_deviceId)).Stores);
         Assert.Equal("Alliance", store.Mode);
         Assert.Equal(999, store.PointBalance);
     }
@@ -225,7 +228,7 @@ public class MyStoresServiceTests : IDisposable
         StubStoreInfo((t1, "Của người khác", "other"));
 
         var result = await Build().GetMyStoresAsync(_deviceId);
-        Assert.Empty(result);
+        Assert.Empty(result.Stores);
     }
 
     // ═══ 9. Sort: LastOrderAt mới nhất trước; tenant chỉ-điểm xếp sau ═══════
@@ -242,7 +245,7 @@ public class MyStoresServiceTests : IDisposable
 
         var result = await Build().GetMyStoresAsync(_deviceId);
 
-        Assert.Equal(new[] { tNew, tOld, tPoints }, result.Select(r => r.TenantId).ToArray());
+        Assert.Equal(new[] { tNew, tOld, tPoints }, result.Stores.Select(r => r.TenantId).ToArray());
     }
 
     // ═══ 10. Cap 50 tenants ════════════════════════════════════════════════
@@ -259,7 +262,7 @@ public class MyStoresServiceTests : IDisposable
         StubStoreInfo(stores.ToArray());
 
         var result = await Build().GetMyStoresAsync(_deviceId);
-        Assert.Equal(50, result.Count);
+        Assert.Equal(50, result.Stores.Count);
     }
 
     // ═══ 11. Tenant đã xóa/không resolve được → bỏ khỏi list ═══════════════
@@ -271,7 +274,7 @@ public class MyStoresServiceTests : IDisposable
         StubStoreInfo(); // map rỗng — GetStoreInfoMapAsync không trả ghost
 
         var result = await Build().GetMyStoresAsync(_deviceId);
-        Assert.Empty(result);
+        Assert.Empty(result.Stores);
     }
 
     // ═══ 12. Không có alliance wallet → Silo vẫn hoạt động ═════════════════
@@ -283,8 +286,42 @@ public class MyStoresServiceTests : IDisposable
         StubStoreInfo((t1, "Silo bình thường", "silo"));
         // wallet mock trả null mặc định — không setup
 
-        var store = Assert.Single(await Build().GetMyStoresAsync(_deviceId));
+        var store = Assert.Single((await Build().GetMyStoresAsync(_deviceId)).Stores);
         Assert.Equal(42, store.PointBalance);
         Assert.Equal("Silo", store.Mode);
+    }
+
+    // ═══ 13. customerName — FullName non-empty đầu tiên theo deviceId ═══════
+    // (record được token resolve có thể tên rỗng — guest register ở tenant khác)
+    [Fact]
+    public async Task Customer_Name_From_NonEmpty_FullName_Across_Tenants()
+    {
+        var t1 = SeedTenant("Vạn An Cafe", "vanan");
+        var t2 = SeedTenant("An Tâm", "an-tam");
+        SeedCustomerWithPoints(t1, 10, name: "");
+        SeedCustomerWithPoints(t2, 21, name: "Lê Khánh");
+        StubStoreInfo((t1, "Vạn An Cafe", "vanan"), (t2, "An Tâm", "an-tam"));
+
+        var result = await Build().GetMyStoresAsync(_deviceId);
+
+        Assert.Equal("Lê Khánh", result.CustomerName);
+        Assert.Equal(2, result.Stores.Count);
+    }
+
+    // ═══ 14. totalPointBalance — Σ điểm mọi tenant (khách xem tổng 31
+    //         thay vì chỉ 10 của tenant resolve được — user report 2026-11-28) ═══
+    [Fact]
+    public async Task Total_Point_Balance_Sums_All_Tenants()
+    {
+        var t1 = SeedTenant("Vạn An Cafe", "vanan");
+        var t2 = SeedTenant("An Tâm", "an-tam");
+        SeedCustomerWithPoints(t1, 10);
+        SeedCustomerWithPoints(t2, 21);
+        StubStoreInfo((t1, "Vạn An Cafe", "vanan"), (t2, "An Tâm", "an-tam"));
+
+        var result = await Build().GetMyStoresAsync(_deviceId);
+
+        Assert.Equal(31, result.TotalPointBalance);
+        Assert.Equal(2, result.Stores.Count);
     }
 }
