@@ -10,7 +10,7 @@
 //        STAFF_JWT=<owner jwt> (optional — skip check 4 nếu thiếu)
 
 const GW = process.env.GATEWAY ?? "https://api2.khachvip.online";
-const KL = process.env.KL ?? "https://khachvip.online";
+const KL = process.env.KL ?? "https://diemthuong2.khachvip.online";
 const STAFF_JWT = process.env.STAFF_JWT ?? "";
 
 let pass = 0, fail = 0;
@@ -30,7 +30,7 @@ async function http(method, url, { headers = {}, body } = {}) {
   return { status: res.status, json };
 }
 
-const devId = `rv-i2-${Date.now()}`;
+const devId = crypto.randomUUID();
 const devHeaders = { "X-Customer-Device-Id": devId };
 
 console.log("== I2 RV sweep ==", GW, KL);
@@ -50,28 +50,29 @@ console.log("\n[1] rate-limit realtime-public — burst 70x GET my/conversations
 
   // partition check: a DIFFERENT device-id must NOT be limited by the burst above
   const other = await http("GET", `${GW}/api/realtime/my/conversations`,
-    { headers: { "X-Customer-Device-Id": `rv-i2-other-${Date.now()}` } });
+    { headers: { "X-Customer-Device-Id": crypto.randomUUID() } });
   ok("identity partition — other device unaffected", other.status === 200, `status=${other.status}`);
 }
 
-// ── 2. Catalog search trả tenantSlug ─────────────────────────────────────
-console.log("\n[2] catalog search → tenantSlug present");
+// ── 2. Catalog search trả tenantSlug field (value null cho tenant không slug) ──
+console.log("\n[2] catalog search → tenantSlug field present");
 {
-  const r = await http("GET", `${GW}/api/catalog/search?q=a&pageSize=10`);
-  const items = r.json?.products ?? r.json?.Products ?? [];
-  const withSlug = items.filter(p => (p.tenantSlug ?? p.TenantSlug));
+  const r = await http("GET", `${GW}/api/catalog/search?q=com&pageSize=10`);
+  const items = r.json?.products ?? [];
+  const withField = items.filter(p => Object.hasOwn(p, "tenantSlug"));
   ok("search 200 + items", r.status === 200 && items.length > 0, `status=${r.status} items=${items.length}`);
-  ok("items carry tenantSlug", withSlug.length > 0,
-    `${withSlug.length}/${items.length} have slug`);
+  ok("items carry tenantSlug field", items.length > 0 && withField.length === items.length,
+    `${withField.length}/${items.length}`);
 }
 
 // ── 3. Storefront deep-link pages 200 ────────────────────────────────────
 console.log("\n[3] storefront deep-links load");
 {
-  // resolve một slug thật từ catalog/search
-  const r = await http("GET", `${GW}/api/catalog/search?q=a&pageSize=5`);
-  const items = r.json?.products ?? [];
-  const slug = items.find(p => p.tenantSlug)?.tenantSlug;
+  // resolve một slug thật từ /api/tenants/search (FeaturedProducts có thể trống
+  // / tenant giả không slug — tenant search là nguồn slug đáng tin trên prod).
+  const r = await http("GET", `${GW}/api/tenants/search`);
+  const items = r.json?.results ?? [];
+  const slug = items.find(p => p.slug)?.slug;
   if (slug) {
     for (const q of ["?chat=ai", "?chat=open", `?chat=ai&q=${encodeURIComponent("Còn mở cửa không?")}`]) {
       const res = await fetch(`${KL}/store/${slug}${q}`);
