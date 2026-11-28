@@ -1,0 +1,60 @@
+{
+  "when": "2026-11-28T16:20:15.486Z",
+  "results": [
+    {
+      "n": "L2 cart-animation.js served + vananCartPulse present",
+      "p": true,
+      "d": "status=200"
+    },
+    {
+      "n": "L2 WASM contains khachlink_logged_out marker",
+      "p": true,
+      "d": ""
+    },
+    {
+      "n": "L2 WASM contains AlsoAllow / EffectiveShowCart markers",
+      "p": true,
+      "d": ""
+    },
+    {
+      "n": "L2 WASM contains loyalty-summary testid",
+      "p": true,
+      "d": ""
+    },
+    {
+      "n": "L4 login: exactly 1 \"hoặc\" divider",
+      "p": true,
+      "d": "count=1"
+    },
+    {
+      "n": "L4 login: no Facebook button",
+      "p": true,
+      "d": "count=0"
+    },
+    {
+      "n": "L4 login: passkey wording \"vân tay, khuôn mặt hoặc mã PIN\"",
+      "p": true,
+      "d": "count=1"
+    },
+    {
+      "n": "L4 profile + khachlink_logged_out → my-stores section hidden",
+      "p": true,
+      "d": ""
+    },
+    {
+      "n": "L4 hoptacxa: cart icon visible when cart has items (ShowCart=false portal)",
+      "p": true,
+      "d": ""
+    },
+    {
+      "n": "L4 hoptacxa: /cart reachable — NOT bounced to / (ProfileGuard.AlsoAllow)",
+      "p": true,
+      "d": "url=https://hoptacxa.timlathay.com/cart"
+    },
+    {
+      "n": "L4 no page errors during flow",
+      "p": true,
+      "d": ""
+    }
+  ]
+}
