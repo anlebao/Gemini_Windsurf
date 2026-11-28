@@ -24,6 +24,12 @@
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
 
+    /// <summary>Escape hatch — cho phép vào dù flag=false khi điều kiện custom đúng
+    /// (vd /cart: ShowCart=false trên portal nhưng giỏ đã có hàng → vẫn cho vào,
+    /// 2026-11-28 hoptacxa stranded-cart fix).</summary>
+    [Parameter]
+    public Func<bool>? AlsoAllow { get; set; }
+
     private bool _allowed = true;
     private bool _redirected;
 
@@ -38,7 +44,7 @@
         var flagValue = typeof(KhachLinkNavFlagsDto)
             .GetProperty(RequiredFlag)?.GetValue(_navFlags) is bool v && v;
 
-        _allowed = flagValue;
+        _allowed = flagValue || (AlsoAllow?.Invoke() == true);
 
         if (!_allowed && !_redirected)
         {

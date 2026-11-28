@@ -110,8 +110,10 @@ else
                         <i class="bi bi-download text-white"></i>
                     </button>
                 }
-                @* Issue #181: hide header cart icon on pages that already render cart contents (/cart, /checkout, /scan). *@
-                @if (_navFlags.ShowCart && !HideCartChrome)
+                @* Issue #181: hide header cart icon on pages that already render cart contents (/cart, /checkout, /scan).
+                   2026-11-28 (hoptacxa fix): khi giỏ ĐÃ CÓ hàng thì icon luôn hiện kể cả ShowCart=false
+                   — portal ShowCart=false nhưng member storefront vẫn bán → stranded cart nếu không có đường vào checkout. *@
+                @if (EffectiveShowCart && !HideCartChrome)
                 {
                     <a href="/cart" id="nav-cart" class="header-icon-btn position-relative" aria-label="Giỏ hàng">
                         <i class="bi bi-cart3 text-white"></i>
@@ -177,7 +179,7 @@ else
     <OnboardingTour Direction="@_profileChangeDirection" NewProfile="@(_instanceStyle?.Profile ?? KhachLinkProfile.FullCommerce)" />
 
     @* Global floating CartDrawer — hidden on pages that already render cart contents (/cart, /checkout, /scan) — Issue #181. *@
-    @if (_navFlags.ShowCart && !HideCartChrome && _cartState.Items.Count > 0)
+    @if (EffectiveShowCart && !HideCartChrome && _cartState.Items.Count > 0)
     {
         <CartDrawer
             CartItems="@_cartState.Items"
@@ -598,17 +600,32 @@ else
         return 0;
     }
 
+    /// <summary>ShowCart nav-flag hoặc giỏ đã có hàng → luôn có đường vào checkout
+    /// (hoptacxa portal ShowCart=false nhưng member storefront vẫn bán được).</summary>
+    private bool EffectiveShowCart => _navFlags.ShowCart || _cartState.Items.Count > 0;
+
     /// <summary>Refresh _cartItemCount from CartService state (called on cart change events).</summary>
     private void UpdateCartItemCount()
     {
         _cartItemCount = _cartState.GetTotalItems();
     }
 
-    /// <summary>CartService.OnCartChanged handler — re-read state + trigger re-render.</summary>
+    /// <summary>CartService.OnCartChanged handler — re-read state + trigger re-render.
+    /// Count tăng → pulse cart icon (shake + gold flash — cart-animation.js).</summary>
     private void OnCartChanged()
     {
+        var prev = _cartItemCount;
         UpdateCartItemCount();
         StateHasChanged();
+        if (_cartItemCount > prev)
+        {
+            try
+            {
+                _ = JSRuntime.InvokeVoidAsync("eval",
+                    "window.vananCartPulse ? window.vananCartPulse() : window.vananWhenLazyReady().then(function(){window.vananCartPulse&&window.vananCartPulse()})");
+            }
+            catch { /* JS interop chưa sẵn sàng (prerender) — skip pulse, không ảnh hưởng cart */ }
+        }
     }
 
     /// <summary>Issue #181: Re-render on navigation so HideCartChrome follows the current route (incl. query-only changes like /scan?code=...).</summary>

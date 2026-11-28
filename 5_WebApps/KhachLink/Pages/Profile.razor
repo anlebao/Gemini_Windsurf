@@ -1000,6 +1000,9 @@
         await JSRuntime.InvokeVoidAsync("localStorage.removeItem", "customer_id");
         await JSRuntime.InvokeVoidAsync("localStorage.removeItem", "customer_name");
         await JSRuntime.InvokeVoidAsync("localStorage.removeItem", "login_provider");
+        // Sau logout ẩn "Cửa hàng của tôi" (deviceId còn nhưng user kỳ vọng UI sạch
+        // — flag clear khi login lại; guest chưa-từng-login vẫn thấy section).
+        await JSRuntime.InvokeVoidAsync("localStorage.setItem", "khachlink_logged_out", "1");
         _isLoggedIn = false;
         _customerName = null;
         _phoneNumber = null;

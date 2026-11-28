@@ -1348,6 +1348,7 @@ else
             _customerToken = login.CustomerToken;
             _customerId = login.CustomerId;
             await JSRuntime.InvokeVoidAsync("localStorage.setItem", "customer_token", login.CustomerToken);
+            await JSRuntime.InvokeVoidAsync("localStorage.removeItem", "khachlink_logged_out");
             if (login.CustomerId.HasValue)
                 await JSRuntime.InvokeVoidAsync("localStorage.setItem", "customer_id", login.CustomerId.Value.ToString());
             _quickLoginPrompt = false;

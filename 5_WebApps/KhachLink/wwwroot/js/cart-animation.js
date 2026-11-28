@@ -79,4 +79,36 @@ window.vananFlyToCart = function (sourceElementId, cartIconSelector) {
     }
 };
 
+// Cart icon pulse — shake + golden flash khi có sản phẩm được thêm vào giỏ.
+// Gọi từ KhachLinkLayout.OnCartChanged khi item count TĂNG (mọi add-to-cart surface:
+// storefront, quick-view, search, home — không cần wire từng chỗ).
+window.vananCartPulse = function () {
+    try {
+        var cartEl = document.querySelector('#nav-cart .bi-cart3')
+            || document.querySelector('a[href="/cart"] .bi-cart3')
+            || document.querySelector('.header-icon-btn .bi-cart3')
+            || document.querySelector('.bi-cart3');
+        if (!cartEl) return false;
+
+        if (!document.getElementById('vanan-cart-pulse-style')) {
+            var st = document.createElement('style');
+            st.id = 'vanan-cart-pulse-style';
+            st.textContent = [
+                '@keyframes vananCartShake{0%,100%{transform:rotate(0)}20%{transform:rotate(-18deg) scale(1.15)}40%{transform:rotate(14deg) scale(1.2)}60%{transform:rotate(-10deg) scale(1.15)}80%{transform:rotate(6deg) scale(1.08)}}',
+                '@keyframes vananCartGlow{0%,100%{filter:none}50%{filter:drop-shadow(0 0 8px #ffd700) drop-shadow(0 0 16px #ffb300)}}',
+                '.vanan-cart-pulsing{animation:vananCartShake .6s ease-in-out,vananCartGlow .8s ease-in-out;transform-origin:center;display:inline-block}'
+            ].join('');
+            document.head.appendChild(st);
+        }
+
+        cartEl.classList.remove('vanan-cart-pulsing');
+        void cartEl.offsetWidth; // restart animation
+        cartEl.classList.add('vanan-cart-pulsing');
+        setTimeout(function () { cartEl.classList.remove('vanan-cart-pulsing'); }, 850);
+        return true;
+    } catch (e) {
+        return false;
+    }
+};
+
 // CI trigger

@@ -48,9 +48,12 @@
                         }
                     </div>
                 </div>
-                @if (_navFlags.ShowLoyaltyHistory && s.PointBalance > 0)
+                @if (_navFlags.ShowLoyaltyHistory)
                 {
-                    <span class="badge bg-primary text-nowrap" data-testid="@($"my-store-points-{s.TenantId}")">
+                    @* Luôn render badge (kể cả 0 điểm → muted) — hàng nào cũng đều
+                       layout, không "vỡ" giữa store có/không có điểm (bug report 2026-11-28). *@
+                    <span class="badge @(s.PointBalance > 0 ? "bg-primary" : "bg-secondary-subtle text-secondary") text-nowrap"
+                          data-testid="@($"my-store-points-{s.TenantId}")">
                         @s.PointBalance.ToString("N0") điểm
                     </span>
                 }
@@ -74,6 +77,11 @@
         if (!firstRender) return;
         try
         {
+            // Đã đăng xuất → ẩn section (deviceId còn nhưng user kỳ vọng UI sạch
+            // sau logout — flag set trong Profile.Logout, clear khi login lại).
+            var loggedOut = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "khachlink_logged_out");
+            if (loggedOut == "1") return;
+
             var token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
             var deviceId = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_device_id");
             _stores = await MyStoresHttp.GetMyStoresAsync(token, deviceId);

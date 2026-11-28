@@ -15,7 +15,8 @@
 <PageTitle>Giỏ hàng - KhachLink</PageTitle>
 
 <KhachLinkLayout>
-  <ProfileGuard RequiredFlag="ShowCart" FeatureName="Giỏ hàng">
+  @* 2026-11-28 (hoptacxa): ShowCart=false portal vẫn cho vào /cart khi giỏ đã có hàng *@
+  <ProfileGuard RequiredFlag="ShowCart" FeatureName="Giỏ hàng" AlsoAllow="() => cartState.GetTotalItems() > 0">
     <div class="container py-4">
         <h2 class="mb-4">🛒 Giỏ hàng của bạn</h2>
 
@@ -29,8 +30,11 @@
             <div class="cart-mobile-actionbar d-md-none" data-testid="cart-mobile-actionbar">
                 <div class="d-flex align-items-center justify-content-between gap-2">
                     <div class="text-truncate">
-                        <div class="small text-muted">Tổng cộng</div>
-                        <div class="fw-bold text-danger">@cartState.TotalAmount.ToString("N0") VNĐ</div>
+                        @* 2026-11-28 fix màu clash: nền nâu (--shop-primary #8B4513) +
+                           text-muted → xám chìm, text-danger → đỏ chói. Đổi label
+                           trắng mờ + giá trắng đậm — đọc rõ, hài hòa trên nền tối. *@
+                        <div class="small" style="color:rgba(255,255,255,.72);">Tổng cộng</div>
+                        <div class="fw-bold text-white">@cartState.TotalAmount.ToString("N0") VNĐ</div>
                     </div>
                     <VanAnButton Variant="ButtonVariant.Success" Size="ButtonSize.Small" Icon="qr-code" OnClick="ProceedToCheckout" data-testid="cart-mobile-btn-checkout">
                         Thanh toán
