@@ -59,6 +59,23 @@ mở sẵn inbox). p90 7 tiếng = long tail của tin bị bỏ quên rồi tr�
    hơn nếu phía shop không được kích hoạt → cân nhắc shop-side nudge sớm
    (ShopInbox badge/notification đã có TenantNotification Chat category — kiểm
    tra staff có thấy không).
+
+### Notification path phía staff — VERIFIED end-to-end (2026-11-29, RV 5/5)
+
+Script: `6_Testing/rv-scripts/staff-notify-path-rv.mjs`
+
+- Guest customer send → `TenantNotification` Chat(7) tạo sync trong PG →
+  `unread-count` API tăng 59→60 · list `category=Chat` trả tagged message ·
+  `actionUrl=/community/messages` → ShopInbox.
+- Bell `UserHeader.razor` poll `unread-count` 60s + on-location-change; NATS
+  `notification.created` → `NotificationsHub` push `UnreadCountChanged` realtime.
+- **Kết luận: path kỹ thuật ĐẦY ĐỦ — vấn đề là salience, không phải delivery.**
+  Owner đang có **59 unread** tích lũy (119 Chat trong tổng ~250 notifications
+  mọi category) → tin chat chìm trong noise; bell badge passive, không phân
+  biệt "có khách đang chờ" vs "đơn hệ thống". Đề xuất cho I2: chat notification
+  severity cao hơn / badge riêng cho ShopInbox trên nav staff, hoặc ShopInbox
+  unread bubble riêng khỏi bell tổng (rẻ — `shop/conversations` endpoint đã trả
+  `totalUnread`).
 2. **Notification gap shop→customer** (I0 finding) hiện là lớn nhất: khách nhắn
    → không ai trả lời → không được báo → không quay lại. Repeat rate 22% sẽ
    khó tăng khi connection rate 7%.
