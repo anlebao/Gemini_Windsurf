@@ -1,0 +1,32 @@
+{
+  "wave": "interaction-ecosystem I1 — Unified Inbox (customer)",
+  "commit": "1c4ab17f",
+  "deployed": "CD Multi-VPS run 46178989182 success (gateway + khachlink)",
+  "rv": {
+    "script": "6_Testing/rv-scripts/my-conversations-i1-rv.mjs",
+    "target": "https://api2.khachvip.online",
+    "result": "12/12 PASS",
+    "checks": [
+      "fresh guest device -> 200 empty inbox",
+      "no identity headers -> 401",
+      "staff JWT on customer inbox -> 403",
+      "device A send -> conversation created",
+      "device A inbox contains new Shop conversation (counterpartName=An Tam)",
+      "T-I2 leak probe: device B inbox does NOT contain A conversation",
+      "T-I2: device B mark-read on A conversation -> 404 (no existence leak)",
+      "item contract: conversationId/subjectType/subjectId/counterpartName/unreadCount",
+      "staff reply -> 200",
+      "staff reply -> customer unread=1, totalUnread>=1",
+      "customer mark-read -> 200 markedRead=1",
+      "after mark-read -> unread=0"
+    ]
+  },
+  "ui": {
+    "khachlink": "https://diemthuong2.khachvip.online",
+    "root_200": true,
+    "inbox_route_200": true,
+    "profile_200": true
+  },
+  "unit_tests": "MyConversationsI1Tests 11/11 PASS",
+  "date": "2026-11-29"
+}
