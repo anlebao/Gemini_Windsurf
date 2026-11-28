@@ -81,6 +81,7 @@ Chuyển mô hình entry point từ **Search → Read → Click → Interact** s
 | **I2** | **Conversation starters** — `?chat=ai` + nhắn shop + gọi trên result cards; đo Initiation Rate | I0 (∥ I1 được) | ⬜ |
 | **I3** | **AI Concierge cross-tenant + handoff→human bridge** (theo seam decision I0#2 + threat model I0#3) | I0#2#3 | ⬜ |
 | **I4** | **Conversation-to-Action** — intent → booking/order/task qua subject Ticket/JobApplication/Custom (P2 đã reserve) | I3 | ⬜ |
+| **UX-C** | **UX Consolidation decision point** — sau khi có Initiation/Repeat data từ I1+I2: quyết định IA conversation-first redesign (đổi home/entry layout listing-first → interaction-first) hay giữ IA hiện tại. Đây là vị trí "đợt nâng cấp UI triệt để" NẾU data ủng hộ — không redesign mù trước khi có KPI input. | data từ I1+I2 | ⬜ decision gate |
 | **I5** | **Community conversation** trên nền community commerce có sẵn — scope chặt nhu cầu kinh tế/HTX, KHÔNG social feed | I4 + scope decision user | ⬜ |
 | **I6** | **Proactive (push + consent/frequency) + Voice/Video** | Identity L0→L1 + push infra | ⬜ |
 
@@ -103,6 +104,12 @@ KPI instrumented trước khi gọi DONE.
 
 ## 5. Quyết định thiết kế khung (đề xuất ở I0, chốt khi viết card)
 
+0. **Seam AI↔human = Bridge — USER APPROVED 2026-11-28.** Link không mirror:
+   handoff → ensure shop `Conversation` + `ExternalRef`/`AiConversationLink`
+   trỏ `ai-session:{sid}`; staff xem AI history on-demand qua session-messages
+   endpoint; AI-only sessions KHÔNG vào customer inbox v1. Federation từ chối:
+   AI session không lưu identity (SessionId client-supplied) → không join được
+   theo customer mà không sửa 4 hệ. Detail: `i0_ai_human_seam.md`.
 1. **Tái dùng bắt buộc:** mọi conversation PHẢI đi qua `Conversation`/`ChatMessage`
    + `RealtimeMessagingService` + `RealtimeController` — CẤM hệ tin nhắn mới.
    Mọi tenant/member search PHẢI qua `ITenantSearchService` (anti-drift W3-2d).
@@ -136,6 +143,13 @@ KPI instrumented trước khi gọi DONE.
 
 - **R1 Phạm vi lớn:** plan này chạm ~10 surface — mỗi wave phải nhỏ, RV được,
   không big-bang. Reject mọi PR "conversation-first redesign" một lần.
+  **UI overhaul triệt để cũng thuộc R1:** UI work được phân phối per-wave
+  (I1 inbox UI · I2 card actions + concierge mount · I3 handoff UX); quyết
+  định IA redesign hoành tráng gom vào gate **UX-C** sau khi có data I1+I2 —
+  redesign trước KPI = redesign mù + confound measurement (không biết KPI đổi
+  do interaction-model hay do giao diện). Nếu UX-C kết luận redesign: cần
+  card riêng + design input (IA, design system, per-instance theming
+  TenantSettings đã có) + RV sweep từng surface.
 - **R2 Identity guest:** nếu Relationship Center đẩy trước L0→L1, quan hệ sẽ
   reset khi user mất device — accept tạm cho guest, nói rõ trong UI/copy.
 - **R3 AI↔human seam:** quyết định sai ở I0#2 sẽ đắt nhất để sửa — ưu tiên
