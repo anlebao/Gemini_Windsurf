@@ -77,8 +77,8 @@ Chuyển mô hình entry point từ **Search → Read → Click → Interact** s
 | Wave | Nội dung | Phụ thuộc | Trạng thái |
 |---|---|---|---|
 | **I0** | **Assessment 4 deliverable** (§4) — gate quyết định, không phải doc cho đẹp | — | 🟡 CARD READY |
-| **I1** | **Unified Inbox / Relationship Center** — `ParticipantId=me` query + thread UI trên MyStores | I0 | ⬜ |
-| **I2** | **Conversation starters** — `?chat=ai` + nhắn shop + gọi trên result cards; đo Initiation Rate | I0 (∥ I1 được) | ⬜ |
+| **I1** | **Unified Inbox / Relationship Center** — `ParticipantId=me` query + thread UI trên MyStores | I0 | 🟡 CARD READY (`task_i1_unified_inbox.md`) |
+| **I2** | **Conversation starters** — `?chat=ai` + nhắn shop + gọi trên result cards; đo Initiation Rate; **kèm T-I5 rate-limit `realtime-public` (🔴 bắt buộc)** | I0 (∥ I1 được) | 🟡 CARD READY (`task_i2_conversation_starters.md`) |
 | **I3** | **AI Concierge cross-tenant + handoff→human bridge** (theo seam decision I0#2 + threat model I0#3) | I0#2#3 | ⬜ |
 | **I4** | **Conversation-to-Action** — intent → booking/order/task qua subject Ticket/JobApplication/Custom (P2 đã reserve) | I3 | ⬜ |
 | **UX-C** | **UX Consolidation decision point** — sau khi có Initiation/Repeat data từ I1+I2: quyết định IA conversation-first redesign (đổi home/entry layout listing-first → interaction-first) hay giữ IA hiện tại. Đây là vị trí "đợt nâng cấp UI triệt để" NẾU data ủng hộ — không redesign mù trước khi có KPI input. | data từ I1+I2 | ⬜ decision gate |
