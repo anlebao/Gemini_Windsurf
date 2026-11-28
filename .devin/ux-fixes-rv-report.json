@@ -1,6 +1,11 @@
 {
-  "when": "2026-11-28T16:20:15.486Z",
+  "when": "2026-11-28T18:21:47.596Z",
   "results": [
+    {
+      "n": "L1 my-stores response shape: stores + customerName + totalPointBalance",
+      "p": true,
+      "d": "status=200 keys=stores,customerName,totalPointBalance"
+    },
     {
       "n": "L2 cart-animation.js served + vananCartPulse present",
       "p": true,
@@ -18,6 +23,16 @@
     },
     {
       "n": "L2 WASM contains loyalty-summary testid",
+      "p": true,
+      "d": ""
+    },
+    {
+      "n": "L2 WASM contains loyalty-store-breakdown + loyalty-customer-name markers",
+      "p": true,
+      "d": ""
+    },
+    {
+      "n": "L2 WASM contains hero-total-hint marker",
       "p": true,
       "d": ""
     },
