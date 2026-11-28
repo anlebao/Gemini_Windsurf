@@ -384,6 +384,203 @@ public class RealtimeController(
         public int UnreadCount { get; init; }
     }
 
+    /// <summary>
+    /// Interaction Ecosystem I1 (2026-11-29): GET /api/realtime/my/conversations — the customer
+    /// unified inbox. Every conversation the caller is a party of, across subjects (shop chats,
+    /// order threads, delivery threads…), newest-activity first, with last-message preview and
+    /// per-thread unread (counterpart messages only).
+    ///
+    /// Threat T-I2: membership is resolved strictly — a conversation qualifies iff the caller's
+    /// id (or device id, for guest→login continuity) is the legacy CustomerId pair OR an active
+    /// ConversationParticipants row. No peer-supplied id is ever trusted.
+    ///
+    /// Query shape (no N+1 — the shop inbox's per-conversation history call is not repeated):
+    ///   Q1 conversations (member filter) · Q2 grouped max(SentAt) · Q3 last-message rows at those
+    ///   timestamps · Q4 grouped unread count · Q5 tenant name/slug/logo for Shop counterparts.
+    /// </summary>
+    [HttpGet("my/conversations")]
+    public async Task<IActionResult> GetMyConversations(CancellationToken ct = default)
+    {
+        var identity = await ResolveIdentityAsync(ct);
+        if (identity == null)
+            return Unauthorized(new { error = "Cần X-Customer-Token hoặc X-Customer-Device-Id." });
+        if (identity.Kind == RealtimeIdentityKind.Staff)
+            return StatusCode(403, new { error = "Tài khoản shop dùng hộp thư shop (shop/conversations)." });
+
+        var myIds = MyIds(identity);
+        var myConversations = await MyConversationsAsync(myIds, ct);
+        if (myConversations.Count == 0)
+            return Ok(new { totalUnread = 0, conversations = Array.Empty<MyConversationItem>() });
+
+        var convIds = myConversations.Select(c => c.Id).ToList();
+
+        var lastAtByConv = await _dbContext.Messages
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(m => convIds.Contains(m.ConversationId))
+            .GroupBy(m => m.ConversationId)
+            .Select(g => new { ConversationId = g.Key, LastAt = g.Max(m => m.SentAt) })
+            .ToDictionaryAsync(x => x.ConversationId, x => x.LastAt, ct);
+
+        // Last-message content: timestamps can collide across conversations, so fetch by the
+        // timestamp set then re-match per conversation in memory (bounded: ≤ a few rows/conv).
+        var lastTimes = lastAtByConv.Values.Distinct().ToList();
+        var lastMessages = await _dbContext.Messages
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(m => convIds.Contains(m.ConversationId) && lastTimes.Contains(m.SentAt))
+            .Select(m => new { m.ConversationId, m.SentAt, m.Content, m.SenderId })
+            .ToListAsync(ct);
+        var lastByConv = lastMessages
+            .Where(m => lastAtByConv.TryGetValue(m.ConversationId, out var t) && m.SentAt == t)
+            .GroupBy(m => m.ConversationId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(m => m.SentAt).First());
+
+        var unreadByConv = await _dbContext.Messages
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(m => convIds.Contains(m.ConversationId) && !m.IsRead && !myIds.Contains(m.SenderId))
+            .GroupBy(m => m.ConversationId)
+            .Select(g => new { ConversationId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.ConversationId, x => x.Count, ct);
+
+        // Counterpart display: Shop subject → tenant name/slug/logo (one batch).
+        // (Conversation.SubjectType is stored as the enum NAME string.)
+        var shopTenantIds = myConversations
+            .Where(c => c.SubjectType == ShopSubject)
+            .Select(c => c.SubjectId)
+            .Distinct()
+            .ToList();
+        var shops = new Dictionary<Guid, (string Name, string? Slug, string? LogoUrl)>();
+        if (shopTenantIds.Count > 0)
+        {
+            // TenantId VO list — the Id converter translates Contains (same pattern as GetStoreInfoMapAsync).
+            var shopIdVos = shopTenantIds.Select(id => new TenantId(id)).ToList();
+            var shopRows = await _dbContext.Tenants
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(t => shopIdVos.Contains(t.Id))
+                .Select(t => new { t.Id, t.Name, Slug = t.Settings.Slug, LogoUrl = t.Settings.LogoUrl })
+                .ToListAsync(ct);
+            shops = shopRows.ToDictionary(x => x.Id.Value, x => (x.Name, x.Slug, x.LogoUrl));
+        }
+
+        var items = myConversations
+            .Select(c =>
+            {
+                lastByConv.TryGetValue(c.Id, out var last);
+                (string Name, string? Slug, string? LogoUrl) counterpart = (DefaultCounterpartLabel(c.SubjectType), null, null);
+                if (c.SubjectType == ShopSubject && shops.TryGetValue(c.SubjectId, out var shop))
+                    counterpart = shop;
+                return new MyConversationItem
+                {
+                    ConversationId = c.Id,
+                    SubjectType = c.SubjectType,
+                    SubjectId = c.SubjectId,
+                    TenantId = c.SubjectType == ShopSubject ? c.SubjectId : (Guid?)null,
+                    CounterpartName = counterpart.Name,
+                    CounterpartSlug = counterpart.Slug,
+                    CounterpartLogoUrl = counterpart.LogoUrl,
+                    LastMessage = last?.Content,
+                    LastMessageAt = last?.SentAt,
+                    LastSenderId = last?.SenderId,
+                    UnreadCount = unreadByConv.TryGetValue(c.Id, out var u) ? u : 0
+                };
+            })
+            .OrderByDescending(i => i.LastMessageAt ?? DateTime.MinValue)
+            .Take(50)
+            .ToList();
+
+        return Ok(new
+        {
+            totalUnread = items.Sum(i => i.UnreadCount),
+            conversations = items
+        });
+    }
+
+    /// <summary>
+    /// Interaction Ecosystem I1: POST /api/realtime/my/conversations/{conversationId}/read —
+    /// khách mở hội thoại → đánh dấu tin của BÊN KIA là đã đọc. Membership verified first —
+    /// 404 (not 403) for non-parties so the endpoint can't be used to probe conversation ids.
+    /// </summary>
+    [HttpPost("my/conversations/{conversationId:guid}/read")]
+    public async Task<IActionResult> MarkMyConversationRead(Guid conversationId, CancellationToken ct = default)
+    {
+        var identity = await ResolveIdentityAsync(ct);
+        if (identity == null)
+            return Unauthorized(new { error = "Cần X-Customer-Token hoặc X-Customer-Device-Id." });
+        if (identity.Kind == RealtimeIdentityKind.Staff)
+            return StatusCode(403, new { error = "Tài khoản shop dùng hộp thư shop (shop/conversations)." });
+
+        var myIds = MyIds(identity);
+        var isParty = await _dbContext.Conversations
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .AnyAsync(c => c.Id == conversationId
+                && (myIds.Contains(c.CustomerId)
+                    || _dbContext.ConversationParticipants.Any(p =>
+                        p.ConversationId == c.Id && p.IsActive && myIds.Contains(p.ParticipantId))), ct);
+        if (!isParty)
+            return NotFound(new { error = "Không tìm thấy cuộc trò chuyện." });
+
+        var unread = await _dbContext.Messages
+            .IgnoreQueryFilters()
+            .Where(m => m.ConversationId == conversationId && !m.IsRead && !myIds.Contains(m.SenderId))
+            .ToListAsync(ct);
+
+        foreach (var m in unread)
+            m.MarkAsRead();
+        if (unread.Count > 0)
+            await _dbContext.SaveChangesAsync(ct);
+
+        return Ok(new { conversationId, markedRead = unread.Count });
+    }
+
+    /// <summary>Ids that count as "me": user id + device id (guest→login continuity).</summary>
+    private static List<Guid> MyIds(RealtimeIdentity identity)
+    {
+        var ids = new List<Guid> { identity.UserId };
+        if (identity.DeviceId.HasValue && identity.DeviceId.Value != Guid.Empty && identity.DeviceId.Value != identity.UserId)
+            ids.Add(identity.DeviceId.Value);
+        return ids;
+    }
+
+    private Task<List<Conversation>> MyConversationsAsync(List<Guid> myIds, CancellationToken ct)
+        => _dbContext.Conversations
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(c => myIds.Contains(c.CustomerId)
+                || _dbContext.ConversationParticipants.Any(p =>
+                    p.ConversationId == c.Id && p.IsActive && myIds.Contains(p.ParticipantId)))
+            .ToListAsync(ct);
+
+    private const string ShopSubject = nameof(RealtimeSubjectType.Shop);
+
+    private static string DefaultCounterpartLabel(string subjectType) => subjectType switch
+    {
+        nameof(RealtimeSubjectType.Order) => "Đơn hàng",
+        nameof(RealtimeSubjectType.Delivery) => "Giao hàng",
+        nameof(RealtimeSubjectType.Shipment) => "Vận đơn",
+        nameof(RealtimeSubjectType.JobApplication) => "Việc làm",
+        nameof(RealtimeSubjectType.Ticket) => "Hỗ trợ",
+        _ => "Trò chuyện"
+    };
+
+    private sealed class MyConversationItem
+    {
+        public Guid ConversationId { get; init; }
+        public string SubjectType { get; init; } = string.Empty;
+        public Guid SubjectId { get; init; }
+        public Guid? TenantId { get; init; }
+        public string? CounterpartName { get; init; }
+        public string? CounterpartSlug { get; init; }
+        public string? CounterpartLogoUrl { get; init; }
+        public string? LastMessage { get; init; }
+        public DateTime? LastMessageAt { get; init; }
+        public Guid? LastSenderId { get; init; }
+        public int UnreadCount { get; init; }
+    }
+
     /// <summary>Record a GPS ping for a subject and push it to the subject's tracking group.</summary>
     [HttpPost("location/ping")]
     public async Task<IActionResult> RecordPing([FromBody] RealtimePingRequest body, CancellationToken ct)

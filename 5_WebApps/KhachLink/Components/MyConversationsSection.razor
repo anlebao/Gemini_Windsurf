@@ -1,0 +1,103 @@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Services.Http
+@inject MyConversationsHttpService MyConversationsHttp
+@inject IJSRuntime JSRuntime
+@inject NavigationManager Navigation
+
+@* Interaction Ecosystem I1 (2026-11-29): Unified Inbox — mọi conversation của khách
+   (mọi shop, mọi subject), last-message preview + unread badge. Mount ngay trên
+   MyStoresSection (cả guest lẫn logged-in). Data: GET /api/realtime/my/conversations.
+   Tap row → /inbox/{conversationId} (thread page — giữ user trong không gian quan hệ,
+   không nav về storefront). Ẩn hẳn khi list rỗng. *@
+
+@if (_items.Count > 0)
+{
+    <h6 class="text-muted text-uppercase small fw-semibold mb-2 mt-3" data-testid="my-conversations-title">
+        <i class="bi bi-chat-dots me-1"></i> Tin nhắn
+        @if (_totalUnread > 0)
+        {
+            <span class="badge bg-danger ms-1" data-testid="inbox-total-unread">@_totalUnread</span>
+        }
+    </h6>
+    <VanAnCard Shadow="true" CssClass="mb-3" data-testid="my-conversations-section">
+        @foreach (var c in _items)
+        {
+            <div class="d-flex align-items-center gap-3 py-2 border-bottom" role="button"
+                 data-testid="@($"my-conversation-{c.ConversationId}")"
+                 @onclick="() => OpenThread(c)" style="cursor:pointer;">
+                @if (!string.IsNullOrEmpty(c.CounterpartLogoUrl))
+                {
+                    <img src="@c.CounterpartLogoUrl" alt="@c.CounterpartName" class="rounded-circle flex-shrink-0"
+                         style="width:40px;height:40px;object-fit:cover;" />
+                }
+                else
+                {
+                    <div class="rounded-circle bg-primary-subtle text-primary d-flex align-items-center justify-content-center flex-shrink-0"
+                         style="width:40px;height:40px;">
+                        <i class="@SubjectIcon(c.SubjectType)"></i>
+                    </div>
+                }
+                <div class="flex-grow-1" style="min-width:0;">
+                    <div class="fw-semibold text-truncate">@(c.CounterpartName ?? "Trò chuyện")</div>
+                    <div class="text-muted small text-truncate">
+                        @(c.LastMessage ?? "Chưa có tin nhắn")
+                        @if (c.LastMessageAt.HasValue)
+                        {
+                            @:· @FormatTime(c.LastMessageAt.Value)
+                        }
+                    </div>
+                </div>
+                @if (c.UnreadCount > 0)
+                {
+                    <span class="badge bg-danger text-nowrap" data-testid="@($"unread-{c.ConversationId}")">@c.UnreadCount</span>
+                }
+                <i class="bi bi-chevron-right text-muted flex-shrink-0"></i>
+            </div>
+        }
+    </VanAnCard>
+}
+
+@code {
+    private List<MyConversationsHttpService.MyConversationItem> _items = new();
+    private int _totalUnread;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            // Đã đăng xuất → ẩn section (cùng flag MyStoresSection dùng).
+            var loggedOut = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "khachlink_logged_out");
+            if (loggedOut == "1") return;
+
+            var token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            var deviceId = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_device_id");
+            var result = await MyConversationsHttp.GetMyConversationsAsync(token, deviceId);
+            _items = result.Conversations.ToList();
+            _totalUnread = result.TotalUnread;
+            if (_items.Count > 0) StateHasChanged();
+        }
+        catch { /* fail-open — section ẩn */ }
+    }
+
+    private void OpenThread(MyConversationsHttpService.MyConversationItem c)
+        => Navigation.NavigateTo($"/inbox/{c.ConversationId}");
+
+    private static string SubjectIcon(string subjectType) => subjectType switch
+    {
+        "Shop" => "bi bi-shop",
+        "Order" => "bi bi-bag",
+        "Delivery" or "Shipment" => "bi bi-truck",
+        "JobApplication" => "bi bi-briefcase",
+        "Ticket" => "bi bi-headset",
+        _ => "bi bi-chat-dots"
+    };
+
+    private static string FormatTime(DateTime t)
+    {
+        var local = t.ToLocalTime();
+        return local.Date == DateTime.Today
+            ? local.ToString("HH:mm")
+            : local.ToString("dd/MM");
+    }
+}

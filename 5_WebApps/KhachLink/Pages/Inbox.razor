@@ -1,0 +1,125 @@
+@page "/inbox/{ConversationId:guid}"
+@using VanAn.KhachLink.Services.Http
+@using VanAn.UI.Platform.Components.Realtime
+@inject MyConversationsHttpService MyConversationsHttp
+@inject CommunityHttpService CommunityHttp
+@inject IJSRuntime JSRuntime
+@inject NavigationManager Navigation
+
+@* Interaction Ecosystem I1 (2026-11-29): thread page — mở 1 conversation từ unified
+   inbox mà không rời "không gian quan hệ" (không nav về storefront). Resolve
+   conversationId → subject qua inbox list (endpoint my/conversations đã filter
+   đúng participant — không cần endpoint riêng). Mở thread → mark-read tin bên kia. *@
+
+<PageTitle>@(_item?.CounterpartName ?? "Tin nhắn")</PageTitle>
+
+<div class="container py-3" style="max-width:640px;">
+    <div class="d-flex align-items-center gap-2 mb-3">
+        <button type="button" class="btn btn-link text-decoration-none p-0" @onclick="GoBack" aria-label="Quay lại">
+            <i class="bi bi-arrow-left fs-4"></i>
+        </button>
+        @if (!string.IsNullOrEmpty(_item?.CounterpartLogoUrl))
+        {
+            <img src="@_item.CounterpartLogoUrl" alt="" class="rounded-circle"
+                 style="width:36px;height:36px;object-fit:cover;" />
+        }
+        <h5 class="mb-0 text-truncate">@(_item?.CounterpartName ?? "Tin nhắn")</h5>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"></div>
+        </div>
+    }
+    else if (_notFound)
+    {
+        <div class="text-center py-5 text-muted">
+            <i class="bi bi-chat-square-x fs-1"></i>
+            <p class="mt-2">Không tìm thấy cuộc trò chuyện này.</p>
+            <button type="button" class="btn btn-primary" @onclick="GoBack">Về trang cá nhân</button>
+        </div>
+    }
+    else if (_item != null && ChatIdentity.HasValue)
+    {
+        <RealtimeChatPanel SubjectType="@_item.SubjectType"
+                           SubjectId="_item.SubjectId"
+                           CurrentUserId="ChatIdentity.Value"
+                           CustomerToken="@_customerToken"
+                           CustomerDeviceId="_customerDeviceId"
+                           HeaderTitle="@(_item.CounterpartName ?? "Tin nhắn")"
+                           ScrollContainerId="inbox-chat-scroll" />
+    }
+</div>
+
+@code {
+    [Parameter] public Guid ConversationId { get; set; }
+
+    private MyConversationsHttpService.MyConversationItem? _item;
+    private bool _loading = true;
+    private bool _notFound;
+    private string? _customerToken;
+    private Guid? _customerId;
+    private Guid? _customerDeviceId;
+
+    private Guid? ChatIdentity => _customerId ?? _customerDeviceId;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            // Identity — cùng pattern Store.razor F8: token + device-id, tạo device
+            // nếu thiếu; token hết hạn → rơi về guest device (không báo lỗi phiên).
+            _customerToken = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            var deviceIdStr = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_device_id");
+            if (string.IsNullOrEmpty(deviceIdStr))
+            {
+                deviceIdStr = Guid.NewGuid().ToString();
+                await JSRuntime.InvokeVoidAsync("localStorage.setItem", "customer_device_id", deviceIdStr);
+            }
+            if (Guid.TryParse(deviceIdStr, out var deviceId) && deviceId != Guid.Empty)
+                _customerDeviceId = deviceId;
+
+            if (!string.IsNullOrEmpty(_customerToken))
+            {
+                try { _customerId = await CommunityHttp.GetCustomerIdAsync(_customerToken); }
+                catch { /* token invalid — guest fallback */ }
+                if (_customerId == null)
+                    _customerToken = null;
+            }
+
+            if (!ChatIdentity.HasValue)
+            {
+                _notFound = true;
+                return;
+            }
+
+            var result = await MyConversationsHttp.GetMyConversationsAsync(
+                _customerToken, _customerDeviceId?.ToString());
+            _item = result.Conversations.FirstOrDefault(c => c.ConversationId == ConversationId);
+            if (_item == null)
+            {
+                _notFound = true;
+                return;
+            }
+
+            _loading = false;
+            StateHasChanged();
+
+            // Mở thread = đã đọc tin bên kia (badge inbox cập nhật lần load sau).
+            await MyConversationsHttp.MarkReadAsync(_customerToken, _customerDeviceId?.ToString(), ConversationId);
+        }
+        catch
+        {
+            _notFound = true;
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void GoBack() => Navigation.NavigateTo("/profile");
+}
