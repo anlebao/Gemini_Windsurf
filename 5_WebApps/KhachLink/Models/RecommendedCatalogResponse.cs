@@ -35,6 +35,8 @@ public class RecommendedCatalogItem
     public DateTime? LastOrderedAt { get; set; }
     /// <summary>Tenant display name — resolved from PG Tenants table by Gateway.</summary>
     public string TenantName { get; set; } = string.Empty;
+    /// <summary>I2: tenant slug — product card deep-link `/store/{slug}?chat=…`.</summary>
+    public string? TenantSlug { get; set; }
 
     /// <summary>Product type — Paid (default), Free, or Charity.
     /// When Free/Charity, DisplayPrice=0 is valid and IsFree is set on CartItem at add time.</summary>

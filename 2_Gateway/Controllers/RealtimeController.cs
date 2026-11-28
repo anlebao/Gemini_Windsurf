@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using VanAn.CoreHub.Infrastructure;
@@ -26,8 +27,11 @@ namespace VanAn.Gateway.Controllers;
 /// Auth: any <see cref="IRealtimeTokenValidator"/> (customer token, guest device id, staff JWT).
 /// Unknown subject types are denied, not defaulted.
 /// </summary>
+/// T-I5 (Interaction Ecosystem I2, 2026-11-29): whole-surface rate limit —
+/// per-identity partition (device/token/bearer/IP fallback), 60 req/min.
 [ApiController]
 [Route("api/realtime")]
+[EnableRateLimiting("realtime-public")]
 public class RealtimeController(
     IRealtimeMessagingService messagingService,
     ILiveLocationService liveLocationService,

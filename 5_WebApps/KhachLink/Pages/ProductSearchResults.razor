@@ -91,6 +91,19 @@
         else if (_products.Count > 0)
         {
             <p class="text-muted small mb-3">@_products.Count sản phẩm phù hợp với "@_keyword"</p>
+            @* I2 §4: follow-up chips → AI chat của tenant top-1 kết quả, prompt prefill. *@
+            @if (_products[0].AiChatEnabled)
+            {
+                <div class="d-flex gap-2 flex-wrap mb-3">
+                    @foreach (var chip in _followUpChips)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill"
+                                @onclick="() => GoToTenantChatPrompt(_products[0], chip)">
+                            <i class="bi bi-stars me-1"></i>@chip
+                        </button>
+                    }
+                </div>
+            }
             <div class="row g-3">
                 @foreach (var product in _products)
                 {
@@ -127,6 +140,20 @@
                                         Mua
                                     </VanAnButton>
                                 </div>
+                                @* I2: product card → tenant owner conversation (slug/Id server-resolved). *@
+                                @if (product.AiChatEnabled)
+                                {
+                                    <div class="d-flex gap-2 mt-2">
+                                        <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Outline"
+                                                     OnClick="@(() => GoToTenantChat(product, "ai"))">
+                                            <i class="bi bi-robot me-1"></i> Chat AI
+                                        </VanAnButton>
+                                        <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Outline"
+                                                     OnClick="@(() => GoToTenantChat(product, "open"))">
+                                            <i class="bi bi-chat-dots me-1"></i> Nhắn shop
+                                        </VanAnButton>
+                                    </div>
+                                }
                             </div>
                         </VanAnCard>
                     </div>
@@ -385,6 +412,31 @@
 
         // Toast notification (vananShowCartToast delegates to shared vananShowToast)
         await JSRuntime.InvokeVoidAsync("vananShowCartToast", $"Đã thêm {item.DisplayName} vào giỏ hàng!");
+    }
+
+    /// <summary>I2: product card → tenant owner chat (slug → tenant server-side, T-I9).</summary>
+    private void GoToTenantChat(RecommendedCatalogItem product, string chatMode)
+    {
+        var path = !string.IsNullOrEmpty(product.TenantSlug)
+            ? $"/store/{product.TenantSlug}"
+            : $"/store/by-id/{product.TenantId}";
+        Navigation.NavigateTo($"{path}?chat={chatMode}");
+    }
+
+    /// <summary>I2 §4: follow-up chip → AI chat của tenant top-1 với prompt prefill.</summary>
+    private static readonly string[] _followUpChips =
+    {
+        "Còn mở cửa không?",
+        "Có giao hàng không?",
+        "Đặt câu hỏi cho shop"
+    };
+
+    private void GoToTenantChatPrompt(RecommendedCatalogItem product, string prompt)
+    {
+        var path = !string.IsNullOrEmpty(product.TenantSlug)
+            ? $"/store/{product.TenantSlug}"
+            : $"/store/by-id/{product.TenantId}";
+        Navigation.NavigateTo($"{path}?chat=ai&q={Uri.EscapeDataString(prompt)}");
     }
 
     private void GoToStoreSearch()

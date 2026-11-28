@@ -189,9 +189,14 @@ public class MeteringP4Tests
         message.Should().NotBeNull();
 
         await Task.Delay(100); // fire-and-forget dispatch
-        metering.Events.Should().HaveCount(2);
+        metering.Events.Should().HaveCount(3);
         var msg = metering.Events.Single(e => e.ServiceCode == "chat.message");
         var bytes = metering.Events.Single(e => e.ServiceCode == "chat.bytes");
+        // I2: conversation.started MeterOnly KPI event (created-branch only).
+        var started = metering.Events.Single(e => e.ServiceCode == "conversation.started");
+        started.TenantId.Should().Be(tenant.Value);
+        started.Quantity.Should().Be(1);
+        started.IdempotencyKey.Should().Be($"conv:{conversation!.Id}:started");
         msg.TenantId.Should().Be(tenant.Value);
         msg.Quantity.Should().Be(1);
         msg.IdempotencyKey.Should().Be($"msg:{message!.Id}");

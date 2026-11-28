@@ -112,12 +112,15 @@ namespace VanAn.Gateway.Controllers
                     .AsNoTracking()
                     .IgnoreQueryFilters()
                     .Where(t => tenantIdValues.Contains(t.Id))
-                    .Select(t => new { t.Id, t.Name })
-                    .ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+                    .Select(t => new { t.Id, t.Name, Slug = t.Settings.Slug })
+                    .ToDictionaryAsync(t => t.Id, ct);
                 foreach (var r in results)
                 {
-                    if (tenantNames.TryGetValue(new TenantId(r.TenantId), out var name))
-                        r.TenantName = name ?? string.Empty;
+                    if (tenantNames.TryGetValue(new TenantId(r.TenantId), out var t))
+                    {
+                        r.TenantName = t.Name ?? string.Empty;
+                        r.TenantSlug = t.Slug;
+                    }
                 }
 
                 // W3-1 (FR-V8/V10): flagship toggles per tenant — "Hỏi AI về món này" trên featured card.
@@ -197,12 +200,15 @@ namespace VanAn.Gateway.Controllers
                     .AsNoTracking()
                     .IgnoreQueryFilters()
                     .Where(t => tenantIdValues.Contains(t.Id))
-                    .Select(t => new { t.Id, t.Name })
-                    .ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+                    .Select(t => new { t.Id, t.Name, Slug = t.Settings.Slug })
+                    .ToDictionaryAsync(t => t.Id, ct);
                 foreach (var r in results)
                 {
-                    if (tenantNames.TryGetValue(new TenantId(r.TenantId), out var name))
-                        r.TenantName = name ?? string.Empty;
+                    if (tenantNames.TryGetValue(new TenantId(r.TenantId), out var t))
+                    {
+                        r.TenantName = t.Name ?? string.Empty;
+                        r.TenantSlug = t.Slug;
+                    }
                 }
 
                 // W3-1 (FR-V8): flagship toggles per tenant (same as /recommended).
@@ -253,6 +259,8 @@ namespace VanAn.Gateway.Controllers
         public DateTime? LastOrderedAt { get; set; }
         /// <summary>Tenant display name — resolved from PG Tenants table.</summary>
         public string TenantName { get; set; } = string.Empty;
+        /// <summary>I2 (2026-11-29): tenant slug — product card deep-link `/store/{slug}?chat=…`.</summary>
+        public string? TenantSlug { get; set; }
         /// <summary>W3-1 (FR-V8): tenant bật AI Chat — KhachLink featured card hiện "Hỏi AI".</summary>
         public bool AiChatEnabled { get; set; }
         /// <summary>W3-1 (FR-V8): tenant bật voice call — entry "Gọi cửa hàng".</summary>

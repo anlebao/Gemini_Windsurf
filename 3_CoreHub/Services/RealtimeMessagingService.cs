@@ -62,6 +62,20 @@ public class RealtimeMessagingService(
                 await _dbContext.SaveChangesAsync(ct);
                 _logger.LogInformation("EnsureConversation: created {ConvId} for {SubjectType}/{SubjectId}",
                     conversation.Id, subjectCode, subjectId);
+
+                // Interaction Ecosystem I2 KPI (2026-11-29): conversation.started — MeterOnly
+                // event cho Conversation Initiation Rate (i0_kpi_mapping). Fire-and-forget
+                // (G9): metering outage must not affect conversation creation.
+                if (metering is not null)
+                {
+                    var occurred = DateTime.UtcNow;
+                    _ = metering.RecordUsageBatchAsync([
+                        new MeteringUsageEvent(tenantId.Value, "conversation.started", 1, "conversation", occurred,
+                            $"conv:{conversation.Id}:started", RequestedBy: initiatorId.ToString(),
+                            TaskRef: conversation.Id.ToString(),
+                            MetadataJson: $"{{\"subjectType\":\"{subjectCode}\",\"subjectId\":\"{subjectId}\"}}")
+                    ], ct: CancellationToken.None);
+                }
             }
             catch (DbUpdateException ex)
             {

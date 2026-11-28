@@ -370,6 +370,28 @@ namespace VanAn.Gateway
                     });
                 });
 
+                // Interaction Ecosystem I2 / T-I5 (2026-11-29): realtime public surface —
+                // RealtimeController had NO rate limit at all. 60 req/min per IDENTITY,
+                // not per-IP: staff traffic is proxied through the ShopERP VPS (one shared
+                // IP for every shop) so an IP partition would 429 all staff collectively.
+                // Partition key: device-id → customer-token → bearer → IP fallback.
+                options.AddPolicy("realtime-public", context =>
+                {
+                    var req = context.Request;
+                    string key =
+                        req.Headers.TryGetValue("X-Customer-Device-Id", out var dev) && !string.IsNullOrWhiteSpace(dev) ? $"d:{dev}"
+                        : req.Headers.TryGetValue("X-Customer-Token", out var tok) && !string.IsNullOrWhiteSpace(tok) ? $"c:{tok.ToString()[..Math.Min(16, tok.ToString().Length)]}"
+                        : req.Headers.TryGetValue("Authorization", out var auth) && !string.IsNullOrWhiteSpace(auth) ? $"a:{auth.ToString()[..Math.Min(24, auth.ToString().Length)]}"
+                        : context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                    return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 60,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    });
+                });
+
                 options.AddPolicy("auth", context =>
 
                 {

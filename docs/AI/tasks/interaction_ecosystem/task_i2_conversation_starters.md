@@ -66,6 +66,17 @@ overflow = "Nhắn shop" + "Gọi" (nếu tenant bật voice).
   `directory_concierge`? Gọn: giữ `khachlink_storefront` cho `?chat=ai`
   vì user land vào storefront — action source đo qua `conversation.started`).
 
+### 6. Shop-side salience badge (bổ sung 2026-11-29 — user approved sau
+   baseline KPI: Connection Rate 7.1%, notification path verified nhưng
+   staff để 59 unread → tin chat chìm trong noise)
+
+- ShopERP: badge "tin nhắn chưa trả lời" riêng cho chat — lấy `totalUnread`
+  từ `GET /api/realtime/shop/conversations` (đã trả sẵn, không cần endpoint
+  mới). Mount trên UserHeader/nav tới `/community/messages` — poll cùng
+  chu kỳ bell (hoặc chung request nếu gom được), badge danger khi >0.
+- Mục tiêu: khách nhắn → staff thấy cue trực quan riêng biệt khỏi notification
+  noise → Connection Rate tăng → I2 starters có người trả lời.
+
 ## Scope OUT
 
 - Concierge cross-tenant (I3 — chips ở §4 vẫn mở chat của 1 tenant)
@@ -77,6 +88,8 @@ overflow = "Nhắn shop" + "Gọi" (nếu tenant bật voice).
 - Card actions render đúng link (`/store/{slug}?chat=ai`) + tenant đúng
 - `?chat=open` param → human tab mở (Store.razor param handling)
 - `?q=` prefill vào AI input (AiChatWidget param)
+- Shop salience: badge render khi totalUnread>0 (ShopERP component test
+  hoặc service mock — pattern test hiện có)
 
 ## RV
 

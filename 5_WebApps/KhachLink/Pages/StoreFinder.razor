@@ -136,6 +136,19 @@
                     <span> phù hợp "<strong>@_searchKeyword</strong>"</span>
                 }
             </p>
+            @* I2 §4: follow-up chips → AI chat của top-1 store với prompt prefill. *@
+            @if (_stores.Count > 0 && _stores[0].AiChatEnabled)
+            {
+                <div class="d-flex gap-2 flex-wrap mb-3">
+                    @foreach (var chip in _followUpChips)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill"
+                                @onclick="() => GoToStoreChatPrompt(_stores[0], chip)">
+                            <i class="bi bi-stars me-1"></i>@chip
+                        </button>
+                    }
+                </div>
+            }
             <div class="row g-3">
                 @foreach (var store in _stores)
                 {
@@ -198,16 +211,21 @@
                                             </VanAnButton>
                                         }
                                     </div>
-                                    @* W3-1/W3-2 (FR-V10): contextual entries — same-origin deep-link,
-                                       ?chat=ai mở AI bubble, ?chat=human mở human chat (chứa nút Gọi). *@
+                                    @* W3-1/W3-2 (FR-V10) + I2: contextual entries — 1 primary "Chat AI",
+                                       overflow "Nhắn shop" (?chat=open human panel) + "Gọi" (nút Gọi nằm
+                                       trong human panel khi VoiceCallEnabled). *@
                                     @if (store.AiChatEnabled || store.VoiceCallEnabled)
                                     {
-                                        <div class="mt-2 d-flex gap-2">
+                                        <div class="mt-2 d-flex gap-2 flex-wrap">
                                             @if (store.AiChatEnabled)
                                             {
-                                                <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Outline"
+                                                <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Primary"
                                                              OnClick="@(() => GoToStoreChat(store, "ai"))">
-                                                    <i class="bi bi-robot me-1"></i> Hỏi AI
+                                                    <i class="bi bi-robot me-1"></i> Chat AI
+                                                </VanAnButton>
+                                                <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Outline"
+                                                             OnClick="@(() => GoToStoreChat(store, "open"))">
+                                                    <i class="bi bi-chat-dots me-1"></i> Nhắn shop
                                                 </VanAnButton>
                                             }
                                             @if (store.VoiceCallEnabled)
@@ -642,6 +660,20 @@
     {
         var path = !string.IsNullOrEmpty(store.Slug) ? $"/store/{store.Slug}" : $"/store/by-id/{store.Id}";
         Navigation.NavigateTo($"{path}?chat={chatMode}");
+    }
+
+    /// <summary>I2 §4: follow-up chip → top-1 store AI chat với prompt prefill (?chat=ai&amp;q=).</summary>
+    private static readonly string[] _followUpChips =
+    {
+        "Còn mở cửa không?",
+        "Có giao hàng không?",
+        "Đặt câu hỏi cho shop"
+    };
+
+    private void GoToStoreChatPrompt(StoreDto store, string prompt)
+    {
+        var path = !string.IsNullOrEmpty(store.Slug) ? $"/store/{store.Slug}" : $"/store/by-id/{store.Id}";
+        Navigation.NavigateTo($"{path}?chat=ai&q={Uri.EscapeDataString(prompt)}");
     }
 
     private async Task LoadAllStores()

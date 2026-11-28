@@ -24,6 +24,16 @@
                 <span class="user-header__bell-badge">@(_unreadCount > 99 ? "99+" : _unreadCount.ToString())</span>
             }
         </a>
+        @* I2 §6 (2026-11-29): chat salience badge — cue riêng "khách đang chờ trả lời"
+           (totalUnread từ shop/conversations), tách khỏi noise notification chung.
+           Cùng chu kỳ poll 60s của bell. *@
+        <a href="/community/messages" class="user-header__bell" aria-label="Tin nhắn khách" title="Tin nhắn khách">
+            <i class="bi bi-chat-dots"></i>
+            @if (_chatUnread > 0)
+            {
+                <span class="user-header__bell-badge">@(_chatUnread > 99 ? "99+" : _chatUnread.ToString())</span>
+            }
+        </a>
     }
     <div class="user-header__info">
         <i class="bi bi-person-circle user-header__icon"></i>
@@ -186,6 +196,7 @@
     [Inject] private AuthenticationStateProvider AuthStateProvider { get; set; } = null!;
     [Inject] private VanAn.CoreHub.Infrastructure.VanAnDbContext PgDbContext { get; set; } = null!;
     [Inject] private NotificationApiClient NotificationApi { get; set; } = null!;
+    [Inject] private ShopInboxApiClient ShopInboxApi { get; set; } = null!;
     [Inject] private NavigationManager NavigationManager { get; set; } = null!;
 
     private string _displayName = string.Empty;
@@ -194,6 +205,7 @@
     private Guid _tenantId = Guid.Empty;
     private bool _hasTenant;
     private int _unreadCount;
+    private int _chatUnread;
     private bool _isDisposed;
     private System.Threading.Timer? _pollTimer;
 
@@ -255,9 +267,11 @@
         try
         {
             int count = await NotificationApi.GetUnreadCountAsync();
-            if (_unreadCount != count)
+            int chatUnread = (await ShopInboxApi.GetConversationsAsync()).TotalUnread;
+            if (_unreadCount != count || _chatUnread != chatUnread)
             {
                 _unreadCount = count;
+                _chatUnread = chatUnread;
                 await InvokeAsync(StateHasChanged);
             }
         }
