@@ -60,6 +60,16 @@ namespace VanAn.Integration.Tests.KhachLink
             await db.SaveChangesAsync();
         }
 
+        /// <summary>W2-B1 added [ResponseCache(60s)] to /api/tenants/search — identical URLs
+        /// share a cache entry across tests in the same factory. Send Cache-Control: no-cache
+        /// so ResponseCaching middleware bypasses the cached response and hits the DB.</summary>
+        private async Task<HttpResponseMessage> GetFreshAsync(string url)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
+            return await _client.SendAsync(req);
+        }
+
         [Fact(DisplayName = "TSS-1: Search returns KhachLinkDomain when tenant has FullCommerce instance")]
         public async Task Search_ReturnsKhachLinkDomain_WhenTenantHasInstance()
         {
@@ -68,7 +78,7 @@ namespace VanAn.Integration.Tests.KhachLink
             await SeedKhachLinkInstanceAsync(tenant.Id.Value, KhachLinkProfile.FullCommerce, "testbakery.khachvip.online");
 
             // Act — no name param to avoid EF.Functions.ILike (PostgreSQL-only, fails on SQLite test DB)
-            var response = await _client.GetAsync("/api/tenants/search");
+            var response = await GetFreshAsync("/api/tenants/search");
 
             // Assert — Issue #166: response is now TenantSearchResultDto wrapper
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -86,7 +96,7 @@ namespace VanAn.Integration.Tests.KhachLink
             var tenant = await SeedTenantAsync("Solo Shop", "solo-shop");
 
             // Act — no name param to avoid EF.Functions.ILike (PostgreSQL-only, fails on SQLite test DB)
-            var response = await _client.GetAsync("/api/tenants/search");
+            var response = await GetFreshAsync("/api/tenants/search");
 
             // Assert
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -105,7 +115,7 @@ namespace VanAn.Integration.Tests.KhachLink
             await SeedKhachLinkInstanceAsync(tenant.Id.Value, KhachLinkProfile.Directory, "dir.khachvip.online");
 
             // Act — no name param to avoid EF.Functions.ILike (PostgreSQL-only, fails on SQLite test DB)
-            var response = await _client.GetAsync("/api/tenants/search");
+            var response = await GetFreshAsync("/api/tenants/search");
 
             // Assert
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
