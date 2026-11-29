@@ -1,10 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// CAFE TAKE-AWAY W1 RV production — env TAKEWAY_STORE_URL (storefront URL bất kỳ,
-// spec tự mock feature-settings flag ON/OFF nên không cần tenant thật đã bật toggle).
+// CAFE TAKE-AWAY W1+W3 RV production — env TAKEWAY_STORE_URL (storefront URL bất kỳ,
+// spec tự mock feature-settings/orders/localStorage nên không cần tenant thật đã bật toggle).
 export default defineConfig({
   testDir: './e2e-tests',
-  testMatch: 'takeaway-storefront.spec.ts',
+  testMatch: 'takeaway-*.spec.ts',
   fullyParallel: false,
   retries: 0,
   workers: 1,
