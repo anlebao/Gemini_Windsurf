@@ -666,6 +666,8 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.IOtpService, VanAn.ShopERP.Services.OtpService>();
             // CAFE TAKE-AWAY W2: mã lấy đồ mirror (seller board)
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.PickupCodeStoreService>();
+            // CAFE TAKE-AWAY W4: preference memory (SRS §12)
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Services.CustomerPreferenceService>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.ICustomerTokenService, VanAn.ShopERP.Services.CustomerTokenService>();
 
             // MFA-1 (2026-11-10, user duyệt): Admin MFA — TOTP + trusted device + email fallback

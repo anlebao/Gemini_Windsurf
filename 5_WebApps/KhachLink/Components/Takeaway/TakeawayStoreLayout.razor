@@ -320,7 +320,7 @@
     @* W1-4: Quick Sheet bottom-sheet — mở khi khách tap row menu *@
     @if (_sheetProduct != null)
     {
-        <QuickSheet Product="@_sheetProduct" OnAdd="AddSheetItemAsync" OnClose="CloseQuickSheet" />
+        <QuickSheet Product="@_sheetProduct" MemoryNote="@_sheetMemoryNote" OnAdd="AddSheetItemAsync" OnClose="CloseQuickSheet" />
     }
 </div>
 
@@ -363,6 +363,8 @@
     {
         // W3-3: fetch khách quen (best-effort) trước, rồi init mode/cart
         await LoadReorderCandidateAsync();
+        // W4: preference memory (best-effort, fail-open)
+        await LoadPreferencesAsync();
         await InitializeCoreAsync();
     }
 
@@ -547,8 +549,55 @@
     // ── W1-4: Quick Sheet ─────────────────────────────────────────────
     private ProductDto? _sheetProduct;
 
-    private void OpenQuickSheet(ProductDto product) => _sheetProduct = product;
+    private void OpenQuickSheet(ProductDto product)
+    {
+        _sheetProduct = product;
+        _sheetMemoryNote = _preferences.TryGetValue(product.ProductId, out var note) ? note : null;
+    }
     private void CloseQuickSheet() => _sheetProduct = null;
+
+    // ── W4 (FR-PM2, D10): preference memory — chip "♥ Lần trước" ──────
+    private Dictionary<Guid, string> _preferences = new();
+    private string? _sheetMemoryNote;
+    private bool _memoryToastShown; // D10: toast 1 lần/phiên
+
+    private async Task LoadPreferencesAsync()
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(CustomerDeviceId) || Store.TenantId == Guid.Empty) return;
+            var client = HttpClientFactory.CreateClient("gateway");
+            var req = new HttpRequestMessage(HttpMethod.Get,
+                $"/api/customer-preferences/me?tenantId={Store.TenantId}");
+            req.Headers.TryAddWithoutValidation("X-Customer-Device-Id", CustomerDeviceId);
+            var resp = await client.SendAsync(req);
+            if (!resp.IsSuccessStatusCode) return;
+            var result = await resp.Content.ReadFromJsonAsync<PreferencesResultDto>();
+            if (result?.Preferences is null) return;
+            _preferences = result.Preferences
+                .Where(p => !string.IsNullOrWhiteSpace(p.LatestNote))
+                .ToDictionary(p => p.ProductId, p => p.LatestNote);
+            // D10: toast cảm xúc 1 lần/phiên — nếu khách có memory
+            if (!_memoryToastShown && _preferences.Count > 0)
+            {
+                _memoryToastShown = true;
+                try { await JSRuntime.InvokeVoidAsync("vananShowCartToast", "♥ Quán nhớ sở thích của bạn!"); }
+                catch { }
+            }
+        }
+        catch { /* fail-open — không block storefront */ }
+    }
+
+    private sealed class PreferencesResultDto
+    {
+        public List<PreferenceDto>? Preferences { get; set; }
+    }
+
+    private sealed class PreferenceDto
+    {
+        public Guid ProductId { get; set; }
+        public string LatestNote { get; set; } = "";
+    }
 
     /// <summary>W1-4: nhận CartItem đã compose (giá cuối fold UnitPrice + note string) →
     /// thêm giỏ + toast/celebrate (pattern AddToCart trong Store.razor).</summary>

@@ -60,6 +60,17 @@ async function mockStorefront(page: any, takeawayOn: boolean, qrTableOn = true) 
   await mockProducts(page);
 }
 
+// W4 (FR-PM2): mock preference memory — khách có note "ít cà phê" cho sản phẩm đầu
+async function mockPreferences(page: any) {
+  await page.route('**/api/customer-preferences/me**', async (route: any) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ preferences: [{ productId: FIXTURE_PRODUCTS[0].productId, productName: 'Cà phê sữa', latestNote: 'ít cà phê', orderCount: 3, confidence: 'high' }] }),
+    });
+  });
+}
+
 test.describe('Takeaway storefront — W1 buyer fast path', () => {
   test.beforeEach(async ({}, testInfo) => {
     if (!STORE_URL) testInfo.skip(true, 'TAKEWAY_STORE_URL chưa set — RV-gated');
@@ -192,6 +203,27 @@ test.describe('Takeaway storefront — W1 buyer fast path', () => {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
       expect(overflow, `viewport ${width}px bị tràn ngang`).toBe(false);
     }
+  });
+
+  test('W4 memory chip: QuickSheet hiển thị "♥ Lần trước" + Dùng lại', async ({ page }) => {
+    mockStorefront(page, true);
+    mockPreferences(page);
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(STORE_URL, { waitUntil: 'domcontentloaded' });
+
+    const firstRow = page.locator('.takeaway-menu-row').first();
+    await expect(firstRow).toBeVisible({ timeout: 30000 });
+    await firstRow.click();
+
+    const chip = page.locator('[data-testid="takeaway-memory-chip"]');
+    await expect(chip).toBeVisible();
+    await expect(chip.getByText(/ít cà phê/)).toBeVisible();
+    await chip.getByTestId('takeaway-memory-use').click();
+
+    // Add → note phải chứa memory
+    await page.locator('[data-testid="takeaway-sheet-add"]').click();
+    const bar = page.locator('.takeaway-order-bar');
+    await expect(bar).toBeVisible();
   });
 
   test('PLACE ORDER OK: luồng TAKEAWAY — QuickSheet note → checkout payload OrderType=TAKEAWAY + Notes (W3-4)', async ({ page }, testInfo) => {

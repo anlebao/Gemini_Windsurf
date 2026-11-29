@@ -19,6 +19,17 @@
     </div>
 
     <div class="takeaway-sheet-body">
+        @* W4 (FR-PM2, D10): memory chip "♥ Lần trước" — 1 chạm dùng lại *@
+        @if (!string.IsNullOrWhiteSpace(MemoryNote))
+        {
+            <div class="takeaway-memory-chip" data-testid="takeaway-memory-chip">
+                <i class="bi bi-heart-fill"></i>
+                <span class="takeaway-memory-text"><strong>Lần trước:</strong> @MemoryNote</span>
+                <button type="button" class="takeaway-memory-use" @onclick="UseMemoryAsync"
+                        data-testid="takeaway-memory-use">Dùng lại</button>
+            </div>
+        }
+
         <div class="takeaway-sheet-group">
             <span class="takeaway-sheet-group-title">Size</span>
             <div class="takeaway-chip-row">
@@ -91,6 +102,8 @@
     [Parameter] public ProductDto Product { get; set; } = null!;
     [Parameter] public EventCallback<CartItem> OnAdd { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>W4 (FR-PM2, D10): memory "♥ Lần trước" — note gần nhất của khách cho món này.</summary>
+    [Parameter] public string? MemoryNote { get; set; }
 
     /// <summary>Preset constants v1 (Fnb defaults — M / Vừa đường / Đá thường).
     /// Structured modifiers là v2 (SRS D11 / PM7 gated) — v1 chỉ compose text.</summary>
@@ -138,8 +151,15 @@
         var parts = new List<string> { $"Size {_size.Label}", _sugar, _ice };
         parts.AddRange(_toppings.Select(t => t.Label));
         parts.AddRange(_quickNotes);
+        if (_useMemory && !string.IsNullOrWhiteSpace(MemoryNote))
+        {
+            parts.Add(MemoryNote); // W4: memory gần nhất của khách
+        }
         return string.Join(", ", parts);
     }
+
+    private bool _useMemory;
+    private Task UseMemoryAsync() { _useMemory = true; return Task.CompletedTask; }
 
     private Task SelectSizeAsync(SheetOption s) { _size = s; return Task.CompletedTask; }
     private Task SelectSugarAsync(string s) { _sugar = s; return Task.CompletedTask; }
