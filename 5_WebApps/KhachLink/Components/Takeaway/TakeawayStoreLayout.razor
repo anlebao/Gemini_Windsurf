@@ -565,10 +565,13 @@
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(CustomerDeviceId) || Store.TenantId == Guid.Empty) return;
+            if (string.IsNullOrWhiteSpace(CustomerDeviceId)) return;
+            // by-slug API không trả tenantId field → dùng Store.Id fallback (pattern ReorderAsync)
+            var tenantId = Store.TenantId != Guid.Empty ? Store.TenantId : Store.Id;
+            if (tenantId == Guid.Empty) return;
             var client = HttpClientFactory.CreateClient("gateway");
             var req = new HttpRequestMessage(HttpMethod.Get,
-                $"/api/customer-preferences/me?tenantId={Store.TenantId}");
+                $"/api/customer-preferences/me?tenantId={tenantId}");
             req.Headers.TryAddWithoutValidation("X-Customer-Device-Id", CustomerDeviceId);
             var resp = await client.SendAsync(req);
             if (!resp.IsSuccessStatusCode) return;
