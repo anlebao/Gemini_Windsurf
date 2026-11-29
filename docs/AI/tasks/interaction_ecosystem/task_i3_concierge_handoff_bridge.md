@@ -1,6 +1,6 @@
 # TASK CARD: I3 — AI Concierge cross-tenant + AI↔human Handoff Bridge
 
-> Created: 2026-11-29 · Status: **APPROVED 2026-11-29 — implement** · Master plan §3 row I3
+> Created: 2026-11-29 · Status: **✅ SHIPPED 2026-11-29** (`1a143cdd` + fix `ee00ce73` — prod RV **19/19 PASS**) · Master plan §3 row I3
 > · Depends: I0 ✅ (seam doc + threat model), I1 ✅, I2 ✅
 > KPI chủ: **Human Connection Rate** (baseline prod 7.1% — i1_baseline_kpi_report)
 > + **Conversation Initiation Rate** cho surface concierge.
