@@ -29,6 +29,7 @@
     <ProjectReference Include="..\..\1_Shared\VanAn.Shared.csproj" />
     <ProjectReference Include="..\..\3_CoreHub\VanAn.CoreHub.csproj" />
     <ProjectReference Include="..\..\5_WebApps\ShopERP\VanAn.ShopERP.csproj" />
+    <ProjectReference Include="..\..\5_WebApps\KhachLink\VanAn.KhachLink.csproj" />
     <ProjectReference Include="..\..\UI.Platform\VanAn.UI.Platform.csproj" />
   </ItemGroup>
 
