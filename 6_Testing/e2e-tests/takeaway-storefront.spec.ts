@@ -62,6 +62,26 @@ test.describe('Takeaway storefront — W1 buyer fast path', () => {
     expect(rowBox!.y).toBeLessThan(500); // header ≤140px + vài row → row đầu trong viewport đầu
   });
 
+  test('flag ON: W1-6 menu render nhanh (TTI 4G) + ảnh không layout-shift', async ({ page }) => {
+    mockFeatureSettings(page, true);
+    await page.setViewportSize({ width: 360, height: 800 });
+    const startedAt = Date.now();
+    await page.goto(STORE_URL, { waitUntil: 'domcontentloaded' });
+
+    const firstRow = page.locator('.takeaway-menu-row').first();
+    await expect(firstRow).toBeVisible({ timeout: 30000 });
+    const tti = Date.now() - startedAt;
+    expect(tti, `menu render mất ${tti}ms — vượt ngưỡng TTI 4G`).toBeLessThan(8000);
+
+    // Ảnh row có kích thước cố định (56px) → không layout-shift khi load
+    const img = page.locator('.takeaway-menu-img').first();
+    const box1 = await firstRow.boundingBox();
+    await img.evaluate((el: any) => { el.src = el.src; }); // force reload
+    await page.waitForTimeout(800);
+    const box2 = await firstRow.boundingBox();
+    expect(Math.abs(box2!.y - box1!.y)).toBeLessThan(4);
+  });
+
   test('flag ON: [+] 1-chạm-add → Bottom Order Bar count/total đúng', async ({ page }) => {
     mockFeatureSettings(page, true);
     await page.setViewportSize({ width: 360, height: 800 });

@@ -34,6 +34,12 @@
         /// Legacy carts (localStorage) default to false — charity items behave as plain free items until re-added.</summary>
         public bool IsCharity { get; init; } = false;
 
+        /// <summary>CAFE TAKE-AWAY W1-4 (FR-B5): note tùy chỉnh per-item — Quick Sheet chips
+        /// compose thành text (vd "Size L, ít đường, ít đá, Trân châu"). KHÔNG phải schema:
+        /// snapshot text, nằm trong cart localStorage. Checkout gửi lên OrderItem.Notes
+        /// (wiring W3-4). Default rỗng = legacy items an toàn.</summary>
+        public string Notes { get; init; } = string.Empty;
+
         // Computed properties
         public decimal TotalPrice => Quantity * UnitPrice;
         // VAT-inclusive extraction: UnitPrice is gross, net = gross / (1 + rate)

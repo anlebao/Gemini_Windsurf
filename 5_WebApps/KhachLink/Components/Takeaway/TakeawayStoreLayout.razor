@@ -4,6 +4,8 @@
 @using VanAn.KhachLink.Services.Http
 @using VanAn.Shared.Domain
 
+@implements IDisposable
+
 @* ════════════════════════════════════════════════════════════════════
    CAFE TAKE-AWAY W1-1 (SRS_Cafe_Takeaway_Layout_v1.0 FR-B1/B2/B12, D6):
    Takeaway storefront layout — composition mode của Store.razor.
@@ -87,13 +89,13 @@
                 <div class="takeaway-skeleton-row"></div>
                 <div class="takeaway-skeleton-row"></div>
             }
-            else
+            else if (Categories.Count == 0)
             {
                 <div class="takeaway-menu" data-testid="takeaway-menu">
                     @foreach (var p in Products.Where(x => x.IsActive))
                     {
                         <div class="takeaway-menu-row" data-testid="takeaway-menu-row"
-                             @onclick="() => OnProductClick.InvokeAsync(p)">
+                             @onclick="() => OpenQuickSheet(p)">
                             @if (!string.IsNullOrWhiteSpace(p.ImageUrl))
                             {
                                 <img class="takeaway-menu-img" src="@p.ImageUrl" alt="@p.Name" loading="lazy" />
@@ -112,6 +114,53 @@
                                     aria-label="Thêm @p.Name"
                                     @onclick:stopPropagation="true"
                                     @onclick="() => AddToCart.InvokeAsync(p)">+</button>
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                @* W1-2: sticky category bar (dưới header) + menu group theo category *@
+                <div class="takeaway-catbar" data-testid="takeaway-catbar">
+                    <button type="button"
+                            class="takeaway-cat @(_activeCategory == null ? "active" : "")"
+                            @onclick="ScrollAllAsync">Tất cả</button>
+                    @foreach (var cat in Categories)
+                    {
+                        <button type="button"
+                                class="takeaway-cat @(_activeCategory == cat ? "active" : "")"
+                                @onclick="() => ScrollToCategoryAsync(cat)">@cat</button>
+                    }
+                </div>
+                <div class="takeaway-menu" data-testid="takeaway-menu">
+                    @foreach (var cat in Categories)
+                    {
+                        <div class="takeaway-cat-section" id="@CatId(cat)">
+                            <h3 class="takeaway-cat-title">@cat</h3>
+                            @foreach (var p in Products.Where(x => x.IsActive && ProductInCategory(x, cat)))
+                            {
+                                <div class="takeaway-menu-row" data-testid="takeaway-menu-row"
+                                     @onclick="() => OpenQuickSheet(p)">
+                                    @if (!string.IsNullOrWhiteSpace(p.ImageUrl))
+                                    {
+                                        <img class="takeaway-menu-img" src="@p.ImageUrl" alt="@p.Name" loading="lazy" />
+                                    }
+                                    else
+                                    {
+                                        <div class="takeaway-menu-img takeaway-menu-img--placeholder">
+                                            <i class="bi bi-cup-hot"></i>
+                                        </div>
+                                    }
+                                    <div class="takeaway-menu-info">
+                                        <span class="takeaway-menu-name">@p.Name</span>
+                                        <span class="takeaway-menu-price">@p.Price.ToString("N0")đ</span>
+                                    </div>
+                                    <button type="button" class="takeaway-add-btn" data-testid="takeaway-add-btn"
+                                            aria-label="Thêm @p.Name"
+                                            @onclick:stopPropagation="true"
+                                            @onclick="() => AddToCart.InvokeAsync(p)">+</button>
+                                </div>
+                            }
                         </div>
                     }
                 </div>
@@ -238,10 +287,32 @@
         <p>&copy; @DateTime.UtcNow.Year @Store.Name. All rights reserved.</p>
         <p class="takeaway-powered">Powered by <strong>KhachLink</strong></p>
     </footer>
+
+    @* W1-5: Bottom Order Bar cố định — hiện khi giỏ >0; z-index 900 < CartDrawer 1000
+       → drawer mở đè lên bar (mobile), không duplicate nút mở drawer. *@
+    @if (_cartCount > 0)
+    {
+        <div class="takeaway-order-bar" data-testid="takeaway-order-bar">
+            <div class="takeaway-order-bar__info">
+                <span class="takeaway-order-bar__count">🛒 @_cartCount món</span>
+                <span class="takeaway-order-bar__total">@_cartTotal.ToString("N0")đ</span>
+            </div>
+            <button type="button" class="takeaway-order-bar__cta" data-testid="takeaway-order-bar-cta"
+                    @onclick="GoToCheckout">ĐẶT ▶</button>
+        </div>
+    }
+
+    @* W1-4: Quick Sheet bottom-sheet — mở khi khách tap row menu *@
+    @if (_sheetProduct != null)
+    {
+        <QuickSheet Product="@_sheetProduct" OnAdd="AddSheetItemAsync" OnClose="CloseQuickSheet" />
+    }
 </div>
 
 @code {
     [Inject] private CartService Cart { get; set; } = null!;
+    [Inject] private IJSRuntime JSRuntime { get; set; } = null!;
+    [Inject] private NavigationManager Navigation { get; set; } = null!;
 
     [Parameter] public ShopDto Store { get; set; } = null!;
     [Parameter] public ShopConfig? ShopConfig { get; set; }
@@ -258,13 +329,13 @@
     [Parameter] public string? EntryMode { get; set; }
     [Parameter] public string? EntryTable { get; set; }
     [Parameter] public EventCallback<ProductDto> AddToCart { get; set; }
-    [Parameter] public EventCallback<ProductDto> OnProductClick { get; set; }
     [Parameter] public EventCallback<string> AskAi { get; set; }
     [Parameter] public EventCallback OpenHumanChat { get; set; }
 
     private string _mode = "TAKEAWAY";
     private string? _tableNumber;
     private bool _locked;
+    private string? _activeCategory; // W1-2: category chip đang active (Tất cả = null)
 
     private bool IsLocked => _locked;
     private string? TableNumber => _tableNumber;
@@ -288,7 +359,32 @@
             _mode = string.Equals(cart.OrderType, "DINEIN", StringComparison.OrdinalIgnoreCase) ? "DINEIN" : "TAKEAWAY";
             _tableNumber = cart.TableNumber;
         }
+
+        // W1-5: Bottom Order Bar — bám cart state (authoritative)
+        var cartState = Cart.GetCartState();
+        _cartCount = cartState.GetTotalItems();
+        _cartTotal = cartState.TotalAmount;
+        Cart.OnCartChanged += OnCartChanged;
     }
+
+    public void Dispose()
+    {
+        Cart.OnCartChanged -= OnCartChanged;
+    }
+
+    // ── W1-5: Bottom Order Bar ────────────────────────────────────────
+    private int _cartCount;
+    private decimal _cartTotal;
+
+    private void OnCartChanged()
+    {
+        var cart = Cart.GetCartState();
+        _cartCount = cart.GetTotalItems();
+        _cartTotal = cart.TotalAmount;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void GoToCheckout() => Navigation.NavigateTo("/checkout");
 
     private async Task SetModeAsync(string mode)
     {
@@ -299,6 +395,67 @@
 
     private Task SelectTakeawayAsync() => SetModeAsync("TAKEAWAY");
     private Task SelectDineinAsync() => SetModeAsync("DINEIN");
+
+    // ── W1-2: sticky category bar ─────────────────────────────────────
+    /// <summary>W1-2 (FR-B3): danh sách category có sản phẩm active — mục "Khác" gom
+    /// sản phẩm chưa gán category (menu không bao giờ "mất" món).</summary>
+    private List<string> Categories
+    {
+        get
+        {
+            var cats = Products
+                .Where(x => x.IsActive && !string.IsNullOrWhiteSpace(x.Category))
+                .Select(x => x.Category!.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (Products.Any(x => x.IsActive && string.IsNullOrWhiteSpace(x.Category)))
+                cats.Add("Khác");
+            return cats;
+        }
+    }
+
+    /// <summary>id anchor section cho category — slug hóa (vd "Cà phê sữa" → cat-ca-phe-sua).</summary>
+    private static string CatId(string category)
+    {
+        var slug = new string(category.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+        return string.IsNullOrWhiteSpace(slug) ? "cat-khac" : $"cat-{slug}";
+    }
+
+    private static bool ProductInCategory(ProductDto p, string category)
+        => category == "Khác"
+            ? string.IsNullOrWhiteSpace(p.Category)
+            : string.Equals((p.Category ?? string.Empty).Trim(), category, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Scroll native qua JS (giống StoreNav — href="#id" bị base href phá, FIX 2026-11-07).</summary>
+    private async Task ScrollToSectionAsync(string sectionId, string? category = null)
+    {
+        _activeCategory = category;
+        try { await JSRuntime.InvokeVoidAsync("vananRealtime.scrollToSection", sectionId); }
+        catch { /* JS unavailable during prerender */ }
+    }
+
+    private Task ScrollAllAsync() => ScrollToSectionAsync("products", null);
+    private Task ScrollToCategoryAsync(string cat) => ScrollToSectionAsync(CatId(cat), cat);
+
+    // ── W1-4: Quick Sheet ─────────────────────────────────────────────
+    private ProductDto? _sheetProduct;
+
+    private void OpenQuickSheet(ProductDto product) => _sheetProduct = product;
+    private void CloseQuickSheet() => _sheetProduct = null;
+
+    /// <summary>W1-4: nhận CartItem đã compose (giá cuối fold UnitPrice + note string) →
+    /// thêm giỏ + toast/celebrate (pattern AddToCart trong Store.razor).</summary>
+    private async Task AddSheetItemAsync(CartItem item)
+    {
+        _sheetProduct = null;
+        await Cart.AddItemAsync(item);
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("vananShowCartToast", $"Đã thêm {item.ProductName} vào giỏ hàng!");
+            await JSRuntime.InvokeVoidAsync("vananCartCelebrate");
+        }
+        catch { /* JS unavailable during prerender */ }
+    }
 
     private async Task OnTableChanged(ChangeEventArgs e)
     {

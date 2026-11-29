@@ -1,0 +1,183 @@
+@using VanAn.KhachLink.Models
+@using VanAn.Shared.Domain
+
+@* ════════════════════════════════════════════════════════════════════
+   CAFE TAKE-AWAY W1-4 (SRS FR-B5): Quick Sheet — bottom-sheet tùy chỉnh món.
+   Preset chips size/đường/đá/topping + quick-note → COMPOSE thành note string
+   (zero schema — snapshot text vào CartItem.Notes; giá cuối = base + upcharge
+   fold vào UnitPrice). Parent (TakeawayStoreLayout) nhận CartItem qua OnAdd.
+   ════════════════════════════════════════════════════════════════════ *@
+
+<div class="takeaway-sheet-backdrop" @onclick="OnClose"></div>
+<div class="takeaway-quick-sheet" role="dialog" aria-modal="true" aria-label="Tùy chỉnh món">
+    <div class="takeaway-sheet-head">
+        <div class="takeaway-sheet-title-wrap">
+            <h3 class="takeaway-sheet-title">@Product.Name</h3>
+            <span class="takeaway-sheet-base">Giá gốc @Product.Price.ToString("N0")đ</span>
+        </div>
+        <button type="button" class="takeaway-sheet-close" aria-label="Đóng" @onclick="OnClose">×</button>
+    </div>
+
+    <div class="takeaway-sheet-body">
+        <div class="takeaway-sheet-group">
+            <span class="takeaway-sheet-group-title">Size</span>
+            <div class="takeaway-chip-row">
+                @foreach (var s in Sizes)
+                {
+                    <button type="button" class="takeaway-chip @(_size.Label == s.Label ? "active" : "")"
+                            @onclick="() => SelectSizeAsync(s)">
+                        @s.Label @(s.Upcharge > 0 ? $"+{s.Upcharge:N0}đ" : "")
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="takeaway-sheet-group">
+            <span class="takeaway-sheet-group-title">Đường</span>
+            <div class="takeaway-chip-row">
+                @foreach (var s in Sugars)
+                {
+                    <button type="button" class="takeaway-chip @(_sugar == s ? "active" : "")"
+                            @onclick="() => SelectSugarAsync(s)">@s</button>
+                }
+            </div>
+        </div>
+
+        <div class="takeaway-sheet-group">
+            <span class="takeaway-sheet-group-title">Đá</span>
+            <div class="takeaway-chip-row">
+                @foreach (var s in Ices)
+                {
+                    <button type="button" class="takeaway-chip @(_ice == s ? "active" : "")"
+                            @onclick="() => SelectIceAsync(s)">@s</button>
+                }
+            </div>
+        </div>
+
+        <div class="takeaway-sheet-group">
+            <span class="takeaway-sheet-group-title">Topping</span>
+            <div class="takeaway-chip-row">
+                @foreach (var t in Toppings)
+                {
+                    <button type="button" class="takeaway-chip @(HasTopping(t.Label) ? "active" : "")"
+                            @onclick="() => ToggleToppingAsync(t)">
+                        @t.Label @(t.Upcharge > 0 ? $"+{t.Upcharge:N0}đ" : "")
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="takeaway-sheet-group">
+            <span class="takeaway-sheet-group-title">Ghi chú nhanh</span>
+            <div class="takeaway-chip-row">
+                @foreach (var n in QuickNotes)
+                {
+                    <button type="button" class="takeaway-chip @(_quickNotes.Contains(n) ? "active" : "")"
+                            @onclick="() => ToggleQuickNoteAsync(n)">@n</button>
+                }
+            </div>
+        </div>
+    </div>
+
+    @* Nút Add trong thumb zone — không bao giờ bị che bởi safe-area *@
+    <div class="takeaway-sheet-cta">
+        <button type="button" class="takeaway-sheet-add" data-testid="takeaway-sheet-add" @onclick="AddAsync">
+            Thêm — @TotalPrice.ToString("N0")đ
+        </button>
+    </div>
+</div>
+
+@code {
+    [Parameter] public ProductDto Product { get; set; } = null!;
+    [Parameter] public EventCallback<CartItem> OnAdd { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    /// <summary>Preset constants v1 (Fnb defaults — M / Vừa đường / Đá thường).
+    /// Structured modifiers là v2 (SRS D11 / PM7 gated) — v1 chỉ compose text.</summary>
+    private sealed record SheetOption(string Label, decimal Upcharge);
+
+    private static readonly SheetOption[] Sizes =
+    [
+        new("S", 0),
+        new("M", 3000),
+        new("L", 6000)
+    ];
+
+    private static readonly string[] Sugars = ["Ít đường", "Vừa", "Nhiều đường", "Không đường"];
+    private static readonly string[] Ices = ["Ít đá", "Đá thường", "Không đá"];
+
+    private static readonly SheetOption[] Toppings =
+    [
+        new("Trân châu", 8000),
+        new("Thạch", 5000),
+        new("Bánh flan", 10000)
+    ];
+
+    private static readonly string[] QuickNotes = ["Ít cà phê", "Nhiều cà phê", "Làm nóng", "Ít ngọt"];
+
+    private SheetOption _size = Sizes[1]; // M
+    private string _sugar = "Vừa";
+    private string _ice = "Đá thường";
+    private List<SheetOption> _toppings = [];
+    private HashSet<string> _quickNotes = [];
+
+    private bool HasTopping(string label) => _toppings.Any(t => t.Label == label);
+    private bool HasQuickNote(string note) => _quickNotes.Contains(note);
+
+    private decimal TotalPrice
+    {
+        get
+        {
+            if (Product.IsFree) return 0m;
+            return Product.Price + _size.Upcharge + _toppings.Sum(t => t.Upcharge);
+        }
+    }
+
+    private string ComposeNote()
+    {
+        var parts = new List<string> { $"Size {_size.Label}", _sugar, _ice };
+        parts.AddRange(_toppings.Select(t => t.Label));
+        parts.AddRange(_quickNotes);
+        return string.Join(", ", parts);
+    }
+
+    private Task SelectSizeAsync(SheetOption s) { _size = s; return Task.CompletedTask; }
+    private Task SelectSugarAsync(string s) { _sugar = s; return Task.CompletedTask; }
+    private Task SelectIceAsync(string s) { _ice = s; return Task.CompletedTask; }
+
+    private Task ToggleToppingAsync(SheetOption t)
+    {
+        if (HasTopping(t.Label))
+            _toppings.RemoveAll(x => x.Label == t.Label);
+        else
+            _toppings.Add(t);
+        return Task.CompletedTask;
+    }
+
+    private Task ToggleQuickNoteAsync(string n)
+    {
+        if (!_quickNotes.Add(n))
+            _quickNotes.Remove(n);
+        return Task.CompletedTask;
+    }
+
+    private async Task AddAsync()
+    {
+        var item = new CartItem
+        {
+            Id = Guid.NewGuid(),
+            ProductId = Product.ProductId,
+            ProductName = Product.Name,
+            Description = Product.Description ?? string.Empty,
+            Quantity = 1,
+            UnitPrice = TotalPrice,
+            VatRate = Product.VatRate,
+            TenantId = Product.TenantId,
+            TenantName = Product.TenantName ?? string.Empty,
+            IsFree = Product.IsFree,
+            IsCharity = Product.ProductType == FeaturedProductType.Charity,
+            Notes = ComposeNote()
+        };
+        await OnAdd.InvokeAsync(item);
+    }
+}
