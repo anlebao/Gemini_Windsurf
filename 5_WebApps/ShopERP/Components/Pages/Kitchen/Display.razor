@@ -27,6 +27,19 @@
 <div class="kitchen-display-page @ThemeProvider.CurrentTheme">
     <header class="page-header">
         <h1>🍳 Bếp — Hiển thị đơn hàng</h1>
+        @* W2 (FR-S6): đối chiếu mã lấy đồ — nhập mã → focus card *@
+        <div class="kitchen-verify">
+            <input class="kitchen-verify-input" placeholder="Mã lấy đồ (vd A042)" value="@_verifyCode"
+                   @onchange="e => _verifyCode = e.Value?.ToString()" @onkeydown="OnVerifyKey" />
+            <VanAButton Variant="secondary" Size="small" OnClick="VerifyPickupCodeAsync" data-testid="kitchen-btn-verify">
+                🔎 Đối chiếu
+            </VanAButton>
+        </div>
+        @* W2 (FR-S10): reconnect indicator — SignalR mất kết nối → cảnh báo *@
+        @if (_hubConnection != null && _hubConnection.State != HubConnectionState.Connected)
+        {
+            <span class="kitchen-reconnect" data-testid="kitchen-reconnect">⚠️ Đang kết nối lại...</span>
+        }
         <VanAButton Variant="secondary" Size="small" OnClick="RefreshOrders" data-testid="kitchen-btn-refresh">
             🔄 Làm mới
         </VanAButton>
@@ -57,11 +70,26 @@
                 <div class="kitchen-column__body">
                     @foreach (var o in confirmedOrders)
                     {
-                        <VanACard>
+                        <VanACard CssClass="@CardCssClass(o)" id="@CardId(o)">
                             <div class="kitchen-card">
                                 <div class="kitchen-card__header">
                                     <strong>@(o.TrackingCode ?? o.Id.ToString()[..8])</strong>
                                     <OrderStatusBadge Status="@o.Status" />
+                                </div>
+                                @* CAFE TAKE-AWAY W2 (D5 revised): badge loại đơn — hybrid board *@
+                                <div class="kitchen-card__badges">
+                                    @if (o.OrderType == "TAKEAWAY")
+                                    {
+                                        <span class="kitchen-badge kitchen-badge--takeaway">🥡 Mang đi @(o.PickupCode != null ? o.PickupCode : "")</span>
+                                    }
+                                    else if (o.OrderType == "DINEIN")
+                                    {
+                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại bàn @(o.TableNumber != null ? "· Bàn " + o.TableNumber : "")</span>
+                                    }
+                                    @if (string.Equals(o.SourceType, "pos", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <span class="kitchen-badge kitchen-badge--pos">🏪 POS</span>
+                                    }
                                 </div>
                                 <div class="kitchen-card__time">
                                     @o.OrderDate.ToVietnamTimeShort() — @GetElapsed(o.OrderDate)
@@ -94,6 +122,14 @@
                                     </div>
                                 }
                                 <div class="kitchen-card__actions">
+                                    @* W2 (FR-S3): prep-time quick select [5/10/15] — ETA cho khách *@
+                                    <div class="kitchen-prep-select" data-testid="kitchen-prep-select">
+                                        @foreach (var m in new[] { 5, 10, 15 })
+                                        {
+                                            <button type="button" class="kitchen-prep-btn @(PrepMinutes(o.Id) == m ? "active" : "")"
+                                                    @onclick="() => AcceptWithPrep(o.Id, m)">@m'</button>
+                                        }
+                                    </div>
                                     <VanAButton Variant="primary" Size="small" OnClick="@(() => TransitionTo(o.Id, "preparing"))" data-testid="@($"kitchen-btn-preparing-{o.Id}")">
                                         ⏳ Tiếp nhận
                                     </VanAButton>
@@ -116,11 +152,26 @@
                 <div class="kitchen-column__body">
                     @foreach (var o in preparingOrders)
                     {
-                        <VanACard>
+                        <VanACard CssClass="@CardCssClass(o)" id="@CardId(o)">
                             <div class="kitchen-card">
                                 <div class="kitchen-card__header">
                                     <strong>@(o.TrackingCode ?? o.Id.ToString()[..8])</strong>
                                     <OrderStatusBadge Status="@o.Status" />
+                                </div>
+                                @* CAFE TAKE-AWAY W2 (D5 revised): badge loại đơn — hybrid board *@
+                                <div class="kitchen-card__badges">
+                                    @if (o.OrderType == "TAKEAWAY")
+                                    {
+                                        <span class="kitchen-badge kitchen-badge--takeaway">🥡 Mang đi @(o.PickupCode != null ? o.PickupCode : "")</span>
+                                    }
+                                    else if (o.OrderType == "DINEIN")
+                                    {
+                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại bàn @(o.TableNumber != null ? "· Bàn " + o.TableNumber : "")</span>
+                                    }
+                                    @if (string.Equals(o.SourceType, "pos", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <span class="kitchen-badge kitchen-badge--pos">🏪 POS</span>
+                                    }
                                 </div>
                                 <div class="kitchen-card__time">
                                     @o.OrderDate.ToVietnamTimeShort() — @GetElapsed(o.OrderDate)
@@ -175,11 +226,26 @@
                 <div class="kitchen-column__body">
                     @foreach (var o in readyOrders)
                     {
-                        <VanACard>
+                        <VanACard CssClass="@CardCssClass(o)" id="@CardId(o)">
                             <div class="kitchen-card">
                                 <div class="kitchen-card__header">
                                     <strong>@(o.TrackingCode ?? o.Id.ToString()[..8])</strong>
                                     <OrderStatusBadge Status="@o.Status" />
+                                </div>
+                                @* CAFE TAKE-AWAY W2 (D5 revised): badge loại đơn — hybrid board *@
+                                <div class="kitchen-card__badges">
+                                    @if (o.OrderType == "TAKEAWAY")
+                                    {
+                                        <span class="kitchen-badge kitchen-badge--takeaway">🥡 Mang đi @(o.PickupCode != null ? o.PickupCode : "")</span>
+                                    }
+                                    else if (o.OrderType == "DINEIN")
+                                    {
+                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại bàn @(o.TableNumber != null ? "· Bàn " + o.TableNumber : "")</span>
+                                    }
+                                    @if (string.Equals(o.SourceType, "pos", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        <span class="kitchen-badge kitchen-badge--pos">🏪 POS</span>
+                                    }
                                 </div>
                                 <div class="kitchen-card__time">
                                     @o.OrderDate.ToVietnamTimeShort() — @GetElapsed(o.OrderDate)
@@ -387,6 +453,24 @@
             var newPreparing = preparing.Select(MapToDto).ToList();
             var newReady = ready.Select(MapToDto).ToList();
 
+            // CAFE TAKE-AWAY W2 (W3-1 D1): resolve mã lấy đồ từ mirror store (fail-open —
+            // thiếu mã không chặn board). Lazy cho tất cả order trên board.
+            try
+            {
+                var codeStore = scope.ServiceProvider.GetService<PickupCodeStoreService>();
+                if (codeStore != null)
+                {
+                    foreach (var dto in newConfirmed.Concat(newPreparing).Concat(newReady))
+                    {
+                        dto.PickupCode = await codeStore.GetAsync(dto.Id);
+                    }
+                }
+            }
+            catch (Exception codeEx)
+            {
+                Logger.LogWarning(codeEx, "Kitchen: pickup code resolve failed — bỏ qua mã lấy đồ");
+            }
+
             // P1: Diff check — only update lists if content changed (prevents flicker on 30s poll with no changes).
             bool changed = !KitchenListsEqual(confirmedOrders, newConfirmed)
                 || !KitchenListsEqual(preparingOrders, newPreparing)
@@ -483,6 +567,58 @@
         return elapsed.TotalMinutes < 1 ? "vừa xong" : $"{(int)elapsed.TotalMinutes} phút trước";
     }
 
+    // ── CAFE TAKE-AWAY W2 ─────────────────────────────────────────────
+    /// <summary>W2 (FR-S3): prep-time per order (phút) — quick select [5/10/15] khi nhận đơn.
+    /// In-memory v1 (restart = default 10) — ETA persistence là W3 pickup ticket sau.</summary>
+    private readonly Dictionary<Guid, int> _prepMinutes = new();
+    private int PrepMinutes(Guid orderId) => _prepMinutes.TryGetValue(orderId, out var m) ? m : 10;
+    private void SetPrepMinutes(Guid orderId, int minutes) => _prepMinutes[orderId] = minutes;
+
+    /// <summary>W2 (FR-S5): aging — normal/warn/critical theo prep-time ×1/×2.</summary>
+    private string AgingClass(KitchenOrderDto o) =>
+        KitchenAgingHelper.AgingLevel(DateTime.UtcNow - o.OrderDate, PrepMinutes(o.Id));
+
+    private string CardCssClass(KitchenOrderDto o) =>
+        $"kitchen-aging-{AgingClass(o)}{(_highlightOrderId == o.Id ? " kitchen-card-highlight" : "")}";
+
+    private void AcceptWithPrep(Guid orderId, int minutes)
+    {
+        SetPrepMinutes(orderId, minutes);
+        _ = TransitionTo(orderId, "preparing");
+    }
+
+    // W2 (FR-S6): đối chiếu mã lấy đồ — nhập mã → focus + highlight card
+    private string _verifyCode = string.Empty;
+    private Guid? _highlightOrderId;
+    private string CardId(KitchenOrderDto o) => $"kitchen-card-{o.Id}";
+
+    private async Task VerifyPickupCodeAsync()
+    {
+        _highlightOrderId = null;
+        var code = _verifyCode.Trim();
+        if (string.IsNullOrWhiteSpace(code)) return;
+        var all = confirmedOrders.Concat(preparingOrders).Concat(readyOrders)
+            .FirstOrDefault(o => string.Equals(o.PickupCode, code, StringComparison.OrdinalIgnoreCase));
+        if (all != null)
+        {
+            _highlightOrderId = all.Id;
+            try { await JSRuntime.InvokeVoidAsync("vananRealtime.scrollToSection", CardId(all)); }
+            catch { /* JS unavailable */ }
+        }
+        else
+        {
+            _verifyCode = string.Empty;
+        }
+    }
+
+    private async Task OnVerifyKey(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await VerifyPickupCodeAsync();
+        }
+    }
+
     // #114 r3: TTS — read order items + notes aloud so chef doesn't need to read text
     // r3 fix: now reads dish names (items) too, not just notes — chef hears full order
     private async Task ReadNotesAloud(KitchenOrderDto order)
@@ -550,9 +686,27 @@
             Items = o.Items?.Select(i => new KitchenItemDto
             {
                 ProductName = i.ProductName,
-                Quantity = i.Quantity
-            }).ToList() ?? new()
+                Quantity = i.Quantity,
+                Notes = i.Notes
+            }).ToList() ?? new(),
+            // CAFE TAKE-AWAY W2 (D5 revised): badge loại đơn — OrderType + SourceType từ Order
+            OrderType = o.OrderType ?? "DINEIN",
+            SourceType = o.SourceType,
+            // W2: số bàn từ convention "[Bàn số: X]" trong CustomerNotes (checkout W3-4)
+            TableNumber = ExtractTableNumber(o.CustomerNotes)
         };
+    }
+
+    /// <summary>W2: parse "[Bàn số: 5]" từ CustomerNotes — zero domain change (W3-4 convention).</summary>
+    private static string? ExtractTableNumber(string? notes)
+    {
+        if (string.IsNullOrWhiteSpace(notes)) return null;
+        int idx = notes.IndexOf("[Bàn số:", StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return null;
+        int start = idx + "[Bàn số:".Length;
+        int end = notes.IndexOf(']', start);
+        if (end < 0) return null;
+        return notes[start..end].Trim();
     }
 
     public async ValueTask DisposeAsync()
@@ -579,12 +733,21 @@
         public string? CustomerNotes { get; set; }
         // Voice note: transcribed text from customer voice input (via /voice-note/{orderId}).
         public string? VoiceNoteText { get; set; }
+        // CAFE TAKE-AWAY W2 (D5 revised): badge loại đơn — DINEIN/TAKEAWAY/DELIVERY + nguồn POS/online
+        public string OrderType { get; set; } = "DINEIN";
+        public string? SourceType { get; set; }
+        // W2: mã lấy đồ (TAKEAWAY) từ PickupCodeStoreService mirror (W3-1)
+        public string? PickupCode { get; set; }
+        // W2: số bàn từ convention "[Bàn số: X]" (W3-4)
+        public string? TableNumber { get; set; }
     }
 
     private class KitchenItemDto
     {
         public string ProductName { get; set; } = "";
         public int Quantity { get; set; }
+        // CAFE TAKE-AWAY W1-4 (FR-B5): note per-item (QuickSheet chips) — hiển thị trên card
+        public string? Notes { get; set; }
     }
 }
 
@@ -621,4 +784,26 @@
     .kitchen-card__tts {
         margin-top: 0.4rem;
     }
+    /* ══ CAFE TAKE-AWAY W2 (D5 revised) — hybrid board badges + aging ══ */
+    .kitchen-card__badges { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
+    .kitchen-badge {
+        display: inline-flex; align-items: center; gap: 0.25rem;
+        font-size: 0.78rem; font-weight: 700; border-radius: 999px; padding: 0.15rem 0.6rem;
+    }
+    .kitchen-badge--takeaway { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+    .kitchen-badge--dinein { background: #fff3cd; color: #856404; border: 1px solid #ffeeba; }
+    .kitchen-badge--pos { background: #e2e3e5; color: #383d41; border: 1px solid #d6d8db; }
+    .kitchen-aging-warn { border: 2px solid #ffc107 !important; }
+    .kitchen-aging-critical { border: 3px solid #dc3545 !important; animation: kitchenPulse 1.2s infinite; }
+    @@keyframes kitchenPulse { 50% { box-shadow: 0 0 0 4px rgba(220, 53, 69, 0.25); } }
+    .kitchen-card-highlight { outline: 4px solid #0d6efd; outline-offset: 2px; }
+    .kitchen-prep-select { display: inline-flex; gap: 0.25rem; margin-right: 0.4rem; }
+    .kitchen-prep-btn {
+        border: 1px solid #adb5bd; background: #fff; color: #495057; border-radius: 6px;
+        font-size: 0.78rem; font-weight: 600; padding: 0.15rem 0.5rem; cursor: pointer;
+    }
+    .kitchen-prep-btn.active { background: #0d6efd; color: #fff; border-color: #0d6efd; }
+    .kitchen-verify { display: flex; align-items: center; gap: 0.4rem; }
+    .kitchen-verify-input { width: 150px; border: 1px solid #ced4da; border-radius: 6px; padding: 0.3rem 0.5rem; font-size: 0.85rem; }
+    .kitchen-reconnect { color: #b02a37; font-weight: 600; font-size: 0.85rem; margin-right: 0.5rem; }
 </style>

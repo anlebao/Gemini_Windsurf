@@ -378,6 +378,25 @@ namespace VanAn.ShopERP.Services
                         order.SetCustomerDeviceId(deviceId);
                 }
 
+                // CAFE TAKE-AWAY W2 (W3-1 D1): mã lấy đồ từ Gateway payload → ShopERP mirror
+                // (seller board hiển thị). Fail-open: thiếu mã không chặn sync order.
+                if (root.TryGetProperty("PickupCode", out var pcProp) && pcProp.ValueKind == JsonValueKind.String)
+                {
+                    string? pickupCode = pcProp.GetString();
+                    if (!string.IsNullOrWhiteSpace(pickupCode))
+                    {
+                        try
+                        {
+                            var store = scope.ServiceProvider.GetRequiredService<PickupCodeStoreService>();
+                            await store.UpsertAsync(order.Id, pickupCode, cancellationToken);
+                        }
+                        catch (Exception pcEx)
+                        {
+                            _logger.LogWarning(pcEx, "PickupCode store upsert failed for order {OrderId} — bỏ qua", order.Id);
+                        }
+                    }
+                }
+
                 // NF-4: sync salesman referral attribution (CC-S4 fields added to the created
                 // payload). Keeps the SQLite replica attributable so ShopERP-published
                 // completed events carry salesmanId for the salesman push fan-out.
