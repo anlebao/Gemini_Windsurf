@@ -390,6 +390,11 @@ namespace VanAn.ShopERP.Migrations
                     b.Property<bool>("SocialHub_Section_Enabled")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("Takeaway_Mode_Enabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("TEXT");
 

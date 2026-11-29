@@ -26,6 +26,11 @@ public class ShopFeatureSettingsEntity : BaseEntity
     /// (customer ↔ merchant). Default: OFF — owner opts in via /settings/shop-features.</summary>
     public bool Voice_Call_Enabled { get; private set; }
 
+    /// <summary>CAFE TAKE-AWAY W1 (2026-11-29): Toggle: takeaway-first storefront layout on /store/{slug}
+    /// (compact header + mode switcher Mang đi/Tại bàn + 1-tap-add + quick sheet + bottom order bar).
+    /// Default: OFF — owner opts in via /settings/shop-features. SRS_Cafe_Takeaway_Layout_v1.0 D6.</summary>
+    public bool Takeaway_Mode_Enabled { get; private set; }
+
     /// <summary>Toggle: loyalty program (OTP + points + PWA prompt). Default: ON.</summary>
     public bool Loyalty_Program_Enabled { get; private set; } = true;
 
@@ -208,12 +213,15 @@ public class ShopFeatureSettingsEntity : BaseEntity
         // C3 (2026-09-14): charity donation checkout step (default true = show donation step for Charity carts)
         bool charityDonationEnabled = true,
         // VOICE SERVICE P4: voice call toggle inside chat (default false = opt-in)
-        bool voiceCallEnabled = false)
+        bool voiceCallEnabled = false,
+        // CAFE TAKE-AWAY W1: takeaway-first storefront layout (default false = opt-in)
+        bool takeawayModeEnabled = false)
     {
         QR_TableNumber_Enabled = qrTableNumber;
         Kitchen_Workflow_Enabled = kitchenWorkflow;
         Voice_Note_Enabled = voiceNote;
         Voice_Call_Enabled = voiceCallEnabled;
+        Takeaway_Mode_Enabled = takeawayModeEnabled;
         Loyalty_Program_Enabled = loyaltyProgram;
         Accounting_Sync_Enabled = accountingSync;
         EInvoice_Auto_Export_Enabled = einvoiceAutoExport;

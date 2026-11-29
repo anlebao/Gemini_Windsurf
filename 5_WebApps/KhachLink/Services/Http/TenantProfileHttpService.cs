@@ -109,4 +109,8 @@ public class TenantFeatureSettingsDto
     /// <summary>VOICE SERVICE P4: "Gọi thoại" button inside shop chat. Default OFF
     /// (owner opts in via Shop Features → Voice_Call_Enabled).</summary>
     public bool Voice_Call_Enabled { get; set; }
+    /// <summary>CAFE TAKE-AWAY W1 (2026-11-29): takeaway-first storefront layout
+    /// (compact header + mode switcher + quick sheet + bottom order bar). Default OFF —
+    /// owner opts in via Shop Features → Takeaway_Mode_Enabled. SRS D6.</summary>
+    public bool Takeaway_Mode_Enabled { get; set; }
 }

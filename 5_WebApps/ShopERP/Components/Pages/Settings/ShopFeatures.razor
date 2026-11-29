@@ -133,6 +133,17 @@
                         </div>
                     </div>
 
+                    <div class="feature-row" data-testid="toggle-takeaway-mode">
+                        <div class="feature-info">
+                            <strong>Chế độ Take-away (mang đi)</strong>
+                            <p class="text-muted small">Trang cửa hàng ưu tiên đặt nhanh: header gọn, chọn "Mang đi / Tại bàn", menu 1-chạm thêm món, thanh đặt hàng cố định. Phù hợp quán cafe/đồ uống mang đi (vẫn hỗ trợ khách ngồi tại bàn đồng thời).</p>
+                        </div>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   id="takeaway-mode" @bind="settings.Takeaway_Mode_Enabled" />
+                        </div>
+                    </div>
+
                     <div class="feature-row" data-testid="toggle-kitchen-workflow">
                         <div class="feature-info">
                             <strong>Bật luồng nhà bếp / pha chế</strong>
@@ -779,6 +790,7 @@
     private static readonly Dictionary<string, string> FeatureLabels = new()
     {
         [nameof(ShopFeatureSettingsDto.QR_TableNumber_Enabled)] = "Số bàn trong mã QR",
+        [nameof(ShopFeatureSettingsDto.Takeaway_Mode_Enabled)] = "Chế độ Take-away (mang đi)",
         [nameof(ShopFeatureSettingsDto.Kitchen_Workflow_Enabled)] = "Quy trình bếp",
         [nameof(ShopFeatureSettingsDto.Voice_Note_Enabled)] = "Ghi chú giọng nói (STT/TTS)",
         [nameof(ShopFeatureSettingsDto.Voice_Call_Enabled)] = "Gọi thoại trong chat",

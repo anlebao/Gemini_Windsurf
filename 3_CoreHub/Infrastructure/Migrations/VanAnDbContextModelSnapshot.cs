@@ -1260,6 +1260,11 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<bool>("SocialHub_Section_Enabled")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("Takeaway_Mode_Enabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 

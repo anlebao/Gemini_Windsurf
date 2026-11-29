@@ -11,6 +11,9 @@ public record ShopFeatureSettingsDto
     public bool Voice_Note_Enabled { get; set; }
     /// <summary>VOICE SERVICE P4 (2026-11-11): enable the one-to-one voice call button inside chat.</summary>
     public bool Voice_Call_Enabled { get; set; }
+    /// <summary>CAFE TAKE-AWAY W1 (2026-11-29): takeaway-first storefront layout on /store/{slug}.
+    /// Default OFF — owner opts in (SRS_Cafe_Takeaway_Layout_v1.0 D6).</summary>
+    public bool Takeaway_Mode_Enabled { get; set; }
     public bool Loyalty_Program_Enabled { get; set; } = true;
     public bool Accounting_Sync_Enabled { get; set; } = true;
     public bool EInvoice_Auto_Export_Enabled { get; set; }
