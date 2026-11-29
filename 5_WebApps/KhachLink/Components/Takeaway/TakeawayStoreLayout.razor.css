@@ -1,0 +1,412 @@
+/* ════════════════════════════════════════════════════════════════════
+   CAFE TAKE-AWAY W1 — TakeawayStoreLayout
+   Mọi màu qua CSS variables theme (.store-page wrapper — NFR-4):
+   --store-hero-gradient · --store-accent-gradient · --store-accent-color
+   Không hardcode màu ngoài fallback trung lập.
+   ════════════════════════════════════════════════════════════════════ */
+
+.takeaway-layout {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 0 0 4.5rem; /* chừa chỗ Bottom Order Bar cố định (W1-5) */
+}
+
+/* ── Compact header ≤140px ─────────────────────────────────────────── */
+.takeaway-header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.6rem 1rem;
+    background: var(--store-hero-gradient, linear-gradient(135deg, #8B4513, #D2691E));
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+.takeaway-header__top {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+}
+
+.takeaway-header__logo {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.takeaway-header__logo--placeholder {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    color: #fff;
+}
+
+.takeaway-header__titles {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.takeaway-header__name {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.takeaway-header__sub {
+    font-size: 0.72rem;
+    opacity: 0.85;
+}
+
+/* ── Mode switcher — Mang đi / Tại bàn ─────────────────────────────── */
+.takeaway-mode-switch {
+    display: flex;
+    gap: 0.4rem;
+    background: rgba(0, 0, 0, 0.22);
+    border-radius: 999px;
+    padding: 0.25rem;
+    align-self: flex-start;
+    max-width: 100%;
+}
+
+.takeaway-mode-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 0.45rem 0.9rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+    min-height: 40px; /* hit-target ≥48px cùng row (2 tab) */
+}
+
+.takeaway-mode-tab.active {
+    background: #fff;
+    color: var(--store-accent-color, #8B4513);
+}
+
+.takeaway-mode-emoji { font-size: 1rem; }
+
+.takeaway-mode-locked {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 999px;
+    padding: 0.45rem 1rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+/* ── Bàn số input (DINEIN, không locked) ───────────────────────────── */
+.takeaway-table-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.takeaway-table-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.takeaway-table-input {
+    flex: 1;
+    max-width: 180px;
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    border-radius: 8px;
+    padding: 0.35rem 0.6rem;
+    font-size: 0.9rem;
+    background: rgba(255, 255, 255, 0.92);
+    color: #212529;
+}
+
+/* ── Body ──────────────────────────────────────────────────────────── */
+.takeaway-body {
+    padding: 0.9rem 1rem 0.5rem;
+}
+
+.takeaway-section {
+    margin-bottom: 1.6rem;
+}
+
+.takeaway-section-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.6rem;
+}
+
+.takeaway-section-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--store-accent-color, #8B4513);
+}
+
+/* ── Menu rows — 1-chạm-add ────────────────────────────────────────── */
+.takeaway-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
+.takeaway-menu-row {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    background: #fff;
+    border: 1px solid #e6e6e6;
+    border-radius: 14px;
+    padding: 0.55rem 0.7rem;
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+    min-height: 72px;
+}
+
+.takeaway-menu-img {
+    width: 56px;
+    height: 56px;
+    border-radius: 12px;
+    object-fit: cover;
+    flex-shrink: 0;
+    background: #f3f0ea;
+}
+
+.takeaway-menu-img--placeholder {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.3rem;
+    color: var(--store-accent-color, #8B4513);
+    background: color-mix(in srgb, var(--store-accent-color, #8B4513) 12%, #fff);
+}
+
+.takeaway-menu-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    flex: 1;
+    min-width: 0;
+}
+
+.takeaway-menu-name {
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: #212529;
+    line-height: 1.3;
+}
+
+.takeaway-menu-price {
+    font-size: 0.88rem;
+    color: var(--store-accent-color, #8B4513);
+    font-weight: 700;
+}
+
+.takeaway-add-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: none;
+    background: var(--store-accent-gradient, linear-gradient(135deg, #8B4513, #D2691E));
+    color: #fff;
+    font-size: 1.4rem;
+    font-weight: 700;
+    line-height: 1;
+    flex-shrink: 0;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.18);
+    transition: transform 0.1s ease;
+}
+
+.takeaway-add-btn:active { transform: scale(0.92); }
+
+/* ── Skeleton ──────────────────────────────────────────────────────── */
+.takeaway-skeleton-row {
+    height: 72px;
+    border-radius: 14px;
+    background: linear-gradient(90deg, #f0f0f0 25%, #e4e4e4 50%, #f0f0f0 75%);
+    background-size: 200% 100%;
+    animation: takeawayShimmer 1.2s infinite;
+    margin-bottom: 0.55rem;
+}
+
+@keyframes takeawayShimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+}
+
+/* ── Booking compact ───────────────────────────────────────────────── */
+.takeaway-booking-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    background: var(--store-accent-gradient, linear-gradient(135deg, #198754, #157347));
+    color: #fff;
+    border-radius: 14px;
+    padding: 1rem 1.1rem;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+}
+
+.takeaway-booking-text { margin: 0; font-size: 0.9rem; line-height: 1.5; }
+
+.takeaway-booking-cta {
+    align-self: flex-start;
+    background: #fff;
+    color: var(--store-accent-color, #157347);
+    font-weight: 700;
+    padding: 0.5rem 1.1rem;
+    border-radius: 999px;
+    text-decoration: none;
+    font-size: 0.9rem;
+}
+
+.takeaway-offerings {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 0.7rem;
+}
+
+.takeaway-offering {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    background: #fff;
+    border: 1px solid #e6e6e6;
+    border-radius: 12px;
+    padding: 0.6rem 0.85rem;
+}
+
+.takeaway-offering-name { font-weight: 600; font-size: 0.92rem; }
+.takeaway-offering-sub { font-size: 0.8rem; color: #6c757d; }
+
+/* ── Campaigns compact ─────────────────────────────────────────────── */
+.takeaway-campaign-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 0.7rem;
+}
+
+.takeaway-campaign-card {
+    background: #fff;
+    border: 1px solid #e6e6e6;
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.takeaway-campaign-img {
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    background: #f3f0ea;
+}
+
+.takeaway-campaign-img--placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+    color: var(--store-accent-color, #8B4513);
+    background: color-mix(in srgb, var(--store-accent-color, #8B4513) 12%, #fff);
+}
+
+.takeaway-campaign-name {
+    margin: 0;
+    font-size: 0.88rem;
+    font-weight: 600;
+    padding: 0.6rem 0.7rem 0.2rem;
+}
+
+.takeaway-campaign-stats {
+    font-size: 0.72rem;
+    color: #6c757d;
+    padding: 0 0.7rem 0.6rem;
+}
+
+.takeaway-empty {
+    color: #6c757d;
+    font-size: 0.88rem;
+    margin: 0;
+}
+
+/* ── Chat CTA compact ──────────────────────────────────────────────── */
+.takeaway-chat-cta {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    background: #fff;
+    border: 1px solid #e6e6e6;
+    border-radius: 14px;
+    padding: 0.8rem 0.9rem;
+    cursor: pointer;
+}
+
+.takeaway-chat-cta > .bi-chat-dots-fill {
+    font-size: 1.4rem;
+    color: var(--store-accent-color, #8B4513);
+}
+
+.takeaway-chat-cta-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+}
+
+.takeaway-chat-cta-text strong { font-size: 0.92rem; }
+.takeaway-chat-cta-text span { font-size: 0.8rem; color: #6c757d; }
+
+.takeaway-chat-btn {
+    border: none;
+    background: var(--store-accent-gradient, linear-gradient(135deg, #8B4513, #D2691E));
+    color: #fff;
+    font-weight: 600;
+    font-size: 0.82rem;
+    border-radius: 999px;
+    padding: 0.5rem 0.9rem;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+/* ── Footer ────────────────────────────────────────────────────────── */
+.takeaway-footer {
+    text-align: center;
+    padding: 1.2rem 1rem 0.4rem;
+    color: #6c757d;
+    font-size: 0.85rem;
+}
+
+.takeaway-footer p { margin: 0.2rem 0; }
+.takeaway-powered strong { color: var(--store-accent-color, #8B4513); }
+
+/* ── Responsive nhỏ ────────────────────────────────────────────────── */
+@media (max-width: 360px) {
+    .takeaway-mode-tab { padding: 0.4rem 0.65rem; font-size: 0.8rem; }
+    .takeaway-body { padding: 0.7rem 0.75rem 0.4rem; }
+}

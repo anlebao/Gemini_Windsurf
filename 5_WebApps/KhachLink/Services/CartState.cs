@@ -9,6 +9,14 @@ namespace VanAn.KhachLink.Services
         public List<CartItem> Items { get; set; } = [];
         /// <summary>Issue 4: Customer note for the order (entered on cart page, sent at checkout).</summary>
         public string OrderNote { get; set; } = string.Empty;
+        /// <summary>CAFE TAKE-AWAY W1-1 (2026-11-29): mode đặt hàng từ mode switcher
+        /// storefront — "DINEIN" | "TAKEAWAY" (khớp Order.OrderType domain enum có sẵn).
+        /// Null = chưa chọn → Checkout giữ default "DINEIN" hiện có (backward-compatible,
+        /// additive — cart localStorage cũ deserialize null). Checkout prefill nối ở W3-4.</summary>
+        public string? OrderType { get; set; }
+        /// <summary>CAFE TAKE-AWAY W1-1: số bàn khi DINEIN (QR bàn deep-link hoặc nhập tay).
+        /// Checkout/seller badge (W2/W3) đọc từ đây.</summary>
+        public string? TableNumber { get; set; }
         public decimal SubTotal => Items.Sum(item => item.TotalPrice);
         public decimal NetSubTotal => Items.Sum(item => item.NetAmount);
         public decimal TotalVatAmount => Items.Sum(item => item.VatAmount);

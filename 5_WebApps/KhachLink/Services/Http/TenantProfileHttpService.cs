@@ -113,4 +113,8 @@ public class TenantFeatureSettingsDto
     /// (compact header + mode switcher + quick sheet + bottom order bar). Default OFF —
     /// owner opts in via Shop Features → Takeaway_Mode_Enabled. SRS D6.</summary>
     public bool Takeaway_Mode_Enabled { get; set; }
+    /// <summary>CAFE TAKE-AWAY W1-1 (2026-11-29): gate tab "Tại bàn" trong mode switcher —
+    /// quán không dùng QR bàn thì không hiện lựa chọn dine-in. Gateway feature-settings đã
+    /// trả full ShopFeatureSettingsDto (subset này chỉ lọc field cần dùng).</summary>
+    public bool QR_TableNumber_Enabled { get; set; }
 }

@@ -1,7 +1,7 @@
 # MASTER PLAN — Cafe Take-Away: Fast-Track Execution
 ## SRS: `docs/specs/SRS_Cafe_Takeaway_Layout_v1.0.md` · Decisions D1–D11 APPROVED 2026-11-29
 
-- **Created:** 2026-11-29 · **Status:** PROPOSED — chờ duyệt trước IMPLEMENT
+- **Created:** 2026-11-29 · **Status:** APPROVED 2026-11-29 — Full SRS scope (A) · pilot Vạn An Cafe (HKD Group 1)
 - **Chiến lược:** vừa nhanh vừa không bỏ sót — **tối đa tái dùng code có sẵn, tối thiểu domain/schema change, mọi requirement có coverage trace**
 - **Workflow:** mỗi wave chạy theo `newfeaturebuild.md` ANALYZE→IMPLEMENT; Gate 4 (E2E cho mọi layout change); RV 5-layer sau mỗi deploy
 

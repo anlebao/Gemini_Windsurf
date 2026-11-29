@@ -138,6 +138,37 @@ else if (_store is null)
 }
 else
 {
+    @if (IsTakeawayActive)
+    {
+        <div class="store-page theme-@GetThemeClass() takeaway-mode">
+            @* CAFE TAKE-AWAY W1-1 (D6): composition — takeaway layout (compact header +
+               menu-first + mode switcher). Flag OFF → else-branch verbatim = pixel-identical. *@
+            @if (!string.IsNullOrWhiteSpace(_store.StorefrontBackdropUrl))
+            {
+                <div class="store-backdrop" data-bg="@SanitizeCssUrl(_store.StorefrontBackdropUrl)"></div>
+            }
+            <TakeawayStoreLayout Store="@_store"
+                                 ShopConfig="@_shopConfig"
+                                 Features="@_features"
+                                 Labels="@_labels"
+                                 Products="@_products"
+                                 Campaigns="@_campaigns"
+                                 CampaignLoading="@_campaignLoading"
+                                 BookingEntry="@_bookingEntry"
+                                 BookingOfferings="@_bookingOfferings"
+                                 IsPending="@_store.IsPending"
+                                 AiFeaturesVisible="@AiFeaturesVisible"
+                                 ChatIdentity="@ChatIdentity"
+                                 EntryMode="@EntryMode"
+                                 EntryTable="@EntryTable"
+                                 AddToCart="AddToCartSync"
+                                 OnProductClick="OpenQuickView"
+                                 AskAi="AskAi"
+                                 OpenHumanChat="OpenHumanChat" />
+        </div>
+    }
+    else
+    {
     <div class="store-page theme-@GetThemeClass()">
     @* Storefront 2-ảnh (2026-11-24): backdrop ảnh chìm mờ — lazy apply qua vananStorefront
        (requestIdleCallback) để không chặn first paint *@
@@ -486,6 +517,7 @@ else
         </footer>
     </div>
     </div>
+    }
 
     @* Zero-barrier call: 2 nút floating ngoài trang (user directive 2026-11-26) — khách
        bấm là gọi thẳng shop (context 'shop'), không cần mở chat, không cần đăng nhập.
@@ -1175,6 +1207,13 @@ else
     /// <summary>I2: alias của ask — card chips prefill dùng ?chat=ai&amp;q={prompt}.</summary>
     [Parameter, SupplyParameterFromQuery(Name = "q")]
     public string? ChatAskAlias { get; set; }
+    /// <summary>CAFE TAKE-AWAY W1-1 (FR-B2): entry quyết định mode mặc định.
+    /// Quét QR tại bàn → ?mode=dinein&amp;table=5 khóa "Tại bàn + số bàn";
+    /// link/QR quầy (không có param) → default "Mang đi".</summary>
+    [Parameter, SupplyParameterFromQuery(Name = "mode")]
+    public string? EntryMode { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "table")]
+    public string? EntryTable { get; set; }
 
     private bool _loading = true;
     private bool _suspended;
@@ -1191,6 +1230,10 @@ else
     private bool _hasTenantContext;
     /// <summary>FR-V7 render rule: AI features chỉ render khi toggle ON + có tenant context.</summary>
     private bool AiFeaturesVisible => VanAn.KhachLink.Services.FeatureContextService.ShouldRenderFeature(_features.AIChat_Enabled, _hasTenantContext);
+    /// <summary>CAFE TAKE-AWAY W1-1 (D6): composition mode — flag ON → render
+    /// <see cref="TakeawayStoreLayout"/> (compact header + menu-first + switcher);
+    /// flag OFF → else-branch verbatim = pixel-identical production storefront.</summary>
+    private bool IsTakeawayActive => !_suspended && _store is not null && _features.Takeaway_Mode_Enabled;
     private List<ProductDto> _products = new();
     private List<VanAn.Shared.Domain.SocialCampaign> _campaigns = new();
     private bool _campaignLoading = true;

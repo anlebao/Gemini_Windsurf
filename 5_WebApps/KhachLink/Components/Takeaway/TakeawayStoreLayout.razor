@@ -1,0 +1,308 @@
+@using VanAn.KhachLink.Components
+@using VanAn.KhachLink.Models
+@using VanAn.KhachLink.Services
+@using VanAn.KhachLink.Services.Http
+@using VanAn.Shared.Domain
+
+@* ════════════════════════════════════════════════════════════════════
+   CAFE TAKE-AWAY W1-1 (SRS_Cafe_Takeaway_Layout_v1.0 FR-B1/B2/B12, D6):
+   Takeaway storefront layout — composition mode của Store.razor.
+   - Compact header ≤140px thay hero 60vh (menu trong viewport đầu)
+   - Mode switcher Mang đi / Tại bàn — tenant hybrid hiện cả 2 (FR-B2 revised)
+   - Entry quyết định default: QR bàn (?mode=dinein&table=X) → khóa "Tại bàn";
+     link/QR quầy → default "Mang đi"
+   - Section ordering: menu đầu, booking/campaign/social sau (FR-B12)
+   - Toàn bộ màu qua CSS variables theme (NFR-4) — không hardcode
+   ════════════════════════════════════════════════════════════════════ *@
+
+<div class="takeaway-layout">
+
+    @* ── Compact header ≤140px ──────────────────────────────────────── *@
+    <header class="takeaway-header" data-testid="takeaway-header">
+        <div class="takeaway-header__top">
+            @if (!string.IsNullOrWhiteSpace(Store.LogoUrl))
+            {
+                <img class="takeaway-header__logo" src="@Store.LogoUrl" alt="@Store.Name" />
+            }
+            else
+            {
+                <div class="takeaway-header__logo takeaway-header__logo--placeholder">
+                    <i class="bi bi-cup-hot"></i>
+                </div>
+            }
+            <div class="takeaway-header__titles">
+                <h1 class="takeaway-header__name">@Store.Name</h1>
+                <span class="takeaway-header__sub">@(IsLocked ? "Đặt tại bàn" : "Đặt mang đi nhanh")</span>
+            </div>
+        </div>
+
+        @* Mode switcher — khách chọn theo TỪNG ĐƠN (FR-B2: cả 2 hiện đồng thời, hybrid) *@
+        <div class="takeaway-mode-switch" role="tablist" aria-label="Chọn hình thức đặt">
+            @if (IsLocked)
+            {
+                <div class="takeaway-mode-locked" data-testid="takeaway-mode-locked">
+                    <i class="bi bi-table"></i> Tại bàn · Bàn <strong>@TableNumber</strong>
+                </div>
+            }
+            else
+            {
+                <button type="button" data-testid="takeaway-mode-takeaway"
+                        class="takeaway-mode-tab @(ModeTakeawayClass)"
+                        @onclick="SelectTakeawayAsync">
+                    <span class="takeaway-mode-emoji">🥡</span> Mang đi
+                </button>
+                @if (Features.QR_TableNumber_Enabled)
+                {
+                    <button type="button" data-testid="takeaway-mode-dinein"
+                            class="takeaway-mode-tab @(ModeDineinClass)"
+                            @onclick="SelectDineinAsync">
+                        <span class="takeaway-mode-emoji">🪑</span> Tại bàn
+                    </button>
+                }
+            }
+        </div>
+
+        @if (_mode == "DINEIN" && !IsLocked)
+        {
+            <div class="takeaway-table-row">
+                <label class="takeaway-table-label" for="takeaway-table-input">Bàn số</label>
+                <input id="takeaway-table-input" class="takeaway-table-input"
+                       type="text" inputmode="numeric" maxlength="6"
+                       placeholder="Nhập số bàn"
+                       value="@TableNumber" @onchange="OnTableChanged" />
+            </div>
+        }
+    </header>
+
+    <div class="takeaway-body">
+
+        @* ── MENU — trong viewport đầu (thay hero) ───────────────────── *@
+        <section class="takeaway-section" id="products">
+            <div class="takeaway-section-head">
+                <h2 class="takeaway-section-title">@Labels.ProductsSectionTitle</h2>
+            </div>
+            @if (Products.Count == 0)
+            {
+                <div class="takeaway-skeleton-row"></div>
+                <div class="takeaway-skeleton-row"></div>
+                <div class="takeaway-skeleton-row"></div>
+            }
+            else
+            {
+                <div class="takeaway-menu" data-testid="takeaway-menu">
+                    @foreach (var p in Products.Where(x => x.IsActive))
+                    {
+                        <div class="takeaway-menu-row" data-testid="takeaway-menu-row"
+                             @onclick="() => OnProductClick.InvokeAsync(p)">
+                            @if (!string.IsNullOrWhiteSpace(p.ImageUrl))
+                            {
+                                <img class="takeaway-menu-img" src="@p.ImageUrl" alt="@p.Name" loading="lazy" />
+                            }
+                            else
+                            {
+                                <div class="takeaway-menu-img takeaway-menu-img--placeholder">
+                                    <i class="bi bi-cup-hot"></i>
+                                </div>
+                            }
+                            <div class="takeaway-menu-info">
+                                <span class="takeaway-menu-name">@p.Name</span>
+                                <span class="takeaway-menu-price">@p.Price.ToString("N0")đ</span>
+                            </div>
+                            <button type="button" class="takeaway-add-btn" data-testid="takeaway-add-btn"
+                                    aria-label="Thêm @p.Name"
+                                    @onclick:stopPropagation="true"
+                                    @onclick="() => AddToCart.InvokeAsync(p)">+</button>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+
+        @* ── AI search sau menu (FR-B12: voice/AI sau menu) ─────────── *@
+        @if (AiFeaturesVisible)
+        {
+            <StoreSearchBar TenantId="Store.Id" OnAskAi="AskAi" VoiceEnabled="Features.Voice_Note_Enabled"
+                            SearchPlaceholder="@Labels.SearchPlaceholder"
+                            SearchEmptyText="@Labels.SearchEmptyText" />
+        }
+
+        @* ── Booking ─────────────────────────────────────────────────── *@
+        @if (BookingEntry is { Enabled: true, BookingLink: not null })
+        {
+            <section class="takeaway-section" id="booking">
+                <div class="takeaway-section-head">
+                    <h2 class="takeaway-section-title"><i class="bi bi-calendar2-check-fill"></i> Đặt Lịch Hẹn</h2>
+                </div>
+                <div class="takeaway-booking-card">
+                    <p class="takeaway-booking-text">
+                        Đặt lịch hẹn trước tại <strong>@Store.Name</strong> — chọn dịch vụ và khung giờ phù hợp, không phải chờ đợi.
+                    </p>
+                    <a class="takeaway-booking-cta" href="@BookingEntry.BookingLink" data-testid="store-booking-cta">📅 Đặt lịch hẹn ngay</a>
+                </div>
+                @if (BookingOfferings is { Count: > 0 })
+                {
+                    <div class="takeaway-offerings">
+                        @foreach (var o in BookingOfferings)
+                        {
+                            <div class="takeaway-offering">
+                                <span class="takeaway-offering-name">@o.DisplayName</span>
+                                <span class="takeaway-offering-sub">@o.DurationMinutes phút · @o.Price.ToString("N0")đ</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+        }
+
+        @* ── Campaigns ───────────────────────────────────────────────── *@
+        @if (!IsPending && Features.Campaign_Section_Enabled)
+        {
+            <section class="takeaway-section" id="campaigns">
+                <div class="takeaway-section-head">
+                    <h2 class="takeaway-section-title"><i class="bi bi-megaphone-fill"></i> Khuyến Mãi Nổi Bật</h2>
+                </div>
+                @if (CampaignLoading)
+                {
+                    <div class="takeaway-skeleton-row"></div>
+                    <div class="takeaway-skeleton-row"></div>
+                }
+                else if (Campaigns.Count > 0)
+                {
+                    <div class="takeaway-campaign-grid">
+                        @foreach (var campaign in Campaigns.Take(6))
+                        {
+                            <article class="takeaway-campaign-card">
+                                @if (!string.IsNullOrWhiteSpace(campaign.ImageUrl))
+                                {
+                                    <img class="takeaway-campaign-img" src="@campaign.ImageUrl" alt="@campaign.CampaignName" loading="lazy" />
+                                }
+                                else
+                                {
+                                    <div class="takeaway-campaign-img takeaway-campaign-img--placeholder"><i class="bi bi-tag-fill"></i></div>
+                                }
+                                <h5 class="takeaway-campaign-name">@campaign.CampaignName</h5>
+                                <span class="takeaway-campaign-stats">
+                                    <i class="bi bi-mouse"></i> @campaign.TotalClicks
+                                    <i class="bi bi-bag-check ms-2"></i> @campaign.ConvertedOrders
+                                </span>
+                            </article>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="takeaway-empty">Cửa hàng hiện chưa có chương trình khuyến mãi nào.</p>
+                }
+            </section>
+        }
+
+        @* ── Location ────────────────────────────────────────────────── *@
+        @if (Features.GoogleMap_Section_Enabled)
+        {
+            <section class="takeaway-section" id="location">
+                <div class="takeaway-section-head">
+                    <h2 class="takeaway-section-title"><i class="bi bi-geo-alt-fill"></i> Vị Trí Cửa Hàng</h2>
+                </div>
+                <GoogleMaps ShopConfig="@ShopConfig" />
+            </section>
+        }
+
+        @* ── Chat CTA ────────────────────────────────────────────────── *@
+        @if (ChatIdentity.HasValue)
+        {
+            <section class="takeaway-section" id="shop-chat">
+                <div class="takeaway-chat-cta" @onclick="OpenHumanChat">
+                    <i class="bi bi-chat-dots-fill"></i>
+                    <div class="takeaway-chat-cta-text">
+                        <strong>Trò chuyện với cửa hàng</strong>
+                        <span>Nhắn trực tiếp cho cửa hàng — mở khung chat góc màn hình.</span>
+                    </div>
+                    <button type="button" class="takeaway-chat-btn" @onclick:stopPropagation="true" @onclick="OpenHumanChat">Mở khung chat</button>
+                </div>
+            </section>
+        }
+
+        @* ── Social ──────────────────────────────────────────────────── *@
+        @if (Features.SocialHub_Section_Enabled)
+        {
+            <section class="takeaway-section" id="social">
+                <div class="takeaway-section-head">
+                    <h2 class="takeaway-section-title"><i class="bi bi-share-fill"></i> Kết Nối Mạng Xã Hội</h2>
+                </div>
+                <SocialHub ShopConfig="@ShopConfig" />
+            </section>
+        }
+    </div>
+
+    <footer class="takeaway-footer">
+        <p>&copy; @DateTime.UtcNow.Year @Store.Name. All rights reserved.</p>
+        <p class="takeaway-powered">Powered by <strong>KhachLink</strong></p>
+    </footer>
+</div>
+
+@code {
+    [Inject] private CartService Cart { get; set; } = null!;
+
+    [Parameter] public ShopDto Store { get; set; } = null!;
+    [Parameter] public ShopConfig? ShopConfig { get; set; }
+    [Parameter] public TenantFeatureSettingsDto Features { get; set; } = new();
+    [Parameter] public StorefrontLabels Labels { get; set; } = null!;
+    [Parameter] public List<ProductDto> Products { get; set; } = [];
+    [Parameter] public List<SocialCampaign> Campaigns { get; set; } = [];
+    [Parameter] public bool CampaignLoading { get; set; }
+    [Parameter] public BookingEntryDto? BookingEntry { get; set; }
+    [Parameter] public List<BookingOfferingDto>? BookingOfferings { get; set; }
+    [Parameter] public bool IsPending { get; set; }
+    [Parameter] public bool AiFeaturesVisible { get; set; }
+    [Parameter] public Guid? ChatIdentity { get; set; }
+    [Parameter] public string? EntryMode { get; set; }
+    [Parameter] public string? EntryTable { get; set; }
+    [Parameter] public EventCallback<ProductDto> AddToCart { get; set; }
+    [Parameter] public EventCallback<ProductDto> OnProductClick { get; set; }
+    [Parameter] public EventCallback<string> AskAi { get; set; }
+    [Parameter] public EventCallback OpenHumanChat { get; set; }
+
+    private string _mode = "TAKEAWAY";
+    private string? _tableNumber;
+    private bool _locked;
+
+    private bool IsLocked => _locked;
+    private string? TableNumber => _tableNumber;
+    private string ModeTakeawayClass => _mode == "TAKEAWAY" ? "takeaway-mode-tab active" : "takeaway-mode-tab";
+    private string ModeDineinClass => _mode == "DINEIN" ? "takeaway-mode-tab active" : "takeaway-mode-tab";
+
+    protected override void OnInitialized()
+    {
+        // Entry quyết định default (FR-B2): QR tại bàn → khóa "Tại bàn + số bàn"
+        if (string.Equals(EntryMode, "dinein", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(EntryTable))
+        {
+            _mode = "DINEIN";
+            _tableNumber = EntryTable;
+            _locked = true;
+        }
+        else
+        {
+            // Default "Mang đi"; giữ lựa chọn trước đó của khách nếu có (giỏ sống qua navigation)
+            var cart = Cart.GetCartState();
+            _mode = string.Equals(cart.OrderType, "DINEIN", StringComparison.OrdinalIgnoreCase) ? "DINEIN" : "TAKEAWAY";
+            _tableNumber = cart.TableNumber;
+        }
+    }
+
+    private async Task SetModeAsync(string mode)
+    {
+        if (_locked || _mode == mode) return;
+        _mode = mode;
+        await Cart.SetOrderTypeAsync(mode, _tableNumber);
+    }
+
+    private Task SelectTakeawayAsync() => SetModeAsync("TAKEAWAY");
+    private Task SelectDineinAsync() => SetModeAsync("DINEIN");
+
+    private async Task OnTableChanged(ChangeEventArgs e)
+    {
+        _tableNumber = e.Value?.ToString();
+        await Cart.SetOrderTypeAsync(_mode, _tableNumber);
+    }
+}

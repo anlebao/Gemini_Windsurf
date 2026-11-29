@@ -114,6 +114,16 @@ namespace VanAn.KhachLink.Services
             NotifyCartChanged();
         }
 
+        /// <summary>CAFE TAKE-AWAY W1-1: lưu mode đặt hàng (DINEIN/TAKEAWAY) + số bàn vào cart
+        /// — giỏ sống sót qua chuyển tab mode (directive §5) và checkout đọc ở W3-4.</summary>
+        public async Task SetOrderTypeAsync(string orderType, string? tableNumber = null)
+        {
+            _cartState.OrderType = orderType;
+            _cartState.TableNumber = tableNumber;
+            await SaveCartToStorageAsync();
+            NotifyCartChanged();
+        }
+
         private void NotifyCartChanged()
         {
             OnCartChanged?.Invoke();

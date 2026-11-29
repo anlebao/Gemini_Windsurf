@@ -71,7 +71,7 @@
                                             {
                                                 <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Outline"
                                                            Icon="list"
-                                                           OnClick="@(() => Navigation.NavigateTo($"/store/by-id/{_scannedProduct.TenantId}"))">
+                                                           OnClick="@(() => Navigation.NavigateTo(StoreDeepLinkUrl))">
                                                     Xem Menu
                                                 </VanAnButton>
                                             }
@@ -209,6 +209,16 @@
     private string? _errorMessage = null;
     private string? _tableNumber = null;
     private string? _referralMessage = null;
+
+    /// <summary>CAFE TAKE-AWAY W1-1 (FR-B2): "Xem Menu" từ QR sản phẩm tại bàn → deep-link
+    /// storefront khóa mode "Tại bàn + số bàn" (?mode=dinein&table=...). Không có số bàn
+    /// (QR quầy) → link thường, storefront default "Mang đi".</summary>
+    private string StoreDeepLinkUrl
+        => _scannedProduct is null
+            ? "/"
+            : string.IsNullOrWhiteSpace(_tableNumber)
+                ? $"/store/by-id/{_scannedProduct.TenantId}"
+                : $"/store/by-id/{_scannedProduct.TenantId}?mode=dinein&table={Uri.EscapeDataString(_tableNumber)}";
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
