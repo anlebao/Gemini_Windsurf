@@ -107,7 +107,7 @@
             else if (Categories.Count == 0)
             {
                 <div class="takeaway-menu" data-testid="takeaway-menu">
-                    @foreach (var p in Products.Where(x => x.IsActive))
+                    @foreach (var p in Products)
                     {
                         <div class="takeaway-menu-row" data-testid="takeaway-menu-row"
                              @onclick="() => OpenQuickSheet(p)">
@@ -152,7 +152,7 @@
                     {
                         <div class="takeaway-cat-section" id="@CatId(cat)">
                             <h3 class="takeaway-cat-title">@cat</h3>
-                            @foreach (var p in Products.Where(x => x.IsActive && ProductInCategory(x, cat)))
+                            @foreach (var p in Products.Where(x => ProductInCategory(x, cat)))
                             {
                                 <div class="takeaway-menu-row" data-testid="takeaway-menu-row"
                                      @onclick="() => OpenQuickSheet(p)">
@@ -513,11 +513,11 @@
         get
         {
             var cats = Products
-                .Where(x => x.IsActive && !string.IsNullOrWhiteSpace(x.Category))
+                .Where(x => !string.IsNullOrWhiteSpace(x.Category))
                 .Select(x => x.Category!.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            if (Products.Any(x => x.IsActive && string.IsNullOrWhiteSpace(x.Category)))
+            if (Products.Any(x => string.IsNullOrWhiteSpace(x.Category)))
                 cats.Add("Khác");
             return cats;
         }
