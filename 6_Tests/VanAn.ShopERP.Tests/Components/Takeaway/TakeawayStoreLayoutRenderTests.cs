@@ -2,6 +2,9 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Configuration;
 using Microsoft.JSInterop;
+using Moq;
+using Moq.Protected;
+using System.Net;
 using VanAn.KhachLink.Components.Takeaway;
 using VanAn.KhachLink.Models;
 using VanAn.KhachLink.Services;
@@ -27,6 +30,15 @@ public class TakeawayStoreLayoutRenderTests : TestContext
         Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         Services.AddSingleton<IThemeProvider, ThemeProvider>();
         Services.AddSingleton<ICssAdapter, BootstrapAdapter>();
+
+        // Layout inject IHttpClientFactory (reorder + preferences fetch) — stub trả {} cho mọi call
+        var handler = new Mock<HttpMessageHandler>();
+        handler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json") });
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(new HttpClient(handler.Object) { BaseAddress = new Uri("https://test.local/") });
+        Services.AddSingleton(factory.Object);
     }
 
     private static ShopDto MakeStore() => new()

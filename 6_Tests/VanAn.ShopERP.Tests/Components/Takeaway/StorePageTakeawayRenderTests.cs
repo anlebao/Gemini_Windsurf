@@ -94,16 +94,16 @@ public class StorePageTakeawayRenderTests : TestContext
         }
     }
 
-    [Fact(DisplayName = "W1-1: Store.razor flag ON → takeaway header render (không placeholder tag)")]
-    public void Store_Page_Takeaway_Renders()
+    [Fact(DisplayName = "Multi-storefront: TakeawayStore page flag ON → takeaway header render (không placeholder tag)")]
+    public void Takeaway_Store_Page_Renders()
     {
-        var cut = RenderComponent<Store>(p => p.Add(x => x.Slug, "an-tam"));
+        var cut = RenderComponent<TakeawayStore>(p => p.Add(x => x.Slug, "an-tam"));
 
         cut.Markup.Should().Contain("takeaway-header");
         cut.Markup.Should().NotContain("takeawaystorelayout"); // không được render placeholder tag
     }
 
-    [Fact(DisplayName = "W1-1: Store.razor flag OFF → hero + StoreNav content (so sánh)")]
+    [Fact(DisplayName = "Multi-storefront: Store.razor flag OFF → hero + StoreNav content (so sánh)")]
     public void Store_Page_Default_Renders_Children()
     {
         _handler.ForceFlagOff = true;
@@ -112,5 +112,15 @@ public class StorePageTakeawayRenderTests : TestContext
         cut.Markup.Should().Contain("store-hero");
         // Component con (StoreNav) phải render CONTENT — không phải tag rỗng
         cut.Markup.Should().NotContain("<StoreNav ");
+    }
+
+    [Fact(DisplayName = "Multi-storefront: Store.razor flag ON vẫn render classic (takeaway tách page riêng /order)")]
+    public void Store_Page_FlagOn_Still_Classic()
+    {
+        // Flag ON nhưng Store.razor không còn takeaway branch — storefront classic bất biến
+        var cut = RenderComponent<Store>(p => p.Add(x => x.Slug, "an-tam"));
+
+        cut.Markup.Should().Contain("store-hero");
+        cut.Markup.Should().NotContain("takeaway-header");
     }
 }

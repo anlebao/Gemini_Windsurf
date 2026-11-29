@@ -1,0 +1,287 @@
+@using VanAn.KhachLink.Components
+@using VanAn.KhachLink.Components.Takeaway
+@using VanAn.KhachLink.Components.Shared
+@using VanAn.KhachLink.Models
+@using VanAn.KhachLink.Services.Http
+@using VanAn.Shared.Domain
+@using VanAn.Shared.Domain.Aggregates.TenantAggregate
+@using VanAn.UI.Platform.Core.Interfaces
+@page "/store/{Slug}/order"
+@page "/store/by-id/{TenantId}/order"
+@inject TenantProfileHttpService TenantProfileService
+@inject ShopConfigHttpService ShopConfigService
+@inject ProductHttpService ProductService
+@inject ISocialCampaignService CampaignService
+@inject CommunityHttpService CommunityHttp
+@inject BookingPublicHttpService BookingPublic
+@inject NavigationManager Navigation
+@inject ILogger<TakeawayStore> Logger
+@inject IJSRuntime JSRuntime
+@inject VanAn.KhachLink.Services.CartService CartService
+@inject VanAn.KhachLink.Services.LastInteractionService LastInteraction
+@inject VanAn.KhachLink.Services.FeatureContextService FeatureContext
+@inject MeteringCheckHttpService MeteringCheck
+<PageTitle>Đặt món — @(_store?.Name ?? "Cửa hàng") — KhachLink</PageTitle>
+
+@* CAFE TAKE-AWAY (multi-storefront strategy): trang đặt nhanh RIÊNG của tenant —
+   1 tenant có nhiều storefront pages: /store/{slug} (classic, pixel-identical)
+   + /store/{slug}/order (trang này). Không .store-page wrapper → không stacking
+   context trap; không render AiChatWidget → không overlay che nút Thêm/ĐẶT.
+   Flag OFF → redirect về classic storefront. *@
+
+@if (_loading)
+{
+    <div class="takeaway-store-loading">
+        <div class="spinner-border text-light" role="status" style="width: 3.5rem; height: 3.5rem;">
+            <span class="visually-hidden">Đang tải...</span>
+        </div>
+        <p class="mt-3">Đang tải thực đơn...</p>
+    </div>
+}
+else if (_store is null)
+{
+    <div class="takeaway-store-loading">
+        <i class="bi bi-shop" style="font-size: 3rem;"></i>
+        <h4 class="mt-3">Không tìm thấy cửa hàng</h4>
+        <p class="text-muted">Cửa hàng không tồn tại hoặc đã ngừng hoạt động.</p>
+    </div>
+}
+else
+{
+    <div class="takeaway-store-root theme-@GetThemeClass()">
+        @if (!string.IsNullOrWhiteSpace(_store.StorefrontBackdropUrl))
+        {
+            <div class="takeaway-store-backdrop" data-bg="@SanitizeCssUrl(_store.StorefrontBackdropUrl)"></div>
+        }
+        <TakeawayStoreLayout Store="@_store"
+                             ShopConfig="@_shopConfig"
+                             Features="@_features"
+                             Labels="@_labels"
+                             Products="@_products"
+                             Campaigns="@_campaigns"
+                             CampaignLoading="@_campaignLoading"
+                             BookingEntry="@_bookingEntry"
+                             BookingOfferings="@_bookingOfferings"
+                             IsPending="@_store.IsPending"
+                             AiFeaturesVisible="@AiFeaturesVisible"
+                             ChatIdentity="@ChatIdentity"
+                             EntryMode="@EntryMode"
+                             EntryTable="@EntryTable"
+                             CustomerDeviceId="@(_customerDeviceId?.ToString())"
+                             AddToCart="AddToCartSync"
+                             AskAi="AskAi"
+                             OpenHumanChat="OpenHumanChat" />
+    </div>
+}
+
+<style>
+    .takeaway-store-loading {
+        min-height: 100vh; display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+        background: linear-gradient(135deg, #8B4513 0%, #D2691E 100%); color: #fff;
+    }
+    .takeaway-store-backdrop {
+        position: fixed; inset: 0; z-index: -1; pointer-events: none;
+        background-image: var(--store-backdrop-img); background-size: cover;
+        background-position: center; opacity: 0.14;
+    }
+    /* Theme variables — same contract as Store.razor (.theme-* sets accent vars
+       consumed by TakeawayStoreLayout scoped css). */
+    .theme-classic {
+        --store-hero-gradient: linear-gradient(135deg, #8B4513 0%, #D2691E 100%);
+        --store-accent-gradient: linear-gradient(135deg, #8B4513, #D2691E);
+        --store-accent-color: #8B4513;
+    }
+    .theme-modern {
+        --store-hero-gradient: linear-gradient(135deg, #2c3e50 0%, #3498db 100%);
+        --store-accent-gradient: linear-gradient(135deg, #2c3e50, #3498db);
+        --store-accent-color: #2c3e50;
+    }
+    .theme-teen {
+        --store-hero-gradient: linear-gradient(135deg, #ff6b9d 0%, #c44dff 100%);
+        --store-accent-gradient: linear-gradient(135deg, #ff6b9d, #c44dff);
+        --store-accent-color: #c44dff;
+    }
+    .theme-lady {
+        --store-hero-gradient: linear-gradient(135deg, #f8a5c2 0%, #fbc5d8 100%);
+        --store-accent-gradient: linear-gradient(135deg, #f8a5c2, #fbc5d8);
+        --store-accent-color: #d63384;
+    }
+    .theme-premium {
+        --store-hero-gradient: linear-gradient(135deg, #0a0a0a 0%, #1a1a2e 100%);
+        --store-accent-gradient: linear-gradient(135deg, #f0e68c, #daa520);
+        --store-accent-color: #daa520;
+    }
+</style>
+
+@code {
+    [Parameter] public string? Slug { get; set; }
+    [Parameter] public string? TenantId { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "mode")]
+    public string? EntryMode { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "table")]
+    public string? EntryTable { get; set; }
+
+    private bool _loading = true;
+    private ShopDto? _store;
+    private ShopConfig? _shopConfig;
+    private TenantFeatureSettingsDto _features = new();
+    private List<ProductDto> _products = new();
+    private List<SocialCampaign> _campaigns = new();
+    private bool _campaignLoading = true;
+    private BookingEntryDto? _bookingEntry;
+    private List<BookingOfferingDto>? _bookingOfferings;
+    private Guid? _customerId;
+    private Guid? _customerDeviceId;
+    private bool _hasTenantContext;
+
+    private Guid? ChatIdentity => _customerId ?? _customerDeviceId;
+    private bool AiFeaturesVisible =>
+        FeatureContextService.ShouldRenderFeature(_features.AIChat_Enabled, _hasTenantContext);
+    private StorefrontLabels _labels =>
+        StorefrontLabelPresets.For(_store?.StorefrontVertical ?? StorefrontVertical.General);
+
+    private string GetThemeClass() => _shopConfig?.ActiveTheme switch
+    {
+        ThemeType.Modern => "modern",
+        ThemeType.Teen => "teen",
+        ThemeType.Lady => "lady",
+        ThemeType.Premium => "premium",
+        _ => "classic"
+    };
+
+    private static string SanitizeCssUrl(string url)
+        => url.Replace("'", "%27").Replace("\"", "%22");
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CartService.LoadCartFromStorageAsync();
+
+        // Guest device id — same localStorage key as Store.razor/Checkout/OrderTracking
+        // (dùng cho reorder + preference memory + chat identity).
+        var deviceIdStr = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_device_id");
+        if (string.IsNullOrEmpty(deviceIdStr))
+        {
+            deviceIdStr = Guid.NewGuid().ToString();
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", "customer_device_id", deviceIdStr);
+        }
+        if (Guid.TryParse(deviceIdStr, out var deviceId) && deviceId != Guid.Empty)
+            _customerDeviceId = deviceId;
+
+        var customerToken = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+        if (!string.IsNullOrEmpty(customerToken))
+        {
+            try { _customerId = await CommunityHttp.GetCustomerIdAsync(customerToken); }
+            catch { /* token invalid — guest identity */ }
+        }
+
+        try
+        {
+            _store = !string.IsNullOrWhiteSpace(TenantId)
+                ? (Guid.TryParse(TenantId, out var tid) && tid != Guid.Empty
+                    ? await TenantProfileService.GetByIdAsync(tid)
+                    : null)
+                : await TenantProfileService.GetBySlugAsync(Slug);
+
+            if (_store is null) { _loading = false; return; }
+
+            try
+            {
+                _ = LastInteraction.RecordInteractionAsync(
+                    _store.TenantId != Guid.Empty ? _store.TenantId : _store.Id,
+                    _store.Slug ?? Slug, _store.Name);
+            }
+            catch { /* best-effort */ }
+
+            // Phí nền tảng deny gate — suspended → về classic storefront (hiện màn topup).
+            if (!await MeteringCheck.IsStorefrontAllowedAsync(_store.Id))
+            {
+                Navigation.NavigateTo($"/store/{_store.Slug}");
+                return;
+            }
+            try { _ = JSRuntime.InvokeVoidAsync("vananMetering.recordVisit", _store.Id.ToString()); }
+            catch { /* metering must never break the page */ }
+
+            _features = await TenantProfileService.GetFeatureSettingsAsync(_store.Id);
+
+            // Flag gate: tenant chưa bật takeaway → trang order không tồn tại → về classic.
+            if (!_features.Takeaway_Mode_Enabled)
+            {
+                Navigation.NavigateTo($"/store/{_store.Slug}");
+                return;
+            }
+
+            _hasTenantContext = await FeatureContext.HasTenantContextAsync(_store.Id);
+            _shopConfig = await ShopConfigService.GetShopConfigByTenantIdAsync(_store.Id);
+
+            var productsTask = LoadProductsAsync(_store.Id);
+            var campaignsTask = LoadCampaignsAsync(_store.Id);
+            await Task.WhenAll(productsTask, campaignsTask);
+
+            try
+            {
+                Guid entryTenantId = _store.TenantId != Guid.Empty ? _store.TenantId : _store.Id;
+                _bookingEntry = await BookingPublic.GetEntryAsync(entryTenantId);
+                if (_bookingEntry is { Enabled: true })
+                {
+                    var catalog = await BookingPublic.GetCatalogAsync(entryTenantId);
+                    _bookingOfferings = catalog?.Offerings;
+                }
+            }
+            catch (Exception entryEx)
+            {
+                Logger.LogWarning(entryEx, "Booking entry load failed for store {StoreId} — hidden", _store.Id);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error loading TakeawayStore page for slug '{Slug}' / tenantId '{TenantId}'", Slug, TenantId);
+            _store = null;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadProductsAsync(Guid tenantId)
+    {
+        try { _products = await ProductService.GetProductsAsync(tenantId); }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Products load failed for store {StoreId}", tenantId);
+            _products = new();
+        }
+    }
+
+    private async Task LoadCampaignsAsync(Guid tenantId)
+    {
+        try { _campaigns = await CampaignService.GetCampaignsByTenantAsync(tenantId); }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Campaigns load failed for store {StoreId}", tenantId);
+            _campaigns = new();
+        }
+        finally { _campaignLoading = false; }
+    }
+
+    private async Task AddToCart(ProductDto product)
+    {
+        await CartService.AddItemAsync(product, 1);
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("vananShowCartToast", $"Đã thêm {product.Name} vào giỏ hàng!");
+            await JSRuntime.InvokeVoidAsync("vananCartCelebrate");
+        }
+        catch { /* JS unavailable during prerender */ }
+    }
+    private void AddToCartSync(ProductDto product) => _ = AddToCart(product);
+
+    // AI/chat CTA trên trang order điều hướng về classic storefront (nơi AiChatWidget sống)
+    // — trang này cố ý không render widget để giữ luồng đặt nhanh 1-chạm sạch overlay.
+    private void AskAi(string question)
+        => Navigation.NavigateTo($"/store/{_store?.Slug}?chat=ai&ask={Uri.EscapeDataString(question)}");
+
+    private void OpenHumanChat()
+        => Navigation.NavigateTo($"/store/{_store?.Slug}?chat=human");
+}

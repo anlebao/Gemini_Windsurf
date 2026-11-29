@@ -139,37 +139,9 @@ else if (_store is null)
 }
 else
 {
-    @if (IsTakeawayActive)
-    {
-        <div class="store-page theme-@GetThemeClass() takeaway-mode">
-            @* CAFE TAKE-AWAY W1-1 (D6): composition — takeaway layout (compact header +
-               menu-first + mode switcher). Flag OFF → else-branch verbatim = pixel-identical. *@
-            @if (!string.IsNullOrWhiteSpace(_store.StorefrontBackdropUrl))
-            {
-                <div class="store-backdrop" data-bg="@SanitizeCssUrl(_store.StorefrontBackdropUrl)"></div>
-            }
-            <TakeawayStoreLayout Store="@_store"
-                                 ShopConfig="@_shopConfig"
-                                 Features="@_features"
-                                 Labels="@_labels"
-                                 Products="@_products"
-                                 Campaigns="@_campaigns"
-                                 CampaignLoading="@_campaignLoading"
-                                 BookingEntry="@_bookingEntry"
-                                 BookingOfferings="@_bookingOfferings"
-                                 IsPending="@_store.IsPending"
-                                 AiFeaturesVisible="@AiFeaturesVisible"
-                                 ChatIdentity="@ChatIdentity"
-                                 EntryMode="@EntryMode"
-                                 EntryTable="@EntryTable"
-                                 CustomerDeviceId="@(_customerDeviceId?.ToString())"
-                                 AddToCart="AddToCartSync"
-                                 AskAi="AskAi"
-                                 OpenHumanChat="OpenHumanChat" />
-        </div>
-    }
-    else
-    {
+    @* CAFE TAKE-AWAY (multi-storefront): luồng đặt nhanh tách thành page riêng
+       /store/{slug}/order (TakeawayStore.razor) — Store.razor luôn render classic
+       storefront (pixel-identical, không flag branch). *@
     <div class="store-page theme-@GetThemeClass()">
     @* Storefront 2-ảnh (2026-11-24): backdrop ảnh chìm mờ — lazy apply qua vananStorefront
        (requestIdleCallback) để không chặn first paint *@
