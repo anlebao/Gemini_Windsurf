@@ -291,7 +291,7 @@ public class PublicAiChatRequest
 internal static class AiChatChannels
 {
     private static readonly HashSet<string> Allowed = new(StringComparer.Ordinal)
-        { "ai_link", "khachlink_storefront", "website_widget", "extension", "android" };
+        { "ai_link", "khachlink_storefront", "website_widget", "extension", "android", "concierge" };
     public static string? Normalize(string? channel)
         => channel is not null && Allowed.Contains(channel) ? channel : null;
 }

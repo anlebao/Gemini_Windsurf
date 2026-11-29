@@ -246,7 +246,12 @@ public class AuthorizationEnforcementTests
             // surface ([AllowAnonymous] + "ocr-assist" rate-limit 20/h/IP + request size limit
             // + ImageUrl host allowlist chống SSRF — không log PII ảnh). Same pattern as
             // PublicBookingController.
-            "OcrAssistController"
+            "OcrAssistController",
+            // Interaction Ecosystem I3 (2026-11-29): ConciergeController — anonymous platform
+            // concierge surface (cross-tenant "find me X") — [AllowAnonymous] +
+            // "concierge-public" rate-limit (identity partition) + per-session cap +
+            // platform pseudo-tenant ctx (T-I12). Same pattern as PublicTenantAiController.
+            "ConciergeController"
         };
 
         var controllers = GetControllers(GatewayAssembly)

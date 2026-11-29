@@ -5278,6 +5278,13 @@ namespace VanAn.Shared.Domain
         /// <summary>Realtime Platform P2: subject id (== OrderId for order conversations).</summary>
         public Guid SubjectId { get; protected set; }
 
+        /// <summary>
+        /// Interaction Ecosystem I3 (2026-11-29): link to an upstream session — e.g.
+        /// "ai-session:{sid}" for the AI→human handoff bridge (link-not-copy, T-I6).
+        /// Written once when the conversation is created by a handoff; null otherwise.
+        /// </summary>
+        public string? ExternalRef { get; protected set; }
+
         protected Conversation() { }
 
         public Conversation(TenantId tenantId, Guid orderId, Guid shipperId, Guid customerId)
@@ -5351,6 +5358,28 @@ namespace VanAn.Shared.Domain
                 throw new InvalidOperationException("Conversation already assigned to a different shipper.");
 
             ShipperId = shipperId;
+            UpdateAudit();
+        }
+
+        /// <summary>
+        /// I3 handoff bridge: stamp the external session link once (first-handoff wins).
+        /// Idempotent for the same value; throws when a different ref is already set —
+        /// upgrading to N links belongs to a dedicated link entity, not this column.
+        /// </summary>
+        public void SetExternalRef(string externalRef)
+        {
+            if (string.IsNullOrWhiteSpace(externalRef))
+                throw new ArgumentException("ExternalRef cannot be empty.", nameof(externalRef));
+            if (externalRef.Length > 128)
+                throw new ArgumentException("ExternalRef cannot exceed 128 characters.", nameof(externalRef));
+
+            if (ExternalRef == externalRef)
+                return; // idempotent
+
+            if (ExternalRef != null)
+                throw new InvalidOperationException("Conversation already has a different external reference.");
+
+            ExternalRef = externalRef;
             UpdateAudit();
         }
     }

@@ -75,12 +75,12 @@ public class RealtimeHttpAdapter(
 
     public async Task<RealtimeSendResult> SendMessageAsync(
         string subjectType, Guid subjectId, string content, string? customerToken, Guid? customerDeviceId,
-        string? staffToken = null, Guid? peerId = null, CancellationToken ct = default)
+        string? staffToken = null, Guid? peerId = null, string? aiSessionId = null, CancellationToken ct = default)
     {
         try
         {
             var request = BuildPost("/api/realtime/conversations/messages",
-                new { subjectType, subjectId, content, peerId }, customerToken, customerDeviceId, staffToken);
+                new { subjectType, subjectId, content, peerId, aiSessionId }, customerToken, customerDeviceId, staffToken);
             var resp = await CreateClient().SendAsync(request, ct);
             var body = await resp.Content.ReadAsStringAsync(ct);
 

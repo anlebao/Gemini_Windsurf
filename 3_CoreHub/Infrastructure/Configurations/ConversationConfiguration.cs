@@ -24,6 +24,8 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.SubjectType).IsRequired().HasMaxLength(32)
                 .HasDefaultValue(RealtimeSubjectType.Order.ToString());
             _ = builder.Property(e => e.SubjectId).IsRequired();
+            // I3 handoff bridge: "ai-session:{sid}" link — no index (read per-conversation only).
+            _ = builder.Property(e => e.ExternalRef).HasMaxLength(128);
             _ = builder.HasIndex(e => e.OrderId); // legacy lookup path — no longer unique
             // 2026-11-13: per-(shop, customer) threads — CustomerId holds the initiator
             // (customer/guest device id) so a shop can have one conversation per customer.

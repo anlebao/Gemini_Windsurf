@@ -53,6 +53,13 @@ builder.Services.AddHttpClient<GrowthAuditService>(client =>
     client.BaseAddress = new Uri(builder.Configuration["Gateway:BaseUrl"] ?? "http://localhost:5001/");
 });
 
+// Interaction Ecosystem I3: platform concierge client → Gateway /api/public/concierge/*
+// (ClientOverride on AiChatWidget — cross-tenant, tenantId ignored, T-I12).
+builder.Services.AddHttpClient<VanAn.UI.Platform.Components.Ai.IAiChatClient, ConciergeService>(client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["Gateway:BaseUrl"] ?? "http://localhost:5001/");
+});
+
 // Phí nền tảng P4: usage metering client — thin per-host wrapper (task_p4 D2).
 // Missing Metering:* config → client self-disables (staging works without metering).
 builder.Services.AddHttpClient<VanAn.Shared.Domain.Common.IMeteringClient, MeteringApiClient>(client =>

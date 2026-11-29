@@ -38,6 +38,15 @@ public sealed record AiWidgetConfig(
 /// <summary>Product card rendered inside an assistant answer (FR-5: available + non-stale only).</summary>
 public sealed record AiProductCardItem(Guid ProductId, string Name, decimal Price, string? ImageUrl);
 
+/// <summary>I3 concierge — store card rendered inside a concierge answer (cross-tenant
+/// recommendations; actions deep-link to the store's chat surfaces).</summary>
+public sealed record AiStoreCardItem(
+    Guid TenantId,
+    string Name,
+    string? Slug,
+    string? Address,
+    string? LogoUrl);
+
 public sealed record AiChatResult(
     string Answer,
     IReadOnlyList<AiProductCardItem> Products,
@@ -52,7 +61,9 @@ public sealed record AiChatResult(
     string? Suggestion = null,
     /// <summary>Corpus coverage (2026-11-26): server found no verified data → widget
     /// shows the "chat với chủ quán" handoff chip (chat/call the shop directly).</summary>
-    bool OfferHandoff = false);
+    bool OfferHandoff = false,
+    /// <summary>I3 concierge — recommended stores (empty for tenant-scoped answers).</summary>
+    IReadOnlyList<AiStoreCardItem>? Stores = null);
 
 /// <summary>
 /// Refused = assistant could not/would not answer (policy refuse, rate-limit, or local
@@ -67,4 +78,7 @@ public sealed record AiSessionMessage(
     bool Refused = false,
     string? Suggestion = null,
     /// <summary>Corpus had no data for this answer → handoff chip (same as Refused).</summary>
-    bool OfferHandoff = false);
+    bool OfferHandoff = false,
+    /// <summary>I3 concierge — store cards on a live concierge answer (history payloads
+    /// may omit it; treated as empty).</summary>
+    IReadOnlyList<AiStoreCardItem>? Stores = null);

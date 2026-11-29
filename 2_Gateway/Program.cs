@@ -392,6 +392,27 @@ namespace VanAn.Gateway
                     });
                 });
 
+                // Interaction Ecosystem I3 / T-I7 (2026-11-29): concierge — every call may
+                // cost an LLM call, so the cap is tighter than realtime-public (20/min).
+                // Same identity partition (device-id → token → bearer → IP): anonymous
+                // concierge users share storefront IPs, per-IP would 429 whole cafés.
+                options.AddPolicy("concierge-public", context =>
+                {
+                    var req = context.Request;
+                    string key =
+                        req.Headers.TryGetValue("X-Customer-Device-Id", out var dev) && !string.IsNullOrWhiteSpace(dev) ? $"d:{dev}"
+                        : req.Headers.TryGetValue("X-Customer-Token", out var tok) && !string.IsNullOrWhiteSpace(tok) ? $"c:{tok.ToString()[..Math.Min(16, tok.ToString().Length)]}"
+                        : req.Headers.TryGetValue("Authorization", out var auth) && !string.IsNullOrWhiteSpace(auth) ? $"a:{auth.ToString()[..Math.Min(24, auth.ToString().Length)]}"
+                        : context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                    return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 20,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    });
+                });
+
                 options.AddPolicy("auth", context =>
 
                 {

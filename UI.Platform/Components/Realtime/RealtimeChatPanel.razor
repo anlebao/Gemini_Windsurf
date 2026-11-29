@@ -251,6 +251,12 @@
     /// callers leave it null (server resolves their own thread).
     /// </summary>
     [Parameter] public Guid? PeerId { get; set; }
+
+    /// <summary>I3 handoff bridge: localStorage key holding the AI chat session id
+    /// (AiChatWidget's SessionStorageKey — e.g. "vanan_ai_session"). When set, sends carry
+    /// the session id so a created conversation links back to the AI session. Null (default)
+    /// disables the link — plain chat mounts stay unchanged.</summary>
+    [Parameter] public string? AiSessionStorageKey { get; set; }
     /// <summary>
     /// P5 (2026-09-18): staff Bearer JWT (ShopERP minted, tenant_id claim) — the shop side of a
     /// Shop conversation. Takes precedence over the customer credentials; sent as
@@ -636,7 +642,12 @@
         _messageInput = string.Empty;
         _error = null;
 
-        var result = await ChatClient.SendMessageAsync(SubjectType, SubjectId, content, CustomerToken, CustomerDeviceId, StaffToken, PeerId);
+        // I3 handoff bridge: when the host mounts this panel as the AI widget's human
+        // surface, the browser's AI session id travels with the send so the created
+        // conversation links back (ExternalRef="ai-session:{sid}"). Read lazily at
+        // send-time — the AI session may be created after this panel mounted.
+        var aiSessionId = await ResolveAiSessionIdAsync();
+        var result = await ChatClient.SendMessageAsync(SubjectType, SubjectId, content, CustomerToken, CustomerDeviceId, StaffToken, PeerId, aiSessionId);
         if (!result.Success)
         {
             if (result.ErrorCode == 403)
@@ -672,6 +683,23 @@
         }
         // If SignalR connected, ReceiveMessage handler will append the message — no need to add manually.
         await InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>I3: read the AI session id from localStorage (key supplied by the host).
+    /// Any failure (no JS, disabled storage) → null — the message still sends unlinked.</summary>
+    private async Task<string?> ResolveAiSessionIdAsync()
+    {
+        if (string.IsNullOrEmpty(AiSessionStorageKey))
+            return null;
+        try
+        {
+            var value = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", AiSessionStorageKey);
+            return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>AI-P11: owner clicked "Đề xuất AI" — resolve the paired question and hand off.</summary>

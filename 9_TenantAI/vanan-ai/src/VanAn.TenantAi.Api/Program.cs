@@ -35,6 +35,8 @@ builder.Services.AddSingleton<VanAn.TenantAi.Ai.PromptBuilder>();
 builder.Services.AddSingleton<VanAn.TenantAi.Ai.AnswerValidator>();
 builder.Services.AddScoped<VanAn.TenantAi.Api.Services.KnowledgeRetriever>();
 builder.Services.AddScoped<VanAn.TenantAi.Api.Services.ChatOrchestrator>();
+// I3 — platform concierge pipeline (cross-tenant, context-only facts).
+builder.Services.AddScoped<VanAn.TenantAi.Api.Services.ConciergeService>();
 
 // task_ai_p5 — metering quota gate [G7] + post-response usage ingest (PO-2).
 // Named client → singleton MeteringClient so the 5-fail/60s circuit persists.
@@ -167,7 +169,8 @@ static bool ValidChatBody(VanAn.TenantAi.Contracts.ChatRequest b)
 // Unknown/missing → "public" (legacy default); stored on ConversationSession.Channel.
 static string SanitizeChannel(string? channel) => channel switch
 {
-    "ai_link" or "khachlink_storefront" or "website_widget" or "extension" or "android" => channel,
+    // I3: "concierge" added — platform concierge sessions carry it on ConversationSession.Channel.
+    "ai_link" or "khachlink_storefront" or "website_widget" or "extension" or "android" or "concierge" => channel,
     _ => "public",
 };
 
@@ -236,6 +239,26 @@ app.MapGet("/v1/chat/sessions/{sid}/messages", async (
             m.CreatedAtUtc)).ToList();
 
         return Results.Ok(new VanAn.TenantAi.Contracts.SessionMessagesResponse(sid, result));
+    })
+    .RequireScope(ScopeNames.PublicChat)
+    .RequireTenantContext();
+
+// Interaction Ecosystem I3 — platform concierge (cross-tenant "find me X").
+// ctx tenant = platform pseudo-tenant signed by the gateway (bootstrap scope "*").
+// The Context items are the ONLY facts — this pipeline never touches tenant
+// knowledge, product tables, or free queries (T-I1); no QuotaGate either (platform
+// tenant carries no wallet — Gateway concierge-public rate limit caps cost, T-I7).
+app.MapPost("/v1/concierge/chat", async (
+        HttpContext ctx, VanAn.TenantAi.Api.Services.ConciergeService svc,
+        VanAn.TenantAi.Contracts.ConciergeChatRequest body, CancellationToken ct) =>
+    {
+        if (body is null) return BadChatRequest();
+        if (!ValidChatBody(new VanAn.TenantAi.Contracts.ChatRequest(
+                body.SessionId, body.MessageId, body.Text))) return BadChatRequest();
+        if (body.Context is { Count: > 20 }) return BadChatRequest();
+        var result = await svc.ChatAsync(TenantOf(ctx), body.SessionId.Trim(), body.MessageId.Trim(),
+            body.Text, body.Context, ct);
+        return Results.Ok(result);
     })
     .RequireScope(ScopeNames.PublicChat)
     .RequireTenantContext();

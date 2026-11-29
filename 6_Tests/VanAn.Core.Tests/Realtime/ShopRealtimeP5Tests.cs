@@ -184,8 +184,8 @@ public class ShopRealtimeP5Tests : IDisposable
                  .ReturnsAsync((Conversation?)null);
         messaging.Setup(m => m.EnsureConversationAsync(
                 It.IsAny<TenantId>(), It.IsAny<RealtimeSubjectType>(), It.IsAny<Guid>(),
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                 .ReturnsAsync((TenantId t, RealtimeSubjectType st, Guid sid, Guid init, Guid counter, string ir, string cr, CancellationToken _)
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                 .ReturnsAsync((TenantId t, RealtimeSubjectType st, Guid sid, Guid init, Guid counter, string ir, string cr, string? extRef, CancellationToken _)
                      => new Conversation(t, st, sid, init, counter));
         messaging.Setup(m => m.GetHistoryAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                  .ReturnsAsync(new List<Message>());
@@ -197,7 +197,7 @@ public class ShopRealtimeP5Tests : IDisposable
         // The conversation was created with the caller as initiator and the shop as counterpart.
         messaging.Verify(m => m.EnsureConversationAsync(
             Tenant, RealtimeSubjectType.Shop, ShopTenantId, customerId, ShopTenantId,
-            RealtimeParticipantRole.Customer, RealtimeParticipantRole.Shop, It.IsAny<CancellationToken>()), Times.Once);
+            RealtimeParticipantRole.Customer, RealtimeParticipantRole.Shop, It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact(DisplayName = "T10: a customer only sees their own messages + shop replies — never another customer's (history filter)")]

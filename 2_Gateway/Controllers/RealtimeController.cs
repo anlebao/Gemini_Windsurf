@@ -42,7 +42,8 @@ public class RealtimeController(
     IHubContext<TrackingHub> trackingHub,
     IVanAnDbContext dbContext,
     IServiceProvider services,
-    ILogger<RealtimeController> logger) : ControllerBase
+    ILogger<RealtimeController> logger,
+    Services.TenantAiForwarder? aiForwarder = null) : ControllerBase
 {
     private const int MaxContentLength = 2000;
     private const int DefaultHistoryTake = 100;
@@ -57,6 +58,7 @@ public class RealtimeController(
     private readonly IVanAnDbContext _dbContext = dbContext;
     private readonly IServiceProvider _services = services;
     private readonly ILogger<RealtimeController> _logger = logger;
+    private readonly Services.TenantAiForwarder? _aiForwarder = aiForwarder;
 
     /// <summary>Send a message to the conversation of a subject.</summary>
     [HttpPost("conversations/messages")]
@@ -75,6 +77,12 @@ public class RealtimeController(
         if (!TryParseSubject(body.SubjectType, body.SubjectId.ToString(), out var subjectType, out var subjectId, out var parseError))
             return parseError!;
 
+        // I3 handoff bridge: AiSessionId must be a real session id shape — it lands on
+        // Conversation.ExternalRef verbatim (as "ai-session:{sid}"), so reject anything
+        // that could smuggle marker text into the link column.
+        if (body.AiSessionId != null && !IsValidAiSessionId(body.AiSessionId))
+            return BadRequest(new { error = "AiSessionId không hợp lệ." });
+
         // P5 fix (P6): a fresh Shop chat has no anchor for the authorizer — the visitor creates
         // the conversation first (create-only — existing conversations are never joined here),
         // then the authorizer gates the result. Order keeps authorize-first semantics (an
@@ -82,7 +90,7 @@ public class RealtimeController(
         Conversation? conversation;
         if (subjectType == RealtimeSubjectType.Shop)
         {
-            conversation = await GetOrEnsureShopConversationAsync(subjectId, identity, body.PeerId, ct);
+            conversation = await GetOrEnsureShopConversationAsync(subjectId, identity, body.PeerId, body.AiSessionId, ct);
             if (conversation == null)
                 return NotFound(new { error = "Chưa có cuộc trò chuyện cho chủ thể này." });
             if (!await CanAccessAsync(subjectType, subjectId, identity, ct))
@@ -194,7 +202,7 @@ public class RealtimeController(
         Conversation? conversation;
         if (type == RealtimeSubjectType.Shop)
         {
-            conversation = await GetOrEnsureShopConversationAsync(id, identity, peerId, ct);
+            conversation = await GetOrEnsureShopConversationAsync(id, identity, peerId, aiSessionId: null, ct);
             if (conversation == null)
                 return NotFound(new { error = "Chưa có cuộc trò chuyện cho chủ thể này." });
             if (!await CanAccessAsync(type, id, identity, ct))
@@ -328,7 +336,10 @@ public class RealtimeController(
                 LastMessage = last?.Content,
                 LastMessageAt = last?.SentAt,
                 LastSenderId = last?.SenderId,
-                UnreadCount = unreadCount
+                UnreadCount = unreadCount,
+                // I3: handoff link — staff UI shows "Xem lịch sử AI" expander on these rows.
+                HasAiContext = c.ExternalRef != null,
+                AiSessionRef = c.ExternalRef
             });
         }
 
@@ -354,6 +365,17 @@ public class RealtimeController(
         if (identity.Kind != RealtimeIdentityKind.Staff || !identity.TenantId.HasValue || identity.TenantId.Value == Guid.Empty)
             return StatusCode(403, new { error = "Chỉ chủ shop mới đánh dấu đã đọc." });
 
+        // I3 fix (pre-existing gap): the conversation must belong to the caller's tenant —
+        // without this check any staff JWT could mark another shop's messages read.
+        var conv = await _dbContext.Conversations
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(c => c.Id == conversationId)
+            .Select(c => new { c.TenantId })
+            .FirstOrDefaultAsync(ct);
+        if (conv == null || conv.TenantId.Value != identity.TenantId.Value)
+            return NotFound(new { error = "Không tìm thấy hội thoại." });
+
         var shopSenderIds = await _dbContext.ConversationParticipants
             .IgnoreQueryFilters()
             .AsNoTracking()
@@ -376,6 +398,70 @@ public class RealtimeController(
         return Ok(new { conversationId, markedRead = unread.Count });
     }
 
+    /// <summary>
+    /// Interaction Ecosystem I3 (2026-11-29): GET .../shop/conversations/{id}/ai-context —
+    /// staff opens the AI session linked to a handoff conversation (ExternalRef="ai-session:{sid}").
+    /// Link-not-copy (T-I6): nothing was pasted into the thread; this fetches the upstream
+    /// session on demand under the conversation's OWN tenant ctx — vanan-ai enforces
+    /// tenant-owns-session again on its side (returns empty for cross-tenant ids).
+    /// </summary>
+    [HttpGet("shop/conversations/{conversationId:guid}/ai-context")]
+    public async Task<IActionResult> GetShopConversationAiContext(Guid conversationId, CancellationToken ct = default)
+    {
+        var identity = await ResolveIdentityAsync(ct);
+        if (identity == null)
+            return Unauthorized(new { error = "Cần Bearer token (staff)." });
+        if (identity.Kind != RealtimeIdentityKind.Staff || !identity.TenantId.HasValue || identity.TenantId.Value == Guid.Empty)
+            return StatusCode(403, new { error = "Chỉ chủ shop mới xem được ngữ cảnh AI." });
+
+        var conv = await _dbContext.Conversations
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(c => c.Id == conversationId)
+            .Select(c => new { c.TenantId, c.ExternalRef })
+            .FirstOrDefaultAsync(ct);
+        if (conv == null || conv.TenantId.Value != identity.TenantId.Value)
+            return NotFound(new { error = "Không tìm thấy hội thoại." });
+
+        if (conv.ExternalRef is not { } externalRef || !externalRef.StartsWith("ai-session:", StringComparison.Ordinal))
+            return NoContent();
+
+        var sessionId = externalRef["ai-session:".Length..];
+        if (_aiForwarder == null || !_aiForwarder.IsEnabled)
+            return StatusCode(503, new { error = "Dịch vụ AI tạm thời không khả dụng." });
+
+        var result = await _aiForwarder.GetSessionMessagesAsync(conv.TenantId.Value, sessionId, ct);
+        if (result == null)
+            return StatusCode(503, new { error = "Dịch vụ AI tạm thời không khả dụng." });
+        if (result.StatusCode != 200 || string.IsNullOrWhiteSpace(result.Body))
+            return StatusCode(result.StatusCode == 404 ? 204 : result.StatusCode);
+
+        // Map to the minimal staff view (seam doc §4) — role + text + time only; internal
+        // fields (intent/confidence/productRefs) never leave the AI service boundary.
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(result.Body);
+            var messages = new List<object>();
+            if (doc.RootElement.TryGetProperty("messages", out var arr))
+            {
+                foreach (var m in arr.EnumerateArray())
+                {
+                    messages.Add(new
+                    {
+                        role = m.TryGetProperty("role", out var r) ? r.GetString() : null,
+                        text = m.TryGetProperty("content", out var c) ? c.GetString() : null,
+                        sentAt = m.TryGetProperty("createdAtUtc", out var t) ? t.GetString() : null
+                    });
+                }
+            }
+            return Ok(new { conversationId, aiSessionLinked = true, messages });
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return StatusCode(502, new { error = "Phản hồi AI không hợp lệ." });
+        }
+    }
+
     private sealed class ShopConversationItem
     {
         public Guid ConversationId { get; init; }
@@ -386,6 +472,10 @@ public class RealtimeController(
         public DateTime? LastMessageAt { get; init; }
         public Guid? LastSenderId { get; init; }
         public int UnreadCount { get; init; }
+        /// <summary>I3: true when the conversation carries an ExternalRef handoff link.</summary>
+        public bool HasAiContext { get; init; }
+        /// <summary>I3: raw link ("ai-session:{sid}") — staff-of-tenant surface only.</summary>
+        public string? AiSessionRef { get; init; }
     }
 
     /// <summary>
@@ -701,6 +791,7 @@ public class RealtimeController(
         Guid subjectId,
         RealtimeIdentity identity,
         Guid? peerId,
+        string? aiSessionId,
         CancellationToken ct)
     {
         // 2026-11-13: per-(shop, customer) threads. The customer/guest side resolves its OWN
@@ -729,9 +820,11 @@ public class RealtimeController(
             return null;
 
         // Counterpart is the shop itself (its tenant id doubles as the shop participant id).
+        // I3: a handoff-carrying send stamps ExternalRef="ai-session:{sid}" on the created row.
         return await _messaging.EnsureConversationAsync(
             tenantId, RealtimeSubjectType.Shop, subjectId, identity.UserId, subjectId,
-            identity.RoleCode, RealtimeParticipantRole.Shop, ct);
+            identity.RoleCode, RealtimeParticipantRole.Shop,
+            externalRef: string.IsNullOrEmpty(aiSessionId) ? null : $"ai-session:{aiSessionId}", ct);
     }
 
     /// <summary>
@@ -798,6 +891,21 @@ public class RealtimeController(
         return true;
     }
 
+    /// <summary>AI session ids are client-generated tokens (vanan_ai_session) — letters,
+    /// digits, dash, underscore, ≤64 chars. Anything else is rejected before it can reach
+    /// the ExternalRef column.</summary>
+    private static bool IsValidAiSessionId(string value)
+    {
+        if (value.Length is 0 or > 64)
+            return false;
+        foreach (var c in value)
+        {
+            if (!char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_'))
+                return false;
+        }
+        return true;
+    }
+
     public class SendRealtimeMessageRequest
     {
         public string SubjectType { get; set; } = string.Empty;
@@ -806,6 +914,9 @@ public class RealtimeController(
         /// <summary>Shop threads are per-customer (2026-11-13): staff pass the customer/guest
         /// participant id of the thread they are replying to; ignored for other identities.</summary>
         public Guid? PeerId { get; set; }
+        /// <summary>I3 handoff bridge: when the customer came from an AI chat, the widget passes
+        /// its session id so the created conversation links back ("ai-session:{sid}").</summary>
+        public string? AiSessionId { get; set; }
     }
 
     public class RealtimePingRequest

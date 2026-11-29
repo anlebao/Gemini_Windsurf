@@ -2,6 +2,7 @@
 @using VanAn.Directory.Services
 @using VanAn.Shared.Domain.Common
 @using VanAn.UI.Platform.Components.Atomic
+@using VanAn.UI.Platform.Components.Ai
 @using VanAn.UI.Platform.Tokens
 @inject CatalogService CatalogService
 @inject NavigationManager Navigation
@@ -353,6 +354,14 @@
             </div>
         }
     </div>
+
+@* I3: platform concierge — cross-tenant "find me X" trên Directory Home.
+   ConciergeService (IAiChatClient) bỏ qua tenantId; store cards link cross-domain
+   sang KhachLink storefront (StoreLinkBaseUrl = default commerce domain). *@
+<AiChatWidget TenantId="Guid.Empty"
+              Channel="directory_concierge"
+              SessionStorageKey="vanan_concierge_session"
+              StoreLinkBaseUrl="@_conciergeStoreBase" />
 
 <style>
 .store-logo-sm {
@@ -774,4 +783,9 @@
     }
 
     private string? _pendingAlert;
+
+    /// <summary>I3 concierge: cross-domain base for store-card links — default
+    /// KhachLink commerce domain (same resolution as NavigateToStore fallback).</summary>
+    private string _conciergeStoreBase =>
+        $"https://{Configuration["KhachLink:DefaultDomain"] ?? "khachvip.online"}";
 }

@@ -45,6 +45,26 @@ public sealed record SessionMessagesResponse(
     string SessionId,
     IReadOnlyList<SessionMessageDto> Messages);
 
+/// <summary>Interaction Ecosystem I3 — platform concierge wire DTOs (POST /v1/concierge/chat).
+/// Cross-tenant "find me X" — the pipeline reads ONLY the context items below; it never
+/// touches tenant knowledge or free-form queries (T-I1).</summary>
+public sealed record ConciergeContextItem(
+    /// <summary>"store" | "product".</summary>
+    string Kind,
+    string Name,
+    string? Detail = null);
+
+public sealed record ConciergeChatRequest(
+    string SessionId,
+    string MessageId,
+    string Text,
+    string? Locale = null,
+    /// <summary>Deterministic candidates the Gateway verified — the sole facts the concierge
+    /// may cite (T-I8: fields are sanitized again server-side before entering the prompt).</summary>
+    IReadOnlyList<ConciergeContextItem>? Context = null);
+
+public sealed record ConciergeChatResponse(string Answer, bool Degraded);
+
 /// <summary>SRS v1.1 §6.1 — GET /v1/config/widget. aiEnabled=false → client hides the widget.</summary>
 public sealed record WidgetConfigResponse(
     bool AiEnabled,

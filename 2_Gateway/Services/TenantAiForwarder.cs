@@ -9,6 +9,9 @@ public sealed record TenantAiChatForwardRequest(
 
 public sealed record TenantAiForwardResult(int StatusCode, string? Body);
 
+/// <summary>I3 — concierge context wire item (kind "store"|"product", name, optional detail).</summary>
+public sealed record ConciergeContextWireItem(string Kind, string Name, string? Detail);
+
 /// <summary>
 /// Task AI-P4 — thin, fail-safe forwarder into the independent vanan-ai service.
 /// Registered as a typed HttpClient (timeout 35s > LLM 30s; X-Caller-Id + X-Ai-Key default headers in DI).
@@ -53,6 +56,15 @@ public sealed class TenantAiForwarder
     /// <summary>GET /v1/config/widget — widget enable gate + aiName/greeting/suggestions.</summary>
     public Task<TenantAiForwardResult?> GetWidgetConfigAsync(Guid tenantId, string requestId, CancellationToken ct)
         => SendAsync(HttpMethod.Get, "v1/config/widget", tenantId, requestId, content: null, ct);
+
+    /// <summary>I3 — POST /v1/concierge/chat: platform concierge forward. ctx tenant is the
+    /// platform pseudo-tenant; context items are the gateway-verified candidates (the only
+    /// facts the concierge may cite — T-I1/T-I8).</summary>
+    public Task<TenantAiForwardResult?> ConciergeChatAsync(
+        Guid tenantId, string sessionId, string messageId, string text,
+        IReadOnlyList<ConciergeContextWireItem> context, CancellationToken ct)
+        => SendAsync(HttpMethod.Post, "v1/concierge/chat", tenantId, messageId,
+            JsonContent.Create(new { sessionId, messageId, text, context }, options: Json), ct);
 
     /// <summary>GET /v1/chat/sessions/{sid}/messages — session resume history.</summary>
     public Task<TenantAiForwardResult?> GetSessionMessagesAsync(Guid tenantId, string sessionId, CancellationToken ct)

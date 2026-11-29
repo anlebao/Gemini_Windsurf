@@ -56,6 +56,30 @@ public sealed class ShopInboxApiClient
     }
 
     /// <summary>
+    /// Interaction Ecosystem I3: GET .../shop/conversations/{id}/ai-context — AI session linked
+    /// to the handoff conversation (link-not-copy; vanan-ai enforces tenant-owns-session upstream).
+    /// Fail-open: non-200/204, transport error, AI service down → empty result, caller shows
+    /// a soft "không tải được" state instead of breaking the inbox.
+    /// </summary>
+    public async Task<ShopAiContextResult> GetAiContextAsync(Guid conversationId, CancellationToken ct = default)
+    {
+        try
+        {
+            var req = await CreateRequestAsync(HttpMethod.Get, $"api/realtime/shop/conversations/{conversationId}/ai-context");
+            var response = await _httpClient.SendAsync(req, ct);
+            if (!response.IsSuccessStatusCode)
+                return new ShopAiContextResult { Available = false };
+            var data = await response.Content.ReadFromJsonAsync<ShopAiContextResult>(GatewayJsonOptions, ct);
+            return data ?? new ShopAiContextResult { Available = false };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "ShopInbox: ai-context fetch failed for {ConvId}", conversationId);
+            return new ShopAiContextResult { Available = false };
+        }
+    }
+
+    /// <summary>
     /// Mint a short-lived Owner JWT for the current user — used as the RealtimeChatPanel.StaffToken
     /// so the chat authenticates as the shop side (staff identity + tenant_id claim).
     /// </summary>
@@ -158,4 +182,24 @@ public class ShopInboxConversationItem
     public DateTime? LastMessageAt { get; set; }
     public Guid? LastSenderId { get; set; }
     public int UnreadCount { get; set; }
+    /// <summary>I3: conversation carries an AI-session handoff link (staff shows expander).</summary>
+    public bool HasAiContext { get; set; }
+    public string? AiSessionRef { get; set; }
+}
+
+/// <summary>I3: GET .../ai-context response — Available=false when the AI service or the link
+/// is unavailable (fail-open; the inbox itself must never break on AI outages).</summary>
+public class ShopAiContextResult
+{
+    public bool Available { get; set; } = true;
+    public Guid ConversationId { get; set; }
+    public bool AiSessionLinked { get; set; }
+    public List<ShopAiContextMessage> Messages { get; set; } = new();
+}
+
+public class ShopAiContextMessage
+{
+    public string? Role { get; set; }
+    public string? Text { get; set; }
+    public string? SentAt { get; set; }
 }

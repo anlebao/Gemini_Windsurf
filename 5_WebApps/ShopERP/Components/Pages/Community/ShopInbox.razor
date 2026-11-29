@@ -105,7 +105,12 @@
                                     class="list-group-item list-group-item-action @(conv.ConversationId == _selectedConversationId ? "active" : "")"
                                     @onclick="() => SelectConversation(conv)">
                                 <div class="d-flex justify-content-between align-items-center">
-                                    <strong>@(conv.CustomerName ?? "Khách hàng")</strong>
+                                    <strong>@(conv.CustomerName ?? "Khách hàng")
+                                        @if (conv.HasAiContext)
+                                        {
+                                            <i class="bi bi-robot ms-1" title="Có lịch sử chat AI" style="font-size:.8rem;"></i>
+                                        }
+                                    </strong>
                                     <span class="d-flex align-items-center gap-2">
                                         @if (conv.UnreadCount > 0)
                                         {
@@ -130,6 +135,44 @@
             <div class="col-md-8">
                 @if (_selectedConversationId != Guid.Empty)
                 {
+                    @* I3: handoff bridge — conversation linked to an AI session (ExternalRef).
+                       Lazy-fetch on first expand; fail-open (AI outage → soft notice). *@
+                    @if (_selectedHasAiContext)
+                    {
+                        <div class="ai-context-strip mb-2">
+                            <button type="button" class="ai-context-toggle" @onclick="ToggleAiContextAsync">
+                                <i class="bi bi-robot"></i> Lịch sử chat AI
+                                <i class="bi @(_aiContextOpen ? "bi-chevron-up" : "bi-chevron-down")"></i>
+                            </button>
+                            @if (_aiContextOpen)
+                            {
+                                @if (_aiContextLoading)
+                                {
+                                    <div class="ai-context-body"><VanASpinner Size="small" /> Đang tải...</div>
+                                }
+                                else if (!_aiContextLoaded)
+                                {
+                                    <div class="ai-context-body text-muted small">Không tải được lịch sử AI — dịch vụ có thể tạm nghỉ.</div>
+                                }
+                                else if (_aiContextMessages.Count == 0)
+                                {
+                                    <div class="ai-context-body text-muted small">Phiên AI không còn tin nhắn (đã hết hạn lưu trữ).</div>
+                                }
+                                else
+                                {
+                                    <div class="ai-context-body">
+                                        @foreach (var m in _aiContextMessages)
+                                        {
+                                            <div class="ai-context-msg @(m.Role == "user" ? "from-user" : "from-ai")">
+                                                <span class="ai-context-role">@(m.Role == "user" ? "Khách" : "AI")</span>
+                                                <span class="ai-context-text">@m.Text</span>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            }
+                        </div>
+                    }
                     <RealtimeChatPanel SubjectType="Shop"
                                        SubjectId="_selectedTenantId"
                                        PeerId="_selectedPeerId"
@@ -220,6 +263,18 @@
         background: #f8f9fa; border: 1px solid #e9ecef; border-radius: .375rem;
         padding: .5rem; margin: .35rem 0 0; max-height: 120px; overflow-y: auto;
     }
+    .ai-context-strip { border: 1px solid #e9ecef; border-radius: .5rem; overflow: hidden; }
+    .ai-context-toggle {
+        width: 100%; text-align: left; border: 0; background: #f8f9fa; padding: .45rem .75rem;
+        font-size: .85rem; font-weight: 600; display: flex; align-items: center; gap: .4rem;
+    }
+    .ai-context-toggle .bi-chevron-up, .ai-context-toggle .bi-chevron-down { margin-left: auto; }
+    .ai-context-body { padding: .5rem .75rem; max-height: 240px; overflow-y: auto; font-size: .82rem; }
+    .ai-context-msg { margin-bottom: .4rem; }
+    .ai-context-role { font-weight: 700; margin-right: .35rem; }
+    .ai-context-msg.from-user .ai-context-role { color: #0d6efd; }
+    .ai-context-msg.from-ai .ai-context-role { color: #6f42c1; }
+    .ai-context-text { white-space: pre-wrap; word-break: break-word; }
 </style>
 
 @code {
@@ -235,6 +290,13 @@
     private Guid _selectedPeerId;
     private Guid _staffUserId;
     private string? _staffToken;
+
+    // ── I3: AI-context expander for handoff-linked conversations ─────────────
+    private bool _selectedHasAiContext;
+    private bool _aiContextOpen;
+    private bool _aiContextLoading;
+    private bool _aiContextLoaded;
+    private List<ShopAiContextMessage> _aiContextMessages = new();
 
     // ── Task AI-P9/P10: tab "AI trả lời khách" — read-only review, markup/logic trong
     //    AiConversationReviewPanel (shared). Flag-gated; HTTP chỉ chạy khi owner mở tab (lazy mount).
@@ -339,6 +401,11 @@
         _selectedConversationId = conv.ConversationId;
         _selectedTenantId = conv.SubjectId;
         _selectedPeerId = conv.CustomerId;
+        // I3: reset the AI expander per selection — content fetched lazily on open.
+        _selectedHasAiContext = conv.HasAiContext;
+        _aiContextOpen = false;
+        _aiContextLoaded = false;
+        _aiContextMessages = new();
         // Fresh short-lived JWT per conversation — the panel authenticates as the shop side.
         _staffToken = await ApiClient.MintOwnerTokenAsync();
 
@@ -357,6 +424,20 @@
                 Logger.LogError(ex, "ShopInbox: mark conversation read failed for {ConvId}", conv.ConversationId);
             }
         }
+    }
+
+    /// <summary>I3: expand → lazy-fetch the linked AI session once per selection.</summary>
+    private async Task ToggleAiContextAsync()
+    {
+        _aiContextOpen = !_aiContextOpen;
+        if (!_aiContextOpen || _aiContextLoaded || _aiContextLoading)
+            return;
+
+        _aiContextLoading = true;
+        var result = await ApiClient.GetAiContextAsync(_selectedConversationId);
+        _aiContextLoading = false;
+        _aiContextLoaded = result.Available;
+        _aiContextMessages = result.Messages;
     }
 
     // ── AI-P11: "Đề xuất AI" → knowledge doc pending_review ──────────────────

@@ -76,6 +76,9 @@ namespace VanAn.KhachLink
             // Task AI-P4 (SRS v1.1 §6.1): storefront AI chat client → Gateway /api/public/tenant-ai/*.
             _ = builder.Services.AddScoped<VanAn.UI.Platform.Components.Ai.IAiChatClient,
                 Services.Http.TenantAiPublicHttpService>();
+            // I3: platform concierge client → Gateway /api/public/concierge/* (ClientOverride
+            // on AiChatWidget for non-store surfaces — Home, etc.).
+            _ = builder.Services.AddScoped<Services.Http.ConciergeHttpService>();
 
             // Register PWA Services
             _ = builder.Services.AddScoped<Services.PWA.PWAService>();

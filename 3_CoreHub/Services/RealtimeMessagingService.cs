@@ -33,6 +33,7 @@ public class RealtimeMessagingService(
         Guid counterpartId,
         string initiatorRole = RealtimeParticipantRole.Customer,
         string counterpartRole = RealtimeParticipantRole.Shop,
+        string? externalRef = null,
         CancellationToken ct = default)
     {
         if (subjectId == Guid.Empty)
@@ -55,6 +56,8 @@ public class RealtimeMessagingService(
         if (conversation == null)
         {
             conversation = new Conversation(tenantId, subjectType, subjectId, initiatorId, counterpartId);
+            if (!string.IsNullOrWhiteSpace(externalRef))
+                conversation.SetExternalRef(externalRef);
             _dbContext.Conversations.Add(conversation);
 
             try
@@ -66,15 +69,29 @@ public class RealtimeMessagingService(
                 // Interaction Ecosystem I2 KPI (2026-11-29): conversation.started — MeterOnly
                 // event cho Conversation Initiation Rate (i0_kpi_mapping). Fire-and-forget
                 // (G9): metering outage must not affect conversation creation.
+                // I3: conversation.handoff — same batch when the conversation carries an
+                // ai-session:{sid} link (W2a convention: hashed sessionRef, never raw).
                 if (metering is not null)
                 {
                     var occurred = DateTime.UtcNow;
-                    _ = metering.RecordUsageBatchAsync([
-                        new MeteringUsageEvent(tenantId.Value, "conversation.started", 1, "conversation", occurred,
+                    var events = new List<MeteringUsageEvent>
+                    {
+                        new(tenantId.Value, "conversation.started", 1, "conversation", occurred,
                             $"conv:{conversation.Id}:started", RequestedBy: initiatorId.ToString(),
                             TaskRef: conversation.Id.ToString(),
                             MetadataJson: $"{{\"subjectType\":\"{subjectCode}\",\"subjectId\":\"{subjectId}\"}}")
-                    ], ct: CancellationToken.None);
+                    };
+                    if (externalRef?.StartsWith("ai-session:", StringComparison.Ordinal) == true)
+                    {
+                        var sessionRef = Convert.ToHexString(
+                            System.Security.Cryptography.SHA256.HashData(
+                                System.Text.Encoding.UTF8.GetBytes(externalRef["ai-session:".Length..])))[..16];
+                        events.Add(new MeteringUsageEvent(tenantId.Value, "conversation.handoff", 1, "conversation", occurred,
+                            $"conv:{conversation.Id}:handoff", RequestedBy: initiatorId.ToString(),
+                            TaskRef: conversation.Id.ToString(),
+                            MetadataJson: $"{{\"subjectType\":\"{subjectCode}\",\"sessionRef\":\"{sessionRef}\"}}"));
+                    }
+                    _ = metering.RecordUsageBatchAsync(events, ct: CancellationToken.None);
                 }
             }
             catch (DbUpdateException ex)

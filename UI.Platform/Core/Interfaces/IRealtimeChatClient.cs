@@ -27,6 +27,8 @@ public interface IRealtimeChatClient
 
     /// <summary>POST /api/realtime/conversations/messages — send a message to a subject's conversation.</summary>
     /// <param name="peerId">See <see cref="GetHistoryAsync"/>.</param>
+    /// <param name="aiSessionId">I3 handoff bridge: AI chat session id when the customer came from
+    /// an AI surface — the created conversation links back via ExternalRef="ai-session:{sid}".</param>
     Task<RealtimeSendResult> SendMessageAsync(
         string subjectType,
         Guid subjectId,
@@ -35,5 +37,6 @@ public interface IRealtimeChatClient
         Guid? customerDeviceId,
         string? staffToken = null,
         Guid? peerId = null,
+        string? aiSessionId = null,
         CancellationToken ct = default);
 }

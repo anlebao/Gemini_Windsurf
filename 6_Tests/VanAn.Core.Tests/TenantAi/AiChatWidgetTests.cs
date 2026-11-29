@@ -645,7 +645,7 @@ public class AiChatWidgetTests : TestContext
 
         public Task<RealtimeSendResult> SendMessageAsync(string subjectType, Guid subjectId, string content,
             string? customerToken, Guid? customerDeviceId, string? staffToken = null,
-            Guid? peerId = null, CancellationToken ct = default)
+            Guid? peerId = null, string? aiSessionId = null, CancellationToken ct = default)
             => Task.FromResult(new RealtimeSendResult { Success = true });
     }
 

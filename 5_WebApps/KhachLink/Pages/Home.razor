@@ -18,6 +18,7 @@
 @inject VanAn.KhachLink.Services.Http.ShopConfigHttpService ShopConfigService
 @inject VanAn.KhachLink.Services.Http.ShopFeatureSettingsHttpService FeatureSettings
 @inject VanAn.KhachLink.Services.Http.KhachLinkHomeSettingsHttpService HomeSettingsService
+@inject VanAn.KhachLink.Services.Http.ConciergeHttpService ConciergeClient
 @inject VanAn.KhachLink.Services.Http.CommunityHttpService CommunityHttp
 @inject VanAn.KhachLink.Services.RecentlyViewedService RecentlyViewedService
 @inject VanAn.KhachLink.Services.LastInteractionService LastInteractionService
@@ -515,6 +516,13 @@
     <SocialHub ShopConfig="@_shopConfig" />
     }
     }
+
+    @* I3: platform concierge — cross-tenant "find me X" trên Home (không gắn 1 shop).
+       ClientOverride = ConciergeHttpService → /api/public/concierge/*; TenantId không dùng. *@
+    <AiChatWidget TenantId="Guid.Empty"
+                  ClientOverride="@ConciergeClient"
+                  Channel="khachlink_home"
+                  SessionStorageKey="vanan_concierge_session" />
 </KhachLinkLayout>
 
 <style>

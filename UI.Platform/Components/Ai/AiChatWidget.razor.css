@@ -501,6 +501,86 @@
     }
 }
 
+/* I3 concierge — store cards (cross-tenant recommendations). */
+.vanan-ai-stores {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 4px;
+    max-width: 85%;
+    width: 100%;
+}
+
+.vanan-ai-store-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 12px;
+    padding: 10px;
+}
+
+.vanan-ai-store-logo {
+    width: 40px;
+    height: 40px;
+    object-fit: cover;
+    border-radius: 8px;
+    flex-shrink: 0;
+}
+
+.vanan-ai-store-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.vanan-ai-store-name {
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.vanan-ai-store-addr {
+    font-size: 0.75rem;
+    color: #6c757d;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vanan-ai-store-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.vanan-ai-store-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    text-decoration: none;
+    background: var(--bs-primary, #0d6efd);
+    color: #fff;
+}
+
+.vanan-ai-store-btn.secondary {
+    background: #fff;
+    color: var(--bs-primary, #0d6efd);
+    border: 1px solid rgba(13, 110, 253, 0.35);
+}
+
+.vanan-ai-store-btn:hover {
+    filter: brightness(0.95);
+    color: #fff;
+}
+
+.vanan-ai-store-btn.secondary:hover {
+    color: var(--bs-primary, #0d6efd);
+}
+
 .vanan-ai-suggestions {
     display: flex;
     flex-wrap: wrap;

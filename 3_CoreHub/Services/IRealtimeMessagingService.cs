@@ -20,6 +20,8 @@ public interface IRealtimeMessagingService
     /// participant rows. Counterpart may be <see cref="Guid.Empty"/> when the other side is not
     /// known yet (mirrors the legacy "placeholder shipper" behaviour) and can be assigned later
     /// via <see cref="Conversation.AssignCounterpart"/>.
+    /// <paramref name="externalRef"/> (I3 handoff bridge) stamps <see cref="Conversation.ExternalRef"/>
+    /// on the CREATED conversation only — existing conversations keep their first link.
     /// </summary>
     Task<Conversation?> EnsureConversationAsync(
         TenantId tenantId,
@@ -29,6 +31,7 @@ public interface IRealtimeMessagingService
         Guid counterpartId,
         string initiatorRole = RealtimeParticipantRole.Customer,
         string counterpartRole = RealtimeParticipantRole.Shop,
+        string? externalRef = null,
         CancellationToken ct = default);
 
     /// <summary>

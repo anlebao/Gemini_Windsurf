@@ -195,6 +195,33 @@
                                         }
                                     </div>
                                 }
+                                @* I3 concierge: recommended stores — deep-link cards to the
+                                   store's AI chat / human inbox (I2 actions). *@
+                                @if (!isUser && msg.Stores is { Count: > 0 })
+                                {
+                                    <div class="vanan-ai-stores">
+                                        @foreach (var st in msg.Stores)
+                                        {
+                                            <div class="vanan-ai-store-card">
+                                                @if (!string.IsNullOrWhiteSpace(st.LogoUrl))
+                                                {
+                                                    <img src="@st.LogoUrl" alt="" class="vanan-ai-store-logo" />
+                                                }
+                                                <div class="vanan-ai-store-info">
+                                                    <div class="vanan-ai-store-name">@st.Name</div>
+                                                    @if (!string.IsNullOrWhiteSpace(st.Address))
+                                                    {
+                                                        <div class="vanan-ai-store-addr">@st.Address</div>
+                                                    }
+                                                    <div class="vanan-ai-store-actions">
+                                                        <a class="vanan-ai-store-btn" href="@StoreLink(st, "ai")"><i class="bi bi-robot"></i> Chat AI</a>
+                                                        <a class="vanan-ai-store-btn secondary" href="@StoreLink(st, "open")"><i class="bi bi-chat-dots"></i> Nhắn shop</a>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+                                }
                                 @* W3d: TTS read-aloud trên câu trả lời AI — click nghe,
                                    click lại dừng. Chỉ hiện khi flag + browser hỗ trợ. *@
                                 @if (!isUser && VoiceEnabled && _ttsSupported)
@@ -299,6 +326,15 @@
 
     /// <summary>Tenant whose storefront the widget is mounted on (server re-validates — T6).</summary>
     [Parameter] public Guid TenantId { get; set; }
+
+    /// <summary>I3 concierge: when set, this client replaces the injected tenant-scoped
+    /// IAiChatClient — pass a concierge adapter (tenantId is ignored by it) for
+    /// platform surfaces (KhachLink Home, Directory). Null → default tenant client.</summary>
+    [Parameter] public IAiChatClient? ClientOverride { get; set; }
+
+    /// <summary>I3 concierge: prefix for store-card deep links — same-origin hosts leave it
+    /// empty ("/store/{slug}"), cross-domain hosts pass the KhachLink domain base.</summary>
+    [Parameter] public string? StoreLinkBaseUrl { get; set; }
     /// <summary>Optional BCP-47 locale forwarded to the AI service.</summary>
     [Parameter] public string? Locale { get; set; }
 
@@ -349,6 +385,20 @@
     ///    cha (dùng cho /a/{slug} hosted page) thay vì floating fixed. Host đặt
     ///    container có chiều cao xác định (flex); embed mode giữ floating.</summary>
     [Parameter] public bool WorkspaceMode { get; set; }
+
+    /// <summary>I3: effective chat client — concierge adapter when the host supplies one,
+    /// else the injected tenant-scoped client.</summary>
+    private IAiChatClient Client => ClientOverride ?? AiClient;
+
+    /// <summary>I3 concierge: store-card deep link — slug route preferred, by-id fallback
+    /// (same-origin hosts pass empty StoreLinkBaseUrl; cross-domain hosts pass the domain).</summary>
+    private string StoreLink(AiStoreCardItem store, string chat)
+    {
+        var path = store.Slug is { Length: > 0 } slug
+            ? $"/store/{slug}"
+            : $"/store/by-id/{store.TenantId}";
+        return $"{StoreLinkBaseUrl}{path}?chat={chat}";
+    }
 
     private enum WidgetMode { Ai, Human }
     private const int MaxDraftChars = 500;
@@ -423,7 +473,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _config = await AiClient.GetWidgetConfigAsync(TenantId);
+        _config = await Client.GetWidgetConfigAsync(TenantId);
         if (_config?.AiEnabled == true && !string.IsNullOrWhiteSpace(_config.AiName))
             _aiName = _config.AiName;
         // Task AI-P8: aiEnabled=false + human handoff → the bubble lands in Human mode.
@@ -539,7 +589,7 @@
         _loadingHistory = true;
         try
         {
-            var history = await AiClient.GetSessionMessagesAsync(TenantId, _sessionId);
+            var history = await Client.GetSessionMessagesAsync(TenantId, _sessionId);
             if (history is not null)
             {
                 _messages.AddRange(history);
@@ -593,7 +643,7 @@
         AiChatResult? result = null;
         try
         {
-            result = await AiClient.SendChatAsync(TenantId, _sessionId, messageId, text, Locale, Channel);
+            result = await Client.SendChatAsync(TenantId, _sessionId, messageId, text, Locale, Channel);
         }
         catch { /* handled below — fallback message */ }
         _sending = false;
@@ -609,7 +659,8 @@
         {
             replyText = result.Answer;
             _messages.Add(new AiSessionMessage("assistant", result.Answer, result.Products,
-                DateTime.UtcNow, result.Refused, result.Suggestion, result.OfferHandoff));
+                DateTime.UtcNow, result.Refused, result.Suggestion, result.OfferHandoff,
+                result.Stores));
         }
         await ScrollToBottomAsync();
         // W3d: auto-speak câu trả lời mới (opt-out qua toggle megaphone).

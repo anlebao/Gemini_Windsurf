@@ -1,6 +1,6 @@
 # TASK CARD: I3 — AI Concierge cross-tenant + AI↔human Handoff Bridge
 
-> Created: 2026-11-29 · Status: **DRAFT — chờ review** · Master plan §3 row I3
+> Created: 2026-11-29 · Status: **APPROVED 2026-11-29 — implement** · Master plan §3 row I3
 > · Depends: I0 ✅ (seam doc + threat model), I1 ✅, I2 ✅
 > KPI chủ: **Human Connection Rate** (baseline prod 7.1% — i1_baseline_kpi_report)
 > + **Conversation Initiation Rate** cho surface concierge.
@@ -17,14 +17,14 @@
    public search có sẵn (không phải search-bot thuần — mount được trên cả
    surface không bound tenant như Directory SSR, T-I12).
 
-## Quyết định cần user chốt TRƯỚC khi implement
+## Quyết định — ĐÃ CHỐT 4/4 theo đề xuất (user duyệt 2026-11-29)
 
-| # | Câu hỏi | Đề xuất |
+| # | Câu hỏi | Quyết định |
 |---|---|---|
-| Q-I3-1 | `Conversation.ExternalRef` nullable (="ai-session:{sid}") — domain prop mới + PG migration — **Gate 5** | Duyệt (đề xuất chính của seam doc §3; alternative marker-message chỉ là fallback) |
-| Q-I3-2 | Metering anonymous concierge gán về tenant nào? | **Platform pseudo-tenant** (well-known Guid `concierge:{fixed}` — KHÔNG gán về tenant được recommend, unfair + gaming incentive) |
-| Q-I3-3 | Concierge cần `TenantAiConfig` row trên vanan-ai cho platform tenant (vanan-ai trả 503 khi thiếu config) — seed row SQL hay config fallback? | Seed row qua ops (không sửa domain vanan-ai); verify thực tế lúc implement |
-| Q-I3-4 | Concierge scope v1: trả lời bằng public store/product search (deterministic pipeline), KHÔNG free-form LLM | Đúng — T-I1/T-I8 bắt buộc pipeline kiểm soát |
+| Q-I3-1 | `Conversation.ExternalRef` nullable (="ai-session:{sid}") — domain prop mới + PG migration — **Gate 5** | ✅ DUYỆT |
+| Q-I3-2 | Metering anonymous concierge gán về tenant nào? | ✅ **Platform pseudo-tenant** (well-known Guid — KHÔNG gán về tenant được recommend) |
+| Q-I3-3 | `TenantAiConfig` row trên vanan-ai cho platform tenant | ✅ Seed row qua ops (không sửa domain vanan-ai); verify thực tế lúc implement |
+| Q-I3-4 | Concierge scope v1 | ✅ Deterministic pipeline only — public search + sanitize → LLM orchestrate, KHÔNG free-form |
 
 ## Scope IN
 
