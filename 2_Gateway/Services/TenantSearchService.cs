@@ -432,13 +432,37 @@ namespace VanAn.Gateway.Services
             return map;
         }
 
+        // I4.5 RV fix: offering search match theo TỪNG TOKEN (any-token), không phải
+        // cả câu nguyên vẹn — "tôi muốn đặt lịch massage" chỉ có "massage" khớp tên
+        // offering. Stopwords tiếng Việt + token <3 chars loại bỏ trước khi match.
+        private static readonly HashSet<string> OfferingStopwords = new(StringComparer.Ordinal)
+        {
+            "toi", "muon", "can", "tim", "kiem", "cho", "gan", "day", "dau", "khong",
+            "nao", "the", "nay", "kia", "xin", "giup", "minh", "lam", "sao", "duoc",
+            "voi", "nhe", "nhi", "ngay", "tai", "quan", "khu", "vuc", "co", "bi", "la"
+        };
+
+        /// <summary>Tokenize query cho offering search — normalize (bỏ dấu) → split →
+        /// drop stopwords + token ngắn → distinct. Trả [] khi không còn keyword dùng được.</summary>
+        public static List<string> ExtractOfferingTokens(string? q)
+        {
+            var normalized = NormalizeSearchText(q);
+            if (normalized.Length == 0)
+                return [];
+            return normalized
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Where(t => t.Length >= 3 && !OfferingStopwords.Contains(t))
+                .Distinct()
+                .ToList();
+        }
+
         public async Task<List<PublicOfferingHitDto>> SearchOfferingsAsync(
             string? q, int limit = 10, CancellationToken ct = default)
         {
-            if (string.IsNullOrWhiteSpace(q))
+            var tokens = ExtractOfferingTokens(q);
+            if (tokens.Count == 0)
                 return [];
 
-            var keyword = q.Trim();
             // Over-fetch trước khi lọc tenant booking-enabled (offering của tenant
             // chưa bật booking không điều hướng được — loại khỏi kết quả).
             var baseQuery = _dbContext.AppointmentOfferings
@@ -449,23 +473,40 @@ namespace VanAn.Gateway.Services
             List<AppointmentOffering> offerings;
             if (_dbContext.ProviderName.StartsWith("Npgsql", StringComparison.Ordinal))
             {
-                offerings = await baseQuery
-                    .Where(o => EF.Functions.ILike(o.DisplayName, $"%{keyword}%"))
+                // 1 query nhỏ per token (≤6) — deterministic, tránh primitive-collection
+                // Any() translation edge-case trên Npgsql.
+                var seen = new Dictionary<Guid, (AppointmentOffering O, int Score)>();
+                foreach (var tk in tokens.Take(6))
+                {
+                    var hits = await baseQuery
+                        .Where(o => EF.Functions.ILike(o.DisplayName, $"%{tk}%"))
+                        .Take(limit * 2)
+                        .ToListAsync(ct);
+                    foreach (var h in hits)
+                        seen[h.Id] = (h, (seen.TryGetValue(h.Id, out var prev) ? prev.Score : 0) + 1);
+                }
+                offerings = seen.Values
+                    .OrderByDescending(x => x.Score)
+                    .ThenBy(x => x.O.DisplayName)
                     .Take(limit * 4)
-                    .ToListAsync(ct);
+                    .Select(x => x.O)
+                    .ToList();
             }
             else
             {
-                // SQLite/test provider không translate ILIKE — normalized contains
-                // in-memory (Pattern B, cùng normalize pipeline với tenant/product search).
+                // SQLite/test provider không translate ILIKE — normalized any-token
+                // contains in-memory (Pattern B, cùng normalize pipeline).
                 var candidates = await baseQuery
                     .OrderBy(o => o.DisplayName)
                     .Take(FuzzyCandidateLimit)
                     .ToListAsync(ct);
-                var qNorm = NormalizeSearchText(keyword);
                 offerings = candidates
-                    .Where(o => NormalizeSearchText(o.DisplayName).Contains(qNorm))
+                    .Select(o => (O: o, Score: tokens.Count(t => NormalizeSearchText(o.DisplayName).Contains(t))))
+                    .Where(x => x.Score > 0)
+                    .OrderByDescending(x => x.Score)
+                    .ThenBy(x => x.O.DisplayName)
                     .Take(limit * 4)
+                    .Select(x => x.O)
                     .ToList();
             }
             if (offerings.Count == 0)
