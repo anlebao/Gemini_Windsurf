@@ -75,4 +75,26 @@ public interface IRealtimeMessagingService
 
     /// <summary>True when the user is an active participant (generic rows or the legacy pair).</summary>
     Task<bool> IsParticipantAsync(Guid conversationId, Guid userId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Interaction Ecosystem I4 (2026-11-29): record a conversation→action attribution link
+    /// (booking/order/…). Idempotent per (ConversationId, ActionType, ActionRef) — on the
+    /// unique-violation path the existing row is returned with Created=false and NO system
+    /// message is posted a second time. On Created=true a server-formatted system message
+    /// (sender = creator) is posted into the thread and a `conversation.action` MeterOnly
+    /// event fires — both fail-open. Null when the conversation does not exist.
+    /// </summary>
+    Task<ConversationActionLinkResult?> RecordActionLinkAsync(
+        Guid conversationId,
+        string actionType,
+        string actionRef,
+        string? actionLabel,
+        Guid createdByParticipantId,
+        CancellationToken ct = default);
 }
+
+/// <summary>Result of <see cref="IRealtimeMessagingService.RecordActionLinkAsync"/>.</summary>
+public sealed record ConversationActionLinkResult(
+    ConversationActionLink Link,
+    bool Created,
+    Message? SystemMessage);

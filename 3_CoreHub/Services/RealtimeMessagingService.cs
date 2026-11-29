@@ -324,4 +324,77 @@ public class RealtimeMessagingService(
 
         await _dbContext.SaveChangesAsync(ct);
     }
+
+    public async Task<ConversationActionLinkResult?> RecordActionLinkAsync(
+        Guid conversationId, string actionType, string actionRef, string? actionLabel,
+        Guid createdByParticipantId, CancellationToken ct = default)
+    {
+        var conversation = await _dbContext.Conversations
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(c => c.Id == conversationId, ct);
+        if (conversation == null)
+            return null;
+
+        var link = new ConversationActionLink(
+            conversation.TenantId, conversationId, actionType, actionRef, createdByParticipantId, actionLabel);
+        _dbContext.ConversationActionLinks.Add(link);
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex)
+        {
+            // Unique (ConversationId, ActionType, ActionRef) already taken — dedupe: the same
+            // logical action was linked before (retry/double-submit). Return the existing row
+            // as Created=false; no second system message, no second metering event.
+            _logger.LogInformation(ex, "RecordActionLink: dedupe on {ConvId} {ActionType}/{ActionRef}",
+                conversationId, actionType, actionRef);
+            if (_dbContext is DbContext context)
+                context.Entry(link).State = EntityState.Detached;
+
+            var existing = await _dbContext.ConversationActionLinks
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(l => l.ConversationId == conversationId
+                    && l.ActionType == actionType.Trim().ToLowerInvariant()
+                    && l.ActionRef == actionRef.Trim(), ct);
+            return existing == null ? null : new ConversationActionLinkResult(existing, Created: false, SystemMessage: null);
+        }
+
+        // Interaction Ecosystem I4 KPI: conversation.action — MeterOnly, fire-and-forget
+        // (same G9 rule as conversation.started: metering outage must not affect the link).
+        if (metering is not null)
+        {
+            var refHash = Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(
+                    System.Text.Encoding.UTF8.GetBytes(actionRef.Trim())))[..16];
+            _ = metering.RecordUsageBatchAsync([
+                new MeteringUsageEvent(conversation.TenantId.Value, "conversation.action", 1, "action",
+                    DateTime.UtcNow, $"conv:{conversationId}:action:{link.Id}",
+                    RequestedBy: createdByParticipantId.ToString(), TaskRef: link.Id.ToString(),
+                    MetadataJson: $"{{\"actionType\":\"{link.ActionType}\",\"subjectType\":\"{conversation.SubjectType}\",\"actionRefHash\":\"{refHash}\"}}")
+            ], ct: CancellationToken.None);
+        }
+
+        // Server-formatted system message — the visible record for BOTH parties in the
+        // thread. Client never formats this (spoof guard); sender = the link creator, who
+        // the caller verified as a participant before reaching this method.
+        Message? systemMessage = null;
+        var text = link.ActionType switch
+        {
+            ConversationActionType.Booking => $"📅 Đã tạo đặt lịch hẹn · Mã {link.ActionRef}",
+            _ => $"🔗 Đã tạo {link.ActionType} · {link.ActionRef}"
+        };
+        try
+        {
+            systemMessage = await SendMessageAsync(conversationId, createdByParticipantId, text, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "RecordActionLink: system message failed for {ConvId} — link kept", conversationId);
+        }
+
+        return new ConversationActionLinkResult(link, Created: true, systemMessage);
+    }
 }

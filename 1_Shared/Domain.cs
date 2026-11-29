@@ -5385,6 +5385,75 @@ namespace VanAn.Shared.Domain
     }
 
     /// <summary>
+    /// Interaction Ecosystem I4 (2026-11-29): well-known conversation action type codes —
+    /// allowlist for <see cref="ConversationActionLink.ActionType"/>. Values are stable API
+    /// contract; add new types here, never invent ad-hoc strings.
+    /// </summary>
+    public static class ConversationActionType
+    {
+        public const string Booking = "booking";
+        public const string Order = "order";
+        public const string Ticket = "ticket";
+        public const string JobApplication = "job_application";
+        public const string Custom = "custom";
+    }
+
+    /// <summary>
+    /// Interaction Ecosystem I4 (2026-11-29): attribution link conversation → economic action
+    /// (booking/order/ticket...) created FROM that thread. Drives Conversation-to-Transaction
+    /// Rate + Resolution Rate KPIs. Lives next to <see cref="Conversation.ExternalRef"/>
+    /// (which is consumed by ai-session handoff and first-handoff-wins) as a dedicated
+    /// N-per-conversation link table. Unique per (ConversationId, ActionType, ActionRef) —
+    /// creation is idempotent, retries return the existing row.
+    /// Single-Identity: PK is BaseEntity.Id, no business-key value object.
+    /// </summary>
+    public class ConversationActionLink : BaseEntity
+    {
+        public Guid ConversationId { get; protected set; }
+        public string ActionType { get; protected set; } = string.Empty;
+
+        /// <summary>Opaque action identifier — e.g. Booking.PublicBookingCode. Server-validated.</summary>
+        public string ActionRef { get; protected set; } = string.Empty;
+
+        /// <summary>Optional display label (offering name, order code…) — ≤200 chars.</summary>
+        public string? ActionLabel { get; protected set; }
+
+        /// <summary>Identity that created the link (deviceId or customerId or staff userId).</summary>
+        public Guid CreatedByParticipantId { get; protected set; }
+
+        public DateTime CreatedAtUtc { get; protected set; }
+
+        protected ConversationActionLink() { }
+
+        public ConversationActionLink(TenantId tenantId, Guid conversationId, string actionType,
+            string actionRef, Guid createdByParticipantId, string? actionLabel = null)
+            : base(tenantId)
+        {
+            if (conversationId == Guid.Empty)
+                throw new ArgumentException("ConversationId cannot be empty.", nameof(conversationId));
+            if (string.IsNullOrWhiteSpace(actionType))
+                throw new ArgumentException("ActionType cannot be empty.", nameof(actionType));
+            if (actionType.Length > 32)
+                throw new ArgumentException("ActionType cannot exceed 32 characters.", nameof(actionType));
+            if (string.IsNullOrWhiteSpace(actionRef))
+                throw new ArgumentException("ActionRef cannot be empty.", nameof(actionRef));
+            if (actionRef.Length > 128)
+                throw new ArgumentException("ActionRef cannot exceed 128 characters.", nameof(actionRef));
+            if (actionLabel is { Length: > 200 })
+                throw new ArgumentException("ActionLabel cannot exceed 200 characters.", nameof(actionLabel));
+            if (createdByParticipantId == Guid.Empty)
+                throw new ArgumentException("CreatedByParticipantId cannot be empty.", nameof(createdByParticipantId));
+
+            ConversationId = conversationId;
+            ActionType = actionType.Trim().ToLowerInvariant();
+            ActionRef = actionRef.Trim();
+            ActionLabel = string.IsNullOrWhiteSpace(actionLabel) ? null : actionLabel.Trim();
+            CreatedByParticipantId = createdByParticipantId;
+            CreatedAtUtc = DateTime.UtcNow;
+        }
+    }
+
+    /// <summary>
     /// Realtime Platform P2 (2026-09-17): generic participant of a Conversation.
     /// Conversation.ShipperId/CustomerId only cover two fixed parties (order chat); a generic
     /// subject (shop, ticket, shipment) can have N participants with distinct roles, and the

@@ -78,6 +78,44 @@ public class MyConversationsHttpService(IHttpClientFactory httpClientFactory, IL
         return resp.IsSuccessStatusCode;
     }
 
+    /// <summary>
+    /// Interaction Ecosystem I4 (2026-11-29): POST /api/realtime/conversations/{id}/actions —
+    /// link một action (v1: booking) về conversation nguồn để đo Conversation-to-Transaction.
+    /// Best-effort/fail-open: booking đã tạo thành công kể cả khi link lỗi — caller bỏ qua
+    /// kết quả trả về.
+    /// </summary>
+    public async Task CreateActionLinkAsync(string? customerToken, string? customerDeviceId,
+        Guid conversationId, string actionType, string actionRef, string? label = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var sent = await SendActionAsync(customerToken, customerDeviceId, conversationId,
+                actionType, actionRef, label, ct);
+            if (!sent && !string.IsNullOrEmpty(customerToken) && !string.IsNullOrEmpty(customerDeviceId))
+                await SendActionAsync(null, customerDeviceId, conversationId, actionType, actionRef, label, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Action link failed for {ConversationId} {ActionType}/{ActionRef}",
+                conversationId, actionType, actionRef);
+        }
+    }
+
+    private async Task<bool> SendActionAsync(string? token, string? deviceId, Guid conversationId,
+        string actionType, string actionRef, string? label, CancellationToken ct)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, $"/api/realtime/conversations/{conversationId}/actions")
+        {
+            Content = JsonContent.Create(new { actionType, actionRef, label })
+        };
+        if (!string.IsNullOrEmpty(token)) req.Headers.Add("X-Customer-Token", token);
+        if (!string.IsNullOrEmpty(deviceId)) req.Headers.Add("X-Customer-Device-Id", deviceId);
+
+        var resp = await _httpClient.SendAsync(req, ct);
+        return resp.IsSuccessStatusCode;
+    }
+
     // === Response DTOs — mirror Gateway MyConversationItem ===
 
     public sealed record MyConversationsResult(IReadOnlyList<MyConversationItem> Conversations, int TotalUnread)

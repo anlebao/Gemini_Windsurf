@@ -3,6 +3,8 @@
 @using VanAn.UI.Platform.Components.Realtime
 @inject MyConversationsHttpService MyConversationsHttp
 @inject CommunityHttpService CommunityHttp
+@inject BookingPublicHttpService BookingPublic
+@inject BookingFlowState BookingFlow
 @inject IJSRuntime JSRuntime
 @inject NavigationManager Navigation
 
@@ -42,6 +44,17 @@
     }
     else if (_item != null && ChatIdentity.HasValue)
     {
+        @* I4: conversation-to-action — shop có booking bật → entry "Đặt lịch hẹn"
+           ngay trong thread; click set SourceConversationId để attribution link
+           được ghi sau khi booking tạo thành công (BookingConfirm). *@
+        @if (_bookingLink != null)
+        {
+            <div class="mb-2">
+                <button type="button" class="btn btn-outline-primary btn-sm w-100" @onclick="StartBookingFromThread">
+                    📅 Đặt lịch hẹn với @(_item.CounterpartName ?? "shop")
+                </button>
+            </div>
+        }
         <RealtimeChatPanel SubjectType="@_item.SubjectType"
                            SubjectId="_item.SubjectId"
                            CurrentUserId="ChatIdentity.Value"
@@ -61,8 +74,16 @@
     private string? _customerToken;
     private Guid? _customerId;
     private Guid? _customerDeviceId;
+    private string? _bookingLink;
 
     private Guid? ChatIdentity => _customerId ?? _customerDeviceId;
+
+    private void StartBookingFromThread()
+    {
+        // Attribution: flow ghi nhận conversation nguồn — BookingConfirm POST link sau create.
+        BookingFlow.SourceConversationId = ConversationId;
+        Navigation.NavigateTo(_bookingLink!);
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -102,6 +123,19 @@
             {
                 _notFound = true;
                 return;
+            }
+
+            // I4: Shop conv + shop booking-enabled → nút "Đặt lịch hẹn" (fail-open khi
+            // entry endpoint lỗi — nút đơn giản là không hiện).
+            if (_item.SubjectType == "Shop")
+            {
+                try
+                {
+                    var entry = await BookingPublic.GetEntryAsync(_item.SubjectId);
+                    if (entry is { Enabled: true, BookingLink: not null })
+                        _bookingLink = entry.BookingLink;
+                }
+                catch { /* booking entry load failed — button hidden */ }
             }
 
             _loading = false;

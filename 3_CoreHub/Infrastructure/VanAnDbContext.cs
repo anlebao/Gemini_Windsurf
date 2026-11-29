@@ -182,6 +182,7 @@ namespace VanAn.CoreHub.Infrastructure
         public DbSet<DeliveryTracking> DeliveryTrackings { get; set; }
         public DbSet<Conversation> Conversations { get; set; }
         public DbSet<ConversationParticipant> ConversationParticipants { get; set; } // Realtime Platform P2
+        public DbSet<ConversationActionLink> ConversationActionLinks { get; set; } // Interaction Ecosystem I4
         public DbSet<Message> Messages { get; set; }
         public DbSet<SalesReferral> SalesReferrals { get; set; }
         public DbSet<WalletTransaction> WalletTransactions { get; set; }

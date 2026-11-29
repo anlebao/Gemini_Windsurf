@@ -104,6 +104,8 @@ namespace VanAn.CoreHub.Infrastructure
         DbSet<DeliveryTracking> DeliveryTrackings { get; }
         DbSet<Conversation> Conversations { get; }
         DbSet<ConversationParticipant> ConversationParticipants { get; } // Realtime Platform P2
+        DbSet<ConversationActionLink> ConversationActionLinks { get; } // Interaction Ecosystem I4
+        DbSet<Booking> Bookings { get; } // Booking scheduling (PG-only — Gateway)
         DbSet<Message> Messages { get; }
         DbSet<SalesReferral> SalesReferrals { get; }
         DbSet<WalletTransaction> WalletTransactions { get; }

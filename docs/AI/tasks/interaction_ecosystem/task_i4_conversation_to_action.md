@@ -1,6 +1,6 @@
 # TASK CARD: I4 — Conversation-to-Action (action attribution từ thread)
 
-> Created: 2026-11-29 · Status: **DRAFT — chờ review** · Master plan §3 row I4
+> Created: 2026-11-29 · Status: **APPROVED 2026-11-29 — implement** (6/6 Q duyệt; intent routing tách card riêng I4.5 theo phương án B) · Master plan §3 row I4
 > · Depends: I1 ✅ (inbox + thread UI), I3 ✅ (handoff + participant patterns)
 > KPI chủ: **Conversation-to-Transaction Rate** + **Resolution Rate proxy**
 > (`conversation.action` event — spec đã có ở `i0_kpi_mapping.md` §service-codes).
@@ -20,16 +20,18 @@ nhưng **thực tế chưa có Ticket/JobApplication entity nào trong Domain**
 nhất: action = **Booking** (flow `/api/public/booking/*` + KL `/booking/*`
 đã live đầy đủ) được tạo TỪ một Shop conversation, ghi link ngược lại.
 
-## Quyết định cần user chốt (điền trước khi implement)
+## Quyết định — ĐÃ CHỐT 6/6 (user duyệt 2026-11-29)
 
-| # | Câu hỏi | Đề xuất |
+| # | Câu hỏi | Quyết định |
 |---|---|---|
-| Q-I4-1 | `ConversationActionLink` entity mới (Gate 5) — `(TenantId, ConversationId, ActionType, ActionRef, CreatedByParticipantId, CreatedAtUtc)` + PG migration | ✅ DUYỆT? — link entity riêng thay vì overload `ExternalRef` (đã bị `ai-session:` chiếm, first-wins) hoặc field per-action trên Booking (không generic) |
-| Q-I4-2 | v1 action type = **Booking only**? | ✅ — Order đã có Order-subject thread riêng; Ticket/JobApplication defer vì chưa có entity. `ActionType` vẫn là string-const allowlist (`booking`, `order`, `ticket`, `job_application`, `custom`) để mở rộng sau |
-| Q-I4-3 | System message auto-post vào thread khi link được tạo | ✅ — record hữu hình cho CẢ hai phía ngay trong thread (không cần action-card UI mới); reuse `RealtimeMessagingService.SendMessageAsync`. Content **server-format** (`"📅 Đã tạo đặt lịch hẹn · Mã {code}"`) — KHÔNG cho client tự format (chặn spoof "Đã tạo đơn") |
-| Q-I4-4 | Verify `actionRef` trước khi link? | ✅ verify-exists: `booking` → lookup `Booking.PublicBookingCode` thuộc conv tenant → 404 nếu không tồn tại. Chặn fake-link làm bẩn KPI Conversation-to-Transaction Rate. (Anonymous booking verify "belongs to creator" không được — chấp nhận: ref tồn tại + đúng tenant là đủ) |
-| Q-I4-5 | Subject-scoped threads (Ticket/JobApplication/Custom) | ✅ DEFER — entities chưa tồn tại; khi module thật build sẽ viết card riêng (resolver + keyed authorizer per subject) |
-| Q-I4-6 | Staff-side action creation (VD staff link Order vào thread) | ⬜ DEFER v1 — customer booking là spine; staff-side mở sau khi có use-case rõ |
+| Q-I4-1 | `ConversationActionLink` entity mới (Gate 5) — `(TenantId, ConversationId, ActionType, ActionRef, CreatedByParticipantId, CreatedAtUtc)` + PG migration | ✅ DUYỆT — link entity riêng (ExternalRef đã bị `ai-session:` chiếm first-wins) |
+| Q-I4-2 | v1 action type = **Booking only** | ✅ — `ActionType` string-const allowlist (`booking`, `order`, `ticket`, `job_application`, `custom`) để mở rộng sau |
+| Q-I4-3 | System message auto-post vào thread | ✅ — content **server-format**, KHÔNG cho client tự format (chặn spoof) |
+| Q-I4-4 | Verify `actionRef` trước khi link | ✅ verify-exists: `booking` → `Booking.PublicBookingCode` thuộc conv tenant → 404 |
+| Q-I4-5 | Subject-scoped threads (Ticket/JobApplication/Custom) | ✅ DEFER — entities chưa tồn tại |
+| Q-I4-6 | Staff-side action creation | ✅ DEFER v1 |
+
+**Quyết định bổ sung:** intent routing (capability flags + offering search + heuristic classify + chips 2-flow) tách **card I4.5 riêng** — phương án B user chọn 2026-11-29.
 
 ## Scope IN
 

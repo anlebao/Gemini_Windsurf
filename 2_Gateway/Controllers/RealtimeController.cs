@@ -647,6 +647,96 @@ public class RealtimeController(
         return Ok(new { conversationId, markedRead = unread.Count });
     }
 
+    /// <summary>
+    /// Interaction Ecosystem I4 (2026-11-29): POST /api/realtime/conversations/{id}/actions —
+    /// record a conversation→action attribution link (v1 allowlist: "booking"). Participant-only
+    /// (T-I2): the caller must be a party of the conversation, non-party → 404 without leaking
+    /// existence. The actionRef is verify-exists'd against the conversation's tenant so fake
+    /// refs cannot pollute the Conversation-to-Transaction KPI (Q-I4-4). Dedupe via unique
+    /// (ConversationId, ActionType, ActionRef) → created=false without a second system message.
+    /// </summary>
+    [HttpPost("conversations/{conversationId:guid}/actions")]
+    public async Task<IActionResult> CreateConversationAction(Guid conversationId,
+        [FromBody] CreateConversationActionRequest body, CancellationToken ct = default)
+    {
+        var identity = await ResolveIdentityAsync(ct);
+        if (identity == null)
+            return Unauthorized(new { error = "Cần X-Customer-Token hoặc X-Customer-Device-Id." });
+        if (identity.Kind == RealtimeIdentityKind.Staff)
+            return StatusCode(403, new { error = "Tài khoản shop dùng hộp thư shop (shop/conversations)." });
+        if (body == null)
+            return BadRequest(new { error = "Thiếu nội dung." });
+
+        var actionType = body.ActionType?.Trim().ToLowerInvariant();
+        if (actionType != ConversationActionType.Booking)
+            return BadRequest(new { error = $"actionType '{body.ActionType}' chưa được hỗ trợ." });
+        var actionRef = body.ActionRef?.Trim();
+        if (string.IsNullOrEmpty(actionRef) || !IsValidOpaqueRef(actionRef, 128))
+            return BadRequest(new { error = "actionRef không hợp lệ." });
+        var actionLabel = body.Label?.Trim();
+        if (actionLabel is { Length: > 200 })
+            return BadRequest(new { error = "label quá dài." });
+
+        var myIds = MyIds(identity);
+        var conv = await _dbContext.Conversations
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(c => c.Id == conversationId)
+            .Select(c => new { c.Id, c.TenantId, c.SubjectType, c.SubjectId, c.CustomerId })
+            .FirstOrDefaultAsync(ct);
+        var isParty = conv != null && (myIds.Contains(conv.CustomerId)
+            || await _dbContext.ConversationParticipants
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .AnyAsync(p => p.ConversationId == conversationId && p.IsActive
+                    && myIds.Contains(p.ParticipantId), ct));
+        if (!isParty)
+            return NotFound(new { error = "Không tìm thấy cuộc trò chuyện." });
+
+        // Q-I4-4 verify-exists: the booking ref must exist under the conversation's tenant.
+        var bookingExists = await _dbContext.Bookings
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .AnyAsync(b => b.TenantId == conv!.TenantId && b.PublicBookingCode == actionRef, ct);
+        if (!bookingExists)
+            return NotFound(new { error = "Không tìm thấy đặt lịch tương ứng." });
+
+        var result = await _messaging.RecordActionLinkAsync(
+            conversationId, actionType, actionRef, actionLabel, identity.UserId, ct);
+        if (result == null)
+            return NotFound(new { error = "Không tìm thấy cuộc trò chuyện." });
+
+        // Broadcast the auto-posted system message like a normal customer send — the shared
+        // shop group carries it to staff, the sender's user group echoes it back.
+        if (result is { Created: true, SystemMessage: not null }
+            && Enum.TryParse<RealtimeSubjectType>(conv!.SubjectType, out var subjectType))
+        {
+            var message = result.SystemMessage;
+            var subjectId = conv.SubjectId;
+            var sentAt = message.SentAt.ToString("O");
+            await _messagingHub.Clients.Group(RealtimeGroups.Messaging(subjectType, subjectId))
+                .SendAsync("ReceiveMessage", message.Id.ToString(), message.SenderId.ToString(),
+                    message.Content, sentAt, ct);
+            await _messagingHub.Clients.Group(RealtimeGroups.Messaging(subjectType, subjectId))
+                .SendAsync("ReceiveMessageThread", conversationId.ToString(), message.Id.ToString(),
+                    message.SenderId.ToString(), message.Content, sentAt, ct);
+            await _messagingHub.Clients.Group(RealtimeGroups.MessagingUser(subjectId, message.SenderId))
+                .SendAsync("ReceiveMessage", message.Id.ToString(), message.SenderId.ToString(),
+                    message.Content, sentAt, ct);
+            await _messagingHub.Clients.Group(RealtimeGroups.MessagingUser(subjectId, message.SenderId))
+                .SendAsync("ReceiveMessageThread", conversationId.ToString(), message.Id.ToString(),
+                    message.SenderId.ToString(), message.Content, sentAt, ct);
+        }
+
+        return Ok(new
+        {
+            linkId = result.Link.Id,
+            actionType = result.Link.ActionType,
+            actionRef = result.Link.ActionRef,
+            created = result.Created
+        });
+    }
+
     /// <summary>Ids that count as "me": user id + device id (guest→login continuity).</summary>
     private static List<Guid> MyIds(RealtimeIdentity identity)
     {
@@ -911,9 +1001,13 @@ public class RealtimeController(
     /// <summary>AI session ids are client-generated tokens (vanan_ai_session) — letters,
     /// digits, dash, underscore, ≤64 chars. Anything else is rejected before it can reach
     /// the ExternalRef column.</summary>
-    private static bool IsValidAiSessionId(string value)
+    private static bool IsValidAiSessionId(string value) => IsValidOpaqueRef(value, 64);
+
+    /// <summary>Opaque client-generated refs (session ids, booking codes) — letters, digits,
+    /// dash, underscore, bounded length. Rejected before reaching any persisted column.</summary>
+    private static bool IsValidOpaqueRef(string value, int maxLength)
     {
-        if (value.Length is 0 or > 64)
+        if (value.Length is 0 || value.Length > maxLength)
             return false;
         foreach (var c in value)
         {
@@ -942,5 +1036,14 @@ public class RealtimeController(
         public Guid SubjectId { get; set; }
         public double Lat { get; set; }
         public double Lng { get; set; }
+    }
+
+    /// <summary>I4: action attribution link create — v1 actionType="booking" only.</summary>
+    public class CreateConversationActionRequest
+    {
+        public string? ActionType { get; set; }
+        public string? ActionRef { get; set; }
+        /// <summary>Optional display label (offering name…) — ≤200 chars.</summary>
+        public string? Label { get; set; }
     }
 }

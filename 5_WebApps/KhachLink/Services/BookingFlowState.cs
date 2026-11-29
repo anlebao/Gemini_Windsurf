@@ -31,6 +31,10 @@ public class BookingFlowState
     public string? AnonymousSessionId { get; set; }
     public string? DeviceId { get; set; }
 
+    /// <summary>Interaction Ecosystem I4 (2026-11-29): conversation nguồn khi khách vào flow
+    /// đặt lịch từ thread /inbox/{id} — attribution link về sau khi create thành công.</summary>
+    public Guid? SourceConversationId { get; set; }
+
     public CreateBookingResultDto? CreatedBooking { get; set; }
 
     public bool HasSelectedSlot => SelectedSlotStart.HasValue;
@@ -63,6 +67,7 @@ public class BookingFlowState
         Note = null;
         QuickTags = [];
         CreatedBooking = null;
+        SourceConversationId = null;
         IdempotencyKey = Guid.NewGuid().ToString("N");
     }
 }

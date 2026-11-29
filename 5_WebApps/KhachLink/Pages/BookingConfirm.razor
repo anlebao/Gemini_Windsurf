@@ -5,7 +5,9 @@
 
 @inject BookingPublicHttpService BookingApi
 @inject BookingFlowState Flow
+@inject MyConversationsHttpService MyConversationsHttp
 @inject NavigationManager Nav
+@inject IJSRuntime JSRuntime
 
 <PageTitle>Xác nhận — @(Flow.Catalog?.TenantName ?? "Đặt lịch")</PageTitle>
 
@@ -134,6 +136,7 @@
 
             var result = await BookingApi.CreateBookingAsync(request, Flow.IdempotencyKey);
             Flow.CreatedBooking = result;
+            await LinkBookingToSourceConversationAsync(result.PublicBookingCode);
             Nav.NavigateTo($"/booking/status/{result.PublicBookingCode}");
         }
         catch (BookingApiException ex)
@@ -153,4 +156,23 @@
     }
 
     private void GoBack() => Nav.NavigateTo($"/booking/{QrToken}/note");
+
+    /// <summary>
+    /// I4 (2026-11-29): khách vào flow từ thread /inbox/{id} → ghi attribution link
+    /// conversation↔booking (fail-open — booking đã tạo thành công, link lỗi chỉ log).
+    /// </summary>
+    private async Task LinkBookingToSourceConversationAsync(string publicBookingCode)
+    {
+        if (Flow.SourceConversationId is not { } convId) return;
+        try
+        {
+            var token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            await MyConversationsHttp.CreateActionLinkAsync(
+                token, Flow.DeviceId, convId, "booking", publicBookingCode, Flow.Offering?.DisplayName);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Booking action-link error: {ex}");
+        }
+    }
 }

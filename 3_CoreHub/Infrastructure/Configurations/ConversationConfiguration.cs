@@ -33,4 +33,26 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.TenantId).IsRequired();
         }
     }
+
+    /// <summary>
+    /// EF Core configuration for ConversationActionLink (Interaction Ecosystem I4, 2026-11-29):
+    /// unique (ConversationId, ActionType, ActionRef) → idempotent create (dedupe returns the
+    /// existing row). ConversationId index covers per-thread lookups.
+    /// </summary>
+    public class ConversationActionLinkConfiguration : IEntityTypeConfiguration<ConversationActionLink>
+    {
+        public void Configure(EntityTypeBuilder<ConversationActionLink> builder)
+        {
+            _ = builder.HasKey(e => e.Id);
+            _ = builder.Property(e => e.ConversationId).IsRequired();
+            _ = builder.Property(e => e.ActionType).IsRequired().HasMaxLength(32);
+            _ = builder.Property(e => e.ActionRef).IsRequired().HasMaxLength(128);
+            _ = builder.Property(e => e.ActionLabel).HasMaxLength(200);
+            _ = builder.Property(e => e.CreatedByParticipantId).IsRequired();
+            _ = builder.Property(e => e.CreatedAtUtc).IsRequired();
+            _ = builder.HasIndex(e => e.ConversationId);
+            _ = builder.HasIndex(e => new { e.ConversationId, e.ActionType, e.ActionRef }).IsUnique();
+            _ = builder.Property(e => e.TenantId).IsRequired();
+        }
+    }
 }
