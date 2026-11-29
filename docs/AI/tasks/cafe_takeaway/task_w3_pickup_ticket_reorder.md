@@ -1,6 +1,6 @@
 # TASK CARD: W3 — Pickup Ticket + Reorder + Checkout fast path (SKELETON — refine khi mở wave)
 
-> Created: 2026-11-29 · Status: **W3-1/2/4 DONE + RV 10/10 PASS (2026-11-29) · W3-3 reorder + W3-5 push PENDING** · Master plan §3-W3 · SRS §4.4/§4.5
+> Created: 2026-11-29 · Status: **W3-1/2/3/4/5 DONE (2026-11-29) — `63ad0914`+`1598d2ea` · CD SUCCESS · RV regression 10/10 PASS** · Master plan §3-W3 · SRS §4.4/§4.5
 > FR coverage: **FR-B7, B8, B9, B10** + **D1, D2, D3, D4**
 > Commits: `63ad0914` (W3-1/2/4) · `8c4f3952` (RV spec) · migration `AddPickupCodes`
 
