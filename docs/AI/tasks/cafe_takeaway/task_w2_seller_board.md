@@ -1,6 +1,6 @@
 # TASK CARD: W2 — Seller Takeaway Queue Board (SKELETON — refine khi mở wave)
 
-> Created: 2026-11-29 · Status: DRAFT — refine acceptance criteria sau khi W1 xong · Master plan §3-W2 · SRS §5
+> Created: 2026-11-29 · Status: **DONE 2026-11-29 — `477d3ba7` + CD SUCCESS + RV regression 10/10 PASS** (board spec RV-gated TAKEWAY_BOARD_URL — pilot L4 manual) · Master plan §3-W2 · SRS §5
 > FR coverage: **FR-S1..S6, S8, S10** · KPI chủ: O3 (xác nhận 1 chạm), O4 (nhìn từ 2m)
 > **Leverage then chốt (CB1/CB7):** Kitchen Display ĐÃ là lane-board SignalR với card/notes/voice/TTS — đây là **adapt view mode**, không build board mới. Effort 1.5 tuần.
 
