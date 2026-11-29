@@ -193,4 +193,90 @@ test.describe('Takeaway storefront — W1 buyer fast path', () => {
       expect(overflow, `viewport ${width}px bị tràn ngang`).toBe(false);
     }
   });
+
+  test('PLACE ORDER OK: luồng TAKEAWAY — QuickSheet note → checkout payload OrderType=TAKEAWAY + Notes (W3-4)', async ({ page }) => {
+    mockStorefront(page, true);
+    await page.setViewportSize({ width: 360, height: 800 });
+
+    // Mock checkout POST — bắt payload, trả thành công
+    let capturedBody: any = null;
+    await page.route('**/api/public/orders', async (route: any) => {
+      if (route.request().method() === 'POST') {
+        capturedBody = route.request().postDataJSON();
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            successCount: 1, failureCount: 0, errors: [], orders: [
+              { orderId: 'bbbb0000-0000-0000-0000-000000000001', tenantId: 'e2d91cdf-d3c4-4399-b96e-e772a7a41630', tenantName: 'An Tâm', amount: 28000 }
+            ]
+          }),
+        });
+      } else {
+        await route.continue();
+      }
+    });
+
+    await page.goto(STORE_URL, { waitUntil: 'domcontentloaded' });
+    // QuickSheet add với note (chips)
+    const firstRow = page.locator('.takeaway-menu-row').first();
+    await expect(firstRow).toBeVisible({ timeout: 30000 });
+    await firstRow.click();
+    const sheet = page.locator('.takeaway-quick-sheet');
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole('button', { name: /thêm/i }).click();
+
+    // ĐẶT → checkout
+    await page.locator('.takeaway-order-bar__cta').click();
+    await page.waitForURL(/\/checkout/, { timeout: 30000 });
+
+    // Submit đơn (guest form đơn giản — click nút đặt hàng chính)
+    const submit = page.locator('button[type="submit"], button:has-text("Đặt hàng"), button:has-text("Hoàn tất")').first();
+    if (await submit.count() > 0) {
+      await submit.click({ timeout: 15000 }).catch(() => {});
+    }
+    await expect.poll(async () => capturedBody, { timeout: 30000 }).not.toBeNull();
+    expect(capturedBody!.orderType).toBe('TAKEAWAY');
+    const itemNotes = capturedBody!.items?.[0]?.notes ?? '';
+    expect(itemNotes).toContain('Size');
+  });
+
+  test('PLACE ORDER OK: luồng DINE-IN (storefront hiện tại) — OrderType mặc định DINEIN, KHÔNG đổi (regression no-impact)', async ({ page }) => {
+    mockStorefront(page, false);
+    await page.setViewportSize({ width: 360, height: 800 });
+
+    let capturedBody: any = null;
+    await page.route('**/api/public/orders', async (route: any) => {
+      if (route.request().method() === 'POST') {
+        capturedBody = route.request().postDataJSON();
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            successCount: 1, failureCount: 0, errors: [], orders: [
+              { orderId: 'cccc0000-0000-0000-0000-000000000001', tenantId: 'e2d91cdf-d3c4-4399-b96e-e772a7a41630', tenantName: 'An Tâm', amount: 25000 }
+            ]
+          }),
+        });
+      } else {
+        await route.continue();
+      }
+    });
+
+    await page.goto(STORE_URL, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('.store-hero')).toBeVisible({ timeout: 30000 }); // dine-in layout nguyên vẹn
+    const add = page.locator('.store-page .btn-cta, .store-page [class*="add"], .vibe-card button').first();
+    if (await add.count() > 0) {
+      await add.click({ timeout: 15000 }).catch(() => {});
+    }
+    // Đi checkout qua cart drawer/icon
+    await page.goto(`${STORE_URL.replace(/\/store\/.*$/, '')}/checkout`, { waitUntil: 'domcontentloaded' });
+    const submit = page.locator('button[type="submit"], button:has-text("Đặt hàng"), button:has-text("Hoàn tất")').first();
+    if (await submit.count() > 0) {
+      await submit.click({ timeout: 15000 }).catch(() => {});
+    }
+    await expect.poll(async () => capturedBody, { timeout: 30000 }).not.toBeNull();
+    // Mặc định DINEIN — hành vi cũ giữ nguyên (no regression)
+    expect(capturedBody!.orderType ?? 'DINEIN').toBe('DINEIN');
+  });
 });

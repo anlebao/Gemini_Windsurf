@@ -142,6 +142,47 @@
     padding: 0.9rem 1rem 0.5rem;
 }
 
+/* ── W3-3 (FR-B7): reorder card "Đặt lại như cũ" ──────────────────── */
+.takeaway-reorder-card {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    background: color-mix(in srgb, var(--store-accent-color, #8B4513) 8%, #fff);
+    border: 1px solid color-mix(in srgb, var(--store-accent-color, #8B4513) 25%, #e6e6e6);
+    border-radius: 14px;
+    padding: 0.7rem 0.9rem;
+    margin-bottom: 0.8rem;
+}
+
+.takeaway-reorder-card > .bi-arrow-counterclockwise {
+    font-size: 1.3rem;
+    color: var(--store-accent-color, #8B4513);
+}
+
+.takeaway-reorder-info {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+}
+
+.takeaway-reorder-info strong { font-size: 0.92rem; }
+.takeaway-reorder-info span { font-size: 0.78rem; color: #6c757d; }
+
+.takeaway-reorder-btn {
+    border: none;
+    border-radius: 999px;
+    padding: 0.5rem 1rem;
+    background: var(--store-accent-gradient, linear-gradient(135deg, #8B4513, #D2691E));
+    color: #fff;
+    font-weight: 700;
+    font-size: 0.85rem;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.takeaway-reorder-btn:disabled { opacity: 0.6; cursor: default; }
+
 .takeaway-section {
     margin-bottom: 1.6rem;
 }

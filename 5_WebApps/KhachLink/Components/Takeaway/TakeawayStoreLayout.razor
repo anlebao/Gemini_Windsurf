@@ -78,6 +78,21 @@
 
     <div class="takeaway-body">
 
+        @* ── W3-3 (FR-B7): "Đặt lại như cũ" — khách quen completed ≤30 ngày ── *@
+        @if (_reorderOrder != null)
+        {
+            <div class="takeaway-reorder-card" data-testid="takeaway-reorder">
+                <i class="bi bi-arrow-counterclockwise"></i>
+                <div class="takeaway-reorder-info">
+                    <strong>Đặt lại như cũ?</strong>
+                    <span>@_reorderOrder.Items.Count món · đơn @_reorderOrder.CreatedAt.ToString("dd/MM")</span>
+                </div>
+                <button type="button" class="takeaway-reorder-btn" @onclick="ReorderAsync" disabled="@_reorderBusy">
+                    @(_reorderBusy ? "Đang thêm..." : "Đặt lại")
+                </button>
+            </div>
+        }
+
         @* ── MENU — trong viewport đầu (thay hero) ───────────────────── *@
         <section class="takeaway-section" id="products">
             <div class="takeaway-section-head">
@@ -313,6 +328,7 @@
     [Inject] private CartService Cart { get; set; } = null!;
     [Inject] private IJSRuntime JSRuntime { get; set; } = null!;
     [Inject] private NavigationManager Navigation { get; set; } = null!;
+    [Inject] private IHttpClientFactory HttpClientFactory { get; set; } = null!;
 
     [Parameter] public ShopDto Store { get; set; } = null!;
     [Parameter] public ShopConfig? ShopConfig { get; set; }
@@ -328,6 +344,7 @@
     [Parameter] public Guid? ChatIdentity { get; set; }
     [Parameter] public string? EntryMode { get; set; }
     [Parameter] public string? EntryTable { get; set; }
+    [Parameter] public string? CustomerDeviceId { get; set; }
     [Parameter] public EventCallback<ProductDto> AddToCart { get; set; }
     [Parameter] public EventCallback<string> AskAi { get; set; }
     [Parameter] public EventCallback OpenHumanChat { get; set; }
@@ -342,29 +359,11 @@
     private string ModeTakeawayClass => _mode == "TAKEAWAY" ? "takeaway-mode-tab active" : "takeaway-mode-tab";
     private string ModeDineinClass => _mode == "DINEIN" ? "takeaway-mode-tab active" : "takeaway-mode-tab";
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
-        // Entry quyết định default (FR-B2): QR tại bàn → khóa "Tại bàn + số bàn"
-        if (string.Equals(EntryMode, "dinein", StringComparison.OrdinalIgnoreCase)
-            && !string.IsNullOrWhiteSpace(EntryTable))
-        {
-            _mode = "DINEIN";
-            _tableNumber = EntryTable;
-            _locked = true;
-        }
-        else
-        {
-            // Default "Mang đi"; giữ lựa chọn trước đó của khách nếu có (giỏ sống qua navigation)
-            var cart = Cart.GetCartState();
-            _mode = string.Equals(cart.OrderType, "DINEIN", StringComparison.OrdinalIgnoreCase) ? "DINEIN" : "TAKEAWAY";
-            _tableNumber = cart.TableNumber;
-        }
-
-        // W1-5: Bottom Order Bar — bám cart state (authoritative)
-        var cartState = Cart.GetCartState();
-        _cartCount = cartState.GetTotalItems();
-        _cartTotal = cartState.TotalAmount;
-        Cart.OnCartChanged += OnCartChanged;
+        // W3-3: fetch khách quen (best-effort) trước, rồi init mode/cart
+        await LoadReorderCandidateAsync();
+        await InitializeCoreAsync();
     }
 
     public void Dispose()
@@ -385,6 +384,114 @@
     }
 
     private void GoToCheckout() => Navigation.NavigateTo("/checkout");
+
+    // ── W3-3 (FR-B7): "Đặt lại như cũ" — khách quen ≤30 ngày ──────────
+    private ReorderOrderDto? _reorderOrder;
+    private bool _reorderLoading = true;
+    private bool _reorderBusy;
+
+    private sealed class ReorderOrderDto
+    {
+        public Guid OrderId { get; set; }
+        public string Status { get; set; } = "";
+        public DateTime CreatedAt { get; set; }
+        public string OrderType { get; set; } = "DINEIN";
+        public List<ReorderItemDto> Items { get; set; } = new();
+    }
+
+    private sealed class ReorderItemDto
+    {
+        public Guid ProductId { get; set; }
+        public string ProductName { get; set; } = "";
+        public int Quantity { get; set; }
+        public decimal UnitPrice { get; set; }
+        public decimal VatRate { get; set; } = 0.10m;
+        public string? Notes { get; set; }
+    }
+
+    private async Task InitializeCoreAsync()
+    {
+        // Entry quyết định default (FR-B2): QR tại bàn → khóa "Tại bàn + số bàn"
+        if (string.Equals(EntryMode, "dinein", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(EntryTable))
+        {
+            _mode = "DINEIN";
+            _tableNumber = EntryTable;
+            _locked = true;
+        }
+        else
+        {
+            var cart = Cart.GetCartState();
+            _mode = string.Equals(cart.OrderType, "DINEIN", StringComparison.OrdinalIgnoreCase) ? "DINEIN" : "TAKEAWAY";
+            _tableNumber = cart.TableNumber;
+        }
+
+        var cartState = Cart.GetCartState();
+        _cartCount = cartState.GetTotalItems();
+        _cartTotal = cartState.TotalAmount;
+        Cart.OnCartChanged += OnCartChanged;
+    }
+
+    private async Task LoadReorderCandidateAsync()
+    {
+        _reorderLoading = true;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(CustomerDeviceId) || Store.TenantId == Guid.Empty) return;
+            var client = HttpClientFactory.CreateClient("gateway");
+            var req = new HttpRequestMessage(HttpMethod.Get,
+                $"/api/customerorders?status=completed&page=1&pageSize=5");
+            req.Headers.TryAddWithoutValidation("X-Customer-Device-Id", CustomerDeviceId);
+            var resp = await client.SendAsync(req);
+            if (!resp.IsSuccessStatusCode) return;
+            var result = await resp.Content.ReadFromJsonAsync<OrdersResultDto>();
+            var candidate = result?.Orders?
+                .Where(o => o.Status == "completed" && (DateTime.UtcNow - o.CreatedAt).TotalDays <= 30)
+                .OrderByDescending(o => o.CreatedAt)
+                .FirstOrDefault();
+            if (candidate is { Items.Count: > 0 })
+            {
+                _reorderOrder = candidate;
+            }
+        }
+        catch { /* best-effort — không block storefront */ }
+        finally { _reorderLoading = false; }
+    }
+
+    private sealed class OrdersResultDto
+    {
+        public List<ReorderOrderDto>? Orders { get; set; }
+    }
+
+    private async Task ReorderAsync()
+    {
+        if (_reorderOrder is null || _reorderBusy) return;
+        _reorderBusy = true;
+        try
+        {
+            var tenantId = Store.TenantId != Guid.Empty ? Store.TenantId : Store.Id;
+            foreach (var item in _reorderOrder.Items)
+            {
+                await Cart.AddItemAsync(new CartItem
+                {
+                    Id = Guid.NewGuid(),
+                    ProductId = item.ProductId,
+                    ProductName = item.ProductName,
+                    Description = string.Empty,
+                    Quantity = item.Quantity,
+                    UnitPrice = item.UnitPrice,
+                    VatRate = item.VatRate,
+                    TenantId = tenantId,
+                    TenantName = Store.Name,
+                    Notes = item.Notes ?? string.Empty
+                });
+            }
+            await Cart.SetOrderTypeAsync(_reorderOrder.OrderType, null);
+            try { await JSRuntime.InvokeVoidAsync("vananShowCartToast", "Đã thêm lại đơn cũ vào giỏ!"); }
+            catch { }
+        }
+        finally { _reorderBusy = false; }
+    }
 
     private async Task SetModeAsync(string mode)
     {

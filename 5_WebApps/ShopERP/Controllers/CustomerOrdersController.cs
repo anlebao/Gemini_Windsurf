@@ -63,7 +63,18 @@ namespace VanAn.ShopERP.Controllers
                     TotalPrice = o.TotalPrice,
                     TotalVatAmount = o.TotalVatAmount,
                     CreatedAt = o.CreatedAt,
-                    ItemCount = o.Items.Count
+                    ItemCount = o.Items.Count,
+                    // CAFE TAKE-AWAY W3-3 (FR-B7): items + type cho "Đặt lại như cũ"
+                    OrderType = o.OrderType ?? "DINEIN",
+                    Items = o.Items.Select(i => new CustomerOrderItemDto
+                    {
+                        ProductId = i.ProductId,
+                        ProductName = i.ProductName,
+                        Quantity = i.Quantity,
+                        UnitPrice = i.UnitPrice,
+                        VatRate = i.VatRate,
+                        Notes = i.Notes
+                    }).ToList()
                 })
                 .ToListAsync();
 
@@ -79,5 +90,18 @@ namespace VanAn.ShopERP.Controllers
         public decimal TotalVatAmount { get; set; }
         public DateTime CreatedAt { get; set; }
         public int ItemCount { get; set; }
+        // CAFE TAKE-AWAY W3-3 (FR-B7): loại đơn + items (reorder 1-chạm)
+        public string OrderType { get; set; } = "DINEIN";
+        public List<CustomerOrderItemDto> Items { get; set; } = new();
+    }
+
+    public class CustomerOrderItemDto
+    {
+        public Guid ProductId { get; set; }
+        public string ProductName { get; set; } = string.Empty;
+        public int Quantity { get; set; }
+        public decimal UnitPrice { get; set; }
+        public decimal VatRate { get; set; } = 0.10m;
+        public string? Notes { get; set; }
     }
 }
