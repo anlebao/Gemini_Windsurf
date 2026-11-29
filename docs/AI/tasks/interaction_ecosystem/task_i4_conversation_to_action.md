@@ -1,6 +1,6 @@
 # TASK CARD: I4 — Conversation-to-Action (action attribution từ thread)
 
-> Created: 2026-11-29 · Status: **APPROVED 2026-11-29 — implement** (6/6 Q duyệt; intent routing tách card riêng I4.5 theo phương án B) · Master plan §3 row I4
+> Created: 2026-11-29 · Status: **DONE 2026-11-29 — RV 12/12 PASS prod** (`4123c9ca`) (6/6 Q duyệt; intent routing tách card riêng I4.5 theo phương án B) · Master plan §3 row I4
 > · Depends: I1 ✅ (inbox + thread UI), I3 ✅ (handoff + participant patterns)
 > KPI chủ: **Conversation-to-Transaction Rate** + **Resolution Rate proxy**
 > (`conversation.action` event — spec đã có ở `i0_kpi_mapping.md` §service-codes).
