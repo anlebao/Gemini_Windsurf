@@ -72,6 +72,10 @@ namespace VanAn.CoreHub.Infrastructure
         // KhachLink Full Flow W0: Shop feature toggle settings (tenant-scoped)
         DbSet<VanAn.CoreHub.Infrastructure.Entities.ShopFeatureSettingsEntity> ShopFeatureSettings { get; }
 
+        // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ — counter per (tenant, day) + record gán order (PG-only)
+        DbSet<VanAn.CoreHub.Infrastructure.Entities.PickupCodeCounterEntity> PickupCodeCounters { get; }
+        DbSet<VanAn.CoreHub.Infrastructure.Entities.PickupCodeRecordEntity> PickupCodeRecords { get; }
+
         // Phase 1 (Multi-VPS Checkout): ShopERP hosting instances (platform-level, NOT tenant-scoped)
         DbSet<ShopInstance> ShopInstances { get; }
 

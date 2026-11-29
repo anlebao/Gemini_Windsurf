@@ -96,6 +96,11 @@ namespace VanAn.ShopERP.Infrastructure
         // KhachLink Full Flow W0: Shop feature toggle settings (tenant-scoped)
         public DbSet<VanAn.CoreHub.Infrastructure.Entities.ShopFeatureSettingsEntity> ShopFeatureSettings { get; set; }
 
+        // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ — PG-only (Gateway). DbSet contract-only;
+        // entities Ignored trong OnModelCreating (không bao giờ query từ ShopERP SQLite).
+        public DbSet<VanAn.CoreHub.Infrastructure.Entities.PickupCodeCounterEntity> PickupCodeCounters { get; set; }
+        public DbSet<VanAn.CoreHub.Infrastructure.Entities.PickupCodeRecordEntity> PickupCodeRecords { get; set; }
+
         // Phase 1 (Multi-VPS Checkout): ShopERP hosting instances (platform-level, NOT tenant-scoped)
         public DbSet<ShopInstance> ShopInstances { get; set; }
 
@@ -317,6 +322,9 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<Booking>(); // Booking scheduling — PG-only (Gateway)
             _ = modelBuilder.Ignore<BookingTenantConfig>(); // I4.5 — PG-only (Gateway)
             _ = modelBuilder.Ignore<AppointmentOffering>(); // I4.5 — PG-only (Gateway)
+            // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ — PG-only (Gateway), không tạo bảng SQLite
+            _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.Entities.PickupCodeCounterEntity>();
+            _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.Entities.PickupCodeRecordEntity>();
             _ = modelBuilder.Ignore<Message>();
             _ = modelBuilder.Ignore<SalesReferral>();
             _ = modelBuilder.Ignore<WalletTransaction>();

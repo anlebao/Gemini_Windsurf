@@ -85,5 +85,9 @@ namespace VanAn.CoreHub.Commands
         /// <summary>Free/Charity flag — when true, UnitPrice=0 is valid (charity/giveaway product).
         /// Propagated from CheckoutOrderItem.IsFree (KhachLink sets from FeaturedProduct.ProductType).</summary>
         public bool IsFree { get; set; }
+
+        /// <summary>CAFE TAKE-AWAY W1-4 (FR-B5): note per-item từ QuickSheet chips
+        /// ("Size L, ít đường, ít đá...") — lưu vào OrderItem.Notes (domain đã có field).</summary>
+        public string? Notes { get; set; }
     }
 }

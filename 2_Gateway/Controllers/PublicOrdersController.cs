@@ -28,6 +28,8 @@ namespace VanAn.Gateway.Controllers
         // Loyalty Points Integrity (Batch 4, T4.2): PG ledger read — banner shows the REAL
         // awarded points (decision D4), no more recompute.
         ILoyaltyPointLedgerService? loyaltyLedgerService,
+        // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ — tra cứu cho Pickup Ticket
+        IPickupCodeService? pickupCodeService,
         ILogger<PublicOrdersController> logger) : ControllerBase
     {
         private readonly IOrderService _orderService = orderService;
@@ -38,6 +40,7 @@ namespace VanAn.Gateway.Controllers
         // CC-S4: Resolves the composite salesman referral code at checkout (Gateway-only service).
         private readonly ISalesmanService? _salesmanService = salesmanService;
         private readonly ILoyaltyPointLedgerService? _loyaltyLedgerService = loyaltyLedgerService;
+        private readonly IPickupCodeService? _pickupCodeService = pickupCodeService;
         private readonly ILogger<PublicOrdersController> _logger = logger;
 
         [HttpPost]
@@ -357,7 +360,9 @@ namespace VanAn.Gateway.Controllers
                             VatRate = i.VatRate,
                             Quantity = i.Quantity,
                             UnitPrice = i.UnitPrice,
-                            IsFree = i.IsFree
+                            IsFree = i.IsFree,
+                            // CAFE TAKE-AWAY W1-4: note per-item (QuickSheet chips)
+                            Notes = i.Notes
                         }).ToList(),
                         CustomerName = request.CustomerName,
                         CustomerPhone = request.CustomerPhone,
@@ -477,6 +482,20 @@ namespace VanAn.Gateway.Controllers
                 // Null until the order is awarded (pending status / skipped award → no banner).
                 dto.PointsAwarded = await ResolveAwardedPointsAsync(order);
                 dto.LoyaltyEnabled = await ResolveLoyaltyEnabledAsync(order);
+
+                // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ cho Pickup Ticket (TAKEAWAY orders)
+                dto.OrderType = order.OrderType;
+                if (_pickupCodeService != null)
+                {
+                    try
+                    {
+                        dto.PickupCode = await _pickupCodeService.GetCodeByOrderIdAsync(order.Id, HttpContext.RequestAborted);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "PickupTicket: GetCodeByOrderIdAsync failed for order {OrderId} — code ẩn", order.Id);
+                    }
+                }
 
                 return Ok(dto);
             }

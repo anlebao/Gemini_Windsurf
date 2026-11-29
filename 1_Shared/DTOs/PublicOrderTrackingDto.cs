@@ -31,6 +31,14 @@
         /// <summary>#99-3: Whether tenant has loyalty program enabled (for KhachLink to show/hide points banner).
         /// Default true (fail-open) — if Gateway cannot resolve tenant settings, banner still shows when points exist.</summary>
         public bool LoyaltyEnabled { get; set; } = true;
+
+        /// <summary>CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ "A001" — chỉ có khi order là TAKEAWAY
+        /// (mang đi). Khách hiển thị trên Pickup Ticket (font lớn đọc từ xa). Null = dine-in/delivery.</summary>
+        public string? PickupCode { get; set; }
+
+        /// <summary>CAFE TAKE-AWAY W3-1: loại đơn DINEIN/TAKEAWAY/DELIVERY — Pickup Ticket ẩn
+        /// timeline giao hàng khi không phải DELIVERY.</summary>
+        public string? OrderType { get; set; }
     }
 
     /// <summary>

@@ -1621,6 +1621,8 @@ namespace VanAn.Gateway
             // W2-T6: Shop feature toggle settings — needed by OrderService.ConfirmPaymentAsync for accounting bypass
 
             _ = builder.Services.AddScoped<VanAn.Shared.Services.IShopFeatureSettingsService, VanAn.CoreHub.Services.ShopFeatureSettingsService>();
+            // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ — counter per-tenant per-day (application layer)
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IPickupCodeService, VanAn.CoreHub.Services.PickupCodeService>();
 
             _ = builder.Services.AddHttpClient<VanAn.CoreHub.Services.IShopInstanceService, VanAn.CoreHub.Services.ShopInstanceService>();
 

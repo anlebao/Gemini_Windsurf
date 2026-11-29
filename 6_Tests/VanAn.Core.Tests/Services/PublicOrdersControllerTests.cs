@@ -47,6 +47,7 @@ public class PublicOrdersControllerTests
             settings.Object,
             salesmanService: null,
             ledgerMock.Object,
+            pickupCodeService: null, // CAFE TAKE-AWAY W3-1: không test pickup code ở đây
             NullLogger<PublicOrdersController>.Instance);
 
         // Controllers resolve HttpContext.RequestAborted during GetPublicOrder.

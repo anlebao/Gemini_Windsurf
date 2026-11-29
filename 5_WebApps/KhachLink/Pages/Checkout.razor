@@ -751,6 +751,18 @@
 
     private string selectedOrderType = "DINEIN";
 
+    /// <summary>CAFE TAKE-AWAY W3-4: CustomerNotes = note giỏ + [Bàn số: X] khi DINEIN.
+    /// Seller board (W2) parse convention "[Bàn số: X]" để render badge 🪑 — zero domain change.</summary>
+    private static string BuildCustomerNotes(VanAn.KhachLink.Services.CartState cart)
+    {
+        var note = string.IsNullOrWhiteSpace(cart.OrderNote) ? "Đặt hàng từ web KhachLink" : cart.OrderNote.Trim();
+        if (cart.OrderType == "DINEIN" && !string.IsNullOrWhiteSpace(cart.TableNumber))
+        {
+            note += $" [Bàn số: {cart.TableNumber.Trim()}]";
+        }
+        return note;
+    }
+
     // CC-S1: Delivery fee (client-side fixed for Phase 1; server-side calc deferred)
 
     private decimal _deliveryFee = 0;
@@ -810,6 +822,13 @@
     {
 
         cartState = CartService.GetCartState();
+
+        // CAFE TAKE-AWAY W1-1/W3-4: prefill loại đơn từ mode switcher storefront
+        // (CartState.OrderType — DINEIN/TAKEAWAY). Giữ default DINEIN nếu chưa chọn.
+        if (cartState.OrderType is "TAKEAWAY" or "DINEIN" or "DELIVERY")
+        {
+            selectedOrderType = cartState.OrderType;
+        }
 
         CartService.OnCartChanged += StateHasChanged;
 
@@ -1517,13 +1536,15 @@
 
                     IsFree = i.IsFree,
 
-                    Notes = "",
+                    // CAFE TAKE-AWAY W1-4 (FR-B5): note per-item từ QuickSheet chips
+                    // ("Size L, ít đường, ít đá...") → OrderItem.Notes (backend đã có field)
+                    Notes = i.Notes ?? "",
 
                 }).ToList(),
 
                 // Issue 4: Pass customer note from cart page (replaces hardcoded "Đặt hàng từ web KhachLink")
-
-                CustomerNotes = string.IsNullOrWhiteSpace(cartState.OrderNote) ? "Đặt hàng từ web KhachLink" : cartState.OrderNote.Trim(),
+                // CAFE TAKE-AWAY W3-4: thêm số bàn vào note khi DINEIN (seller board 🪑 badge đọc convention [Bàn số: X])
+                CustomerNotes = BuildCustomerNotes(cartState),
 
                 CustomerName = guestName,
 

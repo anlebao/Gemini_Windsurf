@@ -38,7 +38,9 @@ namespace VanAn.CoreHub.Services
         IFeatureFlagService? featureFlagService = null,
         VanAnDbContext? pgDbContext = null,
         INotificationCenterService? notificationCenter = null,
-        VanAn.CoreHub.Infrastructure.IAccountingDbContext? accountingDbContext = null) : IOrderService
+        VanAn.CoreHub.Infrastructure.IAccountingDbContext? accountingDbContext = null,
+        // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ — sinh tại create cho TAKEAWAY orders
+        IPickupCodeService? pickupCodeService = null) : IOrderService
     {
         // EXISTING DEPENDENCIES (keep)
         private readonly IOrderRepository _orderRepository = orderRepository;
@@ -71,6 +73,9 @@ namespace VanAn.CoreHub.Services
 
         // Sync: Outbox for publishing OrderCreated events (Gateway → NATS → ShopERP SQLite)
         private readonly IOutboxRepository? _outboxRepository = outboxRepository;
+
+        // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ per-tenant per-day (app layer)
+        private readonly IPickupCodeService? _pickupCodeService = pickupCodeService;
 
         // Sprint 7: Commerce mode service — resolves Marketplace/Reseller at order creation + snapshots pricing
         private readonly ICommerceModeService? _commerceModeService = commerceModeService;
@@ -1080,7 +1085,14 @@ namespace VanAn.CoreHub.Services
                         vatRate = product.VatRate;
                     }
 
-                    orderItems.Add(OrderItem.Create(Guid.NewGuid(), tenantIdObj, orderId, i.ProductId, i.Quantity, i.UnitPrice, productName, vatRate));
+                    var orderItem = OrderItem.Create(Guid.NewGuid(), tenantIdObj, orderId, i.ProductId, i.Quantity, i.UnitPrice, productName, vatRate);
+                    // CAFE TAKE-AWAY W1-4 (FR-B5): note per-item từ QuickSheet chips
+                    // ("Size L, ít đường, ít đá...") — domain method có sẵn (OrderItem.Notes)
+                    if (!string.IsNullOrWhiteSpace(i.Notes))
+                    {
+                        orderItem.UpdateItemNotes(i.Notes, null);
+                    }
+                    orderItems.Add(orderItem);
                 }
 
                 // Create Order using DDD factory method.
@@ -1218,6 +1230,23 @@ namespace VanAn.CoreHub.Services
                         _logger.LogWarning(ownerEx, "Checkout: could not resolve OwnerCustomerId for tenant {TenantId} — owner push will be skipped", tenantId);
                     }
 
+                    // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ — sinh cho TAKEAWAY orders (app layer,
+                    // không đụng Order/domain). Fail-open: lỗi sinh mã không chặn order.
+                    string? pickupCode = null;
+                    if (_pickupCodeService != null
+                        && string.Equals(createdOrder.OrderType, "TAKEAWAY", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try
+                        {
+                            pickupCode = await _pickupCodeService.GetOrCreateCodeAsync(
+                                createdOrder.TenantId.Value, createdOrder.Id);
+                        }
+                        catch (Exception pickupEx)
+                        {
+                            _logger.LogWarning(pickupEx, "PickupCode generation failed for order {OrderId} — bỏ qua mã lấy đồ", createdOrder.Id);
+                        }
+                    }
+
                     var orderCreatedEvent = new
                     {
                         EventId = Guid.NewGuid(),
@@ -1258,6 +1287,8 @@ namespace VanAn.CoreHub.Services
                         // Bug 2 fix: include CustomerNotes in payload so ShopERP SQLite sync preserves notes.
                         // Without this, notes set at KhachLink checkout are lost when order syncs PG→SQLite.
                         CustomerNotes = createdOrder.CustomerNotes ?? "",
+                        // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ cho TAKEAWAY — ShopERP seller board (W2) đọc từ đây
+                        PickupCode = pickupCode,
                         CustomerInfo = new
                         {
                             FullName = createdOrder.CustomerInfo?.FullName ?? "",
