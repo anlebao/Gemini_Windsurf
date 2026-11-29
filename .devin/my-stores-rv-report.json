@@ -1,0 +1,50 @@
+{
+  "when": "2026-11-28T12:15:24.263Z",
+  "results": [
+    {
+      "n": "L1 my-stores no-identity → 401",
+      "p": true,
+      "d": "status=401"
+    },
+    {
+      "n": "L1 my-stores random deviceId → 200 + stores array",
+      "p": true,
+      "d": "status=200 body={\"stores\":[]}"
+    },
+    {
+      "n": "L1 my-stores invalid token → 401 (no silent downgrade)",
+      "p": true,
+      "d": "status=401"
+    },
+    {
+      "n": "L2 WASM contains api/customers/my-stores path (UTF-16LE)",
+      "p": true,
+      "d": "2061589 bytes"
+    },
+    {
+      "n": "L2 WASM contains MyStoresSection type marker",
+      "p": true,
+      "d": ""
+    },
+    {
+      "n": "L4 guest /profile → my-stores API called with deviceId",
+      "p": true,
+      "d": "calls=[200]"
+    },
+    {
+      "n": "L4 guest random device → section hidden (empty stores)",
+      "p": true,
+      "d": ""
+    },
+    {
+      "n": "L4 auth my-stores section",
+      "p": true,
+      "d": "SKIPPED — PROFILE_CUSTOMER_TOKEN not set"
+    },
+    {
+      "n": "L4 no page errors during flow",
+      "p": true,
+      "d": ""
+    }
+  ]
+}

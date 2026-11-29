@@ -1,5 +1,5 @@
 {
-  "when": "2026-11-28T08:52:19.685Z",
+  "when": "2026-11-28T11:05:17.347Z",
   "results": [
     {
       "n": "S1 mic button render (KL /stores)",
@@ -29,7 +29,7 @@
     {
       "n": "S3 V2a adaptive silence: request <2400ms sau isFinal",
       "p": true,
-      "d": "reqMs=2500 sinceFinal=1000ms"
+      "d": "reqMs=2687 sinceFinal=1187ms"
     },
     {
       "n": "S4 isRecording/listening reset sau final",
@@ -49,7 +49,7 @@
     {
       "n": "S5 lazy-race: vananVoiceInput.isSupported callable ≤8s",
       "p": true,
-      "d": "waited=897ms"
+      "d": "waited=1014ms"
     },
     {
       "n": "S5 vananWhenLazyReady function exists",
@@ -172,6 +172,11 @@
       "d": "https://commienphi.timlathay.com/products?q=an%20tam"
     },
     {
+      "n": "commienphi/ Home default mode → nav /products",
+      "p": true,
+      "d": "https://commienphi.timlathay.com/products?q=an%20tam"
+    },
+    {
       "n": "shopai/stores mic render",
       "p": true,
       "d": ""
@@ -234,7 +239,12 @@
     {
       "n": "shopai/ final→nav q=an tam",
       "p": true,
-      "d": "https://shopai.timlathay.com/products?q=an%20tam"
+      "d": "https://shopai.timlathay.com/stores?q=an%20tam"
+    },
+    {
+      "n": "shopai/ Home default mode → nav /stores",
+      "p": true,
+      "d": "https://shopai.timlathay.com/stores?q=an%20tam"
     },
     {
       "n": "vanan/stores mic render",
@@ -298,6 +308,11 @@
     },
     {
       "n": "vanan/ final→nav q=an tam",
+      "p": true,
+      "d": "https://vanan.timlathay.com/products?q=an%20tam"
+    },
+    {
+      "n": "vanan/ Home default mode → nav /products",
       "p": true,
       "d": "https://vanan.timlathay.com/products?q=an%20tam"
     },
@@ -400,6 +415,21 @@
       "n": "Dir/stores typed \"antaam\" → fuzzy/DidYouMean \"An Tâm\"",
       "p": true,
       "d": "Tìm cửa hàng & sản phẩm gần bạn\n\nNhập tên, nói bằng giọng nói, hoặc bật vị trí để xem cửa hàng trong bán kính 5–20 km\n\nT"
+    },
+    {
+      "n": "storefront mic render (StoreSearchBar)",
+      "p": true,
+      "d": ""
+    },
+    {
+      "n": "storefront interim→DOM-fill #store-search-input",
+      "p": true,
+      "d": ""
+    },
+    {
+      "n": "storefront voice → search RENDER (.store-search-result)",
+      "p": true,
+      "d": ""
     },
     {
       "n": "no pageerror",
