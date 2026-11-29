@@ -14,7 +14,12 @@ export default defineConfig({
   use: {
     ignoreHTTPSErrors: true,
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure'
+    video: 'retain-on-failure',
+    launchOptions: {
+      args: [
+        '--host-resolver-rules=MAP diemthuong2.khachvip.online 136.85.94.119, MAP api2.khachvip.online 136.85.94.119'
+      ]
+    }
   },
   projects: [
     { name: 'rv-takeaway', use: { ...devices['Desktop Chrome'] } },
