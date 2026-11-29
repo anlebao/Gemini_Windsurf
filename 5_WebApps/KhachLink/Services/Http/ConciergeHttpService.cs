@@ -56,7 +56,11 @@ public class ConciergeHttpService : IAiChatClient
                 [], [], 0, Refused: false, null, StaleData: false, body.Degraded,
                 Suggestion: body.DidYouMean, OfferHandoff: false,
                 Stores: body.Stores?.Select(s => new AiStoreCardItem(
-                    s.TenantId, s.Name, s.Slug, s.Address, s.LogoUrl)).ToList());
+                    s.TenantId, s.Name, s.Slug, s.Address, s.LogoUrl,
+                    s.HasBooking, s.BookingLink)).ToList(),
+                Offerings: body.Offerings?.Select(o => new AiOfferingCardItem(
+                    o.OfferingId, o.TenantId, o.TenantSlug, o.TenantName,
+                    o.DisplayName, o.Price, o.DurationMinutes, o.BookingLink)).ToList());
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -90,10 +94,16 @@ public class ConciergeHttpService : IAiChatClient
 
     private sealed record ConciergeChatDto(
         string? Answer, bool Degraded, IReadOnlyList<ConciergeStoreDto>? Stores,
-        string? MatchStrategy, string? DidYouMean);
+        string? MatchStrategy, string? DidYouMean,
+        IReadOnlyList<ConciergeOfferingDto>? Offerings = null, string? Intent = null);
 
     private sealed record ConciergeStoreDto(
-        Guid TenantId, string Name, string? Slug, string? Address, string? LogoUrl);
+        Guid TenantId, string Name, string? Slug, string? Address, string? LogoUrl,
+        bool HasBooking = false, bool HasOfferings = false, string? BookingLink = null);
+
+    private sealed record ConciergeOfferingDto(
+        Guid OfferingId, Guid TenantId, string? TenantSlug, string TenantName,
+        string DisplayName, decimal Price, int DurationMinutes, string? BookingLink);
 
     private sealed record SessionMessagesDto(string SessionId, IReadOnlyList<AiSessionMessage> Messages);
 }

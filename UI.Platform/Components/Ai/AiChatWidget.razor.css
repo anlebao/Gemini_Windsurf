@@ -581,6 +581,62 @@
     color: var(--bs-primary, #0d6efd);
 }
 
+.vanan-ai-store-btn.booking {
+    background: #198754;
+    color: #fff;
+}
+
+.vanan-ai-store-btn.booking:hover {
+    color: #fff;
+}
+
+/* I4.5 — offering/service rows (booking-intent hits) */
+.vanan-ai-offerings {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 4px;
+    max-width: 85%;
+    width: 100%;
+}
+
+.vanan-ai-offering-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #fff;
+    border: 1px solid rgba(25, 135, 84, 0.25);
+    border-radius: 10px;
+    padding: 8px 10px;
+    text-decoration: none;
+    color: inherit;
+}
+
+.vanan-ai-offering-row:hover {
+    background: rgba(25, 135, 84, 0.06);
+    color: inherit;
+}
+
+.vanan-ai-offering-name {
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.vanan-ai-offering-meta {
+    flex: 1;
+    font-size: 0.72rem;
+    color: #6c757d;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: right;
+}
+
+.vanan-ai-offering-icon {
+    color: #198754;
+    flex-shrink: 0;
+}
+
 .vanan-ai-suggestions {
     display: flex;
     flex-wrap: wrap;

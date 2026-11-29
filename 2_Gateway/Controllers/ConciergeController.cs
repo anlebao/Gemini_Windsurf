@@ -4,8 +4,12 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using VanAn.CoreHub.Infrastructure;
+using VanAn.CoreHub.Services.Booking;
 using VanAn.Gateway.Services;
+using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Common;
 
 namespace VanAn.Gateway.Controllers;
@@ -39,6 +43,8 @@ public class ConciergeController(
     IMemoryCache memoryCache,
     IConfiguration configuration,
     ILogger<ConciergeController> logger,
+    VanAnDbContext dbContext,
+    IQRAttributionService qrService,
     IMeteringClient? metering = null) : ControllerBase
 {
     /// <summary>I3/Q2: well-known platform pseudo-tenant — concierge sessions/messages/
@@ -71,6 +77,12 @@ public class ConciergeController(
 
         var keyword = request.Text.Trim();
 
+        // I4.5: intent routing — deterministic classify trước khi chọn catalog.
+        // Booking|Ambiguous → offering search; Order → product path (cả hai chạy song song
+        // ở Ambiguous — không silent chọn sai flow, T-I8).
+        var intent = ConversationIntentClassifier.Classify(keyword);
+        var includeOfferings = intent is ConversationIntent.Booking or ConversationIntent.Ambiguous;
+
         // Deterministic candidates — reuse the public search services verbatim.
         // Product hits contribute their OWNER stores (GetStoreInfoMapAsync batch, no N+1)
         // so "tìm trà sữa" surfaces the shops that actually sell it.
@@ -92,9 +104,37 @@ public class ConciergeController(
             }
         }
 
+        // I4.5: offering hits cross-tenant — owner shops cũng boost vào stores.
+        List<PublicOfferingHitDto> offeringHits = [];
+        if (includeOfferings)
+        {
+            offeringHits = await tenantSearch.SearchOfferingsAsync(keyword, 5, ct);
+            var offeringOwnerIds = offeringHits.Select(o => o.TenantId).Distinct()
+                .Where(id => stores.All(s => s.Id != id)).ToList();
+            if (offeringOwnerIds.Count > 0)
+            {
+                var owners = await tenantSearch.GetStoreInfoMapAsync(offeringOwnerIds, ct);
+                foreach (var id in offeringOwnerIds)
+                {
+                    if (owners.TryGetValue(id, out var owner) && stores.Count < 6)
+                        stores.Add(owner);
+                }
+            }
+        }
+
+        // I4.5: booking links lazy-resolve (chỉ store HasBooking — ≤6 decrypt).
+        var bookingLinks = await ResolveBookingLinksAsync(stores, ct);
+
         var storeItems = stores
             .Select(s => new ConciergeStoreItem(s.Id, Sanitize(s.Name, 120), s.Slug,
-                Sanitize(s.Address, 160), s.LogoUrl))
+                Sanitize(s.Address, 160), s.LogoUrl,
+                s.HasBooking, s.HasOfferings, bookingLinks.GetValueOrDefault(s.Id)))
+            .ToList();
+
+        var offeringItems = offeringHits
+            .Select(o => new ConciergeOfferingItem(o.OfferingId, o.TenantId, o.TenantSlug,
+                Sanitize(o.TenantName, 120), Sanitize(o.DisplayName, 120), o.Price,
+                o.DurationMinutes, bookingLinks.GetValueOrDefault(o.TenantId)))
             .ToList();
 
         var context = storeItems
@@ -106,6 +146,14 @@ public class ConciergeController(
                 var detail = $"{(p.DisplayPrice > 0 ? $"{p.DisplayPrice:N0}đ" : "")}"
                     + (ownerName is { Length: > 0 } ? $" · {Sanitize(ownerName, 80)}" : "");
                 return new ConciergeContextWireItem("product", Sanitize(p.DisplayName, 120),
+                    detail.Trim().TrimStart('·').Trim());
+            }))
+            .Concat(offeringHits.Select(o =>
+            {
+                var detail = $"{(o.Price > 0 ? $"{o.Price:N0}đ" : "")}"
+                    + (o.DurationMinutes > 0 ? $" · {o.DurationMinutes}ph" : "")
+                    + $" · {Sanitize(o.TenantName, 80)}";
+                return new ConciergeContextWireItem("service", Sanitize(o.DisplayName, 120),
                     detail.Trim().TrimStart('·').Trim());
             }))
             .ToList();
@@ -143,11 +191,19 @@ public class ConciergeController(
             var sessionRef = Convert.ToHexString(
                 SHA256.HashData(Encoding.UTF8.GetBytes(request.SessionId.Trim())))[..16];
             var channel = NormalizeChannel(request.Channel) ?? "concierge";
+            var queryHash = Convert.ToHexString(
+                SHA256.HashData(Encoding.UTF8.GetBytes(keyword)))[..12];
             _ = metering.RecordUsageBatchAsync([
                 new MeteringUsageEvent(PlatformTenantId, "concierge.chat", 1, "message", DateTime.UtcNow,
                     $"concierge:{request.SessionId.Trim()}:{request.MessageId.Trim()}",
                     TaskRef: request.MessageId.Trim(),
-                    MetadataJson: $"{{\"channel\":\"{channel}\",\"sessionRef\":\"{sessionRef}\"}}")
+                    MetadataJson: $"{{\"channel\":\"{channel}\",\"sessionRef\":\"{sessionRef}\"}}"),
+                // I4.5 KPI: intent distribution (order/booking/ambiguous) — input cho UX-C
+                // gate + quyết định đầu tư tenant-AI offerings knowledge.
+                new MeteringUsageEvent(PlatformTenantId, "concierge.intent", 1, "event", DateTime.UtcNow,
+                    $"intent:{request.SessionId.Trim()}:{request.MessageId.Trim()}",
+                    TaskRef: request.MessageId.Trim(),
+                    MetadataJson: $"{{\"intent\":\"{intent.ToString().ToLowerInvariant()}\",\"queryHash\":\"{queryHash}\"}}")
             ], ct: CancellationToken.None);
         }
 
@@ -156,9 +212,53 @@ public class ConciergeController(
             answer,
             degraded,
             stores = storeItems,
+            offerings = offeringItems,
+            intent = intent.ToString().ToLowerInvariant(),
             matchStrategy = storeResult.MatchStrategy,
             didYouMean = storeResult.DidYouMean
         });
+    }
+
+    /// <summary>I4.5: booking link per store — chỉ resolve cho store có HasBooking.
+    /// Default QR channel (active, không gắn salesman — cùng rule /api/public/booking/entry)
+    /// → decrypt token → link /booking/{token} trên KhachLink domain. Fail-open: channel
+    /// thiếu/decrypt lỗi → không có link (widget ẩn chip "Đặt lịch").</summary>
+    private async Task<Dictionary<Guid, string>> ResolveBookingLinksAsync(List<TenantStoreDto> stores, CancellationToken ct)
+    {
+        var links = new Dictionary<Guid, string>();
+        var ids = stores.Where(s => s.HasBooking).Select(s => s.Id).ToList();
+        if (ids.Count == 0)
+            return links;
+
+        var idVos = ids.Select(id => new TenantId(id)).ToList();
+        var defaultChannels = (await _dbContext.QRChannels
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(q => q.IsActive && q.SalesmanId == null && idVos.Contains(q.TenantId))
+                .OrderByDescending(q => q.CreatedAt)
+                .ToListAsync(ct))
+            .GroupBy(q => q.TenantId.Value)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var klBase = configuration["KhachLink:BaseUrl"]
+            ?? configuration["ExternalUrls:KhachLink"]
+            ?? "https://diemthuong2.khachvip.online";
+
+        foreach (var (tenantId, channel) in defaultChannels)
+        {
+            try
+            {
+                var detail = await qrService.GetQrChannelDetailAsync(
+                    new TenantId(tenantId), channel.Id, klBase, ct);
+                if (detail.BookingLink is { Length: > 0 } link)
+                    links[tenantId] = link;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Concierge booking-link resolve failed tenant={TenantId}", tenantId);
+            }
+        }
+        return links;
     }
 
     /// <summary>Platform widget config — 200 always; aiEnabled=false hides the widget
@@ -248,9 +348,16 @@ public class ConciergeController(
     private readonly ITenantSearchService _tenantSearch = tenantSearch;
     private readonly IFeaturedProductSearchService _productSearch = productSearch;
     private readonly TenantAiForwarder _forwarder = forwarder;
+    private readonly VanAnDbContext _dbContext = dbContext;
 
     private sealed record ConciergeUpstreamResponse(string? Answer, bool Degraded);
-    private sealed record ConciergeStoreItem(Guid TenantId, string Name, string? Slug, string? Address, string? LogoUrl);
+    private sealed record ConciergeStoreItem(Guid TenantId, string Name, string? Slug,
+        string? Address, string? LogoUrl,
+        // I4.5: dual-flow capability flags + ready-made booking link (cross-domain KL URL).
+        bool HasBooking, bool HasOfferings, string? BookingLink);
+    private sealed record ConciergeOfferingItem(Guid OfferingId, Guid TenantId,
+        string? TenantSlug, string TenantName, string DisplayName, decimal Price,
+        int DurationMinutes, string? BookingLink);
 }
 
 /// <summary>I3 — concierge chat request (anonymous; sessionId/messageId client-generated,

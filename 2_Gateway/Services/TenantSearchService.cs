@@ -33,6 +33,14 @@ namespace VanAn.Gateway.Services
         /// (consistent GetBySlug); Pending giữ nguyên rules ẩn PII của MapToStoreDto.
         /// </summary>
         Task<Dictionary<Guid, TenantStoreDto>> GetStoreInfoMapAsync(IReadOnlyCollection<Guid> tenantIds, CancellationToken ct = default);
+        /// <summary>I4.5: batch booking capability — TenantId → (HasBooking, HasOfferings).
+        /// HasBooking = BookingTenantConfig.IsEnabled; HasOfferings = offering IsActive
+        /// && !NeedsReview. 2 queries cho N tenant — không N+1.</summary>
+        Task<Dictionary<Guid, TenantBookingCapability>> GetBookingCapabilityMapAsync(IReadOnlyCollection<Guid> tenantIds, CancellationToken ct = default);
+        /// <summary>I4.5: cross-tenant offering search (PG — AppointmentOffering sống ở
+        /// Gateway như FeaturedProducts). Chỉ tenant có BookingTenantConfig.IsEnabled
+        /// + tenant không bị ẩn khỏi public listing.</summary>
+        Task<List<PublicOfferingHitDto>> SearchOfferingsAsync(string? q, int limit = 10, CancellationToken ct = default);
     }
 
     public class TenantSearchService(IVanAnDbContext dbContext, IR2StorageService? r2Storage = null) : ITenantSearchService
@@ -81,7 +89,8 @@ namespace VanAn.Gateway.Services
             var flags = await GetFeatureFlagMapAsync(new List<Guid> { tenantId }, ct);
             return MapToStoreDto(tenant, featureFlags: flags,
                 storefrontBannerUrl: ResolveStorefrontImageUrl(tenant.Settings?.StorefrontBannerUrl),
-                storefrontBackdropUrl: ResolveStorefrontImageUrl(tenant.Settings?.StorefrontBackdropUrl));
+                storefrontBackdropUrl: ResolveStorefrontImageUrl(tenant.Settings?.StorefrontBackdropUrl),
+                bookingCaps: await GetBookingCapabilityMapAsync(new List<Guid> { tenantId }, ct));
         }
 
         public async Task<TenantStoreDto?> GetBySlugAsync(string slug, CancellationToken ct = default)
@@ -107,7 +116,8 @@ namespace VanAn.Gateway.Services
             var dto = MapToStoreDto(tenant, featureFlags:
                 await GetFeatureFlagMapAsync(new List<Guid> { tenant.Id.Value }, ct),
                 storefrontBannerUrl: ResolveStorefrontImageUrl(tenant.Settings?.StorefrontBannerUrl),
-                storefrontBackdropUrl: ResolveStorefrontImageUrl(tenant.Settings?.StorefrontBackdropUrl));
+                storefrontBackdropUrl: ResolveStorefrontImageUrl(tenant.Settings?.StorefrontBackdropUrl),
+                bookingCaps: await GetBookingCapabilityMapAsync(new List<Guid> { tenant.Id.Value }, ct));
 
             if (tenant.Status == TenantStatus.Pending)
             {
@@ -142,10 +152,11 @@ namespace VanAn.Gateway.Services
             var nearbyTenantIds = nearby.Select(x => x.Tenant.Id.Value).ToList();
             var khachLinkDomainMap = await GetKhachLinkDomainMapAsync(nearbyTenantIds, ct);
             var featureFlags = await GetFeatureFlagMapAsync(nearbyTenantIds, ct);
+            var bookingCaps = await GetBookingCapabilityMapAsync(nearbyTenantIds, ct);
 
             return new TenantSearchResultDto
             {
-                Results = nearby.Select(x => MapToStoreDto(x.Tenant, x.Distance, khachLinkDomainMap, featureFlags)).ToList(),
+                Results = nearby.Select(x => MapToStoreDto(x.Tenant, x.Distance, khachLinkDomainMap, featureFlags, bookingCaps: bookingCaps)).ToList(),
                 SuggestedKeywords = [],
                 MatchStrategy = "nearby"
             };
@@ -268,6 +279,7 @@ namespace VanAn.Gateway.Services
             var tenantIds = tenants.Select(t => t.Id.Value).ToList();
             var khachLinkDomainMap = await GetKhachLinkDomainMapAsync(tenantIds, ct);
             var featureFlags = await GetFeatureFlagMapAsync(tenantIds, ct);
+            var bookingCaps = await GetBookingCapabilityMapAsync(tenantIds, ct);
 
             // Compute distance + sort theo Issue #166 ordering rules
             var userLat = lat;
@@ -282,7 +294,7 @@ namespace VanAn.Gateway.Services
                 {
                     dist = HaversineKm(userLat.Value, userLng.Value, t.Settings!.Latitude!.Value, t.Settings!.Longitude!.Value);
                 }
-                return MapToStoreDto(t, dist, khachLinkDomainMap, featureFlags);
+                return MapToStoreDto(t, dist, khachLinkDomainMap, featureFlags, bookingCaps: bookingCaps);
             }).ToList();
 
             // Issue #166 ordering: Active first, then Pending; within each: relevance, then distance
@@ -382,22 +394,114 @@ namespace VanAn.Gateway.Services
                     && t.Status != TenantStatus.Converted)
                 .ToListAsync(ct);
 
+            var bookingCaps = await GetBookingCapabilityMapAsync(tenantIds, ct);
             return tenants.ToDictionary(
                 t => t.Id.Value,
                 t => MapToStoreDto(t,
+                    bookingCaps: bookingCaps,
                     storefrontBannerUrl: ResolveStorefrontImageUrl(t.Settings?.StorefrontBannerUrl),
                     storefrontBackdropUrl: ResolveStorefrontImageUrl(t.Settings?.StorefrontBackdropUrl)));
+        }
+
+        public async Task<Dictionary<Guid, TenantBookingCapability>> GetBookingCapabilityMapAsync(
+            IReadOnlyCollection<Guid> tenantIds, CancellationToken ct = default)
+        {
+            var map = new Dictionary<Guid, TenantBookingCapability>();
+            if (tenantIds.Count == 0)
+                return map;
+
+            var idVos = tenantIds.Distinct().Select(id => new TenantId(id)).ToList();
+            var bookingEnabled = (await _dbContext.BookingTenantConfigs
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(c => c.IsEnabled && idVos.Contains(c.TenantId))
+                    .Select(c => c.TenantId.Value)
+                    .ToListAsync(ct))
+                .ToHashSet();
+            var hasOfferings = (await _dbContext.AppointmentOfferings
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(o => o.IsActive && !o.NeedsReview && idVos.Contains(o.TenantId))
+                    .Select(o => o.TenantId.Value)
+                    .Distinct()
+                    .ToListAsync(ct))
+                .ToHashSet();
+
+            foreach (var id in tenantIds.Distinct())
+                map[id] = new TenantBookingCapability(bookingEnabled.Contains(id), hasOfferings.Contains(id));
+            return map;
+        }
+
+        public async Task<List<PublicOfferingHitDto>> SearchOfferingsAsync(
+            string? q, int limit = 10, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(q))
+                return [];
+
+            var keyword = q.Trim();
+            // Over-fetch trước khi lọc tenant booking-enabled (offering của tenant
+            // chưa bật booking không điều hướng được — loại khỏi kết quả).
+            var baseQuery = _dbContext.AppointmentOfferings
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(o => o.IsActive && !o.NeedsReview);
+
+            List<AppointmentOffering> offerings;
+            if (_dbContext.ProviderName.StartsWith("Npgsql", StringComparison.Ordinal))
+            {
+                offerings = await baseQuery
+                    .Where(o => EF.Functions.ILike(o.DisplayName, $"%{keyword}%"))
+                    .Take(limit * 4)
+                    .ToListAsync(ct);
+            }
+            else
+            {
+                // SQLite/test provider không translate ILIKE — normalized contains
+                // in-memory (Pattern B, cùng normalize pipeline với tenant/product search).
+                var candidates = await baseQuery
+                    .OrderBy(o => o.DisplayName)
+                    .Take(FuzzyCandidateLimit)
+                    .ToListAsync(ct);
+                var qNorm = NormalizeSearchText(keyword);
+                offerings = candidates
+                    .Where(o => NormalizeSearchText(o.DisplayName).Contains(qNorm))
+                    .Take(limit * 4)
+                    .ToList();
+            }
+            if (offerings.Count == 0)
+                return [];
+
+            var tenantIds = offerings.Select(o => o.TenantId.Value).Distinct().ToList();
+            var caps = await GetBookingCapabilityMapAsync(tenantIds, ct);
+            var eligibleIds = tenantIds.Where(id => caps.GetValueOrDefault(id).HasBooking).ToList();
+            if (eligibleIds.Count == 0)
+                return [];
+
+            var storeMap = await GetStoreInfoMapAsync(eligibleIds, ct);
+            return offerings
+                .Where(o => storeMap.ContainsKey(o.TenantId.Value))
+                .Take(limit)
+                .Select(o =>
+                {
+                    var st = storeMap[o.TenantId.Value];
+                    return new PublicOfferingHitDto(o.Id, st.Id, st.Slug, st.Name,
+                        o.DisplayName, o.Price, o.DurationMinutes);
+                })
+                .ToList();
         }
 
         private static TenantStoreDto MapToStoreDto(Tenant t, double? distanceKm = null,
             Dictionary<Guid, string>? khachLinkDomainMap = null,
             IReadOnlyDictionary<Guid, TenantFeatureFlags>? featureFlags = null,
             string? storefrontBannerUrl = null,
-            string? storefrontBackdropUrl = null)
+            string? storefrontBackdropUrl = null,
+            IReadOnlyDictionary<Guid, TenantBookingCapability>? bookingCaps = null)
         {
             var isPending = t.Status == TenantStatus.Pending;
             // W3-1 (FR-V8): expose flagship toggles cho contextual entries — Pending ẩn hết.
             var flags = featureFlags != null && featureFlags.TryGetValue(t.Id.Value, out var f) ? f : default;
+            // I4.5: booking capability — Pending ẩn như flagship toggles.
+            var caps = bookingCaps != null && bookingCaps.TryGetValue(t.Id.Value, out var c) ? c : default;
             return new()
             {
                 Id = t.Id.Value,
@@ -431,7 +535,10 @@ namespace VanAn.Gateway.Services
                     : null,
                 // W3-1 (FR-V8): chỉ 2 bool public-safe — không lộ config khác.
                 AiChatEnabled = !isPending && flags.AiChatEnabled,
-                VoiceCallEnabled = !isPending && flags.VoiceCallEnabled
+                VoiceCallEnabled = !isPending && flags.VoiceCallEnabled,
+                // I4.5: booking capability flags cho dual-flow chips.
+                HasBooking = !isPending && caps.HasBooking,
+                HasOfferings = !isPending && caps.HasOfferings
             };
         }
 
@@ -519,7 +626,28 @@ namespace VanAn.Gateway.Services
         public bool AiChatEnabled { get; init; }
         /// <summary>W3-1 (FR-V8): tenant bật voice call trong chat — entry "Gọi cửa hàng".</summary>
         public bool VoiceCallEnabled { get; init; }
+
+        /// <summary>I4.5: tenant bật booking (BookingTenantConfig.IsEnabled) — chip "Đặt lịch".
+        /// Pending tenant → luôn false.</summary>
+        public bool HasBooking { get; init; }
+        /// <summary>I4.5: tenant có offering active public — "dịch vụ đặt lịch" có catalog.</summary>
+        public bool HasOfferings { get; init; }
     }
+
+    /// <summary>I4.5: booking capability per tenant — batch lookup (BookingTenantConfig
+    /// + AppointmentOffering trong Gateway PG, cross-tenant query được).</summary>
+    public readonly record struct TenantBookingCapability(bool HasBooking, bool HasOfferings);
+
+    /// <summary>I4.5: offering hit cross-tenant — chỉ tenant booking-enabled + public-visible.
+    /// BookingLink resolve lazy phía concierge (per-hit decrypt token).</summary>
+    public sealed record PublicOfferingHitDto(
+        Guid OfferingId,
+        Guid TenantId,
+        string? TenantSlug,
+        string TenantName,
+        string DisplayName,
+        decimal Price,
+        int DurationMinutes);
 
     /// <summary>W3-1 (FR-V8): flagship feature flags per tenant — shared giữa TenantStore + Cooperatives + Catalog.</summary>
     public readonly record struct TenantFeatureFlags(bool AiChatEnabled, bool VoiceCallEnabled);

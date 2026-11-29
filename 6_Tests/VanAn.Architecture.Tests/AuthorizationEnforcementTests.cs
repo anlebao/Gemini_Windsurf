@@ -251,7 +251,11 @@ public class AuthorizationEnforcementTests
             // concierge surface (cross-tenant "find me X") — [AllowAnonymous] +
             // "concierge-public" rate-limit (identity partition) + per-session cap +
             // platform pseudo-tenant ctx (T-I12). Same pattern as PublicTenantAiController.
-            "ConciergeController"
+            "ConciergeController",
+            // Interaction Ecosystem I4.5 (2026-11-29): PublicSearchController — anonymous
+            // cross-tenant offering search (read-only, no PII) — [AllowAnonymous] +
+            // "realtime-public" rate-limit (identity partition). Same pattern as ConciergeController.
+            "PublicSearchController"
         };
 
         var controllers = GetControllers(GatewayAssembly)

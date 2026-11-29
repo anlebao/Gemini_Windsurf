@@ -1,6 +1,6 @@
 # Task I4.5 — Intent Routing: phân luồng nhu cầu → order flow vs booking flow
 
-> Created: 2026-11-29 · Status: **DRAFT — chờ review** · Master plan §3 row I4 (phần routing tách ra sau quyết định phương án B 2026-11-29) · Phụ thuộc: I3 concierge (shipped) + I4 attribution link (shipped)
+> Created: 2026-11-29 · Status: **APPROVED 2026-11-29 — implement** (6/6 Q duyệt theo đề xuất) · Master plan §3 row I4 (phần routing tách ra sau quyết định phương án B 2026-11-29) · Phụ thuộc: I3 concierge (shipped) + I4 attribution link (shipped)
 
 ## 0. Bối cảnh — vấn đề thật
 
@@ -83,8 +83,8 @@ public static ConversationIntent Classify(string query)
 
 ## 3. OUT of scope (ghi rõ)
 
-- Tenant-scoped AI offerings knowledge (Q-I4.5-4) — defer.
-- "Dịch vụ" tab unified search UI (Q-I4.5-5) — defer.
+- Tenant-scoped AI offerings knowledge (Q-I4.5-4) — defer → **ghi đề vào task card I5** (community/retrieval extension context).
+- "Dịch vụ" tab unified search UI (Q-I4.5-5) — defer → **ghi đề vào task card I5**.
 - LLM-based intent classify — vẫn deterministic-only.
 - Order-attribution link vào conversation (`actionType=order` trong I4 allowlist mở sau).
 - Staff-side action creation.

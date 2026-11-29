@@ -39,13 +39,29 @@ public sealed record AiWidgetConfig(
 public sealed record AiProductCardItem(Guid ProductId, string Name, decimal Price, string? ImageUrl);
 
 /// <summary>I3 concierge — store card rendered inside a concierge answer (cross-tenant
-/// recommendations; actions deep-link to the store's chat surfaces).</summary>
+/// recommendations; actions deep-link to the store's chat surfaces).
+/// I4.5: HasBooking/BookingLink = dual-flow chip "Đặt lịch" (link resolve sẵn
+/// server-side — cross-domain KL URL hoạt động cả trên Directory).</summary>
 public sealed record AiStoreCardItem(
     Guid TenantId,
     string Name,
     string? Slug,
     string? Address,
-    string? LogoUrl);
+    string? LogoUrl,
+    bool HasBooking = false,
+    string? BookingLink = null);
+
+/// <summary>I4.5 concierge — service/offering hit cross-tenant (booking catalog).
+/// Click → BookingLink vào booking flow của tenant sở hữu.</summary>
+public sealed record AiOfferingCardItem(
+    Guid OfferingId,
+    Guid TenantId,
+    string? TenantSlug,
+    string TenantName,
+    string DisplayName,
+    decimal Price,
+    int DurationMinutes,
+    string? BookingLink);
 
 public sealed record AiChatResult(
     string Answer,
@@ -63,7 +79,9 @@ public sealed record AiChatResult(
     /// shows the "chat với chủ quán" handoff chip (chat/call the shop directly).</summary>
     bool OfferHandoff = false,
     /// <summary>I3 concierge — recommended stores (empty for tenant-scoped answers).</summary>
-    IReadOnlyList<AiStoreCardItem>? Stores = null);
+    IReadOnlyList<AiStoreCardItem>? Stores = null,
+    /// <summary>I4.5 concierge — service/offering hits cross-tenant (booking-intent).</summary>
+    IReadOnlyList<AiOfferingCardItem>? Offerings = null);
 
 /// <summary>
 /// Refused = assistant could not/would not answer (policy refuse, rate-limit, or local
@@ -81,4 +99,7 @@ public sealed record AiSessionMessage(
     bool OfferHandoff = false,
     /// <summary>I3 concierge — store cards on a live concierge answer (history payloads
     /// may omit it; treated as empty).</summary>
-    IReadOnlyList<AiStoreCardItem>? Stores = null);
+    IReadOnlyList<AiStoreCardItem>? Stores = null,
+    /// <summary>I4.5 concierge — offering cards on a live answer (history payloads
+    /// may omit it; treated as empty).</summary>
+    IReadOnlyList<AiOfferingCardItem>? Offerings = null);

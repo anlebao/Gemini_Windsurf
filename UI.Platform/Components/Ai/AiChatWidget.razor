@@ -216,9 +216,30 @@
                                                     <div class="vanan-ai-store-actions">
                                                         <a class="vanan-ai-store-btn" href="@StoreLink(st, "ai")"><i class="bi bi-robot"></i> Chat AI</a>
                                                         <a class="vanan-ai-store-btn secondary" href="@StoreLink(st, "open")"><i class="bi bi-chat-dots"></i> Nhắn shop</a>
+                                                        @* I4.5: dual-flow chip — link resolve sẵn server-side *@
+                                                        @if (!string.IsNullOrWhiteSpace(st.BookingLink))
+                                                        {
+                                                            <a class="vanan-ai-store-btn booking" href="@st.BookingLink"><i class="bi bi-calendar-check"></i> Đặt lịch</a>
+                                                        }
                                                     </div>
                                                 </div>
                                             </div>
+                                        }
+                                    </div>
+                                }
+                                @* I4.5 concierge: service/offering hits — booking flow deep link *@
+                                @if (!isUser && msg.Offerings is { Count: > 0 })
+                                {
+                                    <div class="vanan-ai-offerings">
+                                        @foreach (var of in msg.Offerings)
+                                        {
+                                            <a class="vanan-ai-offering-row" href="@(of.BookingLink ?? StoreLink(of.TenantId, of.TenantSlug, "open"))">
+                                                <span class="vanan-ai-offering-name">@of.DisplayName</span>
+                                                <span class="vanan-ai-offering-meta">
+                                                    @(of.Price > 0 ? $"{of.Price:N0}đ" : "")@(of.DurationMinutes > 0 ? $" · {of.DurationMinutes}ph" : "") · @of.TenantName
+                                                </span>
+                                                <i class="bi bi-calendar-check vanan-ai-offering-icon"></i>
+                                            </a>
                                         }
                                     </div>
                                 }
@@ -393,10 +414,13 @@
     /// <summary>I3 concierge: store-card deep link — slug route preferred, by-id fallback
     /// (same-origin hosts pass empty StoreLinkBaseUrl; cross-domain hosts pass the domain).</summary>
     private string StoreLink(AiStoreCardItem store, string chat)
+        => StoreLink(store.TenantId, store.Slug, chat);
+
+    private string StoreLink(Guid tenantId, string? slug, string chat)
     {
-        var path = store.Slug is { Length: > 0 } slug
+        var path = slug is { Length: > 0 }
             ? $"/store/{slug}"
-            : $"/store/by-id/{store.TenantId}";
+            : $"/store/by-id/{tenantId}";
         return $"{StoreLinkBaseUrl}{path}?chat={chat}";
     }
 
@@ -660,7 +684,7 @@
             replyText = result.Answer;
             _messages.Add(new AiSessionMessage("assistant", result.Answer, result.Products,
                 DateTime.UtcNow, result.Refused, result.Suggestion, result.OfferHandoff,
-                result.Stores));
+                result.Stores, result.Offerings));
         }
         await ScrollToBottomAsync();
         // W3d: auto-speak câu trả lời mới (opt-out qua toggle megaphone).

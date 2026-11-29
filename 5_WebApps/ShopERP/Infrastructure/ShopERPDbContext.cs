@@ -150,6 +150,8 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<ConversationParticipant> ConversationParticipants { get; set; } // Realtime Platform P2 (PG-only)
         public DbSet<ConversationActionLink> ConversationActionLinks { get; set; } // I4 (PG-only — ignored below)
         public DbSet<Booking> Bookings { get; set; } // Booking scheduling (PG-only — ignored below)
+        public DbSet<BookingTenantConfig> BookingTenantConfigs { get; set; } // I4.5 (PG-only — ignored below)
+        public DbSet<AppointmentOffering> AppointmentOfferings { get; set; } // I4.5 (PG-only — ignored below)
         public DbSet<Message> Messages { get; set; }
         public DbSet<SalesReferral> SalesReferrals { get; set; }
         public DbSet<WalletTransaction> WalletTransactions { get; set; }
@@ -313,6 +315,8 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<ConversationParticipant>();
             _ = modelBuilder.Ignore<ConversationActionLink>(); // I4 — PG-only (Gateway)
             _ = modelBuilder.Ignore<Booking>(); // Booking scheduling — PG-only (Gateway)
+            _ = modelBuilder.Ignore<BookingTenantConfig>(); // I4.5 — PG-only (Gateway)
+            _ = modelBuilder.Ignore<AppointmentOffering>(); // I4.5 — PG-only (Gateway)
             _ = modelBuilder.Ignore<Message>();
             _ = modelBuilder.Ignore<SalesReferral>();
             _ = modelBuilder.Ignore<WalletTransaction>();
