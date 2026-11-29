@@ -76,12 +76,13 @@ Chuyển mô hình entry point từ **Search → Read → Click → Interact** s
 
 | Wave | Nội dung | Phụ thuộc | Trạng thái |
 |---|---|---|---|
-| **I0** | **Assessment 4 deliverable** (§4) — gate quyết định, không phải doc cho đẹp | — | 🟡 CARD READY |
-| **I1** | **Unified Inbox / Relationship Center** — `ParticipantId=me` query + thread UI trên MyStores | I0 | 🟡 CARD READY (`task_i1_unified_inbox.md`) |
-| **I2** | **Conversation starters** — `?chat=ai` + nhắn shop + gọi trên result cards; đo Initiation Rate; **kèm T-I5 rate-limit `realtime-public` (🔴 bắt buộc)** | I0 (∥ I1 được) | 🟡 CARD READY (`task_i2_conversation_starters.md`) |
-| **I3** | **AI Concierge cross-tenant + handoff→human bridge** (theo seam decision I0#2 + threat model I0#3) | I0#2#3 | ⬜ |
-| **I4** | **Conversation-to-Action** — intent → booking/order/task qua subject Ticket/JobApplication/Custom (P2 đã reserve) | I3 | ⬜ |
-| **UX-C** | **UX Consolidation decision point** — sau khi có Initiation/Repeat data từ I1+I2: quyết định IA conversation-first redesign (đổi home/entry layout listing-first → interaction-first) hay giữ IA hiện tại. Đây là vị trí "đợt nâng cấp UI triệt để" NẾU data ủng hộ — không redesign mù trước khi có KPI input. | data từ I1+I2 | ⬜ decision gate |
+| **I0** | **Assessment 4 deliverable** (§4) — gate quyết định, không phải doc cho đẹp | — | ✅ DONE (Bridge approved) |
+| **I1** | **Unified Inbox / Relationship Center** — `ParticipantId=me` query + thread UI trên MyStores | I0 | ✅ SHIPPED — RV 12/12 prod |
+| **I2** | **Conversation starters** — `?chat=ai` + nhắn shop + gọi trên result cards; đo Initiation Rate; **kèm T-I5 rate-limit `realtime-public` (🔴 bắt buộc)** | I0 (∥ I1 được) | ✅ SHIPPED — RV 10/10 prod |
+| **I3** | **AI Concierge cross-tenant + handoff→human bridge** (theo seam decision I0#2 + threat model I0#3) | I0#2#3 | ✅ SHIPPED — RV 19/19 prod |
+| **I4** | **Conversation-to-Action** — intent → booking/order/task qua subject Ticket/JobApplication/Custom (P2 đã reserve). **Spine thực tế: Booking-only** (Ticket/JobApplication chỉ là enum reserve); `ConversationActionLink` + verify-exists + system message | I3 | ✅ SHIPPED — RV 12/12 prod |
+| **I4.5** | **Intent routing** — capability flags (`HasBooking`/`HasOfferings`) + keyword classifier + `GET /api/public/search/offerings` + dual-flow chips + `concierge.intent` metering | I4 | ✅ SHIPPED — RV 15/15 prod |
+| **UX-C** | **UX Consolidation decision point** — sau khi có Initiation/Repeat data từ I1+I2: quyết định IA conversation-first redesign (đổi home/entry layout listing-first → interaction-first) hay giữ IA hiện tại. Đây là vị trí "đợt nâng cấp UI triệt để" NẾU data ủng hộ — không redesign mù trước khi có KPI input. | data từ I1+I2 | ✅ **KEEP IA** (2026-11-29) — `docs/AI/tasks/interaction_ecosystem/ux_c_decision.md`; re-check ~12-13 |
 | **I5** | **Community conversation** trên nền community commerce có sẵn — scope chặt nhu cầu kinh tế/HTX, KHÔNG social feed | I4 + scope decision user | ⬜ |
 | **I6** | **Proactive (push + consent/frequency) + Voice/Video** | Identity L0→L1 + push infra | ⬜ |
 
