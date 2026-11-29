@@ -440,19 +440,16 @@ public class RealtimeController(
         // fields (intent/confidence/productRefs) never leave the AI service boundary.
         try
         {
-            using var doc = System.Text.Json.JsonDocument.Parse(result.Body);
-            var messages = new List<object>();
-            if (doc.RootElement.TryGetProperty("messages", out var arr))
+            var messages = ParseAiSessionMessages(result.Body);
+            // Concierge handoffs link sessions owned by the platform pseudo-tenant
+            // (cross-tenant concierge carries no shop ctx) — retry under that tenant
+            // when the shop-tenant lookup returns an empty session.
+            if (messages.Count == 0 && conv.TenantId.Value != ConciergeController.PlatformTenantId)
             {
-                foreach (var m in arr.EnumerateArray())
-                {
-                    messages.Add(new
-                    {
-                        role = m.TryGetProperty("role", out var r) ? r.GetString() : null,
-                        text = m.TryGetProperty("content", out var c) ? c.GetString() : null,
-                        sentAt = m.TryGetProperty("createdAtUtc", out var t) ? t.GetString() : null
-                    });
-                }
+                var platformResult = await _aiForwarder.GetSessionMessagesAsync(
+                    ConciergeController.PlatformTenantId, sessionId, ct);
+                if (platformResult is { StatusCode: 200 } && !string.IsNullOrWhiteSpace(platformResult.Body))
+                    messages = ParseAiSessionMessages(platformResult.Body);
             }
             return Ok(new { conversationId, aiSessionLinked = true, messages });
         }
@@ -460,6 +457,26 @@ public class RealtimeController(
         {
             return StatusCode(502, new { error = "Phản hồi AI không hợp lệ." });
         }
+    }
+
+    /// <summary>Minimal staff view of an upstream AI session — role/text/time only.</summary>
+    private static List<object> ParseAiSessionMessages(string body)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(body);
+        var messages = new List<object>();
+        if (doc.RootElement.TryGetProperty("messages", out var arr))
+        {
+            foreach (var m in arr.EnumerateArray())
+            {
+                messages.Add(new
+                {
+                    role = m.TryGetProperty("role", out var r) ? r.GetString() : null,
+                    text = m.TryGetProperty("content", out var c) ? c.GetString() : null,
+                    sentAt = m.TryGetProperty("createdAtUtc", out var t) ? t.GetString() : null
+                });
+            }
+        }
+        return messages;
     }
 
     private sealed class ShopConversationItem

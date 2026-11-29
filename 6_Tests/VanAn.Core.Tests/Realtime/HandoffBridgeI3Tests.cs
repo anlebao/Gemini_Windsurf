@@ -27,6 +27,7 @@ namespace VanAn.Core.Tests.Realtime;
 ///   T7-T9 — ai-context endpoint: ownership 404, linked → mapped messages, unlinked → 204
 ///   T10   — MarkShopConversationRead ownership fix (staff of another shop → 404)
 ///   T11   — shop inbox DTO carries hasAiContext/aiSessionRef
+///   T12   — ai-context platform-tenant fallback (concierge sessions, RV fix)
 /// </summary>
 public class HandoffBridgeI3Tests : IDisposable
 {
@@ -233,6 +234,27 @@ public class HandoffBridgeI3Tests : IDisposable
         Assert.IsType<NoContentResult>(result);
     }
 
+    // === T12: ai-context — concierge sessions live under the platform pseudo-tenant ===
+    [Fact(DisplayName = "T12: ai-context — empty under shop tenant → retried under platform tenant")]
+    public async Task AiContext_ConciergeSession_FallsBackToPlatformTenant()
+    {
+        var staffId = Guid.NewGuid();
+        var conv = new Conversation(Tenant, RealtimeSubjectType.Shop, ShopTenantId, CustomerId, ShopTenantId);
+        conv.SetExternalRef("ai-session:concierge-sid-1");
+        _context.Conversations.Add(conv);
+        await _context.SaveChangesAsync();
+
+        var forwarder = BuildForwarder(
+            """{"sessionId":"concierge-sid-1","messages":[]}""",
+            """{"sessionId":"concierge-sid-1","messages":[{"role":"user","content":"tìm quán ăn gần đây","createdAtUtc":"2026-11-29T10:00:00Z"}]}""");
+        var (controller, _, _) = BuildController(staffId, ShopTenantId, kind: RealtimeIdentityKind.Staff, aiForwarder: forwarder);
+
+        var result = await controller.GetShopConversationAiContext(conv.Id, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        Assert.Contains("tìm quán ăn gần đây", Serialize(ok.Value));
+    }
+
     // === T10: MarkShopConversationRead — cross-tenant staff → 404 (pre-existing gap fix) ===
     [Fact(DisplayName = "T10: mark-read — staff of another shop gets 404 (ownership fix)")]
     public async Task MarkShopRead_CrossTenantStaff_NotFound()
@@ -288,10 +310,10 @@ public class HandoffBridgeI3Tests : IDisposable
             => Task.FromResult<MeteringBalanceCheck?>(null);
     }
 
-    /// <summary>Enabled forwarder backed by a stub HTTP handler returning a fixed body.</summary>
-    private static TenantAiForwarder BuildForwarder(string responseBody)
+    /// <summary>Enabled forwarder backed by a stub HTTP handler returning bodies in call order.</summary>
+    private static TenantAiForwarder BuildForwarder(params string[] responseBodies)
     {
-        var handler = new StubHandler(responseBody);
+        var handler = new StubHandler(responseBodies);
         var http = new HttpClient(handler) { BaseAddress = new Uri("http://vanan-ai-stub/") };
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["TenantAi:CtxSigningSecret"] = "test-secret" })
@@ -299,13 +321,18 @@ public class HandoffBridgeI3Tests : IDisposable
         return new TenantAiForwarder(http, config, NullLogger<TenantAiForwarder>.Instance);
     }
 
-    private sealed class StubHandler(string body) : HttpMessageHandler
+    private sealed class StubHandler(string[] bodies) : HttpMessageHandler
     {
+        private int _call;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            var body = bodies[Math.Min(_call++, bodies.Length - 1)];
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
                 Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json")
             });
+        }
     }
 
     private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web)
