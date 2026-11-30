@@ -32,6 +32,10 @@ namespace VanAn.KhachLink.Services
                         _cartState.Items.AddRange(cart.Items);
                         // Issue 4: Restore order note from localStorage
                         _cartState.OrderNote = cart.OrderNote ?? string.Empty;
+                        // W1-1 contract: mode + số bàn phải sống sót qua reload — checkout fast-mode
+                        // đọc OrderType (fix RV 2026-12-04: trước đây bỏ sót → reload mất TAKEAWAY).
+                        _cartState.OrderType = cart.OrderType;
+                        _cartState.TableNumber = cart.TableNumber;
                     }
                 }
             }

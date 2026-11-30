@@ -130,7 +130,7 @@
                             <button type="button" class="takeaway-add-btn" data-testid="takeaway-add-btn"
                                     aria-label="Thêm @p.Name"
                                     @onclick:stopPropagation="true"
-                                    @onclick="() => AddToCart.InvokeAsync(p)">+</button>
+                                    @onclick="() => QuickAddAsync(p)">+</button>
                         </div>
                     }
                 </div>
@@ -175,7 +175,7 @@
                                     <button type="button" class="takeaway-add-btn" data-testid="takeaway-add-btn"
                                             aria-label="Thêm @p.Name"
                                             @onclick:stopPropagation="true"
-                                            @onclick="() => AddToCart.InvokeAsync(p)">+</button>
+                                            @onclick="() => QuickAddAsync(p)">+</button>
                                 </div>
                             }
                         </div>
@@ -507,6 +507,15 @@
     private Task SelectTakeawayAsync() => SetModeAsync("TAKEAWAY");
     private Task SelectDineinAsync() => SetModeAsync("DINEIN");
 
+    /// <summary>Quick-add [+]: stamp mode đang hiển thị vào cart TRƯỚC khi thêm món —
+    /// checkout đọc cart.OrderType để quyết fast-mode (fix RV 2026-12-04: quick-add trước
+    /// đây bỏ qua SetOrderTypeAsync → OrderType=null → checkout rơi về classic).</summary>
+    private async Task QuickAddAsync(ProductDto product)
+    {
+        await Cart.SetOrderTypeAsync(_mode, _tableNumber);
+        await AddToCart.InvokeAsync(product);
+    }
+
     // ── W1-2: sticky category bar ─────────────────────────────────────
     /// <summary>W1-2 (FR-B3): danh sách category có sản phẩm active — mục "Khác" gom
     /// sản phẩm chưa gán category (menu không bao giờ "mất" món).</summary>
@@ -609,6 +618,7 @@
     private async Task AddSheetItemAsync(CartItem item)
     {
         _sheetProduct = null;
+        await Cart.SetOrderTypeAsync(_mode, _tableNumber);
         await Cart.AddItemAsync(item);
         try
         {

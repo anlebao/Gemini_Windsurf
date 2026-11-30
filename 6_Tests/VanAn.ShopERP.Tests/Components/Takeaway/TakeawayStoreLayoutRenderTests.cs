@@ -129,6 +129,29 @@ public class TakeawayStoreLayoutRenderTests : TestContext
         cut.Markup.Should().Contain("takeaway-empty"); // campaign empty state
     }
 
+    [Fact(DisplayName = "RV bug 2026-12-04: bấm [+] thêm món → cart.OrderType stamp theo mode hiển thị — checkout nhận fast-mode")]
+    public void QuickAdd_Stamps_OrderType_Onto_Cart()
+    {
+        var cart = Services.GetRequiredService<CartService>();
+        var products = new List<ProductDto>
+        {
+            new() { ProductId = Guid.NewGuid(), Name = "Cà phê sữa", Price = 25000m, IsActive = true },
+        };
+
+        var cut = RenderComponent<TakeawayStoreLayout>(p => p
+            .Add(x => x.Store, MakeStore())
+            .Add(x => x.Labels, StorefrontLabelPresets.For(StorefrontVertical.Fnb))
+            .Add(x => x.Features, new TenantFeatureSettingsDto { Takeaway_Mode_Enabled = true, QR_TableNumber_Enabled = true, Campaign_Section_Enabled = false, GoogleMap_Section_Enabled = false, SocialHub_Section_Enabled = false, AIChat_Enabled = false })
+            .Add(x => x.Products, products)
+            .Add(x => x.AddToCart, EventCallback.Factory.Create<ProductDto>(this, prod => cart.AddItemAsync(prod, 1))));
+
+        cut.Find("[data-testid='takeaway-add-btn']").Click();
+
+        cut.WaitForAssertion(() => cart.GetCartState().OrderType.Should().Be("TAKEAWAY",
+            "quick-add phải stamp mode đang hiển thị vào cart — checkout đọc OrderType để quyết fast-mode"),
+            TimeSpan.FromSeconds(5));
+    }
+
     [Fact(DisplayName = "W1-1: deep-link QR bàn → khóa Tại bàn + Bàn 5")]
     public void Takeaway_Locks_Dinein_On_Entry()
     {
