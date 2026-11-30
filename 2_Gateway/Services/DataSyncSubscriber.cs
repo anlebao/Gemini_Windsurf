@@ -144,6 +144,10 @@ namespace VanAn.Gateway.Services
                     case "shopfeaturesettingschanged":
                         await SyncShopFeatureSettingsAsync(doc.RootElement, scopeSp, cancellationToken);
                         break;
+                    case "order.eta.set":
+                    case "orderetaset":
+                        await SyncOrderEtaAsync(doc.RootElement, dbContext, cancellationToken);
+                        break;
                     case "user.status.changed":
                     case "userstatuschanged":
                         await SyncUserStatusToAtrsAsync(doc.RootElement, cancellationToken);
@@ -159,6 +163,35 @@ namespace VanAn.Gateway.Services
                 _logger.LogError(ex, "DataSyncSubscriber: failed to process sync event (subject={Subject})", subject);
                 // Do not ack — NATS will redeliver (if queue group configured)
             }
+        }
+
+        /// <summary>
+        /// CAFE TAKE-AWAY FR-S3: ETA phút do bếp chọn trên ShopERP board — ghi vào
+        /// PickupCodeRecords.EtaMinutes (PG) để Pickup Ticket hiển thị cho khách.
+        /// Idempotent — set lại ghi đè giá trị mới nhất.
+        /// </summary>
+        internal async Task SyncOrderEtaAsync(JsonElement data, IVanAnDbContext dbContext, CancellationToken ct)
+        {
+            if (!data.TryGetProperty("orderId", out var orderIdProp)
+                || !data.TryGetProperty("etaMinutes", out var etaProp))
+            {
+                _logger.LogWarning("SyncOrderEtaAsync: missing orderId/etaMinutes in event data");
+                return;
+            }
+            Guid orderId = orderIdProp.GetGuid();
+            int etaMinutes = etaProp.GetInt32();
+            if (etaMinutes <= 0) return;
+
+            var record = await dbContext.PickupCodeRecords
+                .FirstOrDefaultAsync(r => r.Id == orderId, ct);
+            if (record == null)
+            {
+                _logger.LogDebug("SyncOrderEtaAsync: no pickup record for order {OrderId} — ETA skipped (dine-in?)", orderId);
+                return;
+            }
+            record.SetEtaMinutes(etaMinutes);
+            await dbContext.SaveChangesAsync(ct);
+            _logger.LogInformation("Synced ETA {EtaMinutes}m for order {OrderId} → PickupCodeRecords", etaMinutes, orderId);
         }
 
         /// <summary>

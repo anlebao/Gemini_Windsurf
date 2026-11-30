@@ -490,6 +490,8 @@ namespace VanAn.Gateway.Controllers
                     try
                     {
                         dto.PickupCode = await _pickupCodeService.GetCodeByOrderIdAsync(order.Id, HttpContext.RequestAborted);
+                        // FR-S3: ETA phút bếp chọn → Pickup Ticket
+                        dto.EtaMinutes = await _pickupCodeService.GetEtaByOrderIdAsync(order.Id, HttpContext.RequestAborted);
                     }
                     catch (Exception ex)
                     {

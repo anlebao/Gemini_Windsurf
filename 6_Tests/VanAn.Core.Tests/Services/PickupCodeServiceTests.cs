@@ -149,6 +149,45 @@ public class PickupCodeServiceTests : IDisposable
         Assert.Contains("A001", codes);
         Assert.Contains("A005", codes);
     }
+
+    // ── FR-S3: ETA phút bếp chọn trên board → Pickup Ticket ──
+
+    [Fact(DisplayName = "FR-S3: GetEtaByOrderIdAsync — null khi chưa set, trả phút sau SetEtaMinutes")]
+    public async Task Eta_Roundtrip()
+    {
+        using var scope = _rootSp.CreateScope();
+        var svc = NewService(scope);
+        var orderId = Guid.NewGuid();
+        _ = await svc.GetOrCreateCodeAsync(TenantA, orderId);
+
+        Assert.Null(await svc.GetEtaByOrderIdAsync(orderId)); // chưa set
+        Assert.Null(await svc.GetEtaByOrderIdAsync(Guid.NewGuid())); // order không tồn tại
+
+        var db = scope.ServiceProvider.GetRequiredService<VanAnDbContext>();
+        var record = await db.PickupCodeRecords.IgnoreQueryFilters().FirstAsync(r => r.Id == orderId);
+        record.SetEtaMinutes(10);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(10, await svc.GetEtaByOrderIdAsync(orderId));
+    }
+
+    [Fact(DisplayName = "FR-S3: SetEtaMinutes idempotent — set lại ghi đè; minutes<=0 bỏ qua")]
+    public async Task Eta_Set_Overwrites()
+    {
+        using var scope = _rootSp.CreateScope();
+        var svc = NewService(scope);
+        var orderId = Guid.NewGuid();
+        _ = await svc.GetOrCreateCodeAsync(TenantA, orderId);
+        var db = scope.ServiceProvider.GetRequiredService<VanAnDbContext>();
+        var record = await db.PickupCodeRecords.IgnoreQueryFilters().FirstAsync(r => r.Id == orderId);
+
+        record.SetEtaMinutes(5);
+        record.SetEtaMinutes(15); // đổi ETA
+        record.SetEtaMinutes(0);  // bỏ qua — giữ 15
+        await db.SaveChangesAsync();
+
+        Assert.Equal(15, await svc.GetEtaByOrderIdAsync(orderId));
+    }
 }
 
 /// <summary>Test tenant provider — SetTenant để query filter áp đúng tenant.</summary>

@@ -10,7 +10,7 @@ namespace VanAn.ShopERP.Services;
 /// idempotent (pattern metering EnsureP7Schema) — tránh EF migration drift. Upsert idempotent
 /// (payload retry không đè mã cũ).
 /// </summary>
-public class PickupCodeStoreService(ShopERPDbContext db)
+public class PickupCodeStoreService(ShopERPDbContext db, VanAn.CoreHub.Infrastructure.Messaging.IOutboxRepository? outbox = null)
 {
     private static readonly string[] Ddl =
     [
@@ -43,6 +43,30 @@ public class PickupCodeStoreService(ShopERPDbContext db)
             await db.Database.GetDbConnection().OpenAsync(ct);
         var result = await cmd.ExecuteScalarAsync(ct);
         return result as string;
+    }
+
+    /// <summary>CAFE TAKE-AWAY FR-S3: staff chọn prep-minutes trên board → enqueue Outbox
+    /// "OrderEtaSet" → NatsSyncWorker publish "vanan.shoperp.order.eta.set" → Gateway
+    /// DataSyncSubscriber ghi PickupCodeRecords.EtaMinutes (PG) → Pickup Ticket hiện ETA.
+    /// Fail-open: thiếu OutboxRepository chỉ log, không chặn thao tác bếp.</summary>
+    public async Task EnqueueEtaAsync(Guid tenantId, Guid orderId, int minutes, CancellationToken ct = default)
+    {
+        if (outbox == null || minutes <= 0) return;
+        var payload = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            orderId,
+            tenantId,
+            etaMinutes = minutes,
+            timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+        });
+        await outbox.EnqueueAsync(new VanAn.Shared.Domain.OutboxEvent(
+            new VanAn.Shared.Domain.TenantId(tenantId),
+            new VanAn.Shared.Domain.ElectronicInvoiceId(Guid.Empty),
+            "OrderEtaSet",
+            payload,
+            correlationId: orderId), ct);
+        // EnqueueAsync chỉ add vào change tracker — caller owns UoW (comment trên interface)
+        await db.SaveChangesAsync(ct);
     }
 }
 

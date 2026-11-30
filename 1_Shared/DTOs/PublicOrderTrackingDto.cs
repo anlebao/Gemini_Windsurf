@@ -39,6 +39,11 @@
         /// <summary>CAFE TAKE-AWAY W3-1: loại đơn DINEIN/TAKEAWAY/DELIVERY — Pickup Ticket ẩn
         /// timeline giao hàng khi không phải DELIVERY.</summary>
         public string? OrderType { get; set; }
+
+        /// <summary>CAFE TAKE-AWAY FR-S3: ETA phút bếp chọn trên board ([5/10/15]) — đồng bộ
+        /// ShopERP → PG qua outbox OrderEtaSet → Pickup Ticket hiện "dự kiến ~N phút".
+        /// Null = bếp chưa set.</summary>
+        public int? EtaMinutes { get; set; }
     }
 
     /// <summary>

@@ -72,4 +72,12 @@ public class PickupCodeService(
             .Where(r => r.Id == orderId)
             .Select(r => r.Code)
             .FirstOrDefaultAsync(ct);
+
+    /// <inheritdoc />
+    public async Task<int?> GetEtaByOrderIdAsync(Guid orderId, CancellationToken ct = default)
+        => await db.PickupCodeRecords
+            .IgnoreQueryFilters()
+            .Where(r => r.Id == orderId)
+            .Select(r => r.EtaMinutes)
+            .FirstOrDefaultAsync(ct);
 }

@@ -11,4 +11,7 @@ public interface IPickupCodeService
 
     /// <summary>Tra mã theo order (public tracking — IgnoreQueryFilters vì anonymous).</summary>
     Task<string?> GetCodeByOrderIdAsync(Guid orderId, CancellationToken ct = default);
+
+    /// <summary>CAFE TAKE-AWAY FR-S3: tra ETA (phút) theo order — public tracking, anonymous.</summary>
+    Task<int?> GetEtaByOrderIdAsync(Guid orderId, CancellationToken ct = default);
 }

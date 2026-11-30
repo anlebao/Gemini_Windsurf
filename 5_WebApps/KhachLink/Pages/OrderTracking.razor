@@ -106,6 +106,13 @@
                         <div class="text-muted small"><i class="bi bi-cup-hot"></i> Đơn mang đi — mã lấy đồ của bạn</div>
                         <div class="pickup-code fw-bold" data-testid="pickup-code"
                              style="font-size:72px;line-height:1.1;letter-spacing:0.18em;">@_pickupCode</div>
+                        @* CAFE TAKE-AWAY FR-S3: ETA bếp chọn trên board → "dự kiến ~N phút" *@
+                        @if (_etaMinutes is > 0 && _orderStatus != "completed" && _orderStatus != "delivered")
+                        {
+                            <div class="fw-semibold" style="font-size:1.15rem;color:#0d6efd;" data-testid="pickup-eta">
+                                ⏱ Dự kiến xong sau khoảng @_etaMinutes phút
+                            </div>
+                        }
                         <div class="text-muted small">Đưa mã này cho quầy — nhân viên nhìn từ xa vẫn đọc được.</div>
                     </div>
                 </VanAnCard>
@@ -314,6 +321,7 @@
     // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ + loại đơn — Pickup Ticket (TAKEAWAY)
     private string? _pickupCode;
     private string? _orderType;
+    private int? _etaMinutes; // FR-S3: ETA phút bếp set trên board
     private string _paymentStatus = "pending";
     private string _tenantName = string.Empty;
 
@@ -417,6 +425,7 @@
                     // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ + loại đơn
                     _pickupCode = dto.PickupCode;
                     _orderType = dto.OrderType;
+                    _etaMinutes = dto.EtaMinutes; // FR-S3
                     // Store-context wave: re-entry via /my-orders/deep-link counts as interaction
                     // (record once per page load — this method polls).
                     var firstTenantResolution = _orderTenantId == Guid.Empty && dto.TenantId != Guid.Empty;
@@ -835,6 +844,8 @@
         // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ + loại đơn — Pickup Ticket
         public string? PickupCode { get; set; }
         public string? OrderType { get; set; }
+        // FR-S3: ETA phút bếp chọn trên board (PickupCodeRecords.EtaMinutes)
+        public int? EtaMinutes { get; set; }
         public string TenantName { get; set; } = "";
         // #99-3: Loyalty points awarded + tenant loyalty enabled flag
         public int? PointsAwarded { get; set; }

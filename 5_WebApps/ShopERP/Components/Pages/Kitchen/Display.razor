@@ -43,6 +43,39 @@
         <VanAButton Variant="secondary" Size="small" OnClick="RefreshOrders" data-testid="kitchen-btn-refresh">
             🔄 Làm mới
         </VanAButton>
+        @* W4-4b (FR-S4): settings âm thanh đơn mới — per-board (localStorage) *@
+        <div class="kitchen-sound-settings">
+            <VanAButton Variant="secondary" Size="small" OnClick="() => _soundPanelOpen = !_soundPanelOpen"
+                        data-testid="kitchen-btn-sound">
+                @(_soundEnabled ? "🔔" : "🔕")
+            </VanAButton>
+            @if (_soundPanelOpen)
+            {
+                <div class="kitchen-sound-panel" data-testid="kitchen-sound-panel">
+                    <label class="kitchen-sound-row">
+                        <input type="checkbox" checked="@_soundEnabled" @onchange="OnSoundEnabledChanged" />
+                        Chuông đơn mới
+                    </label>
+                    <label class="kitchen-sound-row">
+                        Âm lượng
+                        <input type="range" min="0" max="100" value="@((int)(_soundVolume * 100))"
+                               @onchange="OnSoundVolumeChanged" data-testid="kitchen-sound-volume" />
+                    </label>
+                    <label class="kitchen-sound-row">
+                        Lặp lại
+                        <select value="@_soundRepeat" @onchange="OnSoundRepeatChanged"
+                                data-testid="kitchen-sound-repeat">
+                            <option value="0">Không lặp</option>
+                            <option value="3">Lặp 3 lần</option>
+                            <option value="-1">Lặp đến khi xử lý</option>
+                        </select>
+                    </label>
+                    <VanAButton Variant="secondary" Size="small" OnClick="TestSoundAsync" data-testid="kitchen-sound-test">
+                        ▶ Thử
+                    </VanAButton>
+                </div>
+            }
+        </div>
     </header>
 
     @if (!kitchenEnabled)
@@ -78,6 +111,11 @@
                                 </div>
                                 @* CAFE TAKE-AWAY W2 (D5 revised): badge loại đơn — hybrid board *@
                                 <div class="kitchen-card__badges">
+                                    @* W4-4b (FR-S4): badge đơn mới — hiện đến khi staff xử lý *@
+                                    @if (_newOrderIds.Contains(o.Id))
+                                    {
+                                        <span class="kitchen-badge kitchen-badge--new" data-testid="@($"kitchen-new-{o.Id}")">🔔 MỚI</span>
+                                    }
                                     @if (o.OrderType == "TAKEAWAY")
                                     {
                                         <span class="kitchen-badge kitchen-badge--takeaway">🥡 Mang đi @(o.PickupCode != null ? o.PickupCode : "")</span>
@@ -167,6 +205,11 @@
                                 </div>
                                 @* CAFE TAKE-AWAY W2 (D5 revised): badge loại đơn — hybrid board *@
                                 <div class="kitchen-card__badges">
+                                    @* W4-4b (FR-S4): badge đơn mới — hiện đến khi staff xử lý *@
+                                    @if (_newOrderIds.Contains(o.Id))
+                                    {
+                                        <span class="kitchen-badge kitchen-badge--new" data-testid="@($"kitchen-new-{o.Id}")">🔔 MỚI</span>
+                                    }
                                     @if (o.OrderType == "TAKEAWAY")
                                     {
                                         <span class="kitchen-badge kitchen-badge--takeaway">🥡 Mang đi @(o.PickupCode != null ? o.PickupCode : "")</span>
@@ -248,6 +291,11 @@
                                 </div>
                                 @* CAFE TAKE-AWAY W2 (D5 revised): badge loại đơn — hybrid board *@
                                 <div class="kitchen-card__badges">
+                                    @* W4-4b (FR-S4): badge đơn mới — hiện đến khi staff xử lý *@
+                                    @if (_newOrderIds.Contains(o.Id))
+                                    {
+                                        <span class="kitchen-badge kitchen-badge--new" data-testid="@($"kitchen-new-{o.Id}")">🔔 MỚI</span>
+                                    }
                                     @if (o.OrderType == "TAKEAWAY")
                                     {
                                         <span class="kitchen-badge kitchen-badge--takeaway">🥡 Mang đi @(o.PickupCode != null ? o.PickupCode : "")</span>
@@ -535,6 +583,20 @@
                 || !KitchenListsEqual(readyOrders, newReady);
             if (changed)
             {
+                // W4-4b (FR-S4): phát hiện đơn mới → badge 🔔 + chuông.
+                // First load (_knownOrderIds trống) điền âm thầm — không reo cho đơn đã có.
+                var incoming = newConfirmed.Select(d => d.Id).ToList();
+                if (_knownOrderIds.Count > 0)
+                {
+                    var fresh = incoming.Where(id => !_knownOrderIds.Contains(id)).ToList();
+                    if (fresh.Count > 0)
+                    {
+                        foreach (var id in fresh) _newOrderIds.Add(id);
+                        _ = PlayNewOrderAlertAsync();
+                    }
+                }
+                foreach (var id in incoming) _knownOrderIds.Add(id);
+
                 confirmedOrders = newConfirmed;
                 preparingOrders = newPreparing;
                 readyOrders = newReady;
@@ -579,6 +641,7 @@
     {
         try
         {
+            AckNewOrder(orderId); // FR-S4: staff xử lý → gỡ badge + dừng chuông lặp
             _ = await OrderWorkflowService.TransitionStatusAsync(
                 orderId,
                 new OrderStatusId(newStatus),
@@ -630,7 +693,30 @@
     /// In-memory v1 (restart = default 10) — ETA persistence là W3 pickup ticket sau.</summary>
     private readonly Dictionary<Guid, int> _prepMinutes = new();
     private int PrepMinutes(Guid orderId) => _prepMinutes.TryGetValue(orderId, out var m) ? m : 10;
-    private void SetPrepMinutes(Guid orderId, int minutes) => _prepMinutes[orderId] = minutes;
+    private void SetPrepMinutes(Guid orderId, int minutes)
+    {
+        _prepMinutes[orderId] = minutes;
+        _ = EnqueueEtaToGatewayAsync(orderId, minutes); // FR-S3: ETA → PG → Pickup Ticket
+    }
+
+    /// <summary>FR-S3: gửi ETA lên PG (PickupCodeRecords.EtaMinutes) qua outbox —
+    /// khách thấy "dự kiến ~N phút" trên Pickup Ticket. Fail-open.</summary>
+    private async Task EnqueueEtaToGatewayAsync(Guid orderId, int minutes)
+    {
+        try
+        {
+            using var scope = ScopeFactory.CreateScope();
+            var store = scope.ServiceProvider.GetService<VanAn.ShopERP.Services.PickupCodeStoreService>();
+            if (store != null)
+            {
+                await store.EnqueueEtaAsync(TenantProvider.TenantId, orderId, minutes);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Kitchen: enqueue ETA failed cho order {OrderId} — ticket không hiện ETA", orderId);
+        }
+    }
 
     /// <summary>W2 (FR-S5): aging — normal/warn/critical theo prep-time ×1/×2.</summary>
     private string AgingClass(KitchenOrderDto o) =>
@@ -643,6 +729,93 @@
     {
         SetPrepMinutes(orderId, minutes);
         _ = TransitionTo(orderId, "preparing");
+    }
+
+    // ── CAFE TAKE-AWAY W4-4b (FR-S4): âm thanh + badge đơn mới ──
+    private readonly HashSet<Guid> _knownOrderIds = new();
+    private readonly HashSet<Guid> _newOrderIds = new();
+    private bool _soundPanelOpen;
+    private bool _soundEnabled = true;
+    private double _soundVolume = 0.7;
+    private int _soundRepeat;
+    private bool _soundLoaded;
+
+    private async Task PlayNewOrderAlertAsync()
+    {
+        try { await JSRuntime.InvokeVoidAsync("kitchenSound.alertNewOrder"); }
+        catch (Exception ex) { Logger.LogDebug(ex, "kitchenSound.alertNewOrder unavailable"); }
+    }
+
+    private void AckNewOrder(Guid orderId)
+    {
+        if (_newOrderIds.Remove(orderId) && _newOrderIds.Count == 0)
+        {
+            _ = StopSoundRepeatAsync();
+        }
+    }
+
+    private async Task StopSoundRepeatAsync()
+    {
+        try { await JSRuntime.InvokeVoidAsync("kitchenSound.stopRepeat"); }
+        catch { /* JS unavailable */ }
+    }
+
+    private async Task TestSoundAsync()
+    {
+        try { await JSRuntime.InvokeVoidAsync("kitchenSound.test"); }
+        catch { /* JS unavailable */ }
+    }
+
+    private void OnSoundEnabledChanged(ChangeEventArgs e)
+    {
+        _soundEnabled = e.Value is bool b && b;
+        SaveSoundSettings();
+    }
+
+    private void OnSoundVolumeChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var v)) _soundVolume = v / 100.0;
+        SaveSoundSettings();
+    }
+
+    private void OnSoundRepeatChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var r)) _soundRepeat = r;
+        SaveSoundSettings();
+    }
+
+    private void SaveSoundSettings()
+    {
+        _ = JSRuntime.InvokeVoidAsync("kitchenSound.saveSettings", _soundEnabled, _soundVolume, _soundRepeat);
+    }
+
+    private async Task LoadSoundSettingsAsync()
+    {
+        try
+        {
+            var s = await JSRuntime.InvokeAsync<SoundSettingsDto>("kitchenSound.getSettings");
+            _soundEnabled = s.Enabled;
+            _soundVolume = s.Volume;
+            _soundRepeat = s.Repeat;
+        }
+        catch (Exception ex) { Logger.LogDebug(ex, "kitchenSound.getSettings unavailable — defaults"); }
+        _soundLoaded = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !_soundLoaded)
+        {
+            await LoadSoundSettingsAsync();
+            StateHasChanged();
+        }
+    }
+
+    private sealed class SoundSettingsDto
+    {
+        public bool Enabled { get; set; } = true;
+        public double Volume { get; set; } = 0.7;
+        public int Repeat { get; set; }
     }
 
     // ── CAFE TAKE-AWAY W4-4 (FR-PM3, D9): seller banner "KHÁCH QUEN" + staff confirm ──
@@ -933,6 +1106,28 @@
     }
     .kitchen-pref-confirm:hover { background: #e91e63; color: #fff; }
     .kitchen-item-note { color: #c2185b; font-weight: 600; font-size: 0.82rem; }
+    /* W4-4b (FR-S4): badge đơn mới + settings âm thanh */
+    .kitchen-badge--new {
+        background: #d32f2f; color: #fff; font-weight: 800;
+        animation: kitchen-new-pulse 1.2s ease-in-out infinite;
+    }
+    @@keyframes kitchen-new-pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.55; }
+    }
+    .kitchen-sound-settings { position: relative; display: inline-block; }
+    .kitchen-sound-panel {
+        position: absolute; right: 0; top: 100%; z-index: 60;
+        background: var(--vanan-surface, #fff); color: var(--vanan-text, #222);
+        border: 1px solid var(--vanan-border, #ddd); border-radius: 8px;
+        padding: 0.75rem; min-width: 220px;
+        box-shadow: 0 4px 16px rgba(0,0,0,0.18);
+        display: flex; flex-direction: column; gap: 0.5rem;
+    }
+    .kitchen-sound-row {
+        display: flex; align-items: center; gap: 0.5rem;
+        font-size: 0.85rem; justify-content: space-between;
+    }
     .kitchen-badge {
         display: inline-flex; align-items: center; gap: 0.25rem;
         font-size: 0.78rem; font-weight: 700; border-radius: 999px; padding: 0.15rem 0.6rem;
