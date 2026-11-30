@@ -121,6 +121,8 @@ services:
       # ATRS-17 (FR-001): Gateway → atrs internal account-status sync.
       - Atrs__BaseUrl=${ATRS_BASE_URL:-http://${ATRS_REMOTE_HOST:-atrs}:5080/}
       - Atrs__InternalApiKey=${ATRS_INTERNAL_API_KEY:-}
+      # Livestream: secret verify MediaMTX auth/publish hooks (khớp LIVE_HOOK_SECRET trên vanan-live)
+      - Livestream__WebhookSecret=${Livestream__WebhookSecret:-}
       # 2026-10-01: Business-info lookup proxy (phiếu thu/chi MST lookup) — doanhnghiep.vn key
       # shared with crawler (same DOANHNGHIEP_API_KEY from .env.gateway, preserved by CD).
       - BusinessLookup__ApiKey=${DOANHNGHIEP_API_KEY:-}
