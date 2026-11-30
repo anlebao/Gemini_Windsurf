@@ -128,6 +128,12 @@ namespace VanAn.Gateway.Controllers
             return dto == null ? NoContent() : Ok(dto);
         }
 
+        /// <summary>W5: số viewer đang xem (hub connections — mediamtx không đếm được HLS).</summary>
+        [AllowAnonymous]
+        [HttpGet("{id:guid}/viewers")]
+        public ActionResult GetViewers(Guid id)
+            => Ok(new { viewers = _liveChat.GetViewerCount(id) });
+
         // ═══ Live chat (W3 — G2/D9): guest đọc, logged-in mới gửi ═════════
 
         /// <summary>50 tin gần nhất — public read (guest chỉ xem, D9).</summary>

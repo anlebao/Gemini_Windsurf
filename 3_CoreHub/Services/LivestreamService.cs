@@ -77,7 +77,8 @@ public class LivestreamService(
     ILogger<LivestreamService> logger,
     IMeteringClient? metering = null,
     IMeteringTenantAttributeResolver? attrResolver = null,
-    IAuditTrailService? audit = null) : ILivestreamService
+    IAuditTrailService? audit = null,
+    ILiveChatService? chat = null) : ILivestreamService
 {
     private const string KeyPrefix = "sk_";
     /// <summary>W4: rate-card code — phút phát sóng, charge seller (D7).</summary>
@@ -174,6 +175,8 @@ public class LivestreamService(
         var session = await FindByPathAsync(path, ct);
         if (session == null) return false;
         session.MarkEnded(DateTime.UtcNow);
+        // W5: chốt viewer peak tại lúc end (hub counter track peak lũy theo phiên).
+        if (chat != null) session.ReportViewerPeak(chat.GetViewerPeak(session.Id));
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Livestream {Id} → ENDED", session.Id);
         _ = AuditAsync($"livestream.publish-stopped session={session.Id}");

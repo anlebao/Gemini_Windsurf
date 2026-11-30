@@ -372,3 +372,38 @@ public class LivestreamFreeQuotaTests
         Assert.Empty(metering.Recorded);
     }
 }
+
+// ── W5: viewer count qua hub connection tracking ──────────────────
+// (mediamtx /v3/hlsmuxers KHÔNG đếm HLS viewer — stateless HTTP; đếm hub conn)
+
+public class LiveChatServiceViewerTests
+{
+    [Fact(DisplayName = "TrackJoin/TrackLeave: count đúng, peak lũy, reconnect sang stream khác gỡ stream cũ")]
+    public void ViewerTracking_JoinLeavePeak()
+    {
+        var chat = new VanAn.CoreHub.Services.LiveChatService();
+        var s1 = Guid.NewGuid();
+        var s2 = Guid.NewGuid();
+
+        Assert.Equal(1, chat.TrackJoin(s1, "c1"));
+        Assert.Equal(2, chat.TrackJoin(s1, "c2"));
+        Assert.Equal(2, chat.GetViewerCount(s1));
+        Assert.Equal(2, chat.GetViewerPeak(s1));
+
+        // c1 chuyển sang stream khác → s1 còn 1
+        Assert.Equal(1, chat.TrackJoin(s2, "c1"));
+        Assert.Equal(1, chat.GetViewerCount(s1));
+        Assert.Equal(1, chat.GetViewerCount(s2));
+
+        // leave trả (streamId, count) để hub broadcast
+        var (leftStream, remaining) = chat.TrackLeave("c2");
+        Assert.Equal(s1, leftStream);
+        Assert.Equal(0, remaining);
+
+        // peak vẫn giữ giá trị max
+        Assert.Equal(2, chat.GetViewerPeak(s1));
+
+        // conn không track → null
+        Assert.Equal((null, 0), chat.TrackLeave("unknown"));
+    }
+}

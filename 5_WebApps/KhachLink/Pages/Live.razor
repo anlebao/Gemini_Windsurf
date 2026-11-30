@@ -63,6 +63,7 @@
                 }
                 <div class="live-badges">
                     <span class="live-pill">🔴 LIVE</span>
+                    <span class="viewer-pill"><i class="bi bi-eye-fill"></i> @_viewers</span>
                     @if (_muted)
                     {
                         <button class="unmute-btn" @onclick="UnmuteAsync">
@@ -72,7 +73,12 @@
                 </div>
             </div>
 
-            <h5 class="mt-3 mb-1">@_stream.Title</h5>
+            <div class="d-flex align-items-center justify-content-between mt-3 mb-1">
+                <h5 class="mb-0">@_stream.Title</h5>
+                <button class="share-btn" @onclick="ShareAsync" title="Chia sẻ buổi live">
+                    <i class="bi bi-share-fill"></i>
+                </button>
+            </div>
 
             @if (_stream.PinnedItems is { Count: > 0 })
             {
@@ -147,11 +153,13 @@
     private string? _chatError;
     private bool _sending;
     private HubConnection? _chatHub;
+    private int _viewers;
 
     protected override async Task OnInitializedAsync()
     {
         _stream = await LiveApi.GetPublicAsync(StreamId);
         _chat = (await LiveApi.GetChatAsync(StreamId)).ToList();
+        _viewers = await LiveApi.GetViewerCountAsync(StreamId);
         _customerToken = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
         _canChat = !string.IsNullOrEmpty(_customerToken);
         _loading = false;
@@ -198,6 +206,11 @@
                 if (_chat.Count > 50) _chat.RemoveAt(0);
                 InvokeAsync(StateHasChanged);
             });
+            _chatHub.On<int>("ViewerCount", count =>
+            {
+                _viewers = count;
+                InvokeAsync(StateHasChanged);
+            });
             _chatHub.On<List<LivestreamPinnedItem>>("PinnedItemsUpdated", items =>
             {
                 if (_stream != null)
@@ -235,6 +248,17 @@
             _muted = false;
         }
         catch { /* noop */ }
+    }
+
+    /// <summary>W5: navigator.share → fallback clipboard copy link.</summary>
+    private async Task ShareAsync()
+    {
+        try
+        {
+            await JSRuntime.InvokeVoidAsync(
+                "vananLive.share", _stream?.Title ?? "Livestream", Nav.Uri);
+        }
+        catch { /* share cancelled/unsupported — noop */ }
     }
 
     private void GoOrder()

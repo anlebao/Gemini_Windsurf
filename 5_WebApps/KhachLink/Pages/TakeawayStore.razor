@@ -53,6 +53,15 @@ else
         {
             <div class="takeaway-store-backdrop" data-bg="@SanitizeCssUrl(_store.StorefrontBackdropUrl)"></div>
         }
+        @* LIVESTREAM W5: ?from=live back-link — khách đến từ pinned card có đường
+           quay lại buổi live đang xem (FR-B8). *@
+        @if (Guid.TryParse(LiveRef, out var liveId))
+        {
+            <a href="/live/@liveId" data-testid="back-to-live"
+               style="position:fixed;top:12px;left:12px;z-index:50;background:rgba(15,23,42,.85);color:#fca5a5;border-radius:999px;padding:6px 12px;font-size:.8rem;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
+                <i class="bi bi-broadcast"></i> Quay lại live
+            </a>
+        }
         <TakeawayStoreLayout Store="@_store"
                              ShopConfig="@_shopConfig"
                              Features="@_features"

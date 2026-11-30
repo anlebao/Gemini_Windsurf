@@ -46,6 +46,19 @@
             }
         },
 
+        // W5: Web Share API → fallback clipboard copy.
+        share: function (title, url) {
+            if (navigator.share) {
+                return navigator.share({ title: title, url: url }).catch(function () { });
+            }
+            if (navigator.clipboard) {
+                return navigator.clipboard.writeText(url).then(function () {
+                    if (window.vananToast) window.vananToast('Đã sao chép link live');
+                }).catch(function () { });
+            }
+            return Promise.resolve();
+        },
+
         destroy: function (videoEl) {
             if (_instance) {
                 try { _instance.destroy(); } catch (e) { /* noop */ }

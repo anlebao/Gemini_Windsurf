@@ -74,6 +74,24 @@ public class LivestreamHttpService(
         }
     }
 
+    /// <summary>W5: GET /api/livestreams/{id}/viewers — snapshot count (realtime qua hub event).</summary>
+    public async Task<int> GetViewerCountAsync(Guid streamId, CancellationToken ct = default)
+    {
+        try
+        {
+            var result = await _http.GetFromJsonAsync<ViewerCountResponse>(
+                $"api/livestreams/{streamId}/viewers", ct);
+            return result?.Viewers ?? 0;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "GetViewerCountAsync({StreamId}) failed — fail-open", streamId);
+            return 0;
+        }
+    }
+
+    private sealed record ViewerCountResponse(int Viewers);
+
     /// <summary>GET /api/livestreams/live?tenantId= — stream đang live của tenant (badge).</summary>
     public async Task<LivestreamPublicDto?> GetLiveForTenantAsync(Guid tenantId, CancellationToken ct = default)
     {
