@@ -1,0 +1,206 @@
+# ☕ Cafe Take-Away — Hướng dẫn vận hành
+
+> **Dành cho:** chủ quán & nhân viên quầy (seller), khách mua mang đi (buyer)
+> **Spec:** `docs/specs/SRS_Cafe_Takeaway_Layout_v1.0.md` · **Pilot:** An Tâm (`/store/an-tam/order`)
+> Cập nhật: 2026-12-01 · Trạng thái: pilot-ready
+
+---
+
+## 📑 MỤC LỤC
+
+1. [Bật/tắt tính năng (feature flag)](#1-bậttắt-tính-năng)
+2. [Luồng khách mua mang đi (buyer)](#2-luồng-khách-mua-mang-đi)
+3. [Luồng bán hàng tại quầy (seller)](#3-luồng-bán-hàng-tại-quầy)
+4. [Cài đặt board (âm thanh + rush-hour)](#4-cài-đặt-board)
+5. [Preference Memory — khách quen](#5-preference-memory)
+6. [In bill & đối chiếu mã](#6-in-bill--đối-chiếu-mã)
+7. [Sự cố thường gặp](#7-sự-cố-thường-gặp)
+
+---
+
+## 1. Bật/tắt tính năng
+
+Takeaway storefront là **trang riêng** `/store/{slug}/order` — không đụng vào trang
+cửa hàng cổ điển. 1 tenant có thể dùng cả 2 luồng song song (multi-storefront).
+
+| Bước | Thao tác |
+|---|---|
+| 1 | Vào **ShopERP → `/settings/shop-features`** |
+| 2 | Bật flag **"Trang cửa hàng ưu tiên đặt nhanh"** (`Takeaway_Mode_Enabled`) |
+| 3 | Trang `/store/{slug}/order` mở được ngay — không cần restart |
+| Tắt | Tắt flag → trang `/order` tự redirect về `/store/{slug}` cổ điển |
+
+---
+
+## 2. Luồng khách mua mang đi
+
+### 2.1 Đặt đơn — mục tiêu ≤ 3 chạm
+
+```
+Chạm 1: chọn món trên menu (hoặc chạm thẳng nút "+")
+Chạm 2: QuickSheet mở → chọn size/đường/đá/topping → bấm "Thêm — {giá}đ"
+Chạm 3: bấm "ĐẶT" trên bottom bar → checkout → xác nhận
+```
+
+- **Header** gọn: chỉ có tên quán + switcher "🥡 Mang đi / 🪑 Tại bàn"
+- **Menu xếp hàng ngang theo category** — chip danh mục phía trên, scroll ngang
+- **"Đặt lại như cũ"**: khách quen (đơn completed ≤30 ngày) thấy card đề xuất → 1 chạm đổ lại giỏ
+- **QuickSheet** có nhớ lần trước (xem §5)
+
+### 2.2 Checkout 1 màn hình (TAKEAWAY)
+
+Khi loại đơn là **Mang đi**, checkout hiện thêm:
+
+- **Lấy đơn lúc:** `⚡ Lấy ngay` / `15 phút` / `30 phút` / `🕐 Hẹn giờ`
+- **Tên gọi đơn** (không bắt buộc, tự điền từ họ tên) — quầy dùng để gọi khách
+
+### 2.3 Pickup Ticket — sau khi đặt xong
+
+Trang tracking `/order-tracking/{id}` hiện:
+
+- **Mã lấy đồ** font 72px (ví dụ `A012`) — đọc được từ xa
+- **QR đối chiếu** — nhân viên quét thay vì gõ mã
+- **ETA** — "⏱ Dự kiến xong sau khoảng N phút" (bếp chọn trên board)
+- Timeline trạng thái đơn
+
+---
+
+## 3. Luồng bán hàng tại quầy
+
+Mở **ShopERP → Kitchen Display** (`/kitchen/display`).
+
+### 3.1 Board 3 lane
+
+| Lane | Đơn | Nút 1-chạm |
+|---|---|---|
+| **Mới** | đơn vừa đặt | `5'` `10'` `15'` (nhận + gửi ETA) hoặc `⏳ Tiếp nhận` |
+| **Đang làm** | đã nhận | `✅ Xong` |
+| **Sẵn sàng** | chờ khách lấy | `📦 Đã giao` |
+
+- Mỗi card hiện: badge loại đơn (🥡/🪑), mã lấy đồ, món + ghi chú món, màu **aging**
+  (xanh → vàng → đỏ theo phút chờ)
+- **🔎 Đối chiếu**: nhập mã lấy đồ góc trên → card tương ứng nhấp nháy
+
+### 3.2 Nút `[5' 10' 15']` — ETA cho khách
+
+Bấm một trong 3 nút = **nhận đơn + gửi ETA** về ticket của khách luôn (không cần
+bấm 2 lần). Giờ cao điểm thì ETA tự cộng thêm (xem §4.2).
+
+### 3.3 Đọc đơn bằng giọng nói
+
+Nút `🔊 Đọc đơn` trên card — đọc tên món + ghi chú + số bàn ra loa (không phải
+nhìn màn hình khi tay bận).
+
+---
+
+## 4. Cài đặt board
+
+Bấm nút **🔔** trên header board → panel cài đặt (lưu theo **thiết bị** —
+mỗi máy tính bảng quầy/bếp tự config riêng).
+
+### 4.1 Âm thanh đơn mới
+
+| Setting | Ý nghĩa |
+|---|---|
+| **Chuông đơn mới** | Bật/tắt chuông khi có đơn mới vào lane "Mới" |
+| **Âm lượng** | 0–100% |
+| **Lặp lại** | `Không lặp` / `Lặp 3 lần` / `Lặp đến khi xử lý` — lặp ngừng khi nhận đơn |
+
+Đơn mới còn hiện badge **🔔 MỚI** nhấp nháy trên card — tắt khi có thao tác.
+
+### 4.2 Rush-hour (giờ cao điểm)
+
+| Setting | Mặc định | Ý nghĩa |
+|---|---|---|
+| **Rush khi ≥ đơn** | 5 | Queue lane "Mới" vượt ngưỡng → vào chế độ rush |
+| **ETA cộng thêm (phút)** | 5 | Trong rush, mọi ETA gửi khách tự +N phút |
+
+Khi rush bật:
+- Header hiện **🔥 Rush hour — N đơn chờ · ETA +M'**
+- Board **compact** (card thu nhỏ, nhìn được nhiều đơn hơn)
+- Mỗi card lane "Mới" hiện nhãn **🔥 +M'** cạnh nút chọn phút
+- Aging/màu card tính theo ETA đã pad → không đổi đỏ sớm sai
+
+Rush tự **tắt** khi queue xuống lại ngưỡng.
+
+---
+
+## 5. Preference Memory — khách quen
+
+Hệ thống nhớ ghi chú món của khách quen **theo device** (không cần đăng nhập).
+
+### 5.1 Phía khách (buyer)
+
+- QuickSheet hiện chip **"♥ Lần trước: {ghi chú}"** → bấm **Dùng lại** để điền lại
+- Chỉ hiện khi đúng món đó có ghi chú lần trước; không hiện nếu đã gõ note mới
+
+### 5.2 Phía quầy (seller)
+
+Card đơn của khách quen (đã có ≥2 đơn) hiện banner hồng:
+
+```
+♥ KHÁCH QUEN · đơn #12
+⚠ Cà phê sữa — lần trước: ít đường, thêm đá    [ĐÚNG — copy note]
+```
+
+- Bấm **ĐÚNG — copy note** → ghi chú chép vào món đơn hiện tại (vòng lặp tự học)
+- Badge `đơn #N` = số đơn khách đã đặt tại quán
+
+> ⚠️ Quyền riêng tư: memory gắn `customer_device_id` + `customer_id` — đơn
+> anonymous không bị lẫn giữa các khách.
+
+---
+
+## 6. In bill & đối chiếu mã
+
+### 6.1 Bill cho đơn TAKEAWAY
+
+`Orders → In bill` — đơn mang đi in thêm khung nét đứt **giữa thông tin đơn và
+danh sách món**:
+
+```
+━━━━━━━━━━━━━━━━━━
+ ĐƠN MANG ĐI — MÃ LẤY ĐỒ
+        A 0 1 2
+━━━━━━━━━━━━━━━━━━
+```
+
+Bill dine-in/đơn cũ không có khung này (không ảnh hưởng format cũ).
+
+### 6.2 Đối chiếu khi giao
+
+2 cách, cùng trên board:
+
+1. **Nhập mã**: gõ `A012` vào ô 🔎 → card nhấp nháy
+2. **Quét QR**: khách đưa ticket, quét QR trên màn hình khách (nếu có máy quét)
+
+Sau khi đúng mã → bấm `📦 Đã giao` → đơn về completed.
+
+---
+
+## 7. Sự cố thường gặp
+
+| Triệu chứng | Nguyên nhân | Xử lý |
+|---|---|---|
+| Trang `/order` redirect về trang cổ điển | Flag tắt | Bật lại tại `/settings/shop-features` |
+| Menu trống | Sản phẩm chưa active | Kiểm tra Products trong ShopERP |
+| Không nghe chuông đơn mới | Panel 🔔 → "Chuông đơn mới" tắt, hoặc tab bị muted | Bật setting + thử nút `▶ Thử` |
+| ETA khách nhận cao hơn nút bấm | Đang rush — pad tự cộng | Kiểm tra badge 🔥 trên header |
+| Không thấy banner "KHÁCH QUEN" | Khách mới (≤1 đơn) hoặc đơn anonymous khác device | Đúng thiết kế — memory theo device |
+| Board tự mất kết nối | SignalR rớt | Hiện "⚠️ Đang kết nối lại..." — tự reconnect; không thì bấm 🔄 |
+| In bill không có mã lấy đồ | Đơn DINEIN hoặc đơn cũ trước khi có pickup code | Chỉ đơn TAKEAWAY có mã |
+
+---
+
+## Phụ lục — tham chiếu kỹ thuật
+
+| Thành phần | Vị trí |
+|---|---|
+| Buyer storefront | `KhachLink/Pages/TakeawayStore.razor` + `Components/Takeaway/` |
+| Pickup ticket | `KhachLink/Pages/OrderTracking.razor` |
+| Seller board | `ShopERP/Components/Pages/Kitchen/Display.razor` |
+| Âm thanh/rush settings | `ShopERP/wwwroot/js/kitchen-sound.js` (localStorage) |
+| ETA sync | Outbox `OrderEtaSet` → NATS → `PickupCodeRecords.EtaMinutes` (Gateway PG) |
+| Bill | `ShopERP/Components/Pages/Orders/PrintBill.razor` |
+| Preference memory | `ShopERP/Services/CustomerPreferenceService.cs` |
+| E2E specs | `6_Testing/e2e-tests/takeaway-*.spec.ts` |
