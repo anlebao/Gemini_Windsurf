@@ -34,7 +34,17 @@ rtsp: no
 paths:
   # Path dạng "live/{sessionId}" — RTMP rtmp://host/live/{id}?secret=sk_...
   '~^live/':
-    runOnReady: sh -c "curl -fsS -X POST -H 'Content-Type: application/json' -H 'X-Live-Secret: ${LIVE_HOOK_SECRET}' -d '{\"path\":\"$MTX_PATH\",\"query\":\"$MTX_QUERY\"}' ${GATEWAY_INTERNAL_URL}/publish || true"
-    runOnNotReady: sh -c "curl -fsS -X POST -H 'Content-Type: application/json' -H 'X-Live-Secret: ${LIVE_HOOK_SECRET}' -d '{\"path\":\"$MTX_PATH\",\"query\":\"$MTX_QUERY\"}' ${GATEWAY_INTERNAL_URL}/unpublish || true"
+    runOnReady: >-
+      sh -c "wget -q -O /dev/null
+      --header='Content-Type: application/json'
+      --header='X-Live-Secret: ${LIVE_HOOK_SECRET}'
+      --post-data='{\"path\":\"$MTX_PATH\",\"query\":\"$MTX_QUERY\"}'
+      ${GATEWAY_INTERNAL_URL}/publish || true"
+    runOnNotReady: >-
+      sh -c "wget -q -O /dev/null
+      --header='Content-Type: application/json'
+      --header='X-Live-Secret: ${LIVE_HOOK_SECRET}'
+      --post-data='{\"path\":\"$MTX_PATH\",\"query\":\"$MTX_QUERY\"}'
+      ${GATEWAY_INTERNAL_URL}/unpublish || true"
   all_others:
     source: publisher
