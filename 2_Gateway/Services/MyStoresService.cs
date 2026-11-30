@@ -17,7 +17,9 @@ namespace VanAn.Gateway.Services
         decimal TotalSpent,
         int PointBalance,
         /// <summary>"Alliance" khi điểm lấy từ AllianceWallet breakdown; ngược lại "Silo".</summary>
-        string Mode);
+        string Mode,
+        /// <summary>Takeaway_Mode_Enabled — cờ render nút "Đặt nhanh" (2026-12-01).</summary>
+        bool TakeawayEnabled);
 
     /// <summary>Response gộp — 2026-11-28: += customerName (first non-empty FullName
     /// theo deviceId — /api/loyalty/my chỉ resolve 1 customer record nên có thể
@@ -125,6 +127,7 @@ namespace VanAn.Gateway.Services
                 return new MyStoresResult([], customerName, 0);
 
             var infoMap = await tenantSearch.GetStoreInfoMapAsync(tenantIds, ct);
+            var flagMap = await tenantSearch.GetFeatureFlagMapAsync(tenantIds, ct);
 
             var stores = tenantIds
                 .Select(tid =>
@@ -136,7 +139,8 @@ namespace VanAn.Gateway.Services
                     return infoMap.TryGetValue(tid, out var info)
                         ? new MyStoreDto(tid, info.Name, info.Slug, info.LogoUrl,
                             o.OrderCount, o.LastOrderAt, o.TotalSpent,
-                            Math.Max(0, points), isAlliance ? "Alliance" : "Silo")
+                            Math.Max(0, points), isAlliance ? "Alliance" : "Silo",
+                            flagMap.TryGetValue(tid, out var f) && f.TakeawayEnabled)
                         : null; // tenant đã xóa/inactive → bỏ
                 })
                 .Where(s => s != null && (s.OrderCount > 0 || s.PointBalance > 0))

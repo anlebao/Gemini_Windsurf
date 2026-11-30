@@ -104,5 +104,7 @@ public class MyStoresHttpService(IHttpClientFactory httpClientFactory, ILogger<M
         public decimal TotalSpent { get; set; }
         public int PointBalance { get; set; }
         public string Mode { get; set; } = "Silo";
+        /// <summary>Takeaway flag — chỉ hiện nút "Đặt nhanh" khi tenant bật (2026-12-01).</summary>
+        public bool TakeawayEnabled { get; set; }
     }
 }

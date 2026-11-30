@@ -351,12 +351,12 @@ namespace VanAn.Gateway.Services
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(s => idVos.Contains(s.TenantId))
-                .Select(s => new { s.TenantId.Value, s.AIChat_Enabled, s.Voice_Call_Enabled })
+                .Select(s => new { s.TenantId.Value, s.AIChat_Enabled, s.Voice_Call_Enabled, s.Takeaway_Mode_Enabled })
                 .ToListAsync(ct);
 
             return rows.ToDictionary(
                 r => r.Value,
-                r => new TenantFeatureFlags(r.AIChat_Enabled, r.Voice_Call_Enabled));
+                r => new TenantFeatureFlags(r.AIChat_Enabled, r.Voice_Call_Enabled, r.Takeaway_Mode_Enabled));
         }
 
         public async Task<Dictionary<Guid, string>> GetKhachLinkDomainMapAsync(IReadOnlyCollection<Guid> tenantIds, CancellationToken ct = default)
@@ -690,8 +690,9 @@ namespace VanAn.Gateway.Services
         decimal Price,
         int DurationMinutes);
 
-    /// <summary>W3-1 (FR-V8): flagship feature flags per tenant — shared giữa TenantStore + Cooperatives + Catalog.</summary>
-    public readonly record struct TenantFeatureFlags(bool AiChatEnabled, bool VoiceCallEnabled);
+    /// <summary>W3-1 (FR-V8): flagship feature flags per tenant — shared giữa TenantStore + Cooperatives + Catalog.
+    /// 2026-12-01: += TakeawayEnabled (cờ "Đặt nhanh" trong My Stores — ẩn nút khi tenant chưa bật).</summary>
+    public readonly record struct TenantFeatureFlags(bool AiChatEnabled, bool VoiceCallEnabled, bool TakeawayEnabled);
 
     /// <summary>
     /// Issue #166 comment (2026-08-27): Search response wrapper with results + suggested keywords.

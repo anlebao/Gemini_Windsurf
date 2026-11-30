@@ -155,24 +155,34 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        await CartService.LoadCartFromStorageAsync();
-
-        // Guest device id — same localStorage key as Store.razor/Checkout/OrderTracking
-        // (dùng cho reorder + preference memory + chat identity).
-        var deviceIdStr = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_device_id");
-        if (string.IsNullOrEmpty(deviceIdStr))
+        // Identity bootstrap fail-open (fix 2026-12-01: localStorage/token đứng
+        // NGOÀI try → lỗi JS/interop bong thành "unhandled error" trước khi
+        // flag-gate redirect chạy — khách tưởng app crash).
+        try
         {
-            deviceIdStr = Guid.NewGuid().ToString();
-            await JSRuntime.InvokeVoidAsync("localStorage.setItem", "customer_device_id", deviceIdStr);
+            await CartService.LoadCartFromStorageAsync();
+
+            // Guest device id — same localStorage key as Store.razor/Checkout/OrderTracking
+            // (dùng cho reorder + preference memory + chat identity).
+            var deviceIdStr = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_device_id");
+            if (string.IsNullOrEmpty(deviceIdStr))
+            {
+                deviceIdStr = Guid.NewGuid().ToString();
+                await JSRuntime.InvokeVoidAsync("localStorage.setItem", "customer_device_id", deviceIdStr);
+            }
+            if (Guid.TryParse(deviceIdStr, out var deviceId) && deviceId != Guid.Empty)
+                _customerDeviceId = deviceId;
+
+            var customerToken = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (!string.IsNullOrEmpty(customerToken))
+            {
+                try { _customerId = await CommunityHttp.GetCustomerIdAsync(customerToken); }
+                catch { /* token invalid — guest identity */ }
+            }
         }
-        if (Guid.TryParse(deviceIdStr, out var deviceId) && deviceId != Guid.Empty)
-            _customerDeviceId = deviceId;
-
-        var customerToken = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
-        if (!string.IsNullOrEmpty(customerToken))
+        catch (Exception identityEx)
         {
-            try { _customerId = await CommunityHttp.GetCustomerIdAsync(customerToken); }
-            catch { /* token invalid — guest identity */ }
+            Logger.LogWarning(identityEx, "TakeawayStore identity bootstrap failed — guest identity");
         }
 
         try
@@ -181,7 +191,7 @@ else
                 ? (Guid.TryParse(TenantId, out var tid) && tid != Guid.Empty
                     ? await TenantProfileService.GetByIdAsync(tid)
                     : null)
-                : await TenantProfileService.GetBySlugAsync(Slug);
+                : await TenantProfileService.GetBySlugAsync(Slug ?? string.Empty);
 
             if (_store is null) { _loading = false; return; }
 
@@ -196,7 +206,7 @@ else
             // Phí nền tảng deny gate — suspended → về classic storefront (hiện màn topup).
             if (!await MeteringCheck.IsStorefrontAllowedAsync(_store.Id))
             {
-                Navigation.NavigateTo($"/store/{_store.Slug}");
+                Navigation.NavigateTo(ClassicStoreUrl());
                 return;
             }
             try { _ = JSRuntime.InvokeVoidAsync("vananMetering.recordVisit", _store.Id.ToString()); }
@@ -207,7 +217,7 @@ else
             // Flag gate: tenant chưa bật takeaway → trang order không tồn tại → về classic.
             if (!_features.Takeaway_Mode_Enabled)
             {
-                Navigation.NavigateTo($"/store/{_store.Slug}");
+                Navigation.NavigateTo(ClassicStoreUrl());
                 return;
             }
 
@@ -277,11 +287,17 @@ else
     }
     private void AddToCartSync(ProductDto product) => _ = AddToCart(product);
 
+    /// <summary>URL storefront cổ điển — slug ưu tiên, fallback by-id khi store không có slug
+    /// (fix 2026-12-01: `/store/` + slug null trước đây tạo URL hỏng).</summary>
+    private string ClassicStoreUrl() => _store is null ? "/"
+        : !string.IsNullOrWhiteSpace(_store.Slug) ? $"/store/{_store.Slug}"
+        : $"/store/by-id/{_store.Id}";
+
     // AI/chat CTA trên trang order điều hướng về classic storefront (nơi AiChatWidget sống)
     // — trang này cố ý không render widget để giữ luồng đặt nhanh 1-chạm sạch overlay.
     private void AskAi(string question)
-        => Navigation.NavigateTo($"/store/{_store?.Slug}?chat=ai&ask={Uri.EscapeDataString(question)}");
+        => Navigation.NavigateTo($"{ClassicStoreUrl()}?chat=ai&ask={Uri.EscapeDataString(question)}");
 
     private void OpenHumanChat()
-        => Navigation.NavigateTo($"/store/{_store?.Slug}?chat=human");
+        => Navigation.NavigateTo($"{ClassicStoreUrl()}?chat=human");
 }

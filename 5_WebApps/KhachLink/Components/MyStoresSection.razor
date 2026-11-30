@@ -48,20 +48,26 @@
                         }
                     </div>
                 </div>
-                @if (_navFlags.ShowLoyaltyHistory)
-                {
-                    @* Luôn render badge (kể cả 0 điểm → muted) — hàng nào cũng đều
-                       layout, không "vỡ" giữa store có/không có điểm (bug report 2026-11-28). *@
-                    <span class="badge @(s.PointBalance > 0 ? "bg-primary" : "bg-secondary-subtle text-secondary") text-nowrap"
-                          data-testid="@($"my-store-points-{s.TenantId}")">
-                        @s.PointBalance.ToString("N0") điểm
-                    </span>
-                }
-                <div class="d-flex gap-1 flex-shrink-0">
-                    <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" CssClass="text-nowrap"
-                                 aria-label="@($"Đặt hàng nhanh tại {s.Name}")"
-                                 data-testid="@($"my-store-order-{s.TenantId}")"
-                                 OnClick="() => GoToOrder(s)">🥡 Đặt nhanh</VanAnButton>
+                @* Cột actions dọc (fix vỡ layout 2026-12-01): badge điểm trên,
+                   nút xếp chồng full-width — hàng nào cũng đều, không lệch khi
+                   "Đặt nhanh" ẩn do tenant chưa bật takeaway. *@
+                <div class="d-flex flex-column align-items-stretch gap-1 flex-shrink-0" style="min-width:104px;">
+                    @if (_navFlags.ShowLoyaltyHistory)
+                    {
+                        @* Luôn render badge (kể cả 0 điểm → muted) — hàng nào cũng đều
+                           layout, không "vỡ" giữa store có/không có điểm (bug report 2026-11-28). *@
+                        <span class="badge @(s.PointBalance > 0 ? "bg-primary" : "bg-secondary-subtle text-secondary") text-nowrap align-self-end"
+                              data-testid="@($"my-store-points-{s.TenantId}")">
+                            @s.PointBalance.ToString("N0") điểm
+                        </span>
+                    }
+                    @if (s.TakeawayEnabled)
+                    {
+                        <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" CssClass="text-nowrap"
+                                     aria-label="@($"Đặt hàng nhanh tại {s.Name}")"
+                                     data-testid="@($"my-store-order-{s.TenantId}")"
+                                     OnClick="() => GoToOrder(s)">🥡 Đặt nhanh</VanAnButton>
+                    }
                     <VanAnButton Variant="ButtonVariant.Primary" Size="ButtonSize.Small" CssClass="text-nowrap"
                                  data-testid="@($"my-store-go-{s.TenantId}")"
                                  OnClick="() => GoToStore(s)">Vào cửa hàng</VanAnButton>
@@ -106,8 +112,8 @@
     }
 
     /// <summary>CAFE TAKE-AWAY P2: entry "Đặt nhanh" cho khách quen — thẳng trang
-    /// /order (takeaway). Tenant chưa bật flag → page tự redirect về storefront
-    /// cổ điển nên nút luôn an toàn với mọi store.</summary>
+    /// /order (takeaway). Nút CHỈ render khi s.TakeawayEnabled (flag từ backend
+    /// ShopFeatureSettings) — tenant chưa bật không thấy nút, không bị redirect.</summary>
     private void GoToOrder(MyStoresHttpService.MyStoreItem s)
     {
         Navigation.NavigateTo(!string.IsNullOrEmpty(s.Slug)

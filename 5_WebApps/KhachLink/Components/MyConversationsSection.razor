@@ -20,7 +20,7 @@
         }
     </h6>
     <VanAnCard Shadow="true" CssClass="mb-3" data-testid="my-conversations-section">
-        @foreach (var c in _items)
+        @foreach (var c in _items.Skip(_page * PageSize).Take(PageSize))
         {
             <div class="d-flex align-items-center gap-3 py-2 border-bottom" role="button"
                  data-testid="@($"my-conversation-{c.ConversationId}")"
@@ -54,12 +54,29 @@
                 <i class="bi bi-chevron-right text-muted flex-shrink-0"></i>
             </div>
         }
+        @if (PageCount > 1)
+        {
+            <div class="d-flex align-items-center justify-content-between pt-2" data-testid="inbox-pager">
+                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small"
+                             Disabled="@(_page == 0)" aria-label="Trang trước"
+                             data-testid="inbox-prev"
+                             OnClick="() => _page--">‹ Trước</VanAnButton>
+                <span class="text-muted small" data-testid="inbox-page-info">@(_page + 1) / @PageCount</span>
+                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small"
+                             Disabled="@(_page >= PageCount - 1)" aria-label="Trang sau"
+                             data-testid="inbox-next"
+                             OnClick="() => _page++">Sau ›</VanAnButton>
+            </div>
+        }
     </VanAnCard>
 }
 
 @code {
+    private const int PageSize = 5;
     private List<MyConversationsHttpService.MyConversationItem> _items = new();
     private int _totalUnread;
+    private int _page;
+    private int PageCount => (int)Math.Ceiling(_items.Count / (double)PageSize);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
