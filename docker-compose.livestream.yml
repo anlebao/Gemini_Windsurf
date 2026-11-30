@@ -15,6 +15,11 @@ services:
       - ./config/mediamtx.yml:/mediamtx.yml:ro
       - ./data:/data   # HLS segments tmp dir (xóa sau end — không VOD)
     env_file: .env.livestream
+    environment:
+      # mediamtx.yml KHÔNG expand ${VAR} — override param bằng MTX_* env.
+      # Compose interpolate ${GATEWAY_INTERNAL_URL}/${LIVE_HOOK_SECRET} từ
+      # --env-file .env.livestream (deploy job đã truyền flag này).
+      MTX_AUTHHTTPADDRESS: "${GATEWAY_INTERNAL_URL}/auth?hook_secret=${LIVE_HOOK_SECRET}"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9997/v3/config/global/get"]
       interval: 30s

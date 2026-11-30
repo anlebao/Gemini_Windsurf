@@ -1,5 +1,6 @@
-# MediaMTX config — vanan-live (SRS D2). Env vars dùng cú pháp ${VAR}.
-# Auth: externalAuthenticationURL → Gateway verify (fail-closed cho publish).
+# MediaMTX config — vanan-live (SRS D2).
+# LƯU Ý: mediamtx.yml KHÔNG expand ${VAR} — env chỉ override param qua MTX_PARAMNAME
+# (MTX_AUTHHTTPADDRESS set trong docker-compose env); runOn* dùng sh -c cho env.
 logLevel: info
 logDestinations: [stdout]
 
@@ -28,7 +29,8 @@ apiAddress: :9997   # published 127.0.0.1:9997:9997 — chỉ host localhost rea
 # Exclude 'read': viewer HLS fetch per-segment — auth mỗi request sẽ dội gateway
 # (playback public anyway — controller cũng allow read).
 authMethod: http
-authHTTPAddress: ${GATEWAY_INTERNAL_URL}/auth?hook_secret=${LIVE_HOOK_SECRET}
+# authHTTPAddress chứa hook_secret → set qua MTX_AUTHHTTPADDRESS env trong compose,
+# không hardcode vào file này.
 authHTTPExclude:
 - action: read
 
