@@ -173,6 +173,8 @@ Final check by user in real browser. Only if Layers 1-4 pass.
 | SPA nav cùng route chỉ khác query: URL đổi nhưng page KHÔNG re-render (wizard không mở) | Blazor .NET 8 không gọi OnParametersSet khi RouteData không đổi (query không thuộc route) | `NavigationManager.LocationChanged` thay OnParametersSet cho query parsing — governance Pattern #36 (`3f1d3a07`) |
 | No-auth check trả 200 thay vì 401 (tưởng endpoint public) | `fetch()` follow redirect mặc định — auth challenge 302 → login page 200 | `redirect: 'manual'` — chấp nhận 302 hoặc 401 — governance Pattern #38 |
 | `GET /<list>` 500 `ArgumentNullException: Value cannot be null. (Parameter 'key')` | `GroupBy` + `ToDictionaryAsync` trên cột **nullable** → null key (orphan row: FK null vì write path không gán) | Filter `!= null` trước GroupBy + test case "orphan row" trong service tests + kiểm tra write path có tạo orphan không (ATRS `/devices`, 2026-11-16) |
+| Submit timeout trên selector success page nhưng PG đã có đơn | Submit điều hướng THẲNG sang route khác (`/order-tracking/{id}`) không qua màn success — đơn đã tạo, probe chờ sai đích | Chờ `waitForURL` route đích thay vì element; khi submit timeout → **check PG trước** khi kết luận fail (takeaway probe, 2026-12-04) |
+| Spec pass local nhưng prod fast-mode không kích hoạt | Spec **seed localStorage** thay vì đi qua UI thật → che bug "write path không stamp shared state" (quick-add bypass `SetOrderTypeAsync`) | L4 probe phải drive UI thật ([+] → ĐẶT → checkout), không seed state (Pattern bên dưới, 2026-12-04) |
 
 ## RV SCRIPT TEMPLATE
 Save as `rv-<issue>.js` in repo root (gitignore or delete after RV complete):
@@ -284,6 +286,54 @@ Cách mint an toàn (không lộ secret, không cần OTP/SĐT thật):
 4. **Xóa binary + file tạm trên VPS sau khi mint** (key material không rời VPS).
 
 Expiry format `:O` (round-trip ISO-8601, chứa `:` — parser phải join parts).
+
+## L4 UI-DRIVEN REAL-FLOW PROBE (lesson 2026-12-04 — takeaway fast-mode checkout)
+
+**Bài học gốc:** unit/bUnit xanh + spec seed-state xanh ≠ flow thật hoạt động. Spec
+`takeaway-*.spec.ts` pass 11/17 nhưng 6 case "place-order" bị skip vì "seed localStorage
+không load được vào cold-boot WASM". Khi chạy probe UI thật lần đầu, phát hiện fast-mode
+checkout **hoàn toàn không kích hoạt** trên prod — 2 bug mà toàn bộ test suite bỏ sót:
+
+1. **`[+] quick-add` bypass `SetOrderTypeAsync`** — chỉ mode-tabs stamp mode; quick-add
+   và sheet-add gọi thẳng `AddItemAsync` → `cart.OrderType=null` → checkout về classic.
+2. **`LoadCartFromStorageAsync` bỏ sót `OrderType`/`TableNumber`** — comment W1-1 ghi
+   contract "mode sống sót qua reload" nhưng code restore chưa từng được viết.
+
+### Quy tắc
+
+- **Mọi write path phải stamp shared state** — khi một state (OrderType, mode, flags)
+  quyết định nhánh render ở trang sau, liệt kê TẤT CẢ entry points ghi (tabs, quick-add,
+  sheet, reorder, deep-link) và verify từng cái stamp đủ. "1 path đúng" ≠ "mọi path đúng".
+- **Persist contract = 2 chiều** — mỗi `Set*Async`/`Save*` phải có restore tương ứng trong
+  `Load*`/`LoadFromStorage`. Comment ghi contract không phải bằng chứng — đọc code restore.
+- **Probe L4 drive UI thật, không seed state** — `addInitScript(localStorage.setItem)`
+  chỉ đáng tin cho read-side rendering; write-side flow phải click thật để đi qua đúng
+  handler chain. Seed che bug "handler không gọi setter".
+- **Submit timeout ≠ submit fail** — đơn thật có thể đã tạo. Check PG/route đích trước
+  khi retry (retry mù tạo đơn trùng — probe takeaway tạo 2 đơn trước khi nhận ra).
+- **Verify ở DB layer cho write-path** — UI success chỉ chứng minh render; PG confirm
+  `OrderType=TAKEAWAY` + `CustomerNotes` convention + `PickupCodeRecords` (`Id=OrderId`
+  single-identity) mới chứng minh pipeline (KhachLink→Gateway→NATS→ShopERP→sync ngược).
+- **Phân biệt noise vs signal trong console** — 404 `conversations/Order/{id}` ("chưa có
+  cuộc trò chuyện" cho đơn mới) là benign; đừng report là error. Log `page.on('response',
+  r.status()>=400)` kèm body để phân loại nhanh.
+
+### Template probe tái dùng: `6_Testing/rv-scripts/probe-fastmode-checkout.mjs`
+
+Pattern chuẩn cho L4 buyer-flow probes (mobile viewport, checklist PASS/FAIL, exit code):
+
+```javascript
+// 1. Đi flow thật: trang bán → click add → CTA → trang đích
+// 2. Assert TỪNG marker bằng data-testid (không assert text dễ đổi)
+// 3. Submit thật trên tenant pilot (user đã cấp quyền)
+// 4. waitForURL(route đích) — KHÔNG chờ success page (có thể điều hướng thẳng)
+// 5. Chờ artifact async (pickup code sync qua NATS — timeout 90s)
+// 6. Cross-check PG: đơn đúng type + notes convention + record sync ngược
+// 7. Report dạng checklist "✅/❌ name — detail" + PAGE ERRORS riêng
+```
+
+Cleanup sau RV: probe tạo đơn thật trên tenant pilot → báo user danh sách mã (A001–A003)
+để hủy trên board, không tự ý xóa DB.
 
 ## CREDENTIALS (PRODUCTION VPS)
 - **ShopERP Login:** `baove@vanan.vn` (Guard) / `admin@vanan.vn` (Owner) / password: `2026@vanan`
