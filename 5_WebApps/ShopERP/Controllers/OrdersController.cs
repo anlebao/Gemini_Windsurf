@@ -197,6 +197,21 @@ namespace VanAn.ShopERP.Controllers
             }
         }
 
+        /// <summary>CAFE TAKE-AWAY P1: QR PNG cho link đặt nhanh (/store/{slug}/order).
+        /// Staff-only — in standee "Quét để đặt mang đi" tại quầy. Chỉ encode URL do
+        /// staff nhập (đã auth) — giới hạn https + độ dài để tránh lạm dụng.</summary>
+        [HttpGet("order-qr")]
+        public ActionResult GetOrderQrCode([FromQuery] string url, [FromServices] IQrCodeService qrCodeService)
+        {
+            if (string.IsNullOrWhiteSpace(url) || url.Length > 500 ||
+                !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https")
+            {
+                return BadRequest("url must be an absolute https URL (max 500 chars)");
+            }
+            byte[] png = qrCodeService.GenerateQRCode(url);
+            return File(png, "image/png", "order-qr.png");
+        }
+
         private Guid GetTenantId()
         {
             string? tenantClaim = User.FindFirst("TenantId")?.Value;

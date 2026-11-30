@@ -57,9 +57,15 @@
                         @s.PointBalance.ToString("N0") điểm
                     </span>
                 }
-                <VanAnButton Variant="ButtonVariant.Primary" Size="ButtonSize.Small" CssClass="text-nowrap"
-                             data-testid="@($"my-store-go-{s.TenantId}")"
-                             OnClick="() => GoToStore(s)">Vào cửa hàng</VanAnButton>
+                <div class="d-flex gap-1 flex-shrink-0">
+                    <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" CssClass="text-nowrap"
+                                 aria-label="@($"Đặt hàng nhanh tại {s.Name}")"
+                                 data-testid="@($"my-store-order-{s.TenantId}")"
+                                 OnClick="() => GoToOrder(s)">🥡 Đặt nhanh</VanAnButton>
+                    <VanAnButton Variant="ButtonVariant.Primary" Size="ButtonSize.Small" CssClass="text-nowrap"
+                                 data-testid="@($"my-store-go-{s.TenantId}")"
+                                 OnClick="() => GoToStore(s)">Vào cửa hàng</VanAnButton>
+                </div>
             </div>
         }
     </VanAnCard>
@@ -97,5 +103,15 @@
         Navigation.NavigateTo(!string.IsNullOrEmpty(s.Slug)
             ? $"/store/{s.Slug}"
             : $"/store/by-id/{s.TenantId}");
+    }
+
+    /// <summary>CAFE TAKE-AWAY P2: entry "Đặt nhanh" cho khách quen — thẳng trang
+    /// /order (takeaway). Tenant chưa bật flag → page tự redirect về storefront
+    /// cổ điển nên nút luôn an toàn với mọi store.</summary>
+    private void GoToOrder(MyStoresHttpService.MyStoreItem s)
+    {
+        Navigation.NavigateTo(!string.IsNullOrEmpty(s.Slug)
+            ? $"/store/{s.Slug}/order"
+            : $"/store/by-id/{s.TenantId}/order");
     }
 }

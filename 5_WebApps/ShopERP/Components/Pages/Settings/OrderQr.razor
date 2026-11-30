@@ -1,0 +1,188 @@
+@page "/settings/order-qr"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using VanAn.CoreHub.Infrastructure
+@using VanAn.Shared.Domain
+@using VanAn.Shared.Domain.Common
+@using VanAn.Shared.Services
+@using VanAn.UI.Platform.Components
+@inject IVanAnDbContext DbContext
+@inject ITenantProvider TenantProvider
+@inject IConfiguration Configuration
+@inject IJSRuntime JSRuntime
+@inject ILogger<OrderQr> Logger
+@inject NavigationManager NavigationManager
+
+<PageTitle>QR đặt hàng nhanh</PageTitle>
+
+@* CAFE TAKE-AWAY P1 (2026-12-01): entry point cho khách tại quầy — quét QR mở
+   thẳng /store/{slug}/order, không cần gõ URL / cài app / đăng nhập.
+   In standee đặt trước quầy; variant per-bàn cho dine-in (?mode=dinein&table=N). *@
+
+<div class="order-qr-page p-3" style="max-width:720px">
+    <h2 class="mb-1">🥤 QR đặt hàng nhanh</h2>
+    <p class="text-muted">Khách quét mã → mở thẳng trang đặt nhanh — không cần gõ địa chỉ, cài app hay đăng nhập. In standee đặt tại quầy.</p>
+
+    @if (_loading)
+    {
+        <p class="text-muted">Đang tải...</p>
+    }
+    else if (_orderUrl == null)
+    {
+        <VanAAlert Variant="warning" Message="Không xác định được địa chỉ cửa hàng (tenant/slug). Kiểm tra tenant context đang đăng nhập." />
+    }
+    else
+    {
+        <div class="card p-3 mb-3">
+            <h5 class="card-title">🥡 Mang đi — trang đặt nhanh</h5>
+            <div class="d-flex align-items-start gap-4 flex-wrap">
+                <img src="/api/orders/order-qr?url=@Uri.EscapeDataString(_orderUrl)" alt="QR đặt hàng" width="180" height="180"
+                     data-testid="order-qr-img" />
+                <div class="flex-grow-1" style="min-width:220px">
+                    <div class="mb-2">
+                        <code class="user-select-all" data-testid="order-qr-url">@_orderUrl</code>
+                    </div>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <VanAButton Variant="primary" Size="small" OnClick="CopyUrlAsync" data-testid="btn-copy-order-url">
+                            📋 Sao chép link
+                        </VanAButton>
+                        <VanAButton Variant="secondary" Size="small" OnClick="PrintStandeeAsync" data-testid="btn-print-standee">
+                            🖨️ In standee quầy
+                        </VanAButton>
+                        <a class="btn btn-sm btn-outline-secondary" href="@_orderUrl" target="_blank" rel="noopener">Mở thử ↗</a>
+                    </div>
+                    @if (_copied)
+                    {
+                        <div class="text-success small mt-1">✓ Đã sao chép</div>
+                    }
+                    <p class="text-muted small mt-2 mb-0">
+                        Tip: pin link này vào Zalo OA / trang Google Business (mục "Liên kết đặt hàng") / nút CTA Facebook — khách tìm thấy quán là đặt được ngay.
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <div class="card p-3">
+            <h5 class="card-title">🪑 Tại bàn — QR theo bàn</h5>
+            <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
+                <label class="mb-0" for="order-qr-table">Số bàn:</label>
+                <input id="order-qr-table" type="text" inputmode="numeric" maxlength="6" class="form-control form-control-sm"
+                       style="width:7rem" placeholder="vd 5" @bind="_tableNumber" @bind:event="oninput"
+                       data-testid="order-qr-table" />
+                @if (!string.IsNullOrWhiteSpace(_tableNumber))
+                {
+                    <VanAButton Variant="secondary" Size="small" OnClick="PrintTableStandeeAsync" data-testid="btn-print-table-standee">
+                        🖨️ In QR bàn @_tableNumber
+                    </VanAButton>
+                }
+            </div>
+            @if (!string.IsNullOrWhiteSpace(_tableNumber))
+            {
+                <div class="d-flex align-items-start gap-4">
+                    <img src="/api/orders/order-qr?url=@Uri.EscapeDataString(_tableUrl)" alt="QR bàn @_tableNumber" width="140" height="140"
+                         data-testid="table-qr-img" />
+                    <code class="user-select-all small" data-testid="table-qr-url">@_tableUrl</code>
+                </div>
+            }
+            else
+            {
+                <p class="text-muted small mb-0">Nhập số bàn để sinh QR riêng từng bàn — khách quét đặt đồ ngay tại bàn (đơn tự gắn số bàn).</p>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool _loading = true;
+    private bool _copied;
+    private string? _orderUrl;
+    private string? _tenantName;
+    private string? _tableNumber;
+    private string _khachLinkBase = "https://diemthuong2.khachvip.online";
+
+    private string? _tableUrl => string.IsNullOrWhiteSpace(_orderUrl) || string.IsNullOrWhiteSpace(_tableNumber)
+        ? null
+        : $"{_orderUrl}?mode=dinein&table={Uri.EscapeDataString(_tableNumber.Trim())}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _khachLinkBase = Configuration["ExternalUrls:KhachLink"]
+            ?? Configuration["KhachLink:BaseUrl"]
+            ?? _khachLinkBase;
+        try
+        {
+            if (TenantProvider.HasTenant)
+            {
+                var tenantId = new TenantId(TenantProvider.TenantId);
+                var tenant = await DbContext.Tenants.AsNoTracking()
+                    .FirstOrDefaultAsync(t => t.Id == tenantId);
+                var slug = tenant?.Settings?.Slug;
+                _tenantName = tenant?.Name;
+                _orderUrl = !string.IsNullOrWhiteSpace(slug)
+                    ? $"{_khachLinkBase}/store/{slug}/order"
+                    : $"{_khachLinkBase}/store/by-id/{TenantProvider.TenantId}/order";
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "OrderQr: cannot resolve tenant slug");
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task CopyUrlAsync()
+    {
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("navigator.clipboard.writeText", _orderUrl);
+            _copied = true;
+        }
+        catch { _copied = false; }
+    }
+
+    private Task PrintStandeeAsync()
+        => JSRuntime.InvokeVoidAsync("vananPrintOrderStandee",
+            _orderUrl, _tenantName ?? "", "Quét để đặt mang đi", "Không cần cài app — đặt xong nhận mã lấy đồ tại quầy").AsTask();
+
+    private Task PrintTableStandeeAsync()
+        => JSRuntime.InvokeVoidAsync("vananPrintOrderStandee",
+            _tableUrl, _tenantName ?? "", $"Bàn {_tableNumber} — quét để đặt tại bàn", "Chọn món → đặt → phục vụ tận bàn").AsTask();
+}
+
+<script>
+// Standee A5 in tại quầy — mở cửa sổ in tự đóng (pattern printQrCode trong ProductManagement).
+window.vananPrintOrderStandee = function(url, shopName, title, subtitle) {
+    const qrSrc = '/api/orders/order-qr?url=' + encodeURIComponent(url);
+    const win = window.open('', '_blank');
+    if (!win) { alert('Vui lòng cho phép popup để in QR.'); return; }
+    win.document.write(`
+        <!DOCTYPE html><html lang="vi"><head><meta charset="utf-8" />
+        <title>${title}</title>
+        <style>
+            @@page { size: A5 portrait; margin: 8mm; }
+            body { font-family: 'Segoe UI', Arial, sans-serif; text-align: center; }
+            .standee { border: 2px solid #1a1a1a; border-radius: 8px; padding: 8mm; }
+            .shop { font-size: 13pt; color: #444; margin-bottom: 2mm; }
+            h1 { font-size: 22pt; margin: 0 0 3mm; }
+            .qr { width: 90mm; height: 90mm; margin: 3mm auto; }
+            .qr img { width: 100%; height: 100%; }
+            .sub { font-size: 11pt; color: #555; margin-top: 3mm; }
+            .url { font-size: 8pt; color: #999; margin-top: 4mm; word-break: break-all; }
+        </style></head><body>
+        <div class="standee">
+            <div class="shop">${shopName}</div>
+            <h1>${title}</h1>
+            <div class="qr"><img src="${qrSrc}" alt="QR" /></div>
+            <div class="sub">${subtitle}</div>
+            <div class="url">${url}</div>
+        </div>
+        <script>window.onload = function() { window.print(); setTimeout(function() { window.close(); }, 500); };<\/script>
+        </body></html>
+    `);
+    win.document.close();
+};
+</script>

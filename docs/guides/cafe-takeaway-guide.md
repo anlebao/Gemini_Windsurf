@@ -9,12 +9,13 @@
 ## 📑 MỤC LỤC
 
 1. [Bật/tắt tính năng (feature flag)](#1-bậttắt-tính-năng)
-2. [Luồng khách mua mang đi (buyer)](#2-luồng-khách-mua-mang-đi)
-3. [Luồng bán hàng tại quầy (seller)](#3-luồng-bán-hàng-tại-quầy)
-4. [Cài đặt board (âm thanh + rush-hour)](#4-cài-đặt-board)
-5. [Preference Memory — khách quen](#5-preference-memory)
-6. [In bill & đối chiếu mã](#6-in-bill--đối-chiếu-mã)
-7. [Sự cố thường gặp](#7-sự-cố-thường-gặp)
+2. [Lối vào cho khách — QR quầy & kênh phân phối](#2-lối-vào-cho-khách)
+3. [Luồng khách mua mang đi (buyer)](#3-luồng-khách-mua-mang-đi)
+4. [Luồng bán hàng tại quầy (seller)](#4-luồng-bán-hàng-tại-quầy)
+5. [Cài đặt board (âm thanh + rush-hour)](#5-cài-đặt-board)
+6. [Preference Memory — khách quen](#6-preference-memory)
+7. [In bill & đối chiếu mã](#7-in-bill--đối-chiếu-mã)
+8. [Sự cố thường gặp](#8-sự-cố-thường-gặp)
 
 ---
 
@@ -32,9 +33,40 @@ cửa hàng cổ điển. 1 tenant có thể dùng cả 2 luồng song song (mul
 
 ---
 
-## 2. Luồng khách mua mang đi
+## 2. Lối vào cho khách
 
-### 2.1 Đặt đơn — mục tiêu ≤ 3 chạm
+Khách **không cần gõ URL** — dùng 1 trong các lối vào sau:
+
+### 2.1 QR quầy "Quét đặt ngay" (khuyến nghị chính)
+
+- Vào **ShopERP → Sitemap → "🥤 QR đặt hàng nhanh"** (`/settings/order-qr`)
+- Trang hiện QR trỏ thẳng `/store/{slug}/order` + nút **"🖨️ In standee quầy"** (khổ A5, tự mở hộp in)
+- Đặt standee trước quầy → khách quét → đặt → nhận mã lấy đồ. **Không cần cài app, không cần đăng nhập**
+- Phần **"QR theo bàn"**: nhập số bàn → in QR riêng từng bàn — khách ngồi tại bàn quét đặt, đơn tự gắn số bàn (dine-in)
+
+### 2.2 Kênh phân phối online (không cần cài gì thêm)
+
+Cùng 1 link `/store/{slug}/order` đặt ở nơi khách hay tìm quán:
+
+| Kênh | Cách đặt link |
+|---|---|
+| **Zalo OA / nhóm Zalo** của quán | Pin tin nhắn chứa link đặt nhanh |
+| **Google Business Profile** | Mục "Liên kết đặt hàng" (Order link) |
+| **Facebook page** | Nút CTA "Order Now" / "Đặt hàng" |
+| **Bio TikTok/Instagram** | Link bio duy nhất |
+
+Sao chép link sẵn ở trang `/settings/order-qr` (nút "📋 Sao chép link").
+
+### 2.3 Khách quen — trong app KhachLink
+
+**Profile → "Cửa hàng của tôi"** → mỗi quán có nút **"🥡 Đặt nhanh"** → thẳng trang đặt.
+Ghép "Đặt lại như cũ" + preference memory = **2 chạm đặt đơn** cho khách quen.
+
+---
+
+## 3. Luồng khách mua mang đi
+
+### 3.1 Đặt đơn — mục tiêu ≤ 3 chạm
 
 ```
 Chạm 1: chọn món trên menu (hoặc chạm thẳng nút "+")
@@ -47,14 +79,14 @@ Chạm 3: bấm "ĐẶT" trên bottom bar → checkout → xác nhận
 - **"Đặt lại như cũ"**: khách quen (đơn completed ≤30 ngày) thấy card đề xuất → 1 chạm đổ lại giỏ
 - **QuickSheet** có nhớ lần trước (xem §5)
 
-### 2.2 Checkout 1 màn hình (TAKEAWAY)
+### 3.2 Checkout 1 màn hình (TAKEAWAY)
 
 Khi loại đơn là **Mang đi**, checkout hiện thêm:
 
 - **Lấy đơn lúc:** `⚡ Lấy ngay` / `15 phút` / `30 phút` / `🕐 Hẹn giờ`
 - **Tên gọi đơn** (không bắt buộc, tự điền từ họ tên) — quầy dùng để gọi khách
 
-### 2.3 Pickup Ticket — sau khi đặt xong
+### 3.3 Pickup Ticket — sau khi đặt xong
 
 Trang tracking `/order-tracking/{id}` hiện:
 
@@ -65,11 +97,11 @@ Trang tracking `/order-tracking/{id}` hiện:
 
 ---
 
-## 3. Luồng bán hàng tại quầy
+## 4. Luồng bán hàng tại quầy
 
 Mở **ShopERP → Kitchen Display** (`/kitchen/display`).
 
-### 3.1 Board 3 lane
+### 4.1 Board 3 lane
 
 | Lane | Đơn | Nút 1-chạm |
 |---|---|---|
@@ -81,24 +113,24 @@ Mở **ShopERP → Kitchen Display** (`/kitchen/display`).
   (xanh → vàng → đỏ theo phút chờ)
 - **🔎 Đối chiếu**: nhập mã lấy đồ góc trên → card tương ứng nhấp nháy
 
-### 3.2 Nút `[5' 10' 15']` — ETA cho khách
+### 4.2 Nút `[5' 10' 15']` — ETA cho khách
 
 Bấm một trong 3 nút = **nhận đơn + gửi ETA** về ticket của khách luôn (không cần
 bấm 2 lần). Giờ cao điểm thì ETA tự cộng thêm (xem §4.2).
 
-### 3.3 Đọc đơn bằng giọng nói
+### 4.3 Đọc đơn bằng giọng nói
 
 Nút `🔊 Đọc đơn` trên card — đọc tên món + ghi chú + số bàn ra loa (không phải
 nhìn màn hình khi tay bận).
 
 ---
 
-## 4. Cài đặt board
+## 5. Cài đặt board
 
 Bấm nút **🔔** trên header board → panel cài đặt (lưu theo **thiết bị** —
 mỗi máy tính bảng quầy/bếp tự config riêng).
 
-### 4.1 Âm thanh đơn mới
+### 5.1 Âm thanh đơn mới
 
 | Setting | Ý nghĩa |
 |---|---|
@@ -108,7 +140,7 @@ mỗi máy tính bảng quầy/bếp tự config riêng).
 
 Đơn mới còn hiện badge **🔔 MỚI** nhấp nháy trên card — tắt khi có thao tác.
 
-### 4.2 Rush-hour (giờ cao điểm)
+### 5.2 Rush-hour (giờ cao điểm)
 
 | Setting | Mặc định | Ý nghĩa |
 |---|---|---|
@@ -125,16 +157,16 @@ Rush tự **tắt** khi queue xuống lại ngưỡng.
 
 ---
 
-## 5. Preference Memory — khách quen
+## 6. Preference Memory — khách quen
 
 Hệ thống nhớ ghi chú món của khách quen **theo device** (không cần đăng nhập).
 
-### 5.1 Phía khách (buyer)
+### 6.1 Phía khách (buyer)
 
 - QuickSheet hiện chip **"♥ Lần trước: {ghi chú}"** → bấm **Dùng lại** để điền lại
 - Chỉ hiện khi đúng món đó có ghi chú lần trước; không hiện nếu đã gõ note mới
 
-### 5.2 Phía quầy (seller)
+### 6.2 Phía quầy (seller)
 
 Card đơn của khách quen (đã có ≥2 đơn) hiện banner hồng:
 
@@ -151,9 +183,9 @@ Card đơn của khách quen (đã có ≥2 đơn) hiện banner hồng:
 
 ---
 
-## 6. In bill & đối chiếu mã
+## 7. In bill & đối chiếu mã
 
-### 6.1 Bill cho đơn TAKEAWAY
+### 7.1 Bill cho đơn TAKEAWAY
 
 `Orders → In bill` — đơn mang đi in thêm khung nét đứt **giữa thông tin đơn và
 danh sách món**:
@@ -167,7 +199,7 @@ danh sách món**:
 
 Bill dine-in/đơn cũ không có khung này (không ảnh hưởng format cũ).
 
-### 6.2 Đối chiếu khi giao
+### 7.2 Đối chiếu khi giao
 
 2 cách, cùng trên board:
 
@@ -178,7 +210,7 @@ Sau khi đúng mã → bấm `📦 Đã giao` → đơn về completed.
 
 ---
 
-## 7. Sự cố thường gặp
+## 8. Sự cố thường gặp
 
 | Triệu chứng | Nguyên nhân | Xử lý |
 |---|---|---|
