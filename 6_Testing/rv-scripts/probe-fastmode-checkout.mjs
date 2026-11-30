@@ -55,24 +55,17 @@ try {
   await page.locator('[data-testid="pickup-slot-15"]').click();
 
   await page.locator('[data-testid="checkout-btn-place-order"]').click();
-  await page.waitForSelector('.order-success, [data-testid="checkout-link-tracking"]', { timeout: 60000 });
-  check('order submit → success', true);
-
-  const trackBtn = page.locator('[data-testid="checkout-link-tracking"]').first();
-  const orderOk = await trackBtn.count() > 0;
-  check('tracking link hiện', orderOk);
+  // Cash fast-submit điều hướng THẲNG sang /order-tracking/{id} (không qua màn success)
+  await page.waitForURL(/\/order-tracking\//, { timeout: 60000 });
+  check('order submit → /order-tracking/{id}', true, page.url());
 
   // ── 5. Tracking → pickup ticket + mã lấy đồ ──
-  if (orderOk) {
-    await trackBtn.click();
-    await page.waitForURL(/\/order-tracking\//, { timeout: 30000 });
-    const code = page.locator('[data-testid="pickup-code"]');
-    await code.waitFor({ timeout: 90000 }); // pickup code sync PG→ShopERP→PG qua NATS — chờ
-    const codeText = await code.textContent();
-    check('pickup ticket + mã lấy đồ', !!codeText?.trim(), codeText?.trim());
-    console.log('TRACKING_URL=' + page.url());
-    console.log('PICKUP_CODE=' + (codeText?.trim() ?? ''));
-  }
+  const code = page.locator('[data-testid="pickup-code"]');
+  await code.waitFor({ timeout: 90000 }); // pickup code sync PG→ShopERP→PG qua NATS — chờ
+  const codeText = await code.textContent();
+  check('pickup ticket + mã lấy đồ', !!codeText?.trim(), codeText?.trim());
+  console.log('TRACKING_URL=' + page.url());
+  console.log('PICKUP_CODE=' + (codeText?.trim() ?? ''));
 } catch (e) {
   console.log('PROBE_ERROR:', e.message);
   check('probe hoàn tất không exception', false, e.message.slice(0, 120));
