@@ -120,4 +120,21 @@ public sealed class ConciergeServiceTests
         Assert.Equal("concierge", session.Channel);
         Assert.Equal(2, await db.ConversationMessages.CountAsync()); // user + assistant turn
     }
+
+    [Fact(DisplayName = "T6: prompt cấm liệt kê lại tên/địa chỉ — thẻ kết quả đã hiển thị (dư thông tin)")]
+    public async Task Chat_Prompt_ForbidsReListing()
+    {
+        var db = NewDb();
+        var llm = new FakeLlmChatClient();
+        var svc = NewService(db, llm, new RecordingIngestQueue());
+
+        await svc.ChatAsync(PlatformTenant, "sess-6", "m6", "có quán cà phê nào",
+            [new ConciergeContextItem("store", "Vạn An Cafe", "12 Nguyễn thị Dưỡng")],
+            CancellationToken.None);
+
+        var prompt = llm.Prompts[0];
+        Assert.Contains("KHÔNG liệt kê lại", prompt);   // card renders listing — text must not repeat
+        Assert.Contains("thẻ kết quả", prompt);
+        Assert.Contains("tối đa 2 câu", prompt);
+    }
 }
