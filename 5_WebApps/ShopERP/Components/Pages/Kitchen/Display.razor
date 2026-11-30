@@ -94,10 +94,17 @@
                                 <div class="kitchen-card__time">
                                     @o.OrderDate.ToVietnamTimeShort() — @GetElapsed(o.OrderDate)
                                 </div>
+                                @* W4-4 (FR-PM3): banner khách quen + gợi ý "lần trước" *@
+                                @PrefBanner(o)
                                 <div class="kitchen-card__items">
                                     @foreach (var item in o.Items)
                                     {
-                                        <div>@item.ProductName x @item.Quantity</div>
+                                        <div>@item.ProductName x @item.Quantity
+                                            @if (!string.IsNullOrWhiteSpace(item.Notes))
+                                            {
+                                                <span class="kitchen-item-note" data-testid="@($"item-note-{item.ItemId}")">· @item.Notes</span>
+                                            }
+                                        </div>
                                     }
                                 </div>
                                 @if (!string.IsNullOrWhiteSpace(o.CustomerNotes))
@@ -176,10 +183,17 @@
                                 <div class="kitchen-card__time">
                                     @o.OrderDate.ToVietnamTimeShort() — @GetElapsed(o.OrderDate)
                                 </div>
+                                @* W4-4 (FR-PM3): banner khách quen + gợi ý "lần trước" *@
+                                @PrefBanner(o)
                                 <div class="kitchen-card__items">
                                     @foreach (var item in o.Items)
                                     {
-                                        <div>@item.ProductName x @item.Quantity</div>
+                                        <div>@item.ProductName x @item.Quantity
+                                            @if (!string.IsNullOrWhiteSpace(item.Notes))
+                                            {
+                                                <span class="kitchen-item-note" data-testid="@($"item-note-{item.ItemId}")">· @item.Notes</span>
+                                            }
+                                        </div>
                                     }
                                 </div>
                                 @if (!string.IsNullOrWhiteSpace(o.CustomerNotes))
@@ -250,10 +264,17 @@
                                 <div class="kitchen-card__time">
                                     @o.OrderDate.ToVietnamTimeShort() — @GetElapsed(o.OrderDate)
                                 </div>
+                                @* W4-4 (FR-PM3): banner khách quen + gợi ý "lần trước" *@
+                                @PrefBanner(o)
                                 <div class="kitchen-card__items">
                                     @foreach (var item in o.Items)
                                     {
-                                        <div>@item.ProductName x @item.Quantity</div>
+                                        <div>@item.ProductName x @item.Quantity
+                                            @if (!string.IsNullOrWhiteSpace(item.Notes))
+                                            {
+                                                <span class="kitchen-item-note" data-testid="@($"item-note-{item.ItemId}")">· @item.Notes</span>
+                                            }
+                                        </div>
                                     }
                                 </div>
                                 @if (!string.IsNullOrWhiteSpace(o.CustomerNotes))
@@ -471,6 +492,43 @@
                 Logger.LogWarning(codeEx, "Kitchen: pickup code resolve failed — bỏ qua mã lấy đồ");
             }
 
+            // CAFE TAKE-AWAY W4-4 (FR-PM3): preference memory → banner "KHÁCH QUEN" + gợi ý
+            // "lần trước" per item. Fail-open — lỗi không chặn board.
+            try
+            {
+                var prefSvc = scope.ServiceProvider.GetService<VanAn.ShopERP.Services.CustomerPreferenceService>();
+                if (prefSvc != null)
+                {
+                    var allDtos = newConfirmed.Concat(newPreparing).Concat(newReady).ToList();
+                    // Dedupe identity — 1 lần fetch prefs+count mỗi khách
+                    var identities = allDtos
+                        .Where(d => d.CustomerId != null || !string.IsNullOrWhiteSpace(d.CustomerDeviceId))
+                        .Select(d => (d.CustomerDeviceId, d.CustomerId))
+                        .Distinct();
+                    var prefCache = new Dictionary<(string?, Guid?), (List<VanAn.ShopERP.Services.CustomerPreferenceDto> Prefs, int Count)>();
+                    foreach (var key in identities)
+                    {
+                        prefCache[key] = (
+                            await prefSvc.GetPreferencesAsync(tenantId, key.CustomerDeviceId, key.CustomerId),
+                            await prefSvc.CountOrdersAsync(tenantId, key.CustomerDeviceId, key.CustomerId));
+                    }
+                    foreach (var dto in allDtos)
+                    {
+                        if (prefCache.TryGetValue((dto.CustomerDeviceId, dto.CustomerId), out var entry))
+                        {
+                            dto.CustomerOrderCount = entry.Count;
+                            dto.PrefMatches = VanAn.ShopERP.Services.PreferenceHintMatcher.Match(
+                                dto.Items.Select(i => (i.ItemId, i.ProductId, Name: i.ProductName, ExistingNote: i.Notes)),
+                                entry.Prefs);
+                        }
+                    }
+                }
+            }
+            catch (Exception prefEx)
+            {
+                Logger.LogWarning(prefEx, "Kitchen: preference resolve failed — bỏ qua banner khách quen");
+            }
+
             // P1: Diff check — only update lists if content changed (prevents flicker on 30s poll with no changes).
             bool changed = !KitchenListsEqual(confirmedOrders, newConfirmed)
                 || !KitchenListsEqual(preparingOrders, newPreparing)
@@ -587,6 +645,58 @@
         _ = TransitionTo(orderId, "preparing");
     }
 
+    // ── CAFE TAKE-AWAY W4-4 (FR-PM3, D9): seller banner "KHÁCH QUEN" + staff confirm ──
+
+    /// <summary>Banner khách quen: "♥ KHÁCH QUEN · đơn #N" + per-item "⚠ lần trước: {note}"
+    /// + nút [ĐÚNG — copy note] ghi vào OrderItem.Notes đơn hiện tại (vòng lặp tự học).</summary>
+    private RenderFragment PrefBanner(KitchenOrderDto o) => __builder =>
+    {
+        if (o.CustomerOrderCount <= 1 && o.PrefMatches.Count == 0) return;
+        <div class="kitchen-pref-banner" data-testid="@($"pref-banner-{o.Id}")">
+            <div class="kitchen-pref-banner__title">
+                ♥ KHÁCH QUEN · đơn #@o.CustomerOrderCount
+            </div>
+            @foreach (var m in o.PrefMatches)
+            {
+                <div class="kitchen-pref-banner__hint" data-testid="@($"pref-hint-{m.ItemId}")">
+                    ⚠ @m.ProductName — lần trước: <strong>@m.Note</strong>
+                    <button type="button" class="kitchen-pref-confirm"
+                            @onclick="() => ConfirmPrefNoteAsync(o.Id, m.ItemId, m.Note)"
+                            data-testid="@($"pref-confirm-{m.ItemId}")">ĐÚNG — copy note</button>
+                </div>
+            }
+        </div>
+    };
+
+    /// <summary>Staff xác nhận "đúng như lần trước" → copy note vào OrderItem đơn hiện tại.
+    /// Replica-side write (ShopERP SQLite) — đơn này trở thành memory cho lần sau.</summary>
+    private async Task ConfirmPrefNoteAsync(Guid orderId, Guid itemId, string note)
+    {
+        try
+        {
+            using var scope = ScopeFactory.CreateScope();
+            var svc = scope.ServiceProvider.GetRequiredService<VanAn.ShopERP.Services.CustomerPreferenceService>();
+            await svc.ConfirmPreferenceNoteAsync(itemId, note);
+            // Cập nhật UI ngay (không chờ poll 5s)
+            foreach (var list in new[] { confirmedOrders, preparingOrders, readyOrders })
+            {
+                var dto = list.FirstOrDefault(d => d.Id == orderId);
+                var item = dto?.Items.FirstOrDefault(i => i.ItemId == itemId);
+                if (item != null)
+                {
+                    item.Notes = note;
+                    dto!.PrefMatches.RemoveAll(m => m.ItemId == itemId);
+                    StateHasChanged();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Kitchen: confirm preference note failed cho item {ItemId}", itemId);
+            errorMessage = $"Lỗi copy note: {ex.Message}";
+        }
+    }
+
     // W2 (FR-S6): đối chiếu mã lấy đồ — nhập mã → focus + highlight card
     private string _verifyCode = string.Empty;
     private Guid? _highlightOrderId;
@@ -685,15 +795,21 @@
             VoiceNoteText = o.VoiceNoteText,
             Items = o.Items?.Select(i => new KitchenItemDto
             {
+                ItemId = i.Id,
+                ProductId = i.ProductId,
                 ProductName = i.ProductName,
                 Quantity = i.Quantity,
-                Notes = i.Notes
+                // UpdateItemNotes ghi vào ItemNoteText (W3-4); Notes fallback dữ liệu cũ
+                Notes = i.ItemNoteText ?? i.Notes
             }).ToList() ?? new(),
             // CAFE TAKE-AWAY W2 (D5 revised): badge loại đơn — OrderType + SourceType từ Order
             OrderType = o.OrderType ?? "DINEIN",
             SourceType = o.SourceType,
             // W2: số bàn từ convention "[Bàn số: X]" trong CustomerNotes (checkout W3-4)
-            TableNumber = ExtractTableNumber(o.CustomerNotes)
+            TableNumber = ExtractTableNumber(o.CustomerNotes),
+            // W4-4 (FR-PM3): khóa nhận diện khách cho preference matching
+            CustomerId = o.CustomerId,
+            CustomerDeviceId = o.CustomerDeviceId
         };
     }
 
@@ -740,10 +856,17 @@
         public string? PickupCode { get; set; }
         // W2: số bàn từ convention "[Bàn số: X]" (W3-4)
         public string? TableNumber { get; set; }
+        // W4-4 (FR-PM3): nhận diện khách + preference matches + số đơn
+        public Guid? CustomerId { get; set; }
+        public string? CustomerDeviceId { get; set; }
+        public int CustomerOrderCount { get; set; }
+        public List<VanAn.ShopERP.Services.PreferenceMatch> PrefMatches { get; set; } = new();
     }
 
     private class KitchenItemDto
     {
+        public Guid ItemId { get; set; }
+        public Guid ProductId { get; set; }
         public string ProductName { get; set; } = "";
         public int Quantity { get; set; }
         // CAFE TAKE-AWAY W1-4 (FR-B5): note per-item (QuickSheet chips) — hiển thị trên card
@@ -786,6 +909,30 @@
     }
     /* ══ CAFE TAKE-AWAY W2 (D5 revised) — hybrid board badges + aging ══ */
     .kitchen-card__badges { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
+    /* W4-4 (FR-PM3): banner khách quen + gợi ý "lần trước" */
+    .kitchen-pref-banner {
+        margin-top: 0.5rem;
+        padding: 0.45rem 0.6rem;
+        background: #fde8f1;
+        border-left: 3px solid #e91e63;
+        border-radius: 4px;
+        font-size: 0.85rem;
+        color: #880e4f;
+    }
+    .kitchen-pref-banner__title { font-weight: 700; margin-bottom: 0.2rem; }
+    .kitchen-pref-banner__hint { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .kitchen-pref-confirm {
+        border: 1px solid #e91e63;
+        background: #fff;
+        color: #c2185b;
+        border-radius: 4px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        padding: 0.15rem 0.5rem;
+        cursor: pointer;
+    }
+    .kitchen-pref-confirm:hover { background: #e91e63; color: #fff; }
+    .kitchen-item-note { color: #c2185b; font-weight: 600; font-size: 0.82rem; }
     .kitchen-badge {
         display: inline-flex; align-items: center; gap: 0.25rem;
         font-size: 0.78rem; font-weight: 700; border-radius: 999px; padding: 0.15rem 0.6rem;

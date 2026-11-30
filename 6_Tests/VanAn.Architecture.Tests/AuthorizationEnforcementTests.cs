@@ -255,7 +255,11 @@ public class AuthorizationEnforcementTests
             // Interaction Ecosystem I4.5 (2026-11-29): PublicSearchController — anonymous
             // cross-tenant offering search (read-only, no PII) — [AllowAnonymous] +
             // "realtime-public" rate-limit (identity partition). Same pattern as ConciergeController.
-            "PublicSearchController"
+            "PublicSearchController",
+            // CAFE TAKE-AWAY W4 (FR-PM1): CustomerPreferenceForwardController — customer-facing
+            // preference memory forward → ShopERP (X-Customer-Token / X-Customer-Device-Id
+            // header auth forwarded downstream). Same Wave 17 pattern as CustomerContextController.
+            "CustomerPreferenceForwardController"
         };
 
         var controllers = GetControllers(GatewayAssembly)
