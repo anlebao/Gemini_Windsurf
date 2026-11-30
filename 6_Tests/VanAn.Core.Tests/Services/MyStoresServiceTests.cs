@@ -99,6 +99,18 @@ public class MyStoresServiceTests : IDisposable
             .Setup(t => t.GetStoreInfoMapAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
                 ids.Where(map.ContainsKey).ToDictionary(id => id, id => map[id]));
+        StubFeatureFlags();
+    }
+
+    private void StubFeatureFlags(params Guid[] takeawayTenants)
+    {
+        var takeaway = takeawayTenants.ToHashSet();
+        _tenantSearch
+            .Setup(t => t.GetFeatureFlagMapAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
+                ids.ToDictionary(id => id, id => new TenantFeatureFlags(
+                    AiChatEnabled: false, VoiceCallEnabled: false,
+                    TakeawayEnabled: takeaway.Contains(id))));
     }
 
     private void StubAllianceWallet(params (Guid TenantId, int Net)[] balances)
@@ -323,5 +335,23 @@ public class MyStoresServiceTests : IDisposable
 
         Assert.Equal(31, result.TotalPointBalance);
         Assert.Equal(2, result.Stores.Count);
+    }
+
+    // ═══ 15. TakeawayEnabled — flag batch từ ShopFeatureSettings flow
+    //         ra DTO (nút "Đặt nhanh" chỉ hiện khi tenant bật) ═══
+    [Fact]
+    public async Task TakeawayEnabled_Flag_Flows_Through()
+    {
+        var t1 = SeedTenant("Vạn An Cafe", "vanan");
+        var t2 = SeedTenant("An Tâm", "an-tam");
+        SeedOrder(t1, total: 100_000m);
+        SeedOrder(t2, total: 100_000m);
+        StubStoreInfo((t1, "Vạn An Cafe", "vanan"), (t2, "An Tâm", "an-tam"));
+        StubFeatureFlags(t1); // chỉ Vạn An bật takeaway
+
+        var result = await Build().GetMyStoresAsync(_deviceId);
+
+        Assert.True(result.Stores.Single(s => s.TenantId == t1).TakeawayEnabled);
+        Assert.False(result.Stores.Single(s => s.TenantId == t2).TakeawayEnabled);
     }
 }
