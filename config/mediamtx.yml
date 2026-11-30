@@ -11,7 +11,7 @@ rtmpEncryption: "no"   # RTMPS thêm sau khi có cert trên media host
 # ── Output HLS (low-delay variant — segments 2s, parts 200ms) ──────
 hls: yes
 hlsAddress: :8888
-hlsVariant: lowDelay
+hlsVariant: lowLatency
 hlsSegmentCount: 7
 hlsSegmentDuration: 2s
 hlsPartDuration: 200ms
