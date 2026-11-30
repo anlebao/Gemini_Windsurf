@@ -43,6 +43,18 @@ public record LivestreamHistoryItem(
     int ViewerPeak,
     int? DurationMinutes);
 
+/// <summary>Tin chat livestream — ephemeral ring buffer, không persist (W3).</summary>
+public record LiveChatMessage(
+    Guid Id,
+    Guid StreamId,
+    Guid SenderId,
+    string SenderName,
+    string Text,
+    DateTime SentAtUtc);
+
+/// <summary>POST /api/livestreams/{id}/chat body.</summary>
+public record SendLiveChatRequest(string Text, string? SenderName);
+
 /// <summary>MediaMTX externalAuthenticationURL payload (subset dùng).</summary>
 public class MediamtxAuthRequest
 {

@@ -242,3 +242,133 @@ public class LivestreamServiceTests
         Assert.Equal(shouldParse, parsed.HasValue);
     }
 }
+
+// ── W4: free quota + wallet deny-gate (D10) ──────────────────────
+
+public class LivestreamFreeQuotaTests
+{
+    private static readonly Guid TenantA = Guid.Parse("00000000-0000-0000-0000-0000000000d1");
+
+    private sealed class FakeMeteringClient(bool deny) : VanAn.Shared.Domain.Common.IMeteringClient
+    {
+        public List<VanAn.Shared.Domain.Common.MeteringUsageEvent> Recorded { get; } = new();
+
+        public Task<bool> RecordUsageAsync(VanAn.Shared.Domain.Common.MeteringUsageEvent evt,
+            VanAn.Shared.Domain.Common.MeteringTenantAttributes? attributes = null, CancellationToken ct = default)
+        { Recorded.Add(evt); return Task.FromResult(true); }
+
+        public Task<bool> RecordUsageBatchAsync(IReadOnlyList<VanAn.Shared.Domain.Common.MeteringUsageEvent> events,
+            VanAn.Shared.Domain.Common.MeteringTenantAttributes? attributes = null, CancellationToken ct = default)
+        { Recorded.AddRange(events); return Task.FromResult(true); }
+
+        public Task<VanAn.Shared.Domain.Common.MeteringBalanceCheck?> CheckBalanceAsync(Guid tenantId,
+            string serviceCode, VanAn.Shared.Domain.Common.MeteringTenantAttributes? attributes = null,
+            CancellationToken ct = default)
+            => Task.FromResult<VanAn.Shared.Domain.Common.MeteringBalanceCheck?>(
+                new VanAn.Shared.Domain.Common.MeteringBalanceCheck(0m, 1m, deny, null));
+    }
+
+    private static LivestreamService NewService(TestContextScope scope, FakeMeteringClient metering)
+    {
+        IShopFeatureSettingsService flags =
+            new ShopFeatureSettingsService(scope.Context, NullLogger<ShopFeatureSettingsService>.Instance);
+        return new LivestreamService(
+            scope.Context, flags,
+            Options.Create(new LivestreamOptions()),
+            NullLogger<LivestreamService>.Instance,
+            metering: metering);
+    }
+
+    private static async Task EnableFlagAsync(TestContextScope scope, Guid tenantId)
+    {
+        var flags = new ShopFeatureSettingsService(scope.Context, NullLogger<ShopFeatureSettingsService>.Instance);
+        var dto = await flags.GetSettingsAsync(tenantId);
+        dto.Livestream_Enabled = true;
+        await flags.UpdateSettingsAsync(tenantId, dto);
+    }
+
+    /// <summary>Seed phiên đã kết thúc <paramref name="minutes"/> phút trong tháng hiện tại.</summary>
+    private static async Task SeedFinishedSessionAsync(TestContextScope scope, Guid tenantId, double minutes)
+    {
+        var e = new VanAn.CoreHub.Infrastructure.Entities.LivestreamSessionEntity(
+            new VanAn.Shared.Domain.TenantId(tenantId), "seeded-hash", "old-session");
+        // Clamp PublishedAt vào trong tháng hiện tại — chạy đầu tháng vẫn deterministic.
+        var now = DateTime.UtcNow;
+        var monthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        e.MarkLive(now.AddMinutes(-minutes - 10) < monthStart ? monthStart.AddMinutes(1) : now.AddMinutes(-minutes - 10));
+        e.MarkEnded(now.AddMinutes(-10) < monthStart ? monthStart.AddMinutes(2) : now.AddMinutes(-10));
+        scope.Context.LivestreamSessions.Add(e);
+        await scope.Context.SaveChangesAsync();
+    }
+
+    [Fact(DisplayName = "VerifyPublish: dưới 100 phút/tháng → ví deny vẫn Allowed (free quota D10)")]
+    public async Task VerifyPublish_UnderFreeQuota_SkipsWalletGate()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await EnableFlagAsync(scope, TenantA);
+        await SeedFinishedSessionAsync(scope, TenantA, 30); // 30/100 phút
+        var svc = NewService(scope, new FakeMeteringClient(deny: true));
+
+        var (session, plainKey) = await svc.CreateAsync(TenantA, null);
+        var (allowed, _, _) = await svc.VerifyPublishAsync($"live/{session.Id}", $"secret={plainKey}");
+
+        Assert.True(allowed);
+    }
+
+    [Fact(DisplayName = "VerifyPublish: vượt 100 phút/tháng + ví deny → từ chối publish")]
+    public async Task VerifyPublish_OverFreeQuota_WalletEmpty_Denied()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await EnableFlagAsync(scope, TenantA);
+        await SeedFinishedSessionAsync(scope, TenantA, 120); // vượt quota
+        var svc = NewService(scope, new FakeMeteringClient(deny: true));
+
+        var (session, plainKey) = await svc.CreateAsync(TenantA, null);
+        var (allowed, _, reason) = await svc.VerifyPublishAsync($"live/{session.Id}", $"secret={plainKey}");
+
+        Assert.False(allowed);
+        Assert.Contains("Ví phí nền tảng", reason);
+    }
+
+    [Fact(DisplayName = "Accrue: chỉ charge phần vượt 100 phút (30+90 → billable 20)")]
+    public async Task Accrue_OnlyExcessBeyondFreeQuota()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await EnableFlagAsync(scope, TenantA);
+        await SeedFinishedSessionAsync(scope, TenantA, 30);
+        var metering = new FakeMeteringClient(deny: false);
+        var svc = NewService(scope, metering);
+
+        // Phiên 90 phút vừa end → total=120 → billable=20
+        var e = new VanAn.CoreHub.Infrastructure.Entities.LivestreamSessionEntity(
+            new VanAn.Shared.Domain.TenantId(TenantA), "h", "cur");
+        e.MarkLive(DateTime.UtcNow.AddMinutes(-100));
+        e.MarkEnded(DateTime.UtcNow.AddMinutes(-10));
+        scope.Context.LivestreamSessions.Add(e);
+        await scope.Context.SaveChangesAsync();
+
+        await svc.AccrueMinutesAsync(e, CancellationToken.None);
+
+        Assert.Single(metering.Recorded);
+        Assert.Equal(20m, Math.Round(metering.Recorded[0].Quantity, 0));
+    }
+
+    [Fact(DisplayName = "Accrue: toàn bộ trong free quota → không ghi usage event")]
+    public async Task Accrue_WithinFreeQuota_NoUsageEvent()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var metering = new FakeMeteringClient(deny: false);
+        var svc = NewService(scope, metering);
+
+        var e = new VanAn.CoreHub.Infrastructure.Entities.LivestreamSessionEntity(
+            new VanAn.Shared.Domain.TenantId(TenantA), "h", "cur");
+        e.MarkLive(DateTime.UtcNow.AddMinutes(-50));
+        e.MarkEnded(DateTime.UtcNow.AddMinutes(-10)); // 40 phút < 100
+        scope.Context.LivestreamSessions.Add(e);
+        await scope.Context.SaveChangesAsync();
+
+        await svc.AccrueMinutesAsync(e, CancellationToken.None);
+
+        Assert.Empty(metering.Recorded);
+    }
+}

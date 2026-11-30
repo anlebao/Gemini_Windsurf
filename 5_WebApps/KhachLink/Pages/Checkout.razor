@@ -873,6 +873,11 @@
         {
             note += $" [Hẹn lấy: {pickupSlotLabel.Trim()}]";
         }
+        // LIVESTREAM W3 (FR-B5): đơn từ livestream — seller board thấy nguồn live.
+        if (cart.LiveSessionId.HasValue)
+        {
+            note += $" [Live: {cart.LiveSessionId.Value.ToString("N")[..8]}]";
+        }
         return note;
     }
 

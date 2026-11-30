@@ -36,6 +36,8 @@ namespace VanAn.KhachLink.Services
                         // đọc OrderType (fix RV 2026-12-04: trước đây bỏ sót → reload mất TAKEAWAY).
                         _cartState.OrderType = cart.OrderType;
                         _cartState.TableNumber = cart.TableNumber;
+                        // LIVESTREAM W3: live ref cũng phải sống sót qua reload (ghi chú đơn).
+                        _cartState.LiveSessionId = cart.LiveSessionId;
                     }
                 }
             }

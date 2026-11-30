@@ -17,6 +17,9 @@ namespace VanAn.KhachLink.Services
         /// <summary>CAFE TAKE-AWAY W1-1: số bàn khi DINEIN (QR bàn deep-link hoặc nhập tay).
         /// Checkout/seller badge (W2/W3) đọc từ đây.</summary>
         public string? TableNumber { get; set; }
+        /// <summary>LIVESTREAM W3 (FR-B5): phiên live dẫn đơn — TakeawayStore đọc ?live=,
+        /// Checkout append [Live: {id}] vào CustomerNotes để seller biết đơn từ live nào.</summary>
+        public Guid? LiveSessionId { get; set; }
         public decimal SubTotal => Items.Sum(item => item.TotalPrice);
         public decimal NetSubTotal => Items.Sum(item => item.NetAmount);
         public decimal TotalVatAmount => Items.Sum(item => item.VatAmount);

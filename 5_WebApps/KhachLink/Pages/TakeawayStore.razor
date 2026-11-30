@@ -121,6 +121,10 @@ else
     public string? EntryMode { get; set; }
     [Parameter, SupplyParameterFromQuery(Name = "table")]
     public string? EntryTable { get; set; }
+    /// <summary>LIVESTREAM W3: ?live={sessionId} từ pinned card — gắn vào cart để
+    /// checkout ghi [Live: {id}] vào CustomerNotes (seller biết đơn từ live).</summary>
+    [Parameter, SupplyParameterFromQuery(Name = "live")]
+    public string? LiveRef { get; set; }
 
     private bool _loading = true;
     private ShopDto? _store;
@@ -161,6 +165,18 @@ else
         try
         {
             await CartService.LoadCartFromStorageAsync();
+
+            // LIVESTREAM W3: ?live={sessionId} từ pinned card → gắn vào cart (checkout ghi
+            // [Live: {id}] vào CustomerNotes). Parse fail → bỏ qua, không chặn trang.
+            if (Guid.TryParse(LiveRef, out var liveId))
+            {
+                var cart = CartService.GetCartState();
+                if (cart.LiveSessionId != liveId)
+                {
+                    cart.LiveSessionId = liveId;
+                    _ = CartService.SaveCartToStorageAsync();
+                }
+            }
 
             // Guest device id — same localStorage key as Store.razor/Checkout/OrderTracking
             // (dùng cho reorder + preference memory + chat identity).

@@ -1628,6 +1628,10 @@ namespace VanAn.Gateway
             _ = builder.Services.Configure<VanAn.CoreHub.Services.LivestreamOptions>(
                 builder.Configuration.GetSection(VanAn.CoreHub.Services.LivestreamOptions.SectionName));
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.ILivestreamService, VanAn.CoreHub.Services.LivestreamService>();
+            // LIVESTREAM W3: live chat ring buffer — Singleton (shared state xuyên requests)
+            _ = builder.Services.AddSingleton<VanAn.CoreHub.Services.ILiveChatService, VanAn.CoreHub.Services.LiveChatService>();
+            // LIVESTREAM W4: watchdog — phiên Live >3h không unpublish → auto-end + chốt phí
+            _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.LivestreamWatchdogService>();
 
             _ = builder.Services.AddHttpClient<VanAn.CoreHub.Services.IShopInstanceService, VanAn.CoreHub.Services.ShopInstanceService>();
 
@@ -2178,6 +2182,9 @@ namespace VanAn.Gateway
                 // above stay mapped — KhachLink builds that predate this still connect to them.
 
                 _ = app.MapHub<MessagingHub>("/hubs/messaging");
+
+                // LIVESTREAM W3: live chat read-only subscribe (guest OK — ghi qua HTTP POST)
+                _ = app.MapHub<LiveChatHub>("/hubs/live-chat");
 
                 _ = app.MapHub<TrackingHub>("/hubs/tracking");
 

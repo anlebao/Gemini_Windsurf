@@ -2,7 +2,10 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using VanAn.CoreHub.Services;
+using VanAn.Gateway.Hubs;
+using VanAn.Gateway.Realtime;
 using VanAn.Shared.DTOs;
 
 namespace VanAn.Gateway.Controllers
@@ -19,10 +22,16 @@ namespace VanAn.Gateway.Controllers
     [Authorize(Policy = "RequireTenantAccess")]
     public class LivestreamsController(
         ILivestreamService livestream,
+        ILiveChatService liveChat,
+        RealtimeIdentityResolver identityResolver,
+        IHubContext<LiveChatHub> liveChatHub,
         IConfiguration configuration,
         ILogger<LivestreamsController> logger) : ControllerBase
     {
         private readonly ILivestreamService _livestream = livestream;
+        private readonly ILiveChatService _liveChat = liveChat;
+        private readonly RealtimeIdentityResolver _identityResolver = identityResolver;
+        private readonly IHubContext<LiveChatHub> _liveChatHub = liveChatHub;
         private readonly IConfiguration _configuration = configuration;
         private readonly ILogger<LivestreamsController> _logger = logger;
 
@@ -87,9 +96,12 @@ namespace VanAn.Gateway.Controllers
             if (tenantId == Guid.Empty) return Unauthorized();
             try
             {
-                return await _livestream.UpdatePinnedItemsAsync(tenantId, id, request.Items)
-                    ? NoContent()
-                    : NotFound(new { error = "Session not found" });
+                if (!await _livestream.UpdatePinnedItemsAsync(tenantId, id, request.Items))
+                    return NotFound(new { error = "Session not found" });
+                // W3: push pinned-items realtime cho viewer đang xem (fire-and-forget)
+                _ = _liveChatHub.Clients.Group(LiveChatHub.GroupName(id))
+                    .SendAsync("PinnedItemsUpdated", request.Items);
+                return NoContent();
             }
             catch (ArgumentOutOfRangeException ex)
             {
@@ -114,6 +126,44 @@ namespace VanAn.Gateway.Controllers
         {
             var dto = await _livestream.GetLiveByTenantAsync(tenantId);
             return dto == null ? NoContent() : Ok(dto);
+        }
+
+        // ═══ Live chat (W3 — G2/D9): guest đọc, logged-in mới gửi ═════════
+
+        /// <summary>50 tin gần nhất — public read (guest chỉ xem, D9).</summary>
+        [AllowAnonymous]
+        [HttpGet("{id:guid}/chat")]
+        public ActionResult<IReadOnlyList<LiveChatMessage>> GetChat(Guid id)
+            => Ok(_liveChat.GetRecent(id));
+
+        /// <summary>Gửi tin — D9: chỉ Customer/Staff (guest device → 401).
+        /// Resolve qua RealtimeIdentityResolver (X-Customer-Token / Bearer); throttle 1 tin/2s.</summary>
+        [AllowAnonymous]
+        [HttpPost("{id:guid}/chat")]
+        public async Task<ActionResult<LiveChatMessage>> SendChat(
+            Guid id, [FromBody] SendLiveChatRequest body, CancellationToken ct)
+        {
+            if (body == null || string.IsNullOrWhiteSpace(body.Text))
+                return BadRequest(new { error = "Nội dung không được để trống." });
+            // Stream phải tồn tại (và chưa ended — chat vào phiên đã đóng vô nghĩa)
+            var stream = await _livestream.GetPublicAsync(id, ct);
+            if (stream == null) return NotFound(new { error = "Stream not found" });
+            if (stream.Status == "ended")
+                return BadRequest(new { error = "Buổi live đã kết thúc." });
+
+            var identity = await _identityResolver.ResolveAsync(HttpContext, ct);
+            if (identity == null || identity.IsGuest)
+                return Unauthorized(new { error = "Đăng nhập để tham gia chat." });
+            if (!_liveChat.TryThrottle(identity.UserId))
+                return StatusCode(429, new { error = "Gửi chậm lại một chút." });
+
+            var name = string.IsNullOrWhiteSpace(body.SenderName)
+                ? (identity.Kind == RealtimeIdentityKind.Staff ? "Cửa hàng" : "Khách")
+                : body.SenderName;
+            var msg = _liveChat.Append(id, identity.UserId, name!, body.Text);
+            await _liveChatHub.Clients.Group(LiveChatHub.GroupName(id))
+                .SendAsync("ReceiveLiveChat", msg, ct);
+            return Ok(msg);
         }
 
         // ═══ MediaMTX hooks (X-Live-Secret — internal VPS↔VPS only) ════════

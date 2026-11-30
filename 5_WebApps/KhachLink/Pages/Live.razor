@@ -1,0 +1,257 @@
+@page "/live/{StreamId:guid}"
+@implements IAsyncDisposable
+
+@using Microsoft.AspNetCore.SignalR.Client
+@using VanAn.KhachLink.Services.Http
+@using VanAn.KhachLink.Components.Layout
+@using VanAn.Shared.DTOs
+
+@inject LivestreamHttpService LiveApi
+@inject NavigationManager Nav
+@inject IJSRuntime JSRuntime
+@inject ILogger<Live> Logger
+
+@* LIVESTREAM W2 (SRS G2 — viewer): HLS player + pinned items + chat read (W3).
+   Guest chỉ xem (D9) — không cần login. Player = hls.js lazy CDN qua live-player.js
+   (Safari dùng native HLS). Autoplay muted (browser policy) + nút unmute. *@
+
+<PageTitle>@(_stream?.Title ?? "Livestream") — KhachLink</PageTitle>
+
+<KhachLinkLayout>
+    <div class="live-page container py-3" style="max-width: 720px;">
+        @if (_loading)
+        {
+            <div class="text-center py-5">
+                <div class="spinner-border text-primary" role="status"></div>
+                <p class="text-muted mt-2">Đang tải phiên live…</p>
+            </div>
+        }
+        else if (_stream is null)
+        {
+            <VanAnCard>
+                <VanAnAlert Variant="AlertVariant.Warning" Message="Phiên live không tồn tại hoặc đã bị xoá." Dismissible="false" />
+                <VanAnButton Variant="ButtonVariant.Outline" OnClick="@(() => Nav.NavigateTo("/"))">Về trang chủ</VanAnButton>
+            </VanAnCard>
+        }
+        else if (_stream.Status == "ended")
+        {
+            <VanAnCard>
+                <div class="live-ended text-center py-4">
+                    <i class="bi bi-broadcast ended-icon"></i>
+                    <h5 class="mt-2">Buổi live đã kết thúc</h5>
+                    <p class="text-muted">@_stream.Title — cảm ơn bạn đã theo dõi!</p>
+                    @if (!string.IsNullOrWhiteSpace(_stream.TenantSlug))
+                    {
+                        <VanAnButton Variant="ButtonVariant.Primary" OnClick="@(() => Nav.NavigateTo($"/store/{_stream.TenantSlug}"))">
+                            Đặt món tại cửa hàng
+                        </VanAnButton>
+                    }
+                </div>
+            </VanAnCard>
+        }
+        else
+        {
+            <div class="live-player-wrap">
+                <video @ref="_videoEl" class="live-video" playsinline muted autoplay
+                       controls="@_playerReady" data-testid="live-video"></video>
+                @if (!_playerReady)
+                {
+                    <div class="player-overlay">
+                        <div class="spinner-border text-light" role="status"></div>
+                        <p class="mt-2 mb-0">Đang kết nối live…</p>
+                    </div>
+                }
+                <div class="live-badges">
+                    <span class="live-pill">🔴 LIVE</span>
+                    @if (_muted)
+                    {
+                        <button class="unmute-btn" @onclick="UnmuteAsync">
+                            <i class="bi bi-volume-mute-fill"></i> Bật tiếng
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <h5 class="mt-3 mb-1">@_stream.Title</h5>
+
+            @if (_stream.PinnedItems is { Count: > 0 })
+            {
+                <div class="pinned-strip" data-testid="pinned-items">
+                    @foreach (var item in _stream.PinnedItems)
+                    {
+                        <button class="pinned-card" @onclick="@(() => GoOrder())">
+                            <span class="pinned-name">@item.Name</span>
+                            <span class="pinned-price">@item.Price.ToString("N0")đ</span>
+                        </button>
+                    }
+                </div>
+            }
+
+            @* W3 live chat: guest chỉ đọc (D9), logged-in gửi qua X-Customer-Token *@
+            <div class="chat-panel mt-3" data-testid="live-chat">
+                <h6 class="chat-title"><i class="bi bi-chat-dots"></i> Bình luận trực tiếp</h6>
+                <div class="chat-list" @ref="_chatListEl">
+                    @if (_chat.Count == 0)
+                    {
+                        <p class="chat-empty text-muted">Chưa có bình luận — hãy là người đầu tiên!</p>
+                    }
+                    @foreach (var msg in _chat)
+                    {
+                        <div class="chat-row">
+                            <span class="chat-sender">@msg.SenderName</span>
+                            <span class="chat-text">@msg.Text</span>
+                        </div>
+                    }
+                </div>
+                @if (_canChat)
+                {
+                    <div class="chat-input-row">
+                        <input class="chat-input" placeholder="Nhắn gì đó…" maxlength="280"
+                               @bind="_chatDraft" @bind:event="oninput"
+                               @onkeydown="@(e => { if (e.Key == "Enter") _ = SendChatAsync(); })" />
+                        <button class="chat-send" @onclick="SendChatAsync" disabled="@_sending">
+                            <i class="bi bi-send-fill"></i>
+                        </button>
+                    </div>
+                }
+                else
+                {
+                    <button class="chat-login-cta" @onclick="@(() => Nav.NavigateTo($"/login?returnUrl=/live/{StreamId}"))">
+                        <i class="bi bi-box-arrow-in-right"></i> Đăng nhập để bình luận
+                    </button>
+                }
+                @if (!string.IsNullOrEmpty(_chatError))
+                {
+                    <p class="chat-error">@_chatError</p>
+                }
+            </div>
+        }
+    </div>
+</KhachLinkLayout>
+
+@code {
+    [Parameter] public Guid StreamId { get; set; }
+
+    private LivestreamPublicDto? _stream;
+    private bool _loading = true;
+    private bool _playerReady;
+    private bool _muted = true;
+    private ElementReference _videoEl;
+    private ElementReference _chatListEl;
+
+    // W3 chat state
+    private List<LiveChatMessage> _chat = [];
+    private bool _canChat;
+    private string? _customerToken;
+    private string _chatDraft = "";
+    private string? _chatError;
+    private bool _sending;
+    private HubConnection? _chatHub;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _stream = await LiveApi.GetPublicAsync(StreamId);
+        _chat = (await LiveApi.GetChatAsync(StreamId)).ToList();
+        _customerToken = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+        _canChat = !string.IsNullOrEmpty(_customerToken);
+        _loading = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_loading || _stream is null || _stream.Status == "ended" || _playerReady)
+            return;
+        // Init sau khi <video> đã render. Lazy JS race-safe: vananWhenLazyReady đảm bảo
+        // live-player.js đã inject (pattern voice-note 2026-11-28).
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("vananWhenLazyReady");
+            var ok = await JSRuntime.InvokeAsync<bool>("vananLive.init", _videoEl, _stream.PlaybackUrl);
+            if (ok)
+            {
+                _playerReady = true;
+                StateHasChanged();
+            }
+            await ConnectChatHubAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "vananLive.init failed for {StreamId}", StreamId);
+        }
+    }
+
+    /// <summary>W3: subscribe live_{id} — chat + pinned items realtime. Guest được join
+    /// (D9 chỉ xem); hub không gate identity (read-only). Fail silent — chat GET fallback.</summary>
+    private async Task ConnectChatHubAsync()
+    {
+        if (_chatHub != null) return;
+        try
+        {
+            var hubUrl = $"{Nav.BaseUri.TrimEnd('/')}/hubs/live-chat";
+            _chatHub = new HubConnectionBuilder()
+                .WithUrl(hubUrl)
+                .WithAutomaticReconnect()
+                .Build();
+            _chatHub.On<LiveChatMessage>("ReceiveLiveChat", msg =>
+            {
+                _chat.Add(msg);
+                if (_chat.Count > 50) _chat.RemoveAt(0);
+                InvokeAsync(StateHasChanged);
+            });
+            _chatHub.On<List<LivestreamPinnedItem>>("PinnedItemsUpdated", items =>
+            {
+                if (_stream != null)
+                {
+                    _stream = _stream with { PinnedItems = items };
+                    InvokeAsync(StateHasChanged);
+                }
+            });
+            await _chatHub.StartAsync();
+            await _chatHub.InvokeAsync("JoinLive", StreamId.ToString());
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "LiveChatHub connect failed — chat chỉ còn GET snapshot");
+        }
+    }
+
+    private async Task SendChatAsync()
+    {
+        var text = _chatDraft.Trim();
+        if (string.IsNullOrEmpty(text) || _sending || string.IsNullOrEmpty(_customerToken)) return;
+        _sending = true;
+        _chatError = null;
+        var (ok, error) = await LiveApi.SendChatAsync(StreamId, _customerToken, text, null);
+        _sending = false;
+        if (ok) _chatDraft = "";
+        else _chatError = error;
+    }
+
+    private async Task UnmuteAsync()
+    {
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("vananLive.setMuted", _videoEl, false);
+            _muted = false;
+        }
+        catch { /* noop */ }
+    }
+
+    private void GoOrder()
+    {
+        var target = !string.IsNullOrWhiteSpace(_stream?.TenantSlug)
+            ? $"/store/{_stream!.TenantSlug}/order?live={StreamId}"
+            : "/";
+        Nav.NavigateTo(target);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JSRuntime.InvokeVoidAsync("vananLive.destroy", _videoEl); }
+        catch { /* rời trang — JS cleanup best-effort */ }
+        if (_chatHub != null)
+        {
+            try { await _chatHub.DisposeAsync(); } catch { /* noop */ }
+        }
+    }
+}

@@ -6,6 +6,7 @@
 @using VanAn.KhachLink.Services.Http
 @using VanAn.Shared.Domain
 @using VanAn.Shared.Domain.Aggregates.TenantAggregate
+@using VanAn.Shared.DTOs
 @using VanAn.UI.Platform.Components.Realtime
 @using VanAn.UI.Platform.Core.Interfaces
 @page "/store/{Slug}"
@@ -30,6 +31,7 @@
 @inject MeteringCheckHttpService MeteringCheck
 @inject VanAn.KhachLink.Services.Http.PublicTopupHttpService PublicTopup
 @inject SecurityHttpService SecurityHttp
+@inject LivestreamHttpService LiveApi
 <PageTitle>@(_store?.Name ?? "Cửa hàng") — KhachLink</PageTitle>
 
 @* CartDrawer moved to KhachLinkLayout (global floating cart — visible on all pages). *@
@@ -189,6 +191,13 @@ else
                     <span><i class="bi bi-envelope-fill"></i> <a href="mailto:@_store.Email">@_store.Email</a></span>
                 }
             </div>
+            @if (_liveStream is not null)
+            {
+                @* LIVESTREAM W2 (FR-B8): badge ĐANG LIVE — click → /live/{id}. Fail-open: _liveStream null = ẩn. *@
+                <a class="live-badge" href="/live/@_liveStream.StreamId" data-testid="live-badge">
+                    <span class="live-dot"></span> ĐANG LIVE — @_liveStream.Title
+                </a>
+            }
             @if (_store.IsPending)
             {
                 <div class="pending-banner">
@@ -1198,6 +1207,8 @@ else
     private Models.KhachLinkNavFlagsDto _navFlags { get; set; } = new();
 
     private TenantFeatureSettingsDto _features = new();
+    // LIVESTREAM W2: stream đang live của tenant (badge hero — fail-open null)
+    private LivestreamPublicDto? _liveStream;
     // W2-5 (FR-V6/V7): tenant context cho flagship features — explicit = _store.Id.
     private bool _hasTenantContext;
     /// <summary>FR-V7 render rule: AI features chỉ render khi toggle ON + có tenant context.</summary>
@@ -1603,6 +1614,8 @@ else
 
             // Load feature settings (section toggles + Voice_Call_Enabled for the chat call button)
             _features = await TenantProfileService.GetFeatureSettingsAsync(_store.Id);
+            // LIVESTREAM W2: badge ĐANG LIVE — 1 fetch on-load, fail-open (null = ẩn).
+            _liveStream = await LiveApi.GetLiveForTenantAsync(_store.Id);
             // W2-5: resolve tenant context qua FeatureContextService (explicit = store này)
             _hasTenantContext = await FeatureContext.HasTenantContextAsync(_store.Id);
 

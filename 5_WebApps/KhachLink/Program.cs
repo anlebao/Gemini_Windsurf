@@ -105,6 +105,9 @@ namespace VanAn.KhachLink
             // KhachLink Full Flow W0: Shop feature toggle settings
             _ = builder.Services.AddScoped<Services.Http.ShopFeatureSettingsHttpService>();
 
+            // LIVESTREAM W2 (SRS G2): public playback info + storefront badge "ĐANG LIVE"
+            _ = builder.Services.AddScoped<Services.Http.LivestreamHttpService>();
+
             // Storefront deny gate: anonymous metering balance check before Store render
             _ = builder.Services.AddScoped<Services.Http.MeteringCheckHttpService>();
             _ = builder.Services.AddScoped<Services.Http.PublicTopupHttpService>();

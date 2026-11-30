@@ -7,6 +7,8 @@ using Microsoft.Extensions.Options;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Infrastructure.Entities;
 using VanAn.Shared.Domain;
+using VanAn.Shared.Domain.Audit;
+using VanAn.Shared.Domain.Common;
 using VanAn.Shared.DTOs;
 using VanAn.Shared.Services;
 
@@ -72,9 +74,17 @@ public class LivestreamService(
     IVanAnDbContext db,
     IShopFeatureSettingsService featureSettings,
     IOptions<LivestreamOptions> options,
-    ILogger<LivestreamService> logger) : ILivestreamService
+    ILogger<LivestreamService> logger,
+    IMeteringClient? metering = null,
+    IMeteringTenantAttributeResolver? attrResolver = null,
+    IAuditTrailService? audit = null) : ILivestreamService
 {
     private const string KeyPrefix = "sk_";
+    /// <summary>W4: rate-card code — phút phát sóng, charge seller (D7).</summary>
+    public const string MeteringServiceCode = "live.minutes";
+
+    /// <summary>D10 — free quota: 100 phút phát sóng/tháng miễn phí, vượt → trừ ví.</summary>
+    public const int FreeMonthlyMinutes = 100;
     private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     public async Task<(LivestreamSessionEntity Session, string PlainKey)> CreateAsync(
@@ -90,6 +100,7 @@ public class LivestreamService(
         db.LivestreamSessions.Add(session);
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Livestream session {Id} created for tenant {TenantId}", session.Id, tenantId);
+        _ = AuditAsync($"livestream.key-minted session={session.Id}");
         return (session, plainKey);
     }
 
@@ -123,7 +134,26 @@ public class LivestreamService(
             return (false, session.Id, "bad key");
 
         if (!await featureSettings.IsEnabledAsync(session.TenantId.Value, nameof(ShopFeatureSettingsDto.Livestream_Enabled), ct))
+        {
+            _ = AuditAsync($"livestream.publish-denied session={session.Id} reason=flag-off");
             return (false, session.Id, "flag off");
+        }
+
+        // W4 (D7/D10): wallet deny-gate — ví cạn + rate card Deny → reject publish.
+        // Fail-open khi metering chưa wire (null) hoặc check lỗi (null result).
+        // D10 free quota: chưa dùng hết 100 phút/tháng → không gate ví.
+        if (metering != null && await MonthUsedMinutesAsync(session.TenantId, DateTime.UtcNow, ct) >= FreeMonthlyMinutes)
+        {
+            var attrs = attrResolver != null
+                ? await attrResolver.ResolveAsync(session.TenantId.Value, ct)
+                : null;
+            var check = await metering.CheckBalanceAsync(session.TenantId.Value, MeteringServiceCode, attrs, ct);
+            if (check?.Deny == true)
+            {
+                _ = AuditAsync($"livestream.publish-denied session={session.Id} reason=wallet-empty balance={check.Balance}");
+                return (false, session.Id, "Ví phí nền tảng đã hết — nạp thêm để phát live.");
+            }
+        }
 
         return (true, session.Id, "ok");
     }
@@ -135,6 +165,7 @@ public class LivestreamService(
         session.MarkLive(DateTime.UtcNow);
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Livestream {Id} → LIVE", session.Id);
+        _ = AuditAsync($"livestream.publish-started session={session.Id}");
         return true;
     }
 
@@ -145,6 +176,8 @@ public class LivestreamService(
         session.MarkEnded(DateTime.UtcNow);
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Livestream {Id} → ENDED", session.Id);
+        _ = AuditAsync($"livestream.publish-stopped session={session.Id}");
+        await AccrueMinutesAsync(session, ct);
         return true;
     }
 
@@ -165,6 +198,7 @@ public class LivestreamService(
         session.RotateKey(Hash(plainKey));
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Livestream {Id} key rotated", session.Id);
+        _ = AuditAsync($"livestream.key-revoked session={session.Id}");
         return plainKey;
     }
 
@@ -193,6 +227,62 @@ public class LivestreamService(
             s.Id, s.Title, StatusName(s.Status), s.CreatedAt, s.PublishedAt, s.EndedAt, s.ViewerPeak,
             s.PublishedAt.HasValue ? (int)Math.Max(0, ((s.EndedAt ?? DateTime.UtcNow) - s.PublishedAt.Value).TotalMinutes) : null))
             .ToList();
+    }
+
+    // ── W4: metering accrual + security audit ────────────────────
+
+    /// <summary>Chốt phút phát sóng → live.minutes usage event (fire-safe — metering
+    /// lỗi chỉ log, không chặn webhook; reconcile bù sau). Quantity = phút thực tế.</summary>
+    internal async Task AccrueMinutesAsync(LivestreamSessionEntity session, CancellationToken ct)
+    {
+        if (metering == null || !session.PublishedAt.HasValue) return;
+        var end = session.EndedAt ?? DateTime.UtcNow;
+        var minutes = (decimal)Math.Max(0, (end - session.PublishedAt.Value).TotalMinutes);
+        if (minutes <= 0) return;
+        // D10 free quota: chỉ charge phần vượt FreeMonthlyMinutes trong tháng.
+        // Total đã gồm session hiện tại → billable = min(minutes, total − quota).
+        var totalThisMonth = await MonthUsedMinutesAsync(session.TenantId, session.PublishedAt.Value, ct);
+        var billable = Math.Min(minutes, Math.Max(0m, totalThisMonth - FreeMonthlyMinutes));
+        if (billable <= 0) return;
+        try
+        {
+            var attrs = attrResolver != null
+                ? await attrResolver.ResolveAsync(session.TenantId.Value, ct)
+                : null;
+            var ok = await metering.RecordUsageAsync(new MeteringUsageEvent(
+                session.TenantId.Value, MeteringServiceCode, billable, "minute",
+                end, $"livestream:{session.Id}:minutes",
+                TaskRef: session.Id.ToString()), attrs, ct);
+            if (!ok)
+                logger.LogWarning("live.minutes accrual FAILED for session {Id} ({Min}m) — reconcile cần bù", session.Id, billable);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "live.minutes accrual error session {Id} — fire-safe", session.Id);
+        }
+    }
+
+    /// <summary>D10 — tổng phút đã phát trong tháng UTC chứa <paramref name="asOfUtc"/>
+    /// (session đang live tính đến now). Nguồn truth = livestream_sessions, không query
+    /// metering — quota là policy caller-side (rate-card không có field free-quota).</summary>
+    internal async Task<decimal> MonthUsedMinutesAsync(TenantId tenantId, DateTime asOfUtc, CancellationToken ct)
+    {
+        var monthStart = new DateTime(asOfUtc.Year, asOfUtc.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var rows = await db.LivestreamSessions.IgnoreQueryFilters().AsNoTracking()
+            .Where(x => x.TenantId == tenantId && x.PublishedAt != null && x.PublishedAt >= monthStart)
+            .Select(x => new { x.PublishedAt, x.EndedAt })
+            .ToListAsync(ct);
+        var now = DateTime.UtcNow;
+        return rows.Sum(r => (decimal)Math.Max(0, ((r.EndedAt ?? now) - r.PublishedAt!.Value).TotalMinutes));
+    }
+
+    /// <summary>SecurityEvent audit — best-effort (AuditLog queue, toggle-gated).
+    /// TenantContext trống ở webhook context là chấp nhận được (audit còn description+session id).</summary>
+    private async Task AuditAsync(string description)
+    {
+        if (audit == null) return;
+        try { await audit.LogSecurityEventAsync(AuditActionType.SecurityAlert, description); }
+        catch (Exception ex) { logger.LogWarning(ex, "livestream audit write failed"); }
     }
 
     // ── internals ────────────────────────────────────────────────

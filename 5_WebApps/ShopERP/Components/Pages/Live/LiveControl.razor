@@ -1,0 +1,275 @@
+@page "/live"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.Shared.Services
+@using VanAn.Shared.DTOs
+@using VanAn.Shared.Domain.Common
+@using VanAn.CoreHub.Services
+@using VanAn.ShopERP.Services
+@inject IShopFeatureSettingsService SettingsService
+@inject ILivestreamApiClient LiveApi
+@inject IProductService ProductService
+@inject ITenantProvider TenantProvider
+@inject NavigationManager Nav
+@inject ILogger<LiveControl> Logger
+
+@* LIVESTREAM (SRS G1 — seller broadcast): stream key + pin món + end-live.
+   Flag Livestream_Enabled bắt buộc (OFF → hướng dẫn bật ở /settings/shop-features).
+   Key plaintext chỉ hiện 1 lần sau create/rotate (DB chỉ giữ hash — D3). *@
+
+<PageTitle>Livestream — ShopERP</PageTitle>
+
+<div class="live-page" data-testid="live-control-page">
+    <header class="page-header mb-3">
+        <h1>📺 Livestream bán hàng</h1>
+    </header>
+
+    @if (_loading)
+    {
+        <p class="text-muted">Đang tải…</p>
+    }
+    else if (!_flagOn)
+    {
+        <VanACard Header="Tính năng chưa bật">
+            <VanAAlert Variant="warning" Dismissible="false"
+                Message="Livestream chưa được bật cho shop này. Bật toggle 'Livestream bán hàng' trong Cấu hình tính năng Shop rồi quay lại." />
+            <VanAButton Variant="primary" OnClick="@(() => Nav.NavigateTo("/settings/shop-features"))">
+                Mở cấu hình tính năng
+            </VanAButton>
+        </VanACard>
+    }
+    else
+    {
+        @* ── Key hiện 1 lần sau create/rotate ── *@
+        @if (!string.IsNullOrEmpty(_keyOnce))
+        {
+            <VanACard Header="🔑 Stream key — chỉ hiện 1 lần, copy ngay!" data-testid="key-once-card">
+                <div class="key-once">
+                    <code class="key-text">@_keyOnce</code>
+                    <VanAButton Variant="secondary" Size="small" OnClick="CopyKeyAsync">Copy</VanAButton>
+                </div>
+                <p class="text-muted small mt-2 mb-0">
+                    Dán vào app <b>Larix Broadcaster</b> / <b>OBS</b>: server = <code>@_publishUrl</code>.
+                    Key này không xem lại được — mất thì dùng "Tạo key mới".
+                </p>
+            </VanACard>
+        }
+
+        @* ── Phiên đang mở (created/live) ── *@
+        @if (_active != null)
+        {
+            <VanACard Header="@($"🎬 {_active.Title} — {StatusLabel(_active.Status)}")" data-testid="active-session-card">
+                <div class="session-info">
+                    <div class="mb-2">
+                        <span class="text-muted small">Link xem (khách):</span>
+                        <code class="d-block small">@_playbackUrl</code>
+                    </div>
+                    @if (_active.Status == "live")
+                    {
+                        <p class="live-hint mb-2">🔴 Đang phát — món ghim hiện realtime trên trang khách.</p>
+                    }
+                    else
+                    {
+                        <p class="text-muted small mb-2">Chưa phát — mở app broadcast với stream key để bắt đầu.</p>
+                    }
+                </div>
+
+                <div class="pin-section mt-3">
+                    <h6>Ghim món bán trong live (tối đa 5)</h6>
+                    @if (_products.Count == 0)
+                    {
+                        <p class="text-muted small">Chưa có món nào trong menu — thêm món trước.</p>
+                    }
+                    else
+                    {
+                        <div class="pin-picker">
+                            @foreach (var p in _products.Take(50))
+                            {
+                                var pinned = _pinned.Any(x => x.ProductId == p.ProductId);
+                                <button class="pin-item @(pinned ? "pinned" : "")"
+                                        @onclick="@(() => TogglePin(p))" disabled="@_pinBusy">
+                                    <span class="pin-name">@p.Name</span>
+                                    <span class="pin-price">@p.Price.ToString("N0")đ</span>
+                                    @if (pinned) { <span class="pin-check">✓</span> }
+                                </button>
+                            }
+                        </div>
+                        <VanAButton Variant="primary" Size="small" OnClick="SavePinsAsync"
+                                    Loading="@_pinBusy" Disabled="@(_pinned.Count == 0)">
+                            Lưu món ghim (@_pinned.Count/5)
+                        </VanAButton>
+                    }
+                </div>
+
+                <div class="session-actions mt-3">
+                    <VanAButton Variant="error" OnClick="EndSessionAsync" Loading="@_busy">
+                        Kết thúc live
+                    </VanAButton>
+                    <VanAButton Variant="secondary" OnClick="RotateKeyAsync" Loading="@_busy">
+                        Tạo key mới
+                    </VanAButton>
+                </div>
+            </VanACard>
+        }
+        else
+        {
+            @* ── Tạo phiên mới ── *@
+            <VanACard Header="Tạo phiên live mới" data-testid="create-session-card">
+                <div class="mb-3">
+                    <label class="form-label small text-muted">Tiêu đề buổi live</label>
+                    <input class="form-control" placeholder="VD: Trà sữa cuối tuần — giảm 20%"
+                           maxlength="200" @bind="_title" />
+                </div>
+                <VanAButton Variant="primary" OnClick="CreateSessionAsync" Loading="@_busy">
+                    🎥 Tạo phiên & lấy stream key
+                </VanAButton>
+                <p class="text-muted small mt-2 mb-0">
+                    Cần app broadcast: <b>Larix Broadcaster</b> (iOS/Android, miễn phí) hoặc OBS Studio.
+                </p>
+            </VanACard>
+        }
+
+        @* ── Lịch sử ── *@
+        @if (_history.Count > 0)
+        {
+            <VanACard Header="Lịch sử phiên live" >
+                <table class="table table-sm live-history">
+                    <thead>
+                        <tr><th>Tiêu đề</th><th>Trạng thái</th><th>Bắt đầu phát</th><th>Phút live</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var h in _history)
+                        {
+                            <tr>
+                                <td>@h.Title</td>
+                                <td>@StatusLabel(h.Status)</td>
+                                <td>@(h.PublishedAt?.ToLocalTime().ToString("dd/MM HH:mm") ?? "—")</td>
+                                <td>@(h.DurationMinutes?.ToString() ?? "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </VanACard>
+        }
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <VanAAlert Variant="error" Message="@_error" Dismissible="true" />
+        }
+    }
+</div>
+
+@code {
+    private bool _loading = true;
+    private bool _flagOn;
+    private bool _busy;
+    private bool _pinBusy;
+    private string? _error;
+    private string? _title;
+
+    private LivestreamHistoryItem? _active;
+    private List<LivestreamHistoryItem> _history = [];
+    private string? _keyOnce;
+    private string? _publishUrl;
+    private string? _playbackUrl;
+
+    private List<VanAn.Shared.DTOs.ProductDetailDto> _products = [];
+    private List<LivestreamPinnedItem> _pinned = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!TenantProvider.HasTenant) { _loading = false; return; }
+        var tenantId = TenantProvider.TenantId;
+        _flagOn = await SettingsService.IsEnabledAsync(tenantId, nameof(ShopFeatureSettingsDto.Livestream_Enabled));
+        if (!_flagOn) { _loading = false; return; }
+
+        var hist = await LiveApi.GetHistoryAsync(20);
+        if (hist.Ok && hist.Data != null)
+        {
+            _history = hist.Data;
+            _active = _history.FirstOrDefault(h => h.Status != "ended");
+            if (_active != null)
+            {
+                var pub = await LiveApi.GetPublicAsync(_active.StreamId);
+                if (pub.Ok && pub.Data != null)
+                {
+                    _playbackUrl = pub.Data.PlaybackUrl;
+                    _pinned = pub.Data.PinnedItems.ToList();
+                }
+            }
+        }
+        var products = await ProductService.GetAllForManagementAsync(tenantId);
+        _products = products.Where(p => p.IsActive).OrderBy(p => p.Name).ToList();
+        _loading = false;
+    }
+
+    private async Task CreateSessionAsync()
+    {
+        _busy = true; _error = null;
+        var resp = await LiveApi.CreateAsync(_title);
+        _busy = false;
+        if (!resp.Ok || resp.Data == null) { _error = resp.Error; return; }
+        _keyOnce = resp.Data.KeyOnce;
+        _publishUrl = resp.Data.PublishUrl;
+        _playbackUrl = resp.Data.PlaybackUrl;
+        _active = new LivestreamHistoryItem(resp.Data.StreamId, resp.Data.Title, "created",
+            DateTime.UtcNow, null, null, 0, null);
+    }
+
+    private async Task EndSessionAsync()
+    {
+        if (_active == null) return;
+        _busy = true; _error = null;
+        var resp = await LiveApi.EndAsync(_active.StreamId);
+        _busy = false;
+        if (!resp.Ok) { _error = resp.Error; return; }
+        _active = null;
+        _keyOnce = null;
+        var hist = await LiveApi.GetHistoryAsync(20);
+        if (hist.Ok && hist.Data != null) _history = hist.Data;
+    }
+
+    private async Task RotateKeyAsync()
+    {
+        if (_active == null) return;
+        _busy = true; _error = null;
+        var resp = await LiveApi.RotateKeyAsync(_active.StreamId);
+        _busy = false;
+        if (!resp.Ok || resp.Data == null) { _error = resp.Error; return; }
+        _keyOnce = resp.Data.Key;
+        _publishUrl = resp.Data.PublishUrl;
+    }
+
+    private void TogglePin(VanAn.Shared.DTOs.ProductDetailDto p)
+    {
+        var existing = _pinned.FirstOrDefault(x => x.ProductId == p.ProductId);
+        if (existing != null) { _pinned.Remove(existing); return; }
+        if (_pinned.Count >= 5) { _error = "Tối đa 5 món ghim."; return; }
+        _pinned.Add(new LivestreamPinnedItem(p.ProductId, p.Name, p.Price));
+    }
+
+    private async Task SavePinsAsync()
+    {
+        if (_active == null) return;
+        _pinBusy = true; _error = null;
+        var resp = await LiveApi.UpdatePinnedItemsAsync(_active.StreamId, _pinned);
+        _pinBusy = false;
+        if (!resp.Ok) _error = resp.Error;
+    }
+
+    private async Task CopyKeyAsync()
+    {
+        try { await JS.InvokeVoidAsync("navigator.clipboard.writeText", _keyOnce); }
+        catch { /* clipboard permission — key vẫn hiện để copy tay */ }
+    }
+
+    [Inject] private IJSRuntime JS { get; set; } = default!;
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "live" => "🔴 Đang live",
+        "ended" => "Đã kết thúc",
+        _ => "Chưa phát"
+    };
+}
