@@ -4,7 +4,9 @@
 # Control-plane (key/session/billing) ở Gateway — hooks gọi ngược qua INTERNAL_GATEWAY_URL.
 services:
   mediamtx:
-    image: ${MEDIAMTX_IMAGE:-bluenviron/mediamtx:1.15.3}
+    # -ffmpeg variant: alpine-based — có sh + busybox wget cho healthcheck và
+    # runOn* hooks (image base bluenviron/mediamtx là scratch, không binary nào).
+    image: ${MEDIAMTX_IMAGE:-bluenviron/mediamtx:1.15.3-ffmpeg}
     restart: unless-stopped
     ports:
       - "1935:1935"    # RTMP ingest (seller)
