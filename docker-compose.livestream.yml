@@ -23,7 +23,9 @@ services:
       # --env-file .env.livestream (deploy job đã truyền flag này).
       MTX_AUTHHTTPADDRESS: "${GATEWAY_INTERNAL_URL}/auth?hook_secret=${LIVE_HOOK_SECRET}"
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9997/v3/config/global/get"]
+      # API trả 401 (authMethod http bảo vệ cả API) → chỉ verify server respond:
+      # wget exit 8 = server error response (healthy), exit khác = unreachable.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9997/v3/config/global/get || [ $$? -eq 8 ]"]
       interval: 30s
       timeout: 10s
       retries: 3
