@@ -148,8 +148,8 @@ ShopERP /live (server-side Blazor)       KhachLink /live/{id} (WASM)
 │ 💬 Chat (cuộn, ~50 tin gần) │
 │  Lan: còn size M ko shop?   │
 │  ┌─────────────┐ ┌────────┐ │
-│  │ Nhập...     │ │ Gửi 💬 │ │
-│  └─────────────┘ └────────┘ │
+│  │ Nhập...     │ │ Gửi 💬 │ │  ← guest: input disable,
+│  └─────────────┘ └────────┘ │     hiện "Đăng nhập để chat"
 └─────────────────────────────┘
 ```
 
@@ -199,7 +199,7 @@ Khi stream `Ended`: poster "Buổi live đã kết thúc" + CTA "Xem menu & đ�
 |---|---|---|
 | FR-B1 | `/live/{streamId}` render player HLS autoplay-muted + unmute control; fallback text khi trình duyệt không hỗ trợ | MUST |
 | FR-B2 | Trang live **guest-OK** — không bắt đăng nhập để xem | MUST |
-| FR-B3 | Chat room `live_{streamId}`: gửi/nhận qua realtime hub; guest dùng display name tự đặt hoặc "Khách xxx" | MUST |
+| FR-B3 | Chat room `live_{streamId}` qua realtime hub; **guest chỉ đọc — phải logged-in mới gửi được** (hub method require identity, input hiện CTA đăng nhập cho guest) — chốt spam anonymous | MUST |
 | FR-B4 | Pinned product cards hiện realtime; bấm → `/store/{slug}/order?live={id}` (giữ nguồn trong notes/order context) | MUST |
 | FR-B5 | Stream end → poster "đã kết thúc" + CTA về storefront — không trang trắng | MUST |
 | FR-B6 | Storefront `/store/{slug}` hiện badge/card "🔴 ĐANG LIVE" khi tenant có stream live — click vào `/live/{id}` | MUST |
@@ -272,6 +272,11 @@ Khi stream `Ended`: poster "Buổi live đã kết thúc" + CTA "Xem menu & đ�
 | D5 | Chat | Tái dùng realtime hub group `live_{id}` | Không phình scope; moderation nâng cao để sau |
 | D6 | VOD | Không có trong MVP | Giảm scope + storage cost; thêm sau nếu cần |
 | D7 | Billing | `live.minutes` trên vanan-metering, seller trả; **viewer luôn free** | Đúng chính sách "nặng→phí, nhẹ→free" |
+| D8 | Ingest domain | **`live.timlathay.com`** (đã chốt 2026-11-30) | Cert riêng qua `init-ssl-timlathay.sh` pattern (external domain block như timlathay.com) |
+| D9 | Chat quyền | **Guest chỉ xem; logged-in mới chat** (đã chốt) | Chặn spam anonymous ở hub method — xem vẫn frictionless |
+| D10 | Free quota | **100 phút/tháng** mặc định (đã chốt) | Ghi trong rate-card version; vượt → trừ ví (deny-gate auth hook) |
+| D11 | Host | **`LIVE_REMOTE_HOST` riêng ngay từ đầu** (đã chốt) | Livestream = sustained bandwidth; không chung với voice cũng không kéo gateway |
+| D12 | Bitrate | **Single 720p30 ~1.5Mbps MVP; ladder 360p → W5** | MediaMTX không transcode — đa-bitrate cần thêm ffmpeg layer; pilot chưa cần |
 
 ## 11. Phasing đề xuất
 
@@ -281,10 +286,10 @@ Khi stream `Ended`: poster "Buổi live đã kết thúc" + CTA "Xem menu & đ�
 - **W4 — Metering + watchdog + audit:** `live.minutes` accrual, deny-gate ở auth hook, watchdog end-session, audit events.
 - **W5 — Polish + CDN path:** R2 segments + CDN playback URL, viewer count, share, hướng dẫn Larix trong ShopERP + RV pilot trên tenant Vạn An.
 
-## 12. Open questions — cần chốt
+## 12. Open questions — ĐÃ CHỐT 2026-11-30 (→ Decision Log D8–D12)
 
-1. **Domain cho ingest**: `live.timlathay.com` riêng hay `stream.timlathay.com`? (ảnh hưởng cert + nginx block)
-2. **Chat livestream có cho guest gửi** hay chỉ xem + logged-in mới chat? (spam risk vs friction)
-3. **Free quota** mặc định bao nhiêu phút/tháng cho gói hiện tại?
-4. MediaMTX chạy **cùng VPS voice** (đủ cho pilot) hay `LIVE_REMOTE_HOST` riêng ngay từ đầu?
-5. Có cần **đa-bitrate** (360p cho mạng yếu) ngay không, hay single 720p là đủ pilot?
+1. ✅ `live.timlathay.com` — cert qua init-ssl pattern như external domains hiện có
+2. ✅ Guest **chỉ xem**; logged-in mới chat (hub method yêu cầu identity)
+3. ✅ Free quota **100 phút/tháng** — rate-card version config
+4. ✅ **`LIVE_REMOTE_HOST` riêng ngay** — thêm slot thứ 8 vào cd-multivps (wiring 3 chỗ theo `cd-deployment.md`)
+5. ✅ Single-bitrate 720p30 MVP; ladder 360p dời W5 (MediaMTX không transcode — cần ffmpeg layer khi đó)
