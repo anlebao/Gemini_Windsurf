@@ -1,6 +1,10 @@
 ﻿<Router AppAssembly="@typeof(Program).Assembly">
     <Found Context="routeData">
-        <RouteView RouteData="@routeData" DefaultLayout="@typeof(Layout.MainLayout)" />
+        @* Boundary per-route: page lỗi → fallback thân thiện + report /api/client-errors,
+           layout + các page khác không bị kéo chết theo. *@
+        <ClientErrorBoundary @key="routeData.PageType">
+            <RouteView RouteData="@routeData" DefaultLayout="@typeof(Layout.MainLayout)" />
+        </ClientErrorBoundary>
         <FocusOnNavigate RouteData="@routeData" Selector="h1" />
     </Found>
     <NotFound>

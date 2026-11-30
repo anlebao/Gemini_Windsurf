@@ -259,7 +259,10 @@ public class AuthorizationEnforcementTests
             // CAFE TAKE-AWAY W4 (FR-PM1): CustomerPreferenceForwardController — customer-facing
             // preference memory forward → ShopERP (X-Customer-Token / X-Customer-Device-Id
             // header auth forwarded downstream). Same Wave 17 pattern as CustomerContextController.
-            "CustomerPreferenceForwardController"
+            "CustomerPreferenceForwardController",
+            // Client error ingest (2026-12-04): anonymous JS/Blazor error reports →
+            // AuditLog SecurityEvent. Sanitized + throttled 10/min/IP in-memory.
+            "ClientErrorsController"
         };
 
         var controllers = GetControllers(GatewayAssembly)

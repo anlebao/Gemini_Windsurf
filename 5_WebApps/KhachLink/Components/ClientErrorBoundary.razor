@@ -1,0 +1,54 @@
+@* Client Error Boundary (2026-12-04): chặn exception render/component level —
+   khách thấy fallback thân thiện + nút tải lại, chi tiết lỗi report lên
+   /api/client-errors → AuditTrail SecurityEvent cho sysadmin. KHÔNG để lỗi kỹ
+   thuật (NRE/stack) tràn ra ngoài — "An unhandled error has occurred" chỉ là
+   phòng cuối (blazor-error-ui), boundary này bắt trước ở mức route. *@
+@inherits ErrorBoundary
+@inject NavigationManager Nav
+@inject IHttpClientFactory HttpFactory
+@inject ILogger<ClientErrorBoundary> Logger
+
+@if (CurrentException is null)
+{
+    @ChildContent
+}
+else
+{
+    <div class="client-error-fallback" data-testid="client-error-fallback">
+        <div class="client-error-card">
+            <i class="bi bi-cloud-drizzle client-error-icon" aria-hidden="true"></i>
+            <h2 class="client-error-title">Có sự cố nhỏ, xin lỗi bạn nhé</h2>
+            <p class="client-error-text">
+                Phần này vừa gặp lỗi tạm thời — đội ngũ kỹ thuật đã được ghi nhận tự động.
+            </p>
+            <button type="button" class="client-error-btn" @onclick="RecoverAndReload">
+                Tải lại trang
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    protected override async Task OnErrorAsync(Exception exception)
+    {
+        Logger.LogError(exception, "Client render error caught by boundary at {Url}", Nav.Uri);
+        try
+        {
+            var client = HttpFactory.CreateClient("gateway");
+            using var resp = await client.PostAsJsonAsync("/api/client-errors", new
+            {
+                source = "blazor-boundary",
+                message = $"{exception.GetType().Name}: {exception.Message}",
+                stack = exception.StackTrace,
+                url = Nav.Uri,
+            });
+        }
+        catch { /* reporting là best-effort — không che lỗi gốc */ }
+    }
+
+    private void RecoverAndReload()
+    {
+        Recover();
+        Nav.NavigateTo(Nav.Uri, forceLoad: true);
+    }
+}

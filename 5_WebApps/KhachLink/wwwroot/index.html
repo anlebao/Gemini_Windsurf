@@ -94,6 +94,75 @@
             }
         </style>
     </div>
+    <!-- Friendly unhandled-error UI (thay banner kỹ thuật mặc định của Blazor):
+         khách chỉ thấy thông báo dễ thương + nút tải lại — chi tiết lỗi được
+         report lên /api/client-errors → AuditTrail (SecurityEvent) cho sysadmin. -->
+    <div id="blazor-error-ui" style="display:none;">
+        <div class="beu-card" role="alert">
+            <p class="beu-title">Có sự cố nhỏ, xin lỗi bạn nhé</p>
+            <p class="beu-text">Trang vừa gặp lỗi tạm thời — đội ngũ kỹ thuật đã được ghi nhận tự động.</p>
+            <button type="button" class="reload beu-btn">Tải lại trang</button>
+            <button type="button" class="dismiss beu-dismiss" aria-label="Đóng">×</button>
+        </div>
+    </div>
+    <style>
+        #blazor-error-ui {
+            position: fixed; inset: 0; z-index: 99999;
+            display: none; align-items: center; justify-content: center;
+            background: rgba(255,255,255,.96); font-family: system-ui, sans-serif;
+        }
+        #blazor-error-ui .beu-card {
+            max-width: 340px; padding: 28px 24px; text-align: center;
+            background: #fff; border-radius: 16px; position: relative;
+            box-shadow: 0 8px 32px rgba(0,0,0,.12);
+        }
+        #blazor-error-ui .beu-title { font-size: 17px; font-weight: 700; color: #212529; margin: 0 0 8px; }
+        #blazor-error-ui .beu-text { font-size: 13px; color: #6c757d; margin: 0 0 16px; line-height: 1.5; }
+        #blazor-error-ui .beu-btn {
+            background: #2c5f2d; color: #fff; border: 0; border-radius: 8px;
+            padding: 10px 24px; font-size: 14px; font-weight: 600; cursor: pointer;
+        }
+        #blazor-error-ui .beu-dismiss {
+            position: absolute; top: 8px; right: 12px; background: none; border: 0;
+            font-size: 22px; color: #adb5bd; cursor: pointer; line-height: 1;
+        }
+    </style>
+    <script>
+        // Client error reporter (2026-12-04): gom lỗi JS/rejection → /api/client-errors
+        // → AuditTrail SecurityEvent cho sysadmin. Throttle 30s/lần + lọc noise extension
+        // (chrome.runtime "message channel closed" không phải lỗi app).
+        (function () {
+            var lastAt = 0;
+            function noise(m) {
+                return /message channel closed|runtime\.lastError|Script error\.?$/i.test(m || '');
+            }
+            function report(source, message, stack) {
+                if (noise(message)) return;
+                var now = Date.now();
+                if (now - lastAt < 30000) return;
+                lastAt = now;
+                try {
+                    fetch('/api/client-errors', {
+                        method: 'POST', keepalive: true,
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            source: source,
+                            message: String(message || '').slice(0, 500),
+                            stack: String(stack || '').slice(0, 1500),
+                            url: String(location.href).slice(0, 500)
+                        })
+                    }).catch(function () { });
+                } catch (e) { }
+            }
+            window.addEventListener('error', function (e) {
+                report('js', e.message, e.error && e.error.stack);
+            });
+            window.addEventListener('unhandledrejection', function (e) {
+                var r = e.reason;
+                report('promise', r && r.message ? r.message : String(r), r && r.stack);
+            });
+        })();
+    </script>
     <script src="_framework/blazor.webassembly.js"></script>
     <!-- PERF (2026-11): lazy-load non-critical JS sau window.load — trước đây
          ~20 script (voice stack, signalr, qr libs, leaflet, onboarding...)

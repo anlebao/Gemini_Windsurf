@@ -74,8 +74,12 @@ public class StorePageTakeawayRenderTests : TestContext
             return Task.FromResult(Route(request.RequestUri?.AbsolutePath ?? ""));
         }
 
+        public bool ForceNotFound;
+
         private HttpResponseMessage Route(string path)
         {
+            if (ForceNotFound && path.Contains("by-slug"))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
             var json = path switch
             {
                 var p when p.Contains("by-slug") => """{"id":"e2d91cdf-d3c4-4399-b96e-e772a7a41630","name":"An Tâm","slug":"an-tam","isActive":true,"isPending":false}""",
@@ -122,5 +126,16 @@ public class StorePageTakeawayRenderTests : TestContext
 
         cut.Markup.Should().Contain("store-hero");
         cut.Markup.Should().NotContain("takeaway-header");
+    }
+
+    [Fact(DisplayName = "RV bug 2026-12-04: slug không tồn tại → not-found card, KHÔNG crash NRE (widgets phải guard _store)")]
+    public void Store_NotFound_Renders_Without_Crash()
+    {
+        _handler.ForceNotFound = true;
+        var cut = RenderComponent<Store>(p => p.Add(x => x.Slug, "khong-ton-tai"));
+
+        cut.WaitForState(() => cut.Markup.Contains("Không tìm thấy cửa hàng") || cut.Markup.Contains("store-loading"),
+            TimeSpan.FromSeconds(10));
+        cut.Markup.Should().Contain("Không tìm thấy cửa hàng");
     }
 }

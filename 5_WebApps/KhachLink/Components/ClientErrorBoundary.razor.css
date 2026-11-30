@@ -1,0 +1,49 @@
+.client-error-fallback {
+    min-height: 60vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: #f8f9fa;
+}
+
+.client-error-card {
+    max-width: 340px;
+    padding: 28px 24px;
+    text-align: center;
+    background: #fff;
+    border-radius: 16px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, .10);
+}
+
+.client-error-icon {
+    font-size: 40px;
+    color: #adb5bd;
+    display: block;
+    margin-bottom: 12px;
+}
+
+.client-error-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: #212529;
+    margin: 0 0 8px;
+}
+
+.client-error-text {
+    font-size: 13px;
+    color: #6c757d;
+    margin: 0 0 16px;
+    line-height: 1.5;
+}
+
+.client-error-btn {
+    background: #2c5f2d;
+    color: #fff;
+    border: 0;
+    border-radius: 8px;
+    padding: 10px 24px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
