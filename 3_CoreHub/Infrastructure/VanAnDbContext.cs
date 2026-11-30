@@ -148,6 +148,9 @@ namespace VanAn.CoreHub.Infrastructure
         public DbSet<Entities.PickupCodeCounterEntity> PickupCodeCounters { get; set; }
         public DbSet<Entities.PickupCodeRecordEntity> PickupCodeRecords { get; set; }
 
+        // LIVESTREAM (SRS FR-C1): phiên live control-plane — key lưu hash (PG-only)
+        public DbSet<Entities.LivestreamSessionEntity> LivestreamSessions { get; set; }
+
         // Phase 1 (Multi-VPS Checkout): ShopERP hosting instances (platform-level, NOT tenant-scoped)
         public DbSet<ShopInstance> ShopInstances { get; set; }
 

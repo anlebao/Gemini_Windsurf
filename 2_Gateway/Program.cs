@@ -1624,6 +1624,11 @@ namespace VanAn.Gateway
             // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ — counter per-tenant per-day (application layer)
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IPickupCodeService, VanAn.CoreHub.Services.PickupCodeService>();
 
+            // LIVESTREAM (SRS G3): control-plane phiên live — key hash, MediaMTX hooks, metering-ready
+            _ = builder.Services.Configure<VanAn.CoreHub.Services.LivestreamOptions>(
+                builder.Configuration.GetSection(VanAn.CoreHub.Services.LivestreamOptions.SectionName));
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.ILivestreamService, VanAn.CoreHub.Services.LivestreamService>();
+
             _ = builder.Services.AddHttpClient<VanAn.CoreHub.Services.IShopInstanceService, VanAn.CoreHub.Services.ShopInstanceService>();
 
             // KhachLink Multi-Profile R1: KhachLink instance management (no HttpClient needed — DbContext only)

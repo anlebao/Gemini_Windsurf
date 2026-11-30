@@ -1,0 +1,40 @@
+# MediaMTX config — vanan-live (SRS D2). Env vars dùng cú pháp ${VAR}.
+# Auth: externalAuthenticationURL → Gateway verify (fail-closed cho publish).
+logLevel: info
+logDestinations: [stdout]
+
+# ── Ingest ────────────────────────────────────────────────────────
+rtmp: yes
+rtmpAddress: :1935
+rtmpEncryption: "no"   # RTMPS thêm sau khi có cert trên media host
+
+# ── Output HLS (low-delay variant — segments 2s, parts 200ms) ──────
+hls: yes
+hlsAddress: :8888
+hlsVariant: lowDelay
+hlsSegmentCount: 7
+hlsSegmentDuration: 2s
+hlsPartDuration: 200ms
+hlsAlwaysRemux: no
+hlsDirectory: /data/hls
+
+# ── API nội bộ (viewer count W5 — chỉ bind local) ──────────────────
+api: yes
+apiAddress: :9997   # published 127.0.0.1:9997:9997 — chỉ host localhost reach được
+
+# ── Auth: mọi action gọi Gateway; publish fail-closed, read allow ───
+# mediamtx POST JSON {action,path,protocol,query,...} tới URL này.
+externalAuthenticationURL: ${GATEWAY_INTERNAL_URL}/auth?hook_secret=${LIVE_HOOK_SECRET}
+
+# ── Tắt protocol không dùng ───────────────────────────────────────
+webrtc: no
+srt: no
+rtsp: no
+
+paths:
+  # Path dạng "live/{sessionId}" — RTMP rtmp://host/live/{id}?secret=sk_...
+  '~^live/':
+    runOnReady: sh -c "curl -fsS -X POST -H 'Content-Type: application/json' -H 'X-Live-Secret: ${LIVE_HOOK_SECRET}' -d '{\"path\":\"$MTX_PATH\",\"query\":\"$MTX_QUERY\"}' ${GATEWAY_INTERNAL_URL}/publish || true"
+    runOnNotReady: sh -c "curl -fsS -X POST -H 'Content-Type: application/json' -H 'X-Live-Secret: ${LIVE_HOOK_SECRET}' -d '{\"path\":\"$MTX_PATH\",\"query\":\"$MTX_QUERY\"}' ${GATEWAY_INTERNAL_URL}/unpublish || true"
+  all_others:
+    source: publisher

@@ -23,6 +23,8 @@ public class ShopFeatureSettingsConfiguration : IEntityTypeConfiguration<ShopFea
         builder.Property(e => e.Voice_Call_Enabled).IsRequired().HasDefaultValue(false);
         // CAFE TAKE-AWAY W1 (2026-11-29): takeaway-first storefront layout — default OFF (opt-in)
         builder.Property(e => e.Takeaway_Mode_Enabled).IsRequired().HasDefaultValue(false);
+        // LIVESTREAM (2026-11-30): livestream bán hàng — default OFF (opt-in)
+        builder.Property(e => e.Livestream_Enabled).IsRequired().HasDefaultValue(false);
         builder.Property(e => e.Loyalty_Program_Enabled).IsRequired().HasDefaultValue(true);
         builder.Property(e => e.Accounting_Sync_Enabled).IsRequired().HasDefaultValue(true);
         builder.Property(e => e.EInvoice_Auto_Export_Enabled).IsRequired().HasDefaultValue(false);

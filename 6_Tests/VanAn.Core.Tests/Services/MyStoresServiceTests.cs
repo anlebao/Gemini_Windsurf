@@ -110,7 +110,7 @@ public class MyStoresServiceTests : IDisposable
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) =>
                 ids.ToDictionary(id => id, id => new TenantFeatureFlags(
                     AiChatEnabled: false, VoiceCallEnabled: false,
-                    TakeawayEnabled: takeaway.Contains(id))));
+                    TakeawayEnabled: takeaway.Contains(id), LivestreamEnabled: false)));
     }
 
     private void StubAllianceWallet(params (Guid TenantId, int Net)[] balances)

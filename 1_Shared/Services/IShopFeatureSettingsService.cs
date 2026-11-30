@@ -14,6 +14,10 @@ public record ShopFeatureSettingsDto
     /// <summary>CAFE TAKE-AWAY W1 (2026-11-29): takeaway-first storefront layout on /store/{slug}.
     /// Default OFF — owner opts in (SRS_Cafe_Takeaway_Layout_v1.0 D6).</summary>
     public bool Takeaway_Mode_Enabled { get; set; }
+    /// <summary>LIVESTREAM (2026-11-30): livestream bán hàng — ShopERP /live cấp stream key,
+    /// viewer xem trên KhachLink /live/{id}. Default OFF — owner opts in
+    /// (SRS_Livestream_HLS_BanHang_v1.0 §7).</summary>
+    public bool Livestream_Enabled { get; set; }
     public bool Loyalty_Program_Enabled { get; set; } = true;
     public bool Accounting_Sync_Enabled { get; set; } = true;
     public bool EInvoice_Auto_Export_Enabled { get; set; }

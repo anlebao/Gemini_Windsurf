@@ -145,6 +145,18 @@
                         </div>
                     </div>
 
+                    <div class="feature-row" data-testid="toggle-livestream">
+                        <div class="feature-info">
+                            <strong>Livestream bán hàng</strong>
+                            <p class="text-muted small">Phát live video từ điện thoại (app Larix/OBS), khách xem trên trang cửa hàng + chat + đặt món ngay trong phiên live. Tính phí theo phút phát sóng (100 phút miễn phí/tháng).</p>
+                            <a href="/live" class="small" data-testid="link-live">🔴 Mở bảng điều khiển livestream →</a>
+                        </div>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   id="livestream" @bind="settings.Livestream_Enabled" />
+                        </div>
+                    </div>
+
                     <div class="feature-row" data-testid="toggle-kitchen-workflow">
                         <div class="feature-info">
                             <strong>Bật luồng nhà bếp / pha chế</strong>
@@ -792,6 +804,7 @@
     {
         [nameof(ShopFeatureSettingsDto.QR_TableNumber_Enabled)] = "Số bàn trong mã QR",
         [nameof(ShopFeatureSettingsDto.Takeaway_Mode_Enabled)] = "Chế độ Take-away (mang đi)",
+        [nameof(ShopFeatureSettingsDto.Livestream_Enabled)] = "Livestream bán hàng",
         [nameof(ShopFeatureSettingsDto.Kitchen_Workflow_Enabled)] = "Quy trình bếp",
         [nameof(ShopFeatureSettingsDto.Voice_Note_Enabled)] = "Ghi chú giọng nói (STT/TTS)",
         [nameof(ShopFeatureSettingsDto.Voice_Call_Enabled)] = "Gọi thoại trong chat",

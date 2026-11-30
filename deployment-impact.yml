@@ -62,6 +62,14 @@ apps:
     paths:
       - 11_Atrs/**
       - docker-compose.atrs.yml
+  # LIVESTREAM (SRS D11): upstream MediaMTX image — không build GHCR,
+  # deploy job chỉ copy compose + config + env.
+  livestream:
+    image: bluenviron/mediamtx:1.15.3
+    paths:
+      - docker-compose.livestream.yml
+      - config/mediamtx.yml
+      - 2_Gateway/Controllers/LivestreamsController.cs
 
 # ------------------------------------------------------------
 # Dependency graph — VERIFIED from *.csproj ProjectReference (2026-09-26)

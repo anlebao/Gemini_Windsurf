@@ -101,6 +101,10 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<VanAn.CoreHub.Infrastructure.Entities.PickupCodeCounterEntity> PickupCodeCounters { get; set; }
         public DbSet<VanAn.CoreHub.Infrastructure.Entities.PickupCodeRecordEntity> PickupCodeRecords { get; set; }
 
+        // LIVESTREAM (SRS G3): phiên live — PG-only (Gateway). DbSet contract-only;
+        // entity Ignored trong OnModelCreating (không query từ ShopERP SQLite).
+        public DbSet<VanAn.CoreHub.Infrastructure.Entities.LivestreamSessionEntity> LivestreamSessions { get; set; }
+
         // Phase 1 (Multi-VPS Checkout): ShopERP hosting instances (platform-level, NOT tenant-scoped)
         public DbSet<ShopInstance> ShopInstances { get; set; }
 
@@ -325,6 +329,7 @@ namespace VanAn.ShopERP.Infrastructure
             // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ — PG-only (Gateway), không tạo bảng SQLite
             _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.Entities.PickupCodeCounterEntity>();
             _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.Entities.PickupCodeRecordEntity>();
+            _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.Entities.LivestreamSessionEntity>(); // LIVESTREAM — PG-only (Gateway)
             _ = modelBuilder.Ignore<Message>();
             _ = modelBuilder.Ignore<SalesReferral>();
             _ = modelBuilder.Ignore<WalletTransaction>();

@@ -1,0 +1,63 @@
+namespace VanAn.Shared.DTOs;
+
+/// <summary>
+/// LIVESTREAM (SRS_Livestream_HLS_BanHang_v1.0): DTOs cho control-plane phiên live.
+/// Stream key KHÔNG BAO GIỜ nằm trong DTO trả về — chỉ CreateSessionResponse.KeyOnce
+/// trả plaintext đúng 1 lần (D3).
+/// </summary>
+
+public record CreateLivestreamRequest(string? Title);
+
+/// <summary>Trả sau khi tạo phiên — KeyOnce chỉ hiện 1 lần (copy ngay vào Larix/OBS).</summary>
+public record CreateLivestreamResponse(
+    Guid StreamId,
+    string Title,
+    string PublishUrl,   // rtmp://live.timlathay.com/live/{id}?secret=sk_... (key nhúng sẵn)
+    string PlaybackUrl,  // https://live.timlathay.com/hls/{id}/index.m3u8
+    string KeyOnce);     // plaintext key — hiển thị 1 lần, DB chỉ giữ hash
+
+/// <summary>Public playback info cho KhachLink /live/{id} — không lộ key/nội bộ tenant.</summary>
+public record LivestreamPublicDto(
+    Guid StreamId,
+    Guid TenantId,
+    string? TenantSlug,
+    string Title,
+    string Status,                  // "created" | "live" | "ended"
+    string PlaybackUrl,
+    IReadOnlyList<LivestreamPinnedItem> PinnedItems,
+    int ViewerPeak);
+
+/// <summary>Món seller ghim lúc live — snapshot name+price (products sống ShopERP SQLite).</summary>
+public record LivestreamPinnedItem(Guid ProductId, string Name, decimal Price);
+
+public record UpdatePinnedItemsRequest(IReadOnlyList<LivestreamPinnedItem> Items);
+
+/// <summary>Dòng lịch sử phiên trong ShopERP /live.</summary>
+public record LivestreamHistoryItem(
+    Guid StreamId,
+    string Title,
+    string Status,
+    DateTime CreatedAt,
+    DateTime? PublishedAt,
+    DateTime? EndedAt,
+    int ViewerPeak,
+    int? DurationMinutes);
+
+/// <summary>MediaMTX externalAuthenticationURL payload (subset dùng).</summary>
+public class MediamtxAuthRequest
+{
+    public string? User { get; set; }
+    public string? Password { get; set; }
+    public string? Ip { get; set; }
+    public string? Action { get; set; }     // "publish" | "read"
+    public string? Path { get; set; }       // "live/{sessionId}"
+    public string? Protocol { get; set; }   // "rtmp" | "webrtc" | "hls" ...
+    public string? Query { get; set; }      // "secret=sk_..."
+}
+
+/// <summary>MediaMTX runOnPublish / runOnUnpublish hook payload.</summary>
+public class MediamtxHookRequest
+{
+    public string? Path { get; set; }
+    public string? Query { get; set; }
+}

@@ -318,6 +318,11 @@ namespace VanAn.ShopERP.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(true);
 
+                    b.Property<bool>("Livestream_Enabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("Loyalty_AwardOnAllOrders")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -1220,68 +1225,6 @@ namespace VanAn.ShopERP.Migrations
                     b.ToTable("ApiKeys", (string)null);
                 });
 
-            modelBuilder.Entity("VanAn.Shared.Domain.AppointmentOffering", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("CategoryId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CreatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Description")
-                        .HasMaxLength(1000)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("DisplayName")
-                        .IsRequired()
-                        .HasMaxLength(300)
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("DurationMinutes")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("OfferingType")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<decimal>("Price")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("RequiredSkillCode")
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("UpdatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CategoryId");
-
-                    b.HasIndex("TenantId", "IsActive");
-
-                    b.ToTable("AppointmentOffering");
-                });
-
             modelBuilder.Entity("VanAn.Shared.Domain.AppointmentOfferingItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1389,144 +1332,6 @@ namespace VanAn.ShopERP.Migrations
                         .IsUnique();
 
                     b.ToTable("AttributionSession");
-                });
-
-            modelBuilder.Entity("VanAn.Shared.Domain.Booking", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<decimal?>("ActualTotal")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("AttributionId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CancellationReason")
-                        .HasMaxLength(1000)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("CheckedInAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("CompletedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CreatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CustomerDeviceId")
-                        .HasMaxLength(128)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("CustomerId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CustomerNote")
-                        .HasMaxLength(2000)
-                        .HasColumnType("TEXT");
-
-                    b.Property<decimal?>("DepositAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("DepositRequired")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int?>("DepositType")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTime>("EndAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<decimal>("EstimatedTotal")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("InvoiceStatus")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("InvoiceTrigger")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("OfferingDurationSnapshot")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("OfferingId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("OfferingNameSnapshot")
-                        .IsRequired()
-                        .HasMaxLength(300)
-                        .HasColumnType("TEXT");
-
-                    b.Property<decimal>("OfferingPriceSnapshot")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("OrderId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("PaymentStatus")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("PublicBookingCode")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("StaffId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("StartAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("SubState")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("UpdatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("Version")
-                        .IsConcurrencyToken()
-                        .HasColumnType("INTEGER");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("PublicBookingCode")
-                        .IsUnique();
-
-                    b.HasIndex("StaffId");
-
-                    b.HasIndex("TenantId", "OrderId");
-
-                    b.HasIndex("TenantId", "StartAt");
-
-                    b.HasIndex("TenantId", "Status");
-
-                    b.HasIndex("TenantId", "StaffId", "StartAt")
-                        .IsUnique()
-                        .HasDatabaseName("IX_Bookings_TenantId_StaffId_StartAt")
-                        .HasFilter("\"Status\" IN (1, 2, 3, 4, 5)");
-
-                    b.ToTable("Booking");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.BookingEvent", b =>
@@ -1691,62 +1496,6 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("TenantId", "StaffId");
 
                     b.ToTable("BookingStaffAssignment");
-                });
-
-            modelBuilder.Entity("VanAn.Shared.Domain.BookingTenantConfig", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CancelReschedulePolicy")
-                        .HasMaxLength(2000)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CreatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<decimal?>("DepositFixedAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("TEXT");
-
-                    b.Property<decimal?>("DepositPercentage")
-                        .HasPrecision(5, 2)
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("DepositPolicy")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("EinvoiceMode")
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("IsEnabled")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
-                        .HasDefaultValue(false);
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("UpdatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TenantId")
-                        .IsUnique();
-
-                    b.ToTable("BookingTenantConfig");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.CampaignPushJob", b =>

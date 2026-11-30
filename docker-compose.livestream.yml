@@ -1,0 +1,44 @@
+# vanan-live — MediaMTX ingest RTMP → HLS (SRS_Livestream_HLS_BanHang_v1.0 D2/D11).
+# Deployed by cd-multivps.yml (deploy-livestream job) — LIVE_REMOTE_HOST riêng.
+# Media path CHỈ ở đây: seller RTMP :1935 → HLS :8888 → nginx live.timlathay.com proxy.
+# Control-plane (key/session/billing) ở Gateway — hooks gọi ngược qua INTERNAL_GATEWAY_URL.
+services:
+  mediamtx:
+    image: ${MEDIAMTX_IMAGE:-bluenviron/mediamtx:1.15.3}
+    restart: unless-stopped
+    ports:
+      - "1935:1935"    # RTMP ingest (seller)
+      - "8888:8888"    # HLS out (viewer qua nginx live.timlathay.com)
+      - "8554:8554"    # RTSP (dự phòng — tắt bằng config nếu không dùng)
+      - "127.0.0.1:9997:9997"  # API nội bộ — viewer count W5, chỉ host localhost
+    volumes:
+      - ./config/mediamtx.yml:/mediamtx.yml:ro
+      - ./data:/data   # HLS segments tmp dir (xóa sau end — không VOD)
+    env_file: .env.livestream
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9997/v3/config/global/get"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # live.timlathay.com — TLS terminate + proxy HLS → mediamtx:8888.
+  # DNS live.timlathay.com trỏ TRỰC TIẾP VPS này (RTMP :1935 TCP không
+  # qua edge nginx http được). Cert: certbot webroot, init 1 lần thủ công
+  # (pattern init-ssl-timlathay.sh) — xem header config/live-nginx.conf.
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - mediamtx
+    ports:
+      - "80:80"      # ACME webroot + redirect → 443
+      - "443:443"    # HLS playback (viewer) + control API nếu cần
+    volumes:
+      - ./config/live-nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./data/certbot-webroot:/var/www/certbot:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro   # cert certbot cài trên host
+
+# .env.livestream cần:
+#   GATEWAY_INTERNAL_URL=http://{gateway-vps-internal-ip}/api/livestreams/hooks
+#   LIVE_HOOK_SECRET=<shared secret — khớp Livestream:WebhookSecret trên Gateway>

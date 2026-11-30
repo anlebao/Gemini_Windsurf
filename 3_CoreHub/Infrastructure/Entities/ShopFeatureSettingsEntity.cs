@@ -31,6 +31,11 @@ public class ShopFeatureSettingsEntity : BaseEntity
     /// Default: OFF — owner opts in via /settings/shop-features. SRS_Cafe_Takeaway_Layout_v1.0 D6.</summary>
     public bool Takeaway_Mode_Enabled { get; private set; }
 
+    /// <summary>LIVESTREAM (2026-11-30): Toggle: livestream bán hàng — seller phát RTMP từ ShopERP /live,
+    /// viewer xem trên KhachLink /live/{id} + chat + đặt món. Default: OFF — owner opts in.
+    /// SRS_Livestream_HLS_BanHang_v1.0 §7.</summary>
+    public bool Livestream_Enabled { get; private set; }
+
     /// <summary>Toggle: loyalty program (OTP + points + PWA prompt). Default: ON.</summary>
     public bool Loyalty_Program_Enabled { get; private set; } = true;
 
@@ -215,13 +220,16 @@ public class ShopFeatureSettingsEntity : BaseEntity
         // VOICE SERVICE P4: voice call toggle inside chat (default false = opt-in)
         bool voiceCallEnabled = false,
         // CAFE TAKE-AWAY W1: takeaway-first storefront layout (default false = opt-in)
-        bool takeawayModeEnabled = false)
+        bool takeawayModeEnabled = false,
+        // LIVESTREAM: livestream bán hàng (default false = opt-in)
+        bool livestreamEnabled = false)
     {
         QR_TableNumber_Enabled = qrTableNumber;
         Kitchen_Workflow_Enabled = kitchenWorkflow;
         Voice_Note_Enabled = voiceNote;
         Voice_Call_Enabled = voiceCallEnabled;
         Takeaway_Mode_Enabled = takeawayModeEnabled;
+        Livestream_Enabled = livestreamEnabled;
         Loyalty_Program_Enabled = loyaltyProgram;
         Accounting_Sync_Enabled = accountingSync;
         EInvoice_Auto_Export_Enabled = einvoiceAutoExport;
