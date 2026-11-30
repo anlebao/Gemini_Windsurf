@@ -307,7 +307,7 @@
 
                                            class="form-check-input" checked="@(selectedOrderType == "TAKEAWAY")"
 
-                                           @onchange="@(() => selectedOrderType = "TAKEAWAY")"
+                                           @onchange="OnSelectTakeaway"
 
                                            data-testid="order-type-takeaway" />
 
@@ -333,7 +333,32 @@
 
                         </div>
 
-
+                        @* CAFE TAKE-AWAY FR-B8 (D2/D4): pickup slots + tên gọi đơn — 1 màn hình cho takeaway *@
+                        @if (selectedOrderType == "TAKEAWAY")
+                        {
+                            <div class="mb-3" data-testid="pickup-slot-selector">
+                                <label class="form-label fw-bold">Lấy đơn lúc</label>
+                                <div class="d-flex gap-2 flex-wrap">
+                                    @foreach (var slot in new[] { ("now", "⚡ Lấy ngay"), ("15", "15 phút"), ("30", "30 phút"), ("custom", "🕐 Hẹn giờ") })
+                                    {
+                                        <button type="button"
+                                                class="btn btn-sm @(_pickupSlot == slot.Item1 ? "btn-primary" : "btn-outline-secondary")"
+                                                @onclick="() => _pickupSlot = slot.Item1"
+                                                data-testid="@($"pickup-slot-{slot.Item1}")">@slot.Item2</button>
+                                    }
+                                </div>
+                                @if (_pickupSlot == "custom")
+                                {
+                                    <input type="time" class="form-control mt-2" @bind="_pickupTime"
+                                           aria-label="Giờ lấy đơn" data-testid="pickup-time-input" />
+                                }
+                            </div>
+                            <div class="mb-3" data-testid="order-name-field">
+                                <label for="order-name" class="form-label">Tên gọi đơn <span class="text-muted small">(để quầy gọi — không bắt buộc)</span></label>
+                                <input id="order-name" type="text" class="form-control" @bind="_orderName" @bind:event="oninput"
+                                       placeholder="VD: Anh Bảo" aria-label="Tên gọi đơn" data-testid="checkout-input-order-name" />
+                            </div>
+                        }
 
                         <div class="mb-3">
 
@@ -751,14 +776,48 @@
 
     private string selectedOrderType = "DINEIN";
 
+    // CAFE TAKE-AWAY FR-B8 (D2/D4): pickup slot + tên gọi đơn — chỉ khi TAKEAWAY
+    private string _pickupSlot = "now"; // "now" | "15" | "30" | "custom"
+    private TimeOnly? _pickupTime;      // giờ hẹn khi slot=custom
+    private string? _orderName;         // D4: tên gọi đơn (prefill từ guestName)
+
+    private void OnSelectTakeaway()
+    {
+        selectedOrderType = "TAKEAWAY";
+        // D4: prefill tên gọi đơn từ họ tên khách (nếu chưa nhập)
+        if (string.IsNullOrWhiteSpace(_orderName) && !string.IsNullOrWhiteSpace(guestName))
+        {
+            _orderName = guestName.Trim();
+        }
+    }
+
+    /// <summary>FR-B8 (D2): label slot → convention "[Hẹn lấy: X]" trong CustomerNotes.</summary>
+    private string? PickupSlotLabel() => _pickupSlot switch
+    {
+        "15" => "15 phút",
+        "30" => "30 phút",
+        "custom" when _pickupTime.HasValue => _pickupTime.Value.ToString("HH:mm"),
+        _ => null // "now" = lấy ngay — không cần note
+    };
+
     /// <summary>CAFE TAKE-AWAY W3-4: CustomerNotes = note giỏ + [Bàn số: X] khi DINEIN.
-    /// Seller board (W2) parse convention "[Bàn số: X]" để render badge 🪑 — zero domain change.</summary>
-    private static string BuildCustomerNotes(VanAn.KhachLink.Services.CartState cart)
+    /// Seller board (W2) parse convention "[Bàn số: X]" để render badge 🪑 — zero domain change.
+    /// FR-B8 (D2/D4): TAKEAWAY thêm [Hẹn lấy: ...] + [Tên đơn: ...] — seller đọc trên card.</summary>
+    private static string BuildCustomerNotes(VanAn.KhachLink.Services.CartState cart,
+        string? pickupSlotLabel = null, string? orderName = null)
     {
         var note = string.IsNullOrWhiteSpace(cart.OrderNote) ? "Đặt hàng từ web KhachLink" : cart.OrderNote.Trim();
         if (cart.OrderType == "DINEIN" && !string.IsNullOrWhiteSpace(cart.TableNumber))
         {
             note += $" [Bàn số: {cart.TableNumber.Trim()}]";
+        }
+        if (!string.IsNullOrWhiteSpace(orderName))
+        {
+            note += $" [Tên đơn: {orderName.Trim()}]";
+        }
+        if (!string.IsNullOrWhiteSpace(pickupSlotLabel))
+        {
+            note += $" [Hẹn lấy: {pickupSlotLabel.Trim()}]";
         }
         return note;
     }
@@ -1544,7 +1603,9 @@
 
                 // Issue 4: Pass customer note from cart page (replaces hardcoded "Đặt hàng từ web KhachLink")
                 // CAFE TAKE-AWAY W3-4: thêm số bàn vào note khi DINEIN (seller board 🪑 badge đọc convention [Bàn số: X])
-                CustomerNotes = BuildCustomerNotes(cartState),
+                CustomerNotes = BuildCustomerNotes(cartState,
+                    selectedOrderType == "TAKEAWAY" ? PickupSlotLabel() : null,
+                    selectedOrderType == "TAKEAWAY" ? (_orderName ?? guestName) : null),
 
                 CustomerName = guestName,
 
