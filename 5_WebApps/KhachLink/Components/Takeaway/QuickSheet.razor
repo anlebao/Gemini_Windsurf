@@ -36,6 +36,7 @@
                 @foreach (var s in Sizes)
                 {
                     <button type="button" class="takeaway-chip @(_size.Label == s.Label ? "active" : "")"
+                            aria-pressed="@(_size.Label == s.Label ? "true" : "false")"
                             @onclick="() => SelectSizeAsync(s)">
                         @s.Label @(s.Upcharge > 0 ? $"+{s.Upcharge:N0}đ" : "")
                     </button>
@@ -49,6 +50,7 @@
                 @foreach (var s in Sugars)
                 {
                     <button type="button" class="takeaway-chip @(_sugar == s ? "active" : "")"
+                            aria-pressed="@(_sugar == s ? "true" : "false")"
                             @onclick="() => SelectSugarAsync(s)">@s</button>
                 }
             </div>
@@ -60,6 +62,7 @@
                 @foreach (var s in Ices)
                 {
                     <button type="button" class="takeaway-chip @(_ice == s ? "active" : "")"
+                            aria-pressed="@(_ice == s ? "true" : "false")"
                             @onclick="() => SelectIceAsync(s)">@s</button>
                 }
             </div>
@@ -71,6 +74,7 @@
                 @foreach (var t in Toppings)
                 {
                     <button type="button" class="takeaway-chip @(HasTopping(t.Label) ? "active" : "")"
+                            aria-pressed="@(HasTopping(t.Label) ? "true" : "false")"
                             @onclick="() => ToggleToppingAsync(t)">
                         @t.Label @(t.Upcharge > 0 ? $"+{t.Upcharge:N0}đ" : "")
                     </button>
@@ -84,6 +88,7 @@
                 @foreach (var n in QuickNotes)
                 {
                     <button type="button" class="takeaway-chip @(_quickNotes.Contains(n) ? "active" : "")"
+                            aria-pressed="@(_quickNotes.Contains(n) ? "true" : "false")"
                             @onclick="() => ToggleQuickNoteAsync(n)">@n</button>
                 }
             </div>

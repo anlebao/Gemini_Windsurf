@@ -30,6 +30,7 @@
         @* W2 (FR-S6): đối chiếu mã lấy đồ — nhập mã → focus card *@
         <div class="kitchen-verify">
             <input class="kitchen-verify-input" placeholder="Mã lấy đồ (vd A042)" value="@_verifyCode"
+                   aria-label="Nhập mã lấy đồ để đối chiếu"
                    @onchange="e => _verifyCode = e.Value?.ToString()" @onkeydown="OnVerifyKey" />
             <VanAButton Variant="secondary" Size="small" OnClick="VerifyPickupCodeAsync" data-testid="kitchen-btn-verify">
                 🔎 Đối chiếu
@@ -51,6 +52,7 @@
         @* W4-4b (FR-S4): settings âm thanh đơn mới — per-board (localStorage) *@
         <div class="kitchen-sound-settings">
             <VanAButton Variant="secondary" Size="small" OnClick="() => _soundPanelOpen = !_soundPanelOpen"
+                        aria-label="Cài đặt âm thanh đơn mới" aria-expanded="@_soundPanelOpen.ToString().ToLower()"
                         data-testid="kitchen-btn-sound">
                 @(_soundEnabled ? "🔔" : "🔕")
             </VanAButton>
@@ -188,6 +190,7 @@
                                         @foreach (var m in new[] { 5, 10, 15 })
                                         {
                                             <button type="button" class="kitchen-prep-btn @(PrepMinutes(o.Id) == m ? "active" : "")"
+                                                    aria-label="Nhận đơn — @m phút chuẩn bị"
                                                     @onclick="() => AcceptWithPrep(o.Id, m)">@m'</button>
                                         }
                                     </div>
@@ -880,6 +883,7 @@
                 <div class="kitchen-pref-banner__hint" data-testid="@($"pref-hint-{m.ItemId}")">
                     ⚠ @m.ProductName — lần trước: <strong>@m.Note</strong>
                     <button type="button" class="kitchen-pref-confirm"
+                            aria-label="Xác nhận ghi chú @m.Note cho món @m.ProductName"
                             @onclick="() => ConfirmPrefNoteAsync(o.Id, m.ItemId, m.Note)"
                             data-testid="@($"pref-confirm-{m.ItemId}")">ĐÚNG — copy note</button>
                 </div>

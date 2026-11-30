@@ -337,12 +337,13 @@
                         @if (selectedOrderType == "TAKEAWAY")
                         {
                             <div class="mb-3" data-testid="pickup-slot-selector">
-                                <label class="form-label fw-bold">Lấy đơn lúc</label>
-                                <div class="d-flex gap-2 flex-wrap">
+                                <label class="form-label fw-bold" id="pickup-slot-label">Lấy đơn lúc</label>
+                                <div class="d-flex gap-2 flex-wrap" role="group" aria-labelledby="pickup-slot-label">
                                     @foreach (var slot in new[] { ("now", "⚡ Lấy ngay"), ("15", "15 phút"), ("30", "30 phút"), ("custom", "🕐 Hẹn giờ") })
                                     {
                                         <button type="button"
                                                 class="btn btn-sm @(_pickupSlot == slot.Item1 ? "btn-primary" : "btn-outline-secondary")"
+                                                aria-pressed="@(_pickupSlot == slot.Item1 ? "true" : "false")"
                                                 @onclick="() => _pickupSlot = slot.Item1"
                                                 data-testid="@($"pickup-slot-{slot.Item1}")">@slot.Item2</button>
                                     }

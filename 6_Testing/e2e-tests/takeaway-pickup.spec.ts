@@ -51,6 +51,7 @@ test.describe('Takeaway pickup — W3', () => {
           tenantName: 'An Tâm',
           pickupCode: 'A012',
           orderType: 'TAKEAWAY',
+          etaMinutes: 10,
           items: [{ quantity: 1, unitPrice: 25000 }],
         }),
       });
@@ -64,6 +65,10 @@ test.describe('Takeaway pickup — W3', () => {
     await expect(code).toHaveText('A012');
     const fontSize = await code.evaluate((el: any) => getComputedStyle(el).fontSize);
     expect(parseInt(fontSize)).toBeGreaterThanOrEqual(64); // ≥72px-ish (SRS: mã đọc từ xa)
+    // FR-S3: ETA bếp chọn trên board → ticket hiện "dự kiến ~N phút"
+    await expect(page.locator('[data-testid="pickup-eta"]')).toContainText('10 phút');
+    // FR-B9: QR đối chiếu — ảnh QR render từ vananQrWallet (lazy-load sau window.load)
+    await expect(page.locator('[data-testid="pickup-qr"]')).toBeVisible({ timeout: 45000 });
     await expect(page.locator('.order-timeline')).toBeVisible();
   });
 

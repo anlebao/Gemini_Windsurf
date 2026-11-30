@@ -48,17 +48,19 @@
             }
             else
             {
-                <button type="button" data-testid="takeaway-mode-takeaway"
+                <button type="button" role="tab" aria-selected="@(_mode == "TAKEAWAY" ? "true" : "false")"
+                        data-testid="takeaway-mode-takeaway"
                         class="takeaway-mode-tab @(ModeTakeawayClass)"
                         @onclick="SelectTakeawayAsync">
-                    <span class="takeaway-mode-emoji">🥡</span> Mang đi
+                    <span class="takeaway-mode-emoji" aria-hidden="true">🥡</span> Mang đi
                 </button>
                 @if (Features.QR_TableNumber_Enabled)
                 {
-                    <button type="button" data-testid="takeaway-mode-dinein"
+                    <button type="button" role="tab" aria-selected="@(_mode == "DINEIN" ? "true" : "false")"
+                            data-testid="takeaway-mode-dinein"
                             class="takeaway-mode-tab @(ModeDineinClass)"
                             @onclick="SelectDineinAsync">
-                        <span class="takeaway-mode-emoji">🪑</span> Tại bàn
+                        <span class="takeaway-mode-emoji" aria-hidden="true">🪑</span> Tại bàn
                     </button>
                 }
             }
