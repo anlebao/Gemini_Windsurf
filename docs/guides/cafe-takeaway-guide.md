@@ -79,12 +79,20 @@ Chạm 3: bấm "ĐẶT" trên bottom bar → checkout → xác nhận
 - **"Đặt lại như cũ"**: khách quen (đơn completed ≤30 ngày) thấy card đề xuất → 1 chạm đổ lại giỏ
 - **QuickSheet** có nhớ lần trước (xem §5)
 
-### 3.2 Checkout 1 màn hình (TAKEAWAY)
+### 3.2 Checkout fast-mode (giỏ TAKEAWAY từ trang `/order`)
 
-Khi loại đơn là **Mang đi**, checkout hiện thêm:
+Khi giỏ đến từ storefront đặt nhanh (loại đơn **Mang đi** sẵn), checkout **rút gọn** —
+cùng 1 trang, 1 pipeline thanh toán chung, chỉ khác cách hiển thị:
 
+- **Hình thức khóa** "🥡 Mang về — lấy tại quầy" (có link "Đổi hình thức" mở lại đầy đủ)
 - **Lấy đơn lúc:** `⚡ Lấy ngay` / `15 phút` / `30 phút` / `🕐 Hẹn giờ`
 - **Tên gọi đơn** (không bắt buộc, tự điền từ họ tên) — quầy dùng để gọi khách
+- **Ẩn họ tên + SĐT** — không bắt buộc; link "+ Thêm tên / SĐT" mở tùy chọn
+- **Thanh toán mặc định "💵 Trả tại quầy"** — nút "Đặt nhanh — trả tại quầy";
+  chọn "Chuyển khoản (VietQR)" thì tên/SĐT hiện lại vì cần đối soát
+
+Checkout cổ điển (giỏ Tại quán / Giao hàng từ trang `/store/{slug}`) **không đổi** —
+vẫn đầy đủ các bước như trước.
 
 ### 3.3 Pickup Ticket — sau khi đặt xong
 

@@ -281,6 +281,23 @@
 
                         <!-- CC-S1: Order type selector — DINEIN / TAKEAWAY / DELIVERY -->
 
+                        @* CAFE TAKE-AWAY fast mode (2026-12-01): giỏ đến từ /order storefront
+                           (OrderType=TAKEAWAY sẵn) → khóa hình thức thay vì hỏi lại — escape
+                           hatch "Đổi hình thức" mở lại selector đầy đủ. *@
+                        @if (_fastTakeaway && !_unlockOrderType)
+                        {
+                            <div class="mb-3" data-testid="order-type-locked-takeaway">
+                                <label class="form-label fw-bold">Hình thức nhận hàng</label>
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="badge bg-success-subtle text-success-emphasis fs-6 px-3 py-2">🥡 Mang về — lấy tại quầy</span>
+                                    <button type="button" class="btn btn-link btn-sm p-0"
+                                            @onclick="() => _unlockOrderType = true"
+                                            data-testid="order-type-unlock">Đổi hình thức</button>
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
                         <div class="mb-3" data-testid="order-type-selector">
 
                             <label class="form-label fw-bold">Hình thức nhận hàng</label>
@@ -332,6 +349,7 @@
                             </div>
 
                         </div>
+                        }
 
                         @* CAFE TAKE-AWAY FR-B8 (D2/D4): pickup slots + tên gọi đơn — 1 màn hình cho takeaway *@
                         @if (selectedOrderType == "TAKEAWAY")
@@ -361,6 +379,10 @@
                             </div>
                         }
 
+                        @* Fast mode: họ tên/SĐT ẩn — tên gọi đơn đủ cho quầy; chuyển khoản
+                           hoặc khách mở "tùy chọn" thì hiện lại (đối soát/liên hệ). *@
+                        @if (ContactFieldsVisible)
+                        {
                         <div class="mb-3">
 
                             <label for="guest-name" class="form-label">Họ và tên @if (selectedPaymentMethod == "transfer") { <span class="text-danger">*</span> }</label>
@@ -378,6 +400,17 @@
                             <input id="guest-phone" type="tel" class="form-control" @bind="guestPhone" @bind:event="oninput" placeholder="Nhập số điện thoại" aria-label="Số điện thoại" name="phone" data-testid="checkout-input-phone" />
 
                         </div>
+                        }
+                        else
+                        {
+                            <div class="mb-3" data-testid="contact-fields-collapsed">
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none"
+                                        @onclick="() => _showOptionalContact = true"
+                                        data-testid="contact-fields-toggle">
+                                    + Thêm tên / SĐT để quán liên hệ <span class="text-muted">(không bắt buộc)</span>
+                                </button>
+                            </div>
+                        }
 
 
 
@@ -495,7 +528,7 @@
 
                                                data-testid="payment-option-cash" />
 
-                                        <label for="payment-cash" class="form-check-label">💵 Tiền mặt</label>
+                                        <label for="payment-cash" class="form-check-label">@(_fastTakeaway ? "💵 Trả tại quầy" : "💵 Tiền mặt")</label>
 
                                     </div>
 
@@ -585,7 +618,7 @@
 
                         <VanAnButton Variant="ButtonVariant.Success" FullWidth="true" OnClick="SubmitGuestOrder" data-testid="checkout-btn-place-order" Disabled="@isSendingCash">
 
-                            @(selectedPaymentMethod == "cash" ? "Đặt hàng (Tiền mặt)"
+                            @(selectedPaymentMethod == "cash" ? (_fastTakeaway ? "Đặt nhanh — trả tại quầy" : "Đặt hàng (Tiền mặt)")
 
                               : selectedPaymentMethod == "donation" ? "🤝 Xác nhận nhận quà từ thiện"
 
@@ -782,6 +815,26 @@
     private TimeOnly? _pickupTime;      // giờ hẹn khi slot=custom
     private string? _orderName;         // D4: tên gọi đơn (prefill từ guestName)
 
+    // CAFE TAKE-AWAY fast mode (2026-12-01): giỏ TAKEAWAY từ /order storefront →
+    // checkout rút gọn 1 flow duy nhất (KHÔNG fork pipeline — chỉ conditional rendering):
+    // khóa hình thức · mặc định trả tại quầy · ẩn họ tên/SĐT (tên gọi đơn đủ).
+    private bool _fastTakeaway;
+    private bool _unlockOrderType;     // escape hatch — mở lại selector 3 hình thức
+    private bool _showOptionalContact; // khách tự mở tên/SĐT tùy chọn
+
+    /// <summary>Họ tên/SĐT hiện khi: không phải fast mode (classic y hệt cũ), hoặc
+    /// khách chọn chuyển khoản (đối soát bắt buộc), hoặc khách tự mở tùy chọn.</summary>
+    private bool ContactFieldsVisible =>
+        !_fastTakeaway || _unlockOrderType || _showOptionalContact || selectedPaymentMethod == "transfer";
+
+    /// <summary>Tên khách ghi vào đơn — fast mode fallback tên gọi đơn khi họ tên trống
+    /// (quầy gọi đúng cái tên khách nhập). Classic: chỉ dùng guestName — hành vi cũ.
+    /// internal static cho bUnit pure-logic tests.</summary>
+    internal static string EffectiveCustomerName(string? guestName, string? orderName, bool fastTakeaway)
+        => !string.IsNullOrWhiteSpace(guestName) ? guestName.Trim()
+        : fastTakeaway && !string.IsNullOrWhiteSpace(orderName) ? orderName.Trim()
+        : string.Empty;
+
     private void OnSelectTakeaway()
     {
         selectedOrderType = "TAKEAWAY";
@@ -804,7 +857,7 @@
     /// <summary>CAFE TAKE-AWAY W3-4: CustomerNotes = note giỏ + [Bàn số: X] khi DINEIN.
     /// Seller board (W2) parse convention "[Bàn số: X]" để render badge 🪑 — zero domain change.
     /// FR-B8 (D2/D4): TAKEAWAY thêm [Hẹn lấy: ...] + [Tên đơn: ...] — seller đọc trên card.</summary>
-    private static string BuildCustomerNotes(VanAn.KhachLink.Services.CartState cart,
+    internal static string BuildCustomerNotes(VanAn.KhachLink.Services.CartState cart,
         string? pickupSlotLabel = null, string? orderName = null)
     {
         var note = string.IsNullOrWhiteSpace(cart.OrderNote) ? "Đặt hàng từ web KhachLink" : cart.OrderNote.Trim();
@@ -888,6 +941,14 @@
         if (cartState.OrderType is "TAKEAWAY" or "DINEIN" or "DELIVERY")
         {
             selectedOrderType = cartState.OrderType;
+        }
+
+        // Fast mode (2026-12-01): giỏ TAKEAWAY đến từ /order storefront → rút gọn.
+        // D3: mặc định "trả tại quầy" — trả trước VietQR vẫn là tùy chọn.
+        _fastTakeaway = cartState.OrderType == "TAKEAWAY";
+        if (_fastTakeaway)
+        {
+            selectedPaymentMethod = "cash";
         }
 
         CartService.OnCartChanged += StateHasChanged;
@@ -1404,7 +1465,7 @@
 
             // Persist guest info + payment method to CheckoutFlowState (scoped state machine)
 
-            CheckoutFlow.CustomerName = guestName;
+            CheckoutFlow.CustomerName = EffectiveCustomerName(guestName, _orderName, _fastTakeaway);
 
             CheckoutFlow.CustomerPhone = guestPhone;
 
@@ -1608,7 +1669,7 @@
                     selectedOrderType == "TAKEAWAY" ? PickupSlotLabel() : null,
                     selectedOrderType == "TAKEAWAY" ? (_orderName ?? guestName) : null),
 
-                CustomerName = guestName,
+                CustomerName = EffectiveCustomerName(guestName, _orderName, _fastTakeaway),
 
                 CustomerPhone = guestPhone,
 

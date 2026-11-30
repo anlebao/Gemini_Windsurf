@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("VanAn.Tests")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("VanAn.Integration.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("VanAn.Core.Tests")]
 
 namespace VanAn.KhachLink
 {
