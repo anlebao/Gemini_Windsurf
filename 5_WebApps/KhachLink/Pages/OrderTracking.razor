@@ -106,6 +106,14 @@
                         <div class="text-muted small"><i class="bi bi-cup-hot"></i> Đơn mang đi — mã lấy đồ của bạn</div>
                         <div class="pickup-code fw-bold" data-testid="pickup-code"
                              style="font-size:72px;line-height:1.1;letter-spacing:0.18em;">@_pickupCode</div>
+                        @* FR-B9: QR đối chiếu — staff quét mã trên điện thoại khách thay vì đọc/gõ tay *@
+                        @if (!string.IsNullOrEmpty(_pickupQrDataUrl))
+                        {
+                            <img src="@_pickupQrDataUrl" alt="QR mã lấy đồ @_pickupCode" width="150" height="150"
+                                 class="pickup-qr mx-auto d-block my-2" data-testid="pickup-qr"
+                                 style="image-rendering:pixelated;" />
+                            <div class="text-muted" style="font-size:0.75rem;">Hoặc đưa QR này cho nhân viên quét</div>
+                        }
                         @* CAFE TAKE-AWAY FR-S3: ETA bếp chọn trên board → "dự kiến ~N phút" *@
                         @if (_etaMinutes is > 0 && _orderStatus != "completed" && _orderStatus != "delivered")
                         {
@@ -320,6 +328,7 @@
     private string _orderStatus = "pending";
     // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ + loại đơn — Pickup Ticket (TAKEAWAY)
     private string? _pickupCode;
+    private string? _pickupQrDataUrl; // FR-B9: QR đối chiếu
     private string? _orderType;
     private int? _etaMinutes; // FR-S3: ETA phút bếp set trên board
     private string _paymentStatus = "pending";
@@ -426,6 +435,12 @@
                     _pickupCode = dto.PickupCode;
                     _orderType = dto.OrderType;
                     _etaMinutes = dto.EtaMinutes; // FR-S3
+                    // FR-B9: QR đối chiếu — generate lần đầu khi có mã (staff quét thay vì đọc)
+                    if (!string.IsNullOrEmpty(_pickupCode) && _pickupQrDataUrl == null)
+                    {
+                        try { _pickupQrDataUrl = await JSRuntime.InvokeAsync<string?>("vananQrWallet.generateQrDataUrl", _pickupCode, 220); }
+                        catch { /* QR optional — mã chữ vẫn hiển thị */ }
+                    }
                     // Store-context wave: re-entry via /my-orders/deep-link counts as interaction
                     // (record once per page load — this method polls).
                     var firstTenantResolution = _orderTenantId == Guid.Empty && dto.TenantId != Guid.Empty;

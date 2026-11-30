@@ -7,7 +7,7 @@ window.kitchenSound = {
     _repeatLeft: 0,
     KEY: 'kitchen-sound-settings',
 
-    _defaults: function () { return { enabled: true, volume: 0.7, repeat: 0 }; },
+    _defaults: function () { return { enabled: true, volume: 0.7, repeat: 0, rushThreshold: 5, etaPad: 5 }; },
 
     getSettings: function () {
         try {
@@ -18,17 +18,21 @@ window.kitchenSound = {
                 return {
                     enabled: typeof s.enabled === 'boolean' ? s.enabled : d.enabled,
                     volume: typeof s.volume === 'number' ? s.volume : d.volume,
-                    repeat: typeof s.repeat === 'number' ? s.repeat : d.repeat
+                    repeat: typeof s.repeat === 'number' ? s.repeat : d.repeat,
+                    rushThreshold: typeof s.rushThreshold === 'number' ? s.rushThreshold : d.rushThreshold,
+                    etaPad: typeof s.etaPad === 'number' ? s.etaPad : d.etaPad
                 };
             }
         } catch (e) { /* localStorage unavailable */ }
         return this._defaults();
     },
 
-    saveSettings: function (enabled, volume, repeat) {
+    saveSettings: function (enabled, volume, repeat, rushThreshold, etaPad) {
         try {
             localStorage.setItem(this.KEY, JSON.stringify({
-                enabled: !!enabled, volume: +volume, repeat: +repeat
+                enabled: !!enabled, volume: +volume, repeat: +repeat,
+                rushThreshold: rushThreshold == null ? 5 : +rushThreshold,
+                etaPad: etaPad == null ? 5 : +etaPad
             }));
         } catch (e) { /* ignore */ }
     },

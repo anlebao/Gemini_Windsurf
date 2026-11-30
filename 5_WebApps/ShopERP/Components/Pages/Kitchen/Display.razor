@@ -40,6 +40,11 @@
         {
             <span class="kitchen-reconnect" data-testid="kitchen-reconnect">⚠️ Đang kết nối lại...</span>
         }
+        @* W5 (FR-S7/D7): rush-hour indicator — queue ≥ threshold *@
+        @if (IsRush)
+        {
+            <span class="kitchen-rush-badge" data-testid="kitchen-rush-badge">🔥 Rush hour — @confirmedOrders.Count đơn chờ · ETA +@_etaPad'</span>
+        }
         <VanAButton Variant="secondary" Size="small" OnClick="RefreshOrders" data-testid="kitchen-btn-refresh">
             🔄 Làm mới
         </VanAButton>
@@ -70,6 +75,17 @@
                             <option value="-1">Lặp đến khi xử lý</option>
                         </select>
                     </label>
+                    @* W5 (FR-S7/D7): rush-hour config — ngưỡng queue + ETA pad *@
+                    <label class="kitchen-sound-row">
+                        Rush khi ≥ đơn
+                        <input type="number" min="0" max="50" value="@_rushThreshold" style="width:4.5rem"
+                               @onchange="OnRushThresholdChanged" data-testid="kitchen-rush-threshold" />
+                    </label>
+                    <label class="kitchen-sound-row">
+                        ETA cộng thêm (phút)
+                        <input type="number" min="0" max="30" value="@_etaPad" style="width:4.5rem"
+                               @onchange="OnEtaPadChanged" data-testid="kitchen-eta-pad" />
+                    </label>
                     <VanAButton Variant="secondary" Size="small" OnClick="TestSoundAsync" data-testid="kitchen-sound-test">
                         ▶ Thử
                     </VanAButton>
@@ -94,7 +110,7 @@
             <VanAAlert Type="error" Message="@errorMessage" Dismissible="true" OnDismiss="() => errorMessage = null" />
         }
 
-        <div class="kitchen-columns">
+        <div class="kitchen-columns @(IsRush ? "kitchen-rush" : "")">
             @* Column 1: Confirmed — Chờ tiếp nhận *@
             <div class="kitchen-column kitchen-column--confirmed">
                 <div class="kitchen-column__header">
@@ -175,6 +191,10 @@
                                                     @onclick="() => AcceptWithPrep(o.Id, m)">@m'</button>
                                         }
                                     </div>
+                                    @if (IsRush)
+                                    {
+                                        <span class="kitchen-rush-note" data-testid="kitchen-rush-note">🔥 +@_etaPad'</span>
+                                    }
                                     <VanAButton Variant="primary" Size="small" OnClick="@(() => TransitionTo(o.Id, "preparing"))" data-testid="@($"kitchen-btn-preparing-{o.Id}")">
                                         ⏳ Tiếp nhận
                                     </VanAButton>
@@ -696,8 +716,12 @@
     private void SetPrepMinutes(Guid orderId, int minutes)
     {
         _prepMinutes[orderId] = minutes;
-        _ = EnqueueEtaToGatewayAsync(orderId, minutes); // FR-S3: ETA → PG → Pickup Ticket
+        // FR-S3 + W5 (FR-S7/D7): ETA gửi lên PG = selected + rush pad — khách thấy ETA trung thực
+        _ = EnqueueEtaToGatewayAsync(orderId, minutes + (IsRush ? _etaPad : 0));
     }
+
+    /// <summary>W5 (FR-S7/D7): ETA hiệu lực = staff chọn + pad khi rush (aging cũng theo ETA thực).</summary>
+    private int EffectivePrep(Guid orderId) => PrepMinutes(orderId) + (IsRush ? _etaPad : 0);
 
     /// <summary>FR-S3: gửi ETA lên PG (PickupCodeRecords.EtaMinutes) qua outbox —
     /// khách thấy "dự kiến ~N phút" trên Pickup Ticket. Fail-open.</summary>
@@ -720,7 +744,7 @@
 
     /// <summary>W2 (FR-S5): aging — normal/warn/critical theo prep-time ×1/×2.</summary>
     private string AgingClass(KitchenOrderDto o) =>
-        KitchenAgingHelper.AgingLevel(DateTime.UtcNow - o.OrderDate, PrepMinutes(o.Id));
+        KitchenAgingHelper.AgingLevel(DateTime.UtcNow - o.OrderDate, EffectivePrep(o.Id));
 
     private string CardCssClass(KitchenOrderDto o) =>
         $"kitchen-aging-{AgingClass(o)}{(_highlightOrderId == o.Id ? " kitchen-card-highlight" : "")}";
@@ -739,6 +763,11 @@
     private double _soundVolume = 0.7;
     private int _soundRepeat;
     private bool _soundLoaded;
+    // W5 (FR-S7/D7): rush-hour — queue ≥ threshold → compact density + ETA auto-pad.
+    // Per-board config (cùng localStorage với sound settings); default 5 đơn / +5 phút.
+    private int _rushThreshold = 5;
+    private int _etaPad = 5;
+    private bool IsRush => _rushThreshold > 0 && confirmedOrders.Count >= _rushThreshold;
 
     private async Task PlayNewOrderAlertAsync()
     {
@@ -786,7 +815,20 @@
 
     private void SaveSoundSettings()
     {
-        _ = JSRuntime.InvokeVoidAsync("kitchenSound.saveSettings", _soundEnabled, _soundVolume, _soundRepeat);
+        _ = JSRuntime.InvokeVoidAsync("kitchenSound.saveSettings",
+            _soundEnabled, _soundVolume, _soundRepeat, _rushThreshold, _etaPad);
+    }
+
+    private void OnRushThresholdChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var v) && v >= 0) _rushThreshold = v;
+        SaveSoundSettings();
+    }
+
+    private void OnEtaPadChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var v) && v >= 0) _etaPad = v;
+        SaveSoundSettings();
     }
 
     private async Task LoadSoundSettingsAsync()
@@ -797,6 +839,8 @@
             _soundEnabled = s.Enabled;
             _soundVolume = s.Volume;
             _soundRepeat = s.Repeat;
+            _rushThreshold = s.RushThreshold;
+            _etaPad = s.EtaPad;
         }
         catch (Exception ex) { Logger.LogDebug(ex, "kitchenSound.getSettings unavailable — defaults"); }
         _soundLoaded = true;
@@ -816,6 +860,8 @@
         public bool Enabled { get; set; } = true;
         public double Volume { get; set; } = 0.7;
         public int Repeat { get; set; }
+        public int RushThreshold { get; set; } = 5;
+        public int EtaPad { get; set; } = 5;
     }
 
     // ── CAFE TAKE-AWAY W4-4 (FR-PM3, D9): seller banner "KHÁCH QUEN" + staff confirm ──
@@ -1128,6 +1174,20 @@
         display: flex; align-items: center; gap: 0.5rem;
         font-size: 0.85rem; justify-content: space-between;
     }
+    /* W5 (FR-S7/D7): rush-hour — badge header + compact density + pad note */
+    .kitchen-rush-badge {
+        background: #bf360c; color: #fff; font-weight: 700; font-size: 0.8rem;
+        padding: 0.25rem 0.6rem; border-radius: 4px;
+    }
+    .kitchen-rush-note {
+        color: #bf360c; font-weight: 700; font-size: 0.78rem; align-self: center;
+    }
+    .kitchen-rush .kitchen-card { font-size: 0.85rem; }
+    .kitchen-rush .kitchen-card__items { line-height: 1.25; }
+    .kitchen-rush .kitchen-card__notes,
+    .kitchen-rush .voice-note-display,
+    .kitchen-rush .kitchen-pref-banner { padding: 0.25rem 0.45rem; font-size: 0.78rem; }
+    .kitchen-rush .kitchen-card__actions { margin-top: 0.35rem; }
     .kitchen-badge {
         display: inline-flex; align-items: center; gap: 0.25rem;
         font-size: 0.78rem; font-weight: 700; border-radius: 999px; padding: 0.15rem 0.6rem;

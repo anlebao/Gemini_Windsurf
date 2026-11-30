@@ -14,6 +14,7 @@
 @inject ILogger<PrintBill> Logger
 @inject IJSRuntime JSRuntime
 @inject NavigationManager NavigationManager
+@inject PickupCodeStoreService PickupCodeStore
 
 @* #115: Print-optimized bill page — POS-style receipt layout.
    Opens in new tab from order list "In bill" button (forceLoad: true).
@@ -58,6 +59,17 @@
             </div>
 
             <div class="bill-divider">━━━━━━━━━━━━━━━━━━</div>
+
+            @* CAFE TAKE-AWAY FR-S9: mã lấy đồ in trên bill khi đơn TAKEAWAY —
+               nhân viên đối chiếu nhanh, không cần mở app *@
+            @if (!string.IsNullOrWhiteSpace(_pickupCode))
+            {
+                <div class="bill-pickup" data-testid="bill-pickup-code">
+                    <div class="bill-pickup-label">ĐƠN MANG ĐI — MÃ LẤY ĐỒ</div>
+                    <div class="bill-pickup-code">@_pickupCode</div>
+                </div>
+                <div class="bill-divider">━━━━━━━━━━━━━━━━━━</div>
+            }
 
             @* Items table *@
             <table class="bill-items">
@@ -145,6 +157,7 @@
     // Issue #195 follow-up (2026-10-28): tên tenant hiển thị trên bill — ưu tiên tên
     // thật từ SQLite mirror Tenants, fallback "VẠN AN" (đơn legacy/tenant thiếu mirror).
     private string tenantName = "VẠN AN";
+    private string? _pickupCode; // FR-S9: mã lấy đồ cho đơn TAKEAWAY
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -168,6 +181,13 @@
                 if (tenant != null && !string.IsNullOrWhiteSpace(tenant.Name))
                 {
                     tenantName = tenant.Name;
+                }
+
+                // FR-S9: lấy mã lấy đồ cho đơn TAKEAWAY (fail-open — đơn cũ/dine-in không có mã)
+                if (order.OrderType == "TAKEAWAY")
+                {
+                    try { _pickupCode = await PickupCodeStore.GetAsync(OrderId); }
+                    catch (Exception ex) { Logger.LogWarning(ex, "Pickup code unavailable for {OrderId}", OrderId); }
                 }
             }
         }
@@ -232,6 +252,25 @@
 
     .bill-meta {
         margin: 0.5rem 0;
+    }
+
+    /* FR-S9: pickup code block — dễ đọc khi giấy in nhiệt, lớn rõ để đối chiếu */
+    .bill-pickup {
+        text-align: center;
+        margin: 0.4rem 0;
+        padding: 0.4rem 0;
+        border: 2px dashed black;
+    }
+    .bill-pickup-label {
+        font-size: 0.7rem;
+        font-weight: 700;
+        letter-spacing: 1px;
+    }
+    .bill-pickup-code {
+        font-size: 2.2rem;
+        font-weight: 700;
+        letter-spacing: 4px;
+        line-height: 1.1;
     }
 
     .bill-meta-row {
