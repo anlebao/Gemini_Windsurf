@@ -29,7 +29,8 @@ apiAddress: :9997   # published 127.0.0.1:9997:9997 — chỉ host localhost rea
 # (playback public anyway — controller cũng allow read).
 authMethod: http
 authHTTPAddress: ${GATEWAY_INTERNAL_URL}/auth?hook_secret=${LIVE_HOOK_SECRET}
-authHTTPExcludeActions: [read]
+authHTTPExclude:
+- action: read
 
 # ── Tắt protocol không dùng ───────────────────────────────────────
 webrtc: no
