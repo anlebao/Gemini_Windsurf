@@ -39,6 +39,7 @@ services:
       - ./data/certbot-webroot:/var/www/certbot:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro   # cert certbot cài trên host
 
+# First deploy: 2026-11-30 — VPS vanan-live (34.142.181.60) provisioned.
 # .env.livestream cần:
 #   GATEWAY_INTERNAL_URL=http://{gateway-vps-internal-ip}/api/livestreams/hooks
 #   LIVE_HOOK_SECRET=<shared secret — khớp Livestream:WebhookSecret trên Gateway>
