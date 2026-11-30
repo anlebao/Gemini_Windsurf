@@ -1473,7 +1473,12 @@ jobs:
             sudo docker compose -f docker-compose.livestream.yml --env-file .env.livestream up -d --remove-orphans --wait --wait-timeout 240
 
             sudo docker compose -f docker-compose.livestream.yml --env-file .env.livestream ps
-            curl -fsS --max-time 15 http://localhost:9997/v3/config/global/get || { echo "::error::mediamtx API health failed"; exit 1; }
+            # authMethod http bảo vệ cả API → 200/401 đều nghĩa là service alive;
+            # chỉ fail khi không có HTTP response nào.
+            MEDIAMTX_CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 http://localhost:9997/v3/config/global/get || true)
+            if [[ "$MEDIAMTX_CODE" != "200" && "$MEDIAMTX_CODE" != "401" ]]; then
+              echo "::error::mediamtx API health failed (code=$MEDIAMTX_CODE)"; exit 1
+            fi
             echo "Livestream VPS deploy complete!"
         env:
           DEPLOY_LIVE_HOOK_SECRET: ${{ secrets.LIVE_HOOK_SECRET }}
