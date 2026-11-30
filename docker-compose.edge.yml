@@ -118,7 +118,7 @@ services:
       - NATS__Url=nats://nats:4222
       - Serilog__WriteTo__1__Args__serverUrl=http://seq:5341
       - Authentication__Authority=https://api.${VANAN_DOMAIN}
-      - ExternalUrls__KhachLink=https://diemthuong.${VANAN_DOMAIN}
+      - ExternalUrls__KhachLink=${SHOPERP_KHACHLINK_PUBLIC_URL:-https://shopai.timlathay.com}
       - Seed__OwnerUsername=${SHOPERP_OWNER_USERNAME:-adminvanan1}
       - Seed__OwnerPassword=${SHOPERP_OWNER_PASSWORD:-2026@vanan}
       - Seed__TenantId=${SHOPERP_TENANT_ID:-00000000-0000-0000-0000-000000000001}

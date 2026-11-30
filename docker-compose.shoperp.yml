@@ -47,7 +47,7 @@ services:
       # Auth — JWT shared with Gateway
       - Jwt__Secret=${JWT_SECRET_KEY}
       - Authentication__Authority=https://api2.${VANAN_DOMAIN}
-      - ExternalUrls__KhachLink=https://diemthuong2.${VANAN_DOMAIN}
+      - ExternalUrls__KhachLink=${SHOPERP_KHACHLINK_PUBLIC_URL:-https://shopai.timlathay.com}
       - Auth__CookieDomain=.${VANAN_DOMAIN}
       # Seed data
       - Seed__OwnerUsername=${SHOPERP_OWNER_USERNAME:-adminvanan1}

@@ -230,7 +230,7 @@ namespace VanAn.ShopERP.Components.Pages.Guard
                 // 4. Generate QR image — server-side QRCoder (same quality as product QR)
                 // R-GUARD-QR: Use QrCodeService.GenerateGuardQrCode for ECC level Q + reliable scanning.
                 // Previous client-side qrcode.js used ECC level M (15%) — too low for high-density URL payload.
-                var khachLinkUrl = Configuration.GetValue<string>("ExternalUrls:KhachLink") ?? "https://app2.khachvip.online";
+                var khachLinkUrl = Configuration.GetValue<string>("ExternalUrls:KhachLink") ?? "https://shopai.timlathay.com";
                 try
                 {
                     var qrPngBytes = QrCodeService.GenerateGuardQrCode(result.QrPayload, khachLinkUrl);

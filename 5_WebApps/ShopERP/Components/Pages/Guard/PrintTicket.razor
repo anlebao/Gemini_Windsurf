@@ -182,7 +182,7 @@
             // Previous client-side qrcode.js used ECC level M (15%) — too low for reliable scanning.
             // Payload: URL format {baseUrl}/qr/claim?data={base64(json)} so external scanners work.
             // QR payload includes tn (tenantId) so KhachLink Wallet can extract it for anonymous users.
-            var khachLinkUrl = Configuration.GetValue<string>("ExternalUrls:KhachLink") ?? "https://app2.khachvip.online";
+            var khachLinkUrl = Configuration.GetValue<string>("ExternalUrls:KhachLink") ?? "https://shopai.timlathay.com";
             var qrPayloadJson = $"{{\"sc\":\"{session.ShortCode}\",\"sid\":\"{session.SessionId}\",\"tn\":\"{tenantId}\"}}";
             try
             {
