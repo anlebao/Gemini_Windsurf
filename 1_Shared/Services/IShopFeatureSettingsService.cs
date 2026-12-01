@@ -18,6 +18,8 @@ public record ShopFeatureSettingsDto
     /// viewer xem trên KhachLink /live/{id}. Default OFF — owner opts in
     /// (SRS_Livestream_HLS_BanHang_v1.0 §7).</summary>
     public bool Livestream_Enabled { get; set; }
+    /// <summary>PU2: push "đang live" cho khách đã opt-in khi session publish. Default ON.</summary>
+    public bool Livestream_PushNotify { get; set; } = true;
     public bool Loyalty_Program_Enabled { get; set; } = true;
     public bool Accounting_Sync_Enabled { get; set; } = true;
     public bool EInvoice_Auto_Export_Enabled { get; set; }

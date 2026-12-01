@@ -98,7 +98,8 @@ public class LivestreamService(
     IAuditTrailService? audit = null,
     ILiveChatService? chat = null,
     IFeatureFlagService? featureFlags = null,
-    IHttpClientFactory? httpFactory = null) : ILivestreamService
+    IHttpClientFactory? httpFactory = null,
+    ILiveNotifyService? liveNotify = null) : ILivestreamService
 {
     private const string KeyPrefix = "sk_";
     /// <summary>W4: rate-card code — phút phát sóng, charge seller (D7).</summary>
@@ -202,6 +203,10 @@ public class LivestreamService(
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Livestream {Id} → LIVE", session.Id);
         _ = AuditAsync($"livestream.publish-started session={session.Id}");
+        // PU2: fire-and-forget push "đang live" cho subscriber — KHÔNG block webhook
+        // (mediamtx đang chờ); notify tự tạo scope riêng + fail-open.
+        if (liveNotify != null)
+            _ = liveNotify.NotifyLiveAsync(session.TenantId.Value, session.Id, session.Title);
         return true;
     }
 

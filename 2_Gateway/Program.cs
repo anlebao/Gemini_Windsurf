@@ -1628,6 +1628,16 @@ namespace VanAn.Gateway
             _ = builder.Services.Configure<VanAn.CoreHub.Services.LivestreamOptions>(
                 builder.Configuration.GetSection(VanAn.CoreHub.Services.LivestreamOptions.SectionName));
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.ILivestreamService, VanAn.CoreHub.Services.LivestreamService>();
+            // PU2: live→push trigger — notify tạo scope riêng (fire-and-forget từ webhook).
+            // PushNotificationService chỉ đăng ký khi VAPID có cấu hình — thiếu → notify skip gửi.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Domain.Repositories.IPushSubscriptionRepository,
+                VanAn.CoreHub.Infrastructure.Repositories.PushSubscriptionRepository>();
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("VAPID_PRIVATE_KEY"))
+                || !string.IsNullOrEmpty(builder.Configuration["PushNotifications:VapidPrivateKey"]))
+            {
+                _ = builder.Services.AddScoped<VanAn.CoreHub.Services.PushNotificationService>();
+            }
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.ILiveNotifyService, VanAn.CoreHub.Services.LiveNotifyService>();
             // LIVESTREAM W3: live chat ring buffer — Singleton (shared state xuyên requests)
             _ = builder.Services.AddSingleton<VanAn.CoreHub.Services.ILiveChatService, VanAn.CoreHub.Services.LiveChatService>();
             // LIVESTREAM W4: watchdog — phiên Live >3h không unpublish → auto-end + chốt phí

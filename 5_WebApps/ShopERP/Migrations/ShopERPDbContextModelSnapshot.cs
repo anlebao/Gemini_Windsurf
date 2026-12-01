@@ -323,6 +323,9 @@ namespace VanAn.ShopERP.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("Livestream_PushNotify")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("Loyalty_AwardOnAllOrders")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -1748,6 +1751,12 @@ namespace VanAn.ShopERP.Migrations
 
                     b.Property<string>("Email")
                         .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("EmailOptIn")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("EmailOptInAt")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("FacebookShareCount")

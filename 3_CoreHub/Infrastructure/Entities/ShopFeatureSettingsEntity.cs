@@ -36,6 +36,10 @@ public class ShopFeatureSettingsEntity : BaseEntity
     /// SRS_Livestream_HLS_BanHang_v1.0 §7.</summary>
     public bool Livestream_Enabled { get; private set; }
 
+    /// <summary>PU2: Toggle: gửi push "đang live" cho khách đã opt-in khi session publish.
+    /// Default: ON — owner tắt được trong /settings/shop-features. Rate-cap 6h riêng (SystemSettings).</summary>
+    public bool Livestream_PushNotify { get; private set; } = true;
+
     /// <summary>Toggle: loyalty program (OTP + points + PWA prompt). Default: ON.</summary>
     public bool Loyalty_Program_Enabled { get; private set; } = true;
 
@@ -222,7 +226,9 @@ public class ShopFeatureSettingsEntity : BaseEntity
         // CAFE TAKE-AWAY W1: takeaway-first storefront layout (default false = opt-in)
         bool takeawayModeEnabled = false,
         // LIVESTREAM: livestream bán hàng (default false = opt-in)
-        bool livestreamEnabled = false)
+        bool livestreamEnabled = false,
+        // PU2: push "đang live" cho subscriber (default true)
+        bool livestreamPushNotify = true)
     {
         QR_TableNumber_Enabled = qrTableNumber;
         Kitchen_Workflow_Enabled = kitchenWorkflow;
@@ -230,6 +236,7 @@ public class ShopFeatureSettingsEntity : BaseEntity
         Voice_Call_Enabled = voiceCallEnabled;
         Takeaway_Mode_Enabled = takeawayModeEnabled;
         Livestream_Enabled = livestreamEnabled;
+        Livestream_PushNotify = livestreamPushNotify;
         Loyalty_Program_Enabled = loyaltyProgram;
         Accounting_Sync_Enabled = accountingSync;
         EInvoice_Auto_Export_Enabled = einvoiceAutoExport;

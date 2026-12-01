@@ -1335,6 +1335,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("Livestream_PushNotify")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("Loyalty_AwardOnAllOrders")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")

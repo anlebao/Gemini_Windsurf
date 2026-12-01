@@ -129,7 +129,9 @@ public class ShopFeatureSettingsService : IShopFeatureSettingsService
             // CAFE TAKE-AWAY W1: takeaway-first storefront layout
             settings.Takeaway_Mode_Enabled,
             // LIVESTREAM: livestream bán hàng
-            settings.Livestream_Enabled);
+            settings.Livestream_Enabled,
+            // PU2: push "đang live" cho subscriber
+            settings.Livestream_PushNotify);
 
         return entity;
     }
@@ -158,6 +160,7 @@ public class ShopFeatureSettingsService : IShopFeatureSettingsService
             nameof(ShopFeatureSettingsDto.Voice_Call_Enabled) => settings.Voice_Call_Enabled,
             nameof(ShopFeatureSettingsDto.Takeaway_Mode_Enabled) => settings.Takeaway_Mode_Enabled,
             nameof(ShopFeatureSettingsDto.Livestream_Enabled) => settings.Livestream_Enabled,
+            nameof(ShopFeatureSettingsDto.Livestream_PushNotify) => settings.Livestream_PushNotify,
             nameof(ShopFeatureSettingsDto.Loyalty_Program_Enabled) => settings.Loyalty_Program_Enabled,
             nameof(ShopFeatureSettingsDto.Accounting_Sync_Enabled) => settings.Accounting_Sync_Enabled,
             nameof(ShopFeatureSettingsDto.EInvoice_Auto_Export_Enabled) => settings.EInvoice_Auto_Export_Enabled,
@@ -262,6 +265,7 @@ public class ShopFeatureSettingsService : IShopFeatureSettingsService
         Voice_Call_Enabled = entity.Voice_Call_Enabled,
         Takeaway_Mode_Enabled = entity.Takeaway_Mode_Enabled,
         Livestream_Enabled = entity.Livestream_Enabled,
+        Livestream_PushNotify = entity.Livestream_PushNotify,
         Loyalty_Program_Enabled = entity.Loyalty_Program_Enabled,
         Accounting_Sync_Enabled = entity.Accounting_Sync_Enabled,
         EInvoice_Auto_Export_Enabled = entity.EInvoice_Auto_Export_Enabled,
