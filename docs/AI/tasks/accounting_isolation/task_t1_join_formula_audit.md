@@ -1,6 +1,6 @@
 # TASK T1 — CROSS-CONTEXT JOIN & FORMULA AUDIT (ANALYSIS-ONLY)
 
-> **Status:** ⬜ NEW — chưa start · ANALYSIS-ONLY (không modify production code)
+> **Status:** ✅ DONE 2026-12-02 — VERDICT **GREEN** · report: `t1_audit_report.md` · 0 query trộn cùng-LINQ, coupling thật = concrete class + migration structure (F3)
 > Master plan: `docs/AI/plans/track-a-accounting-isolation-master-plan.md` · Source: `docs/design/cell-based-regional-scale.md` v1.8 (§16.9 precondition 1+2)
 > T3 chỉ được chi tiết hóa sau khi T1 xong — audit là cái quyết định khối lượng thật
 

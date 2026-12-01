@@ -17,6 +17,12 @@ Trỏ `ACCOUNTING_CONNECTION_STRING` → PostgreSQL trên VPS riêng, migrate ~1
 | YELLOW | Thêm phase 0: tách các query trộn thành sequential fetch (app-code change trước), rồi mới 1→7 |
 | RED | STOP — report user, re-decision (có thể Mức-1 không khả thi ở thời điểm này) |
 
+> **✅ T1 DONE 2026-12-02 — VERDICT GREEN** (`t1_audit_report.md`): nhánh **direct**, phase 0 BỎ. Key updates từ audit:
+> - **F3 = 60-70% effort của T3:** 1 concrete `VanAnDbContext` implement cả 2 interfaces + 1 migration set → phase 2 phải chốt kiến trúc: 2 context classes hay subset migrations
+> - **F1:** `GeneralLedgerService` cast `as VanAnDbContext` đọc `.Tenants` → fix bằng inject `IVanAnDbContext` (thêm vào phase 4)
+> - **F2:** shared change tracker risk — SaveChanges qua interface nào cũng flush tất cả vì cùng 1 instance → phase 5/6 acceptance phải có test matrix mọi write paths sau repoint
+> - **F4/F6/F7:** preconditions 3+4 của §16.9 đã RESOLVED by design (posting decoupled sẵn, PendingInvoiceQueue dead schema, invoice flow business-side)
+
 ## PHASE SKELETON
 
 ### Phase 0 (chỉ nếu YELLOW) — Query decoupling
