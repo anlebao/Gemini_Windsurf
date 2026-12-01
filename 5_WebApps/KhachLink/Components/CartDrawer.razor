@@ -191,4 +191,12 @@
     {
         isCartOpen = !isCartOpen;
     }
+
+    /// <summary>LIVESTREAM buy-now: KhachLinkLayout gọi khi trang yêu cầu mở giỏ
+    /// (CartService.RequestOpenCart) — vd "Mua ngay" trong live bung drawer ngay.</summary>
+    public void Open()
+    {
+        isCartOpen = true;
+        StateHasChanged();
+    }
 }

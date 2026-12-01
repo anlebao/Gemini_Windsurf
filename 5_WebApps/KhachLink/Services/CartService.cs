@@ -13,6 +13,12 @@ namespace VanAn.KhachLink.Services
 
         public event Action? OnCartChanged;
 
+        /// <summary>LIVESTREAM buy-now: trang yêu cầu mở global CartDrawer (KhachLinkLayout
+        /// lắng nghe) — vd bấm "Mua ngay" trong live mở giỏ ngay mà không rời trang.</summary>
+        public event Action? OnOpenCartRequested;
+
+        public void RequestOpenCart() => OnOpenCartRequested?.Invoke();
+
         public CartState GetCartState()
         {
             return _cartState;

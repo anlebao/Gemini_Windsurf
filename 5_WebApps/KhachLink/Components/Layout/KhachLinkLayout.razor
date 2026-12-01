@@ -181,7 +181,7 @@ else
     @* Global floating CartDrawer — hidden on pages that already render cart contents (/cart, /checkout, /scan) — Issue #181. *@
     @if (EffectiveShowCart && !HideCartChrome && _cartState.Items.Count > 0)
     {
-        <CartDrawer
+        <CartDrawer @ref="_cartDrawer"
             CartItems="@_cartState.Items"
             TotalAmount="@_cartState.TotalAmount"
             TotalVatAmount="@_cartState.TotalVatAmount"
@@ -389,6 +389,8 @@ else
         // Global cart subscription — CartDrawer + header badge update on any add/remove across all pages.
         _cartState = CartSvc.GetCartState();
         CartSvc.OnCartChanged += OnCartChanged;
+        // LIVESTREAM buy-now: trang có thể yêu cầu bung CartDrawer (vd "Mua ngay" trong /live).
+        CartSvc.OnOpenCartRequested += OnOpenCartRequested;
         // Issue #181: re-render layout on navigation so cart chrome visibility follows the page.
         Navigation.LocationChanged += OnLocationChanged;
         await CartSvc.LoadCartFromStorageAsync();
@@ -631,6 +633,12 @@ else
     /// <summary>Issue #181: Re-render on navigation so HideCartChrome follows the current route (incl. query-only changes like /scan?code=...).</summary>
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => StateHasChanged();
 
+    /// <summary>LIVESTREAM buy-now: bung CartDrawer khi trang gọi CartSvc.RequestOpenCart().
+    /// Drawer chỉ mount khi cart >0 — nếu null (race lần add đầu tiên) thì default isCartOpen
+    /// =true đã đủ, không cần retry.</summary>
+    private CartDrawer? _cartDrawer;
+    private void OnOpenCartRequested() => _cartDrawer?.Open();
+
     /// <summary>Checkout from floating CartDrawer — always go through /checkout so the customer
     /// picks "Hình thức nhận hàng" + phone/delivery address (free/charity carts included — the old
     /// Phase B direct-order bypass created DINEIN orders without delivery info → shipper couldn't
@@ -644,6 +652,7 @@ else
     public void Dispose()
     {
         CartSvc.OnCartChanged -= OnCartChanged;
+        CartSvc.OnOpenCartRequested -= OnOpenCartRequested;
         Navigation.LocationChanged -= OnLocationChanged;
     }
 }

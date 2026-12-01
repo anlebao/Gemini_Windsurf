@@ -2,14 +2,17 @@
 @implements IAsyncDisposable
 
 @using Microsoft.AspNetCore.SignalR.Client
+@using VanAn.KhachLink.Services
 @using VanAn.KhachLink.Services.Http
 @using VanAn.KhachLink.Components.Layout
 @using VanAn.Shared.DTOs
+@using VanAn.Shared.Domain
 
 @inject LivestreamHttpService LiveApi
 @inject NavigationManager Nav
 @inject IJSRuntime JSRuntime
 @inject ILogger<Live> Logger
+@inject CartService CartSvc
 
 @* LIVESTREAM W2 (SRS G2 — viewer): HLS player + pinned items + chat read (W3).
    Guest chỉ xem (D9) — không cần login. Player = hls.js lazy CDN qua live-player.js
@@ -92,7 +95,7 @@
                 <div class="pinned-strip" data-testid="pinned-items">
                     @foreach (var item in _stream.PinnedItems)
                     {
-                        <button class="pinned-card" @onclick="@(() => GoOrder())">
+                        <div class="pinned-card" data-testid="pinned-card-@item.ProductId">
                             @if (item.LiveOnly)
                             {
                                 <span class="pinned-badge" data-testid="live-only-badge">⚡ CHỈ TRONG LIVE</span>
@@ -109,9 +112,23 @@
                             {
                                 <span class="pinned-price">@item.Price.ToString("N0")đ</span>
                             }
-                        </button>
+                            @* Chốt đơn trong live: add giỏ tại chỗ — video không gián đoạn.
+                               "Mua ngay" bung global CartDrawer để thanh toán ngay. *@
+                            <div class="pinned-actions">
+                                <button class="pinned-add" data-testid="pinned-add"
+                                        @onclick="@(() => QuickAddAsync(item))">＋ Giỏ</button>
+                                <button class="pinned-buy" data-testid="pinned-buy"
+                                        @onclick="@(() => BuyNowAsync(item))">MUA NGAY</button>
+                            </div>
+                        </div>
                     }
                 </div>
+                @if (!string.IsNullOrWhiteSpace(_stream.TenantSlug))
+                {
+                    <button class="pinned-menu-link" @onclick="GoOrder">
+                        Xem menu đầy đủ của shop <i class="bi bi-arrow-right"></i>
+                    </button>
+                }
             }
 
             @* W3 live chat: guest chỉ đọc (D9), logged-in gửi qua X-Customer-Token *@
@@ -184,6 +201,17 @@
         _customerToken = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
         _canChat = !string.IsNullOrEmpty(_customerToken);
         _loading = false;
+        // Attribution: đánh dấu giỏ hàng xuất phát từ phiên live này — Checkout ghi
+        // [Live: {id}] vào note + gửi LiveSessionId (PU4 enforce giá live-only server-side).
+        if (_stream != null && _stream.Status != "ended")
+        {
+            var cart = CartSvc.GetCartState();
+            if (cart.LiveSessionId != StreamId)
+            {
+                cart.LiveSessionId = StreamId;
+                _ = CartSvc.SaveCartToStorageAsync();
+            }
+        }
         // Poll stream status — detect interrupt (overlay) / resume / ended.
         _pollCts = new CancellationTokenSource();
         _ = StatusPollLoopAsync(_pollCts.Token);
@@ -321,6 +349,56 @@
             ? $"/store/{_stream!.TenantSlug}/order?live={StreamId}"
             : "/";
         Nav.NavigateTo(target);
+    }
+
+    /// <summary>Chốt đơn trong live: thêm món ghim vào giỏ ngay tại chỗ — không
+    /// navigate nên video không gián đoạn. Giá = LivePrice nếu món live-only có giá
+    /// riêng, ngược lại giá gốc (server vẫn validate PU4 lúc checkout).</summary>
+    private async Task QuickAddAsync(LivestreamPinnedItem item, bool showToast = true)
+    {
+        if (_stream == null) return;
+        var price = item.LiveOnly && item.LivePrice.HasValue ? item.LivePrice.Value : item.Price;
+        var existing = CartSvc.GetCartState().Items
+            .FirstOrDefault(i => i.ProductId == item.ProductId && i.TenantId == _stream.TenantId);
+        if (existing != null)
+        {
+            // CartItem overload không merge — cộng dồn qua UpdateQuantity.
+            await CartSvc.UpdateQuantityAsync(item.ProductId, existing.Quantity + 1);
+        }
+        else
+        {
+            await CartSvc.AddItemAsync(new CartItem
+            {
+                Id = Guid.NewGuid(),
+                ProductId = item.ProductId,
+                ProductName = item.Name,
+                Description = string.Empty,
+                Quantity = 1,
+                UnitPrice = price,
+                // Pinned item không mang VatRate — dùng default CartItem (10%);
+                // server checkout tính thuế theo product snapshot phía ShopERP.
+                TenantId = _stream.TenantId,
+                TenantName = _stream.TenantSlug ?? string.Empty
+            });
+        }
+        if (showToast)
+        {
+            try
+            {
+                await JSRuntime.InvokeVoidAsync("vananWhenLazyReady");
+                await JSRuntime.InvokeVoidAsync("vananShowToast", $"Đã thêm: {item.Name}", "success");
+            }
+            catch { /* toast best-effort — cart đã có món */ }
+        }
+    }
+
+    /// <summary>"Mua ngay": add món + bung global CartDrawer (KhachLinkLayout) để
+    /// buyer xem giỏ và đi thanh toán ngay — vẫn không rời trang live tới khi bấm
+    /// nút đặt hàng trong drawer.</summary>
+    private async Task BuyNowAsync(LivestreamPinnedItem item)
+    {
+        await QuickAddAsync(item, showToast: false);
+        CartSvc.RequestOpenCart();
     }
 
     public async ValueTask DisposeAsync()
