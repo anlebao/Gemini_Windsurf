@@ -1,6 +1,6 @@
 # Cell-Based Regional Scale — Kiến trúc scale-out 4M tenants / 40 tỉnh-thành
 
-> **Trạng thái:** PROPOSAL v1.2 (chưa approve) — v1.1 deep-dive Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14) sau gap review deploy
+> **Trạng thái:** PROPOSAL v1.3 (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15)
 > **Bối cảnh:** 1 tỉnh/thành ≈ 100K tenants, 1–2M buyers → mục tiêu 40 tỉnh/thành ≈ 4M tenants, 40–80M buyers
 > **Nguồn:** `docs/knowledge-base/03-architecture/SystemOverview.md` + `DataFlow.md` (cập nhật 2026-12-01) · Option C master plan · `.devin/rules/metering.md`
 > **Policy:** LOCAL-ONLY doc (Doc Commit Policy 2026-12-01) — commit local, không push
@@ -216,7 +216,7 @@ Giả định 4M tenants, ~5% shop active/ngày, ~10 orders/shop-active/ngày �
 |---|---|
 | PG schema drift giữa cells | Deploy train lock-step: migration chạy all cells trong 1 release; CI check `schema_version` parity |
 | NATS federation msg loss | JetStream cho cross-cell durable; at-least-once + idempotent consumers; chaos-test leaf disconnect |
-| Buyer roaming loyalty | Wallet/balance global-readable (đã thiết kế cross-tenant `AllianceWallet`); write về home cell |
+| ~~Buyer roaming loyalty~~ (v1.3 — addressed) | §15: event-sourced eventual + bounded overspend; `LoyaltyEvent` log + materialized view per cell; double-spend bound bằng HARD_CAP + velocity flag |
 | Tenant đổi cell | Manual `Draining` procedure (§9) — accept là op hiếm, không auto |
 | 1 PG per cell vẫn là SPOF trong cell | PG HA (replica + failover) khi cell >500K tenant; trước đó chấp nhận + backup |
 | ~~Control plane = SPOF toàn quốc~~ (v1.1 — addressed) | §13.1 small-cluster multi-AZ + §13.2 degradation matrix |
@@ -224,7 +224,7 @@ Giả định 4M tenants, ~5% shop active/ngày, ~10 orders/shop-active/ngày �
 | Seed data tenant→cell khi split cell-0 | Tenant có sẵn gán `CellId` theo địa lý; tenant chưa rõ → cell mặc định, move sau |
 
 **Open questions (cần quyết trước P1):**
-1. Forward liên-cell cho API nào? (buyer hit sai cell — forward HTTP nội bộ hay redirect PWA?) — đề xuất: PWA pin apiBase, tránh forward.
+1. ~~Forward liên-cell cho API nào?~~ **RESOLVED v1.3 (§15.6):** REJECT `421` + `X-Cell-ApiBase` re-pin — không silent forward.
 2. Cross-cell reporting/consolidated accounting — ETL nightly ra BigQuery hay query liên-cell? — đề xuất ETL.
 3. Metering wallet tenant có di chuyển theo cell không? — đề xuất: KHÔNG, wallet global by design.
 
@@ -430,7 +430,73 @@ P-10 Offboard ngược lại: Status=Draining → flush outbox → export tenant
 - **P1:** `cd-cell.yml` reusable workflow + dynamic matrix từ cells.json; provision cell-2 hoàn toàn theo runbook §14.3 (dogfood)
 - **P2:** chuyển cell-discovery đọc từ Cells registry API (bảng `Cell` §4) + `environment` auto-create qua gh api + schema-parity gate job
 
-## 15. Decision summary
+## 15. Deep-dive v1.3: Consistency & Loyalty khi roaming
+
+> Phản biện v1.0–1.1: "loyalty balance = global-readable, write ở home cell" nói suông — chưa có consistency model cho trừ/cộng điểm xuyên cell, chưa có conflict/idempotency rule, chưa có apiBase invalidation. Phần này spec đầy đủ.
+
+### 15.1 Bài toán — wallet là entity cross-cell duy nhất
+
+Mọi entity khác đều scope theo **tenant** → home cell rõ ràng (orders, accounting, products — clean). Nhưng `AllianceWallet`/loyalty points scope theo **customer (buyer)** — 1 ví logic xuyên nhiều tenant → **xuyên nhiều cell**. Buyer tích điểm ở shop cell Bắc, tiêu ở shop cell Nam → writes tới cùng 1 ví từ 2 cells. Đây là chỗ duy nhất phá giả định "single-writer-per-cell" — phải chọn model tường minh.
+
+### 15.2 Model chọn — append-only event log + materialized balance
+
+| Option | Đánh giá |
+|---|---|
+| Home-cell pinning + sync cross-cell call mỗi spend | ❌ Mất availability khi partition (cell A sập → buyer cell B không tiêu điểm được); latency liên vùng trên đường checkout |
+| **Event-sourced eventual + bounded overspend** | ✅ Chọn — đối xứng §13.4 metering (cùng một pattern, không học model mới) |
+| Hybrid sync-check + async-write | ⚠️ Phức tạp gấp đôi, lợi ích không tương xứng giá trị điểm thưởng |
+
+**`LoyaltyEvent`** (append-only, replicate mọi cell qua super-cluster):
+
+```
+{ walletId, eventId (idempotency key), type: earn|spend|reverse,
+  points, cellId (cell phát sinh), orderId?, occurredAtUtc, seq }
+```
+
+- **Deterministic ordering** = `(occurredAtUtc, cellId, eventId)` → replay idempotent trên mọi cell materializer.
+- **Balance = materialized view** — đã có sẵn mầm: `LoyaltySyncSubscriber` mirror `vanan.cloud.loyalty.changed.{deviceId}` xuống SQLite cho offline display. Mở rộng thành authoritative materializer (PG per cell).
+
+### 15.3 Write path — spend tại cell X
+
+```
+Checkout tại cell X (shop's cell = order's cell, buyer roaming):
+ 1. Read cell-local materialized balance + pendingReserve
+    → allow nếu spend ≤ min(HARD_CAP_TX, balance + reserve)
+    (HARD_CAP_TX = vd 500K điểm/tx — bound worst-case overspend)
+ 2. Append LoyaltyEvent vào cell-local Outbox — CÙNG TX với order
+    (tái dùng Outbox pattern; crash giữa chừng = zero-loss)
+ 3. Publish vanan.cloud.loyalty.changed.{deviceId} (GIỮ subject
+    hiện tại) qua leaf → super-cluster → mọi cell materializer
+ 4. Materializer apply (idempotent by eventId):
+    balance < 0 sau apply → flag overdraft:
+      • UnpaidCredits tương đương → collect ở order kế tiếp
+      • velocity breach → fraud flag + alert ops
+```
+
+**Double-spend race** (buyer spend cùng ví ở 2 cells đồng thời trong window replicate): cả 2 optimistic pass → reconcile phát hiện balance < 0 → deficit đánh dấu trên ví + fraud flag nếu velocity vượt ngưỡng (vd >3 spends/wallet/giờ tại >1 cell). Giá trị điểm thưởng thấp → risk chấp nhận được, có cơ chế thu hồi.
+
+### 15.4 Version counter & gap detection
+
+- Per-wallet `Version` = số events đã apply (monotonic). Payload `loyalty.changed` mang `version` + `lastEventId`.
+- Cell materializer nhận `v+2` trong khi local `v` → **gap** → pull missing events từ JetStream durable stream (replay range) — KHÔNG blind apply (ngăn lost-update lặng lẽ).
+- Daily reconciliation: digest per-wallet (`Σ earn − Σ spend` vs balance materialized); mismatch → resync từ event log + alert.
+
+### 15.5 Refund / hủy đơn
+
+Reversal event append-only negates event gốc — đối xứng pattern `CreateReversalEntry` của AccountingEntry. Refund phát sinh ở cell khác vẫn áp vào cùng wallet event log — không cần order phải "về" cell gốc.
+
+### 15.6 PWA apiBase pinning & invalidation (roaming UX)
+
+- Pin apiBase **theo shop** (shop→home cell), không theo vị trí buyer.
+- `region.json` versioned; client kèm version trong apiBase pin.
+- Gọi nhầm cell → **reject rõ ràng** `421 Misdirected Request` + header `X-Cell-ApiBase` đúng → client re-pin. **Quyết định: REJECT, không silent forward** (forward chéo = latency liên vùng + vòng lặp lỗi khó debug) — trả lời Open Question 1.
+- Stale pin tự sửa qua TTL + version check mỗi app-start; không cần push invalidation.
+
+### 15.7 Ước lượng tải loyalty
+
+Events/wallet/day ~ vài chục → 2M orders/day (§11) → loyalty events subset đó, ~50–200 events/s peak toàn quốc → materializer batch insert nhẹ; replicate ~KB-level/event — không phải bottleneck. Bottleneck thật = **số distinct wallets** (memory index) — partition materializer theo walletId hash nếu >10M active wallets.
+
+## 16. Decision summary
 
 | # | Quyết định | Lý do |
 |---|---|---|
@@ -443,6 +509,8 @@ P-10 Offboard ngược lại: Status=Draining → flush outbox → export tenant
 | D7 | Metering giữ single ledger + JetStream ingest **với DLQ + backpressure + bounded overspend** | Append-only low-QPS global OK; spec đầy đủ §13.3–13.4; check=advisory, ledger=truth |
 | D8 | Graceful degradation là contract: buyer/staff-facing degrade, chỉ admin/onboarding hard-fail | §13.2 matrix — control plane outage ≠ outage toàn hệ thống |
 | D9 | CI/CD tách 2 luồng: platform pipeline (control plane) + cell pipeline (`cd-cell.yml`, dynamic matrix từ Cells registry) | Workflow hiện tại hardcode job per-VPS — provision mới = sửa YAML; matrix động → thêm cell = insert row, không sửa workflow (§14) |
+| D10 | Loyalty/wallet = **event-sourced eventual consistency** (`LoyaltyEvent` append-only + materialized balance per cell), bounded overspend bằng cap + reserve + velocity flag — KHÔNG sync cross-cell write | Entity duy nhất phá single-writer-per-cell; chấp nhận race có biên, thu hồi qua UnpaidCredits tương đương (§15) |
+| D11 | Buyer gọi nhầm cell → **REJECT `421` + `X-Cell-ApiBase`** re-pin, không forward | Silent forward = latency liên vùng + vòng lặp lỗi khó debug; pin apiBase theo shop (§15.6) |
 
 ---
 
