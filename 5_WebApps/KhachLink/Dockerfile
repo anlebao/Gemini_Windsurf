@@ -29,6 +29,9 @@ RUN dotnet restore "5_WebApps/KhachLink/VanAn.KhachLink.csproj"
 
 # wasm-tools: DisableWasmEH=true (tắt WASM exception handling — hỗ trợ browser
 # cũ / Zalo WebView) đòi re-link runtime pack → cần workload này.
+# Emscripten compile native wasm (driver.c…) cần python — SDK image không có sẵn.
+RUN apt-get update && apt-get install -y python3 python-is-python3 \
+    && rm -rf /var/lib/apt/lists/*
 RUN dotnet workload install wasm-tools --skip-manifest-update
 
 # Copy everything else and publish
