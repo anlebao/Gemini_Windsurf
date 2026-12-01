@@ -1,6 +1,6 @@
 # Cell-Based Regional Scale — Kiến trúc scale-out 4M tenants / 40 tỉnh-thành
 
-> **Trạng thái:** PROPOSAL v1.3 (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15)
+> **Trạng thái:** PROPOSAL v1.4 (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15); v1.4 Compliance kế toán/thuế/hóa đơn điện tử (§16)
 > **Bối cảnh:** 1 tỉnh/thành ≈ 100K tenants, 1–2M buyers → mục tiêu 40 tỉnh/thành ≈ 4M tenants, 40–80M buyers
 > **Nguồn:** `docs/knowledge-base/03-architecture/SystemOverview.md` + `DataFlow.md` (cập nhật 2026-12-01) · Option C master plan · `.devin/rules/metering.md`
 > **Policy:** LOCAL-ONLY doc (Doc Commit Policy 2026-12-01) — commit local, không push
@@ -218,6 +218,7 @@ Giả định 4M tenants, ~5% shop active/ngày, ~10 orders/shop-active/ngày �
 | NATS federation msg loss | JetStream cho cross-cell durable; at-least-once + idempotent consumers; chaos-test leaf disconnect |
 | ~~Buyer roaming loyalty~~ (v1.3 — addressed) | §15: event-sourced eventual + bounded overspend; `LoyaltyEvent` log + materialized view per cell; double-spend bound bằng HARD_CAP + velocity flag |
 | Tenant đổi cell | Manual `Draining` procedure (§9) — accept là op hiếm, không auto |
+| ~~Compliance kế toán/thuế liên cell~~ (v1.4 — addressed) | §16: CellId gắn pháp nhân/MST; sequence per MST; HKD máy-tính-tiền local queue; ETL đối soát; data residency = open question còn lại |
 | 1 PG per cell vẫn là SPOF trong cell | PG HA (replica + failover) khi cell >500K tenant; trước đó chấp nhận + backup |
 | ~~Control plane = SPOF toàn quốc~~ (v1.1 — addressed) | §13.1 small-cluster multi-AZ + §13.2 degradation matrix |
 | ~~Metering async chưa spec~~ (v1.1 — addressed) | §13.3 pipeline + DLQ; §13.4 bounded overspend + reconciliation |
@@ -225,8 +226,9 @@ Giả định 4M tenants, ~5% shop active/ngày, ~10 orders/shop-active/ngày �
 
 **Open questions (cần quyết trước P1):**
 1. ~~Forward liên-cell cho API nào?~~ **RESOLVED v1.3 (§15.6):** REJECT `421` + `X-Cell-ApiBase` re-pin — không silent forward.
-2. Cross-cell reporting/consolidated accounting — ETL nightly ra BigQuery hay query liên-cell? — đề xuất ETL.
+2. ~~Cross-cell reporting/consolidated accounting~~ **RESOLVED v1.4 (§16.5):** ETL nightly → warehouse, không query liên cell online.
 3. Metering wallet tenant có di chuyển theo cell không? — đề xuất: KHÔNG, wallet global by design.
+4. **NEW (v1.4):** Data residency — GCP asia-southeast1 = Singapore; sổ sách/PII/hóa đơn quy mô quốc gia có thể chạm quy định lưu trữ trong nước (§16.7) — cần legal sign-off trước P1.
 
 ## 13. Deep-dive v1.1: Control Plane HA & Metering Async
 
@@ -496,7 +498,69 @@ Reversal event append-only negates event gốc — đối xứng pattern `Create
 
 Events/wallet/day ~ vài chục → 2M orders/day (§11) → loyalty events subset đó, ~50–200 events/s peak toàn quốc → materializer batch insert nhẹ; replicate ~KB-level/event — không phải bottleneck. Bottleneck thật = **số distinct wallets** (memory index) — partition materializer theo walletId hash nếu >10M active wallets.
 
-## 16. Decision summary
+## 16. Deep-dive v1.4: Compliance — kế toán/thuế/hóa đơn điện tử liên cell
+
+> Phản biện D: doc chưa đụng tới pháp lý VN — khai thuế theo **pháp nhân (MST)** không theo cell, chứng từ/hóa đơn sequence, HKD 2026, retention. Phần này spec — và nó back-feed vào §4 data model.
+
+### 16.1 Nguyên tắc then chốt — CellId gắn với PHÁP NHÂN, không gắn điểm bán
+
+Sửa nghĩa `Tenant.CellId` (§4): CellId của tenant = **cell của đơn vị kế toán/pháp nhân (mã số thuế)**, KHÔNG phải cell của địa điểm vật lý.
+
+- Mọi `AccountingEntry`, chứng từ, hóa đơn của 1 MST sống trong **đúng 1 cell** → chuỗi chứng từ sequential + single-writer giữ nguyên, không cần distributed numbering.
+- Chi nhánh/điểm bán vật lý ở tỉnh khác = `ShopInstance` ở cell khác — vẫn nhận routed delivery cho kitchen/POS như thường, nhưng **ghi sổ luôn về home cell của pháp nhân**: ShopERP resolve `Tenant.CellId` → apiBase đúng (cùng cơ chế §15.6).
+- Pháp nhân mở rộng sang tỉnh khác → KHÔNG cần tách cell; chỉ khi pháp nhân tách thành pháp nhân con/điểm bán độc lập hạch toán mới cần `Draining` (§9) — đúng tinh thần "op hiếm".
+
+→ Giải quyết tension của phản biện: mô hình kinh doanh biến động (mở thêm chi nhánh) **không** bắt migrate cell; CellId cứng theo MST vẫn đúng vì ranh giới kế toán = ranh giới pháp nhân.
+
+### 16.2 Số chứng từ & ký hiệu hóa đơn — sequence allocator per MST
+
+- Chứng từ (`Số CT` trên sổ) + ký hiệu/số hóa đơn phải **gap-free per MST** — single-writer home cell cho phép sequence allocator tại chỗ (bảng `DocumentSequence` per TenantId+LoaiCT+Year — pattern có sẵn trong voucher framework).
+- **Block-allocation fallback** (spec sẵn, chưa cần): nếu tương lai 1 MST thật sự ghi sổ từ 2 cells, mỗi cell được cấp block số riêng (cell A: 1–1M, cell B: 1M–2M theo năm/kỳ) → vẫn gap-free theo pháp nhân, không bao giờ interleave allocator online.
+- Rule bất biến: **không reuse số** — chứng từ hủy để trống (ghi "hủy"), không xóa (đồng nhất với append-only).
+
+### 16.3 Hóa đơn điện tử (EInvoice multi-provider module đã có)
+
+- Issuance path **không đổi**: tenant → home cell → provider (GDT/qua TCTN) — provider call là external HTTP, chạy từ cell nào cũng được; `MCC`/mã CQT trả về lưu tại home cell (idempotent by invoiceId).
+- **HKD 2026 — hóa đơn từ máy tính tiền:** ShopERP POS đóng vai máy tính tiền cho HKD doanh thu ≥1 tỷ → phát hành tại thời điểm bán. Cell degrade/mất mạng provider → **local outbox queue** + timestamp phát hành = giờ thực tế, submit CQT khi link phục hồi theo thời hạn quy định — ghi rõ `IssuedAt` vs `SubmittedAt` để đối chiếu với CQT.
+- `EInvoice_Auto_Export_Enabled` + periodic export giữ nguyên per tenant.
+
+### 16.4 HKD vs doanh nghiệp — báo cáo theo địa điểm kinh doanh
+
+- `Tenant.Type`/`AccountingStandard` đã phân biệt HKD/doanh nghiệp (HtxProfileService) — cell model không đổi.
+- **Vấn đề thật:** MST có điểm kinh doanh ở N tỉnh → báo cáo nộp **chi cục thuế từng tỉnh** → orders/entries cần phân chia theo điểm bán. Spec: `Order.ShopInstanceId` chính là điểm-bán key → đối soát tỉnh-by-tỉnh = group by ShopInstanceId (đã có cột sẵn, không cần field mới).
+- Thu khác liên cell: **PIT khấu trừ hoa hồng salesman** (>100tr/năm) — salesman có thể bán xuyên cell → commission ledger phải aggregate theo `salesmanId` ở ETL (§16.5), không thể chỉ dựa cell-local.
+
+### 16.5 Consolidation — báo cáo thuế/báo cáo tổng hợp liên vùng
+
+```
+Cells ×N ──ETL nightly──▶ Warehouse (BigQuery — đang trên GCP)
+   • orders, accounting_entries, invoice, commission ledger
+   • dedupe by Id + incremental theo EntryDate/CreatedAt
+   • báo cáo thuế/CTGS/VAT/PIT/tổng hợp query TỪ ĐÂY
+```
+
+- **Quyết định: báo cáo liên vùng từ warehouse, KHÔNG query liên cell online** — trả lời Open Question 2. Online cross-cell query = latency + coupling, chỉ dùng khi bất đắc dĩ (admin debug).
+- Cell-local báo cáo thuế cho 1 MST vẫn đọc trực tiếp home cell (đủ nhanh, đủ fresh).
+
+### 16.6 Retention, audit trail & tax inspection
+
+- Sổ kế toán lưu ≥10 năm theo Luật Kế toán → cell phải có **archive path độc lập VM**: backup PG per cell → bucket archive (immutable retention policy); cell decommission KHÔNG được mất dữ liệu sổ.
+- Export cho thanh tra thuế = **per-MST full extract** (entries + chứng từ + hóa đơn + audit trail `IAuditTrailService` đã có) — spec endpoint admin export theo TenantId, verifiable (đếm được, đối chiếu được với ledger).
+- `AccountingEntry` immutable + reversal giữ nguyên qua replication — event sync chỉ copy, không transform giá trị.
+
+### 16.7 Data residency — flag (chưa chốt)
+
+Hạ tầng hiện trên GCP `asia-southeast1` (Singapore). Dữ liệu kế toán/thuế/hóa đơn + PII quy mô quốc gia có thể chạm quy định lưu trữ dữ liệu trong nước (NĐ53/LuatTTTTT + quy định hóa đơn điện tử qua provider VN). **Open question compliance** — quyết trước P1: e-invoice qua provider VN thì dữ liệu HĐ đã nằm VN; phần sổ sách/PII cần legal sign-off, có thể cân nhắc region VN khi GCP mở hoặc private DC cho control-plane accounting.
+
+### 16.8 Checklist compliance → map roadmap
+
+| Phase | Việc |
+|---|---|
+| P0 | `Tenant.CellId` định nghĩa lại = cell của MST (doc §16.1); `DocumentSequence` allocator audit; ghi `IssuedAt`/`SubmittedAt` trên hóa đơn |
+| P1 | ETL orders+entries+invoice+commission → warehouse; báo cáo thuế mẫu cho 1 MST đa-điểm-bán (group by ShopInstanceId) |
+| P2 | Per-MST export endpoint (thanh tra); block-allocation spec ready (chưa implement); legal review data residency |
+
+## 17. Decision summary
 
 | # | Quyết định | Lý do |
 |---|---|---|
@@ -511,6 +575,8 @@ Events/wallet/day ~ vài chục → 2M orders/day (§11) → loyalty events subs
 | D9 | CI/CD tách 2 luồng: platform pipeline (control plane) + cell pipeline (`cd-cell.yml`, dynamic matrix từ Cells registry) | Workflow hiện tại hardcode job per-VPS — provision mới = sửa YAML; matrix động → thêm cell = insert row, không sửa workflow (§14) |
 | D10 | Loyalty/wallet = **event-sourced eventual consistency** (`LoyaltyEvent` append-only + materialized balance per cell), bounded overspend bằng cap + reserve + velocity flag — KHÔNG sync cross-cell write | Entity duy nhất phá single-writer-per-cell; chấp nhận race có biên, thu hồi qua UnpaidCredits tương đương (§15) |
 | D11 | Buyer gọi nhầm cell → **REJECT `421` + `X-Cell-ApiBase`** re-pin, không forward | Silent forward = latency liên vùng + vòng lặp lỗi khó debug; pin apiBase theo shop (§15.6) |
+| D12 | `Tenant.CellId` = cell của **pháp nhân (MST)**, không phải điểm bán vật lý | Ranh giới kế toán = ranh giới pháp nhân → chứng từ/hóa đơn gap-free single-writer; chi nhánh đa tỉnh không phải migrate cell (§16.1) |
+| D13 | Báo cáo liên vùng/thuế tổng hợp = **ETL nightly → warehouse**, không query liên cell online | Online cross-cell query = latency + coupling; báo cáo per-MST đọc trực tiếp home cell (§16.5) |
 
 ---
 
