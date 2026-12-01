@@ -71,7 +71,7 @@ Khi được cấp quyền livestream, seller chịu trách nhiệm nội dung p
 
 App tự cài đặt sẵn đường truyền + chất lượng (720p · 30fps · ~1500kbps — tự hạ khi mạng yếu). **Không cần nhập gì, giữ nguyên cài đặt để không giật lag.**
 
-> **Giới hạn Larix miễn phí: ~60 phút/phiên** — hết giờ app tự cắt stream giữa live. Buổi live dài hơn 60 phút: (a) dùng app khác miễn phí không giới hạn — **Prism Live Studio** (Android+iOS) hoặc **IRL Pro** (iOS, hỗ trợ SRT chống rớt mạng tốt hơn), mở mục **"Thiết lập thủ công"** trên `/live` → copy đường dẫn RTMP đầy đủ dán vào app; hoặc (b) nâng Larix Premium (~$9.99/tháng ≈ 250kđ) giữ nguyên trải nghiệm quét QR.
+> **Giới hạn Larix miễn phí: ~60 phút/phiên** — hết giờ app tự cắt stream giữa live. Buổi live dài hơn 60 phút: (a) dùng app khác miễn phí không giới hạn — **Prism Live Studio** (Android+iOS) hoặc **IRL Pro** (hỗ trợ SRT chống rớt mạng tốt hơn): mở mục **"Thiết lập thủ công"** trên `/live` → **quét QR thứ 2 bằng điện thoại phát** → trang có nút **"Sao chép đường dẫn phát"** (đưa link qua điện thoại, không phải gõ tay) + link cài app đúng hệ điều hành → dán vào ô Custom RTMP → phát. Hoặc (b) nâng Larix Premium (~$9.99/tháng ≈ 250kđ) giữ nguyên trải nghiệm quét QR.
 
 > **OBS (máy tính — nâng cao):** mở mục "Thiết lập thủ công" trên `/live` → copy RTMP URL → Settings → Stream → Service `Custom` → Server `rtmp://live.timlathay.com/live` → Stream Key `{session-id}?secret=sk_...` → Output 720p30 CBR ~1500kbps.
 
