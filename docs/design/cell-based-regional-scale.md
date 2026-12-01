@@ -1,6 +1,6 @@
 # Cell-Based Regional Scale — Kiến trúc scale-out 4M tenants / 40 tỉnh-thành
 
-> **Trạng thái:** PROPOSAL v1.5 (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15); v1.4 Compliance (§16); v1.5 errata sau phản biện v1.4 (clock-skew, overdraft ledger, reserve, retention, cutover, HA staging); v1.6 Accounting DB isolation Mức-1 (§16.9); v1.7 errata đối chiếu codebase (Order.ShopInstanceId không tồn tại, ShopInstance≠branch, Redis backplane/BigQuery zero-presence, NATS interest-based + zero-security, POS offline creation)
+> **Trạng thái:** PROPOSAL v1.8 SPEC FREEZE (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15); v1.4 Compliance (§16); v1.5 errata phản biện v1.4; v1.6 Accounting DB isolation (§16.9); v1.7 errata đối chiếu codebase; v1.8 spec freeze (unify reserve→measuredInFlight toàn doc, residency DECIDED, NATS security §5.1, Outlet minimal spec §16.10, naming cleanup)
 > **Bối cảnh:** 1 tỉnh/thành ≈ 100K tenants, 1–2M buyers → mục tiêu 40 tỉnh/thành ≈ 4M tenants, 40–80M buyers
 > **Nguồn:** `docs/knowledge-base/03-architecture/SystemOverview.md` + `DataFlow.md` (cập nhật 2026-12-01) · Option C master plan · `.devin/rules/metering.md`
 > **Policy:** LOCAL-ONLY doc (Doc Commit Policy 2026-12-01) — commit local, không push
@@ -126,7 +126,22 @@ CELL A leaf                    HUB (super-cluster)              CELL B leaf
 - **Subject flow:** routed subjects `vanan.cloud.order.*.{shopInstanceId}` chỉ cần đến leaf của cell đích → federation route. `vanan.shoperp.*` (edge→cloud) publish qua leaf → hub → control-plane consumer.
 - **JetStream ở hub** cho cross-cell durable events: metering usage events, tenant replication, audit. Semantics at-least-once → **idempotency bắt buộc ở mọi consumer** (đã có pattern Idempotency-Key ở metering/topups — tái dùng).
 - **Cell-local events KHÔNG lên hub:** `order.status.changed` trong-cell, SignalR fanout — giữ local leaf để giảm WAN traffic.
-- **V1.7 — security gap hiện trạng (đối chiếu codebase):** NATS production hôm nay là single server **không auth, không TLS, không accounts**, port 4222 expose (`docker-compose.yml`). Federation qua internet bắt buộc TLS + credentials/accounts/permissioning TRƯỚC — đây là re-architecture bảo mật thật sự, KHÔNG phải "config built-in bật lên". Cost này phải nằm tường minh trong P-5 runbook (§14.3) và scope của P1.
+- **V1.7 — security gap hiện trạng (đối chiếu codebase):** NATS production hôm nay là single server **không auth, không TLS, không accounts**, port 4222 expose (`docker-compose.yml`). Federation qua internet bắt buộc TLS + credentials/accounts/permissioning TRƯỚC — đây là re-architecture bảo mật thật sự, KHÔNG phải "config built-in bật lên". Cost này phải nằm tường minh trong P-5 runbook (§14.3) và scope của P1. **Spec tập trung ở §5.1.**
+
+### 5.1 NATS security & federation trust architecture (v1.8 — consolidated)
+
+Gom một chỗ (trước rải rác §5/§13/§14.3) — đây là workstream bắt buộc của P1, không phải việc phụ:
+
+| Tầng | Hiện trạng | Mục tiêu khi federation |
+|---|---|---|
+| Transport | plain `nats://`, port 4222 expose public | TLS bắt buộc mọi leaf↔hub + client↔hub; cert per cell; hub reject non-TLS |
+| AuthN | không auth — ai connect cũng được | User/pass hoặc nkey/JWT per component; creds nằm trong secrets convention `CELL_{CODE}_ENV_BUNDLE` (§14.4) |
+| AuthZ | không accounts — mọi subject đều thấy | Accounts tách: `CELL` account (leaf traffic — giới hạn subjects `vanan.cloud.*`/`vanan.shoperp.*` cần thiết) vs `CTRL` account (control-plane JetStream metering/audit) — leaf KHÔNG được subscribe/publish ngoài phạm vi cell |
+| JetStream | single-node `-js` store local | quorum 3-node khi cell-2 live (§13.5); export/import stream scoped theo account |
+| Monitoring | `/varz` cơ bản trên 127.0.0.1 | leaf connection status + RTT + pending per leaf → alert leaf disconnect >N phút; stream lag alert theo §13.3 |
+| Rollback/recovery | — | leaf misconfig/mất creds → cell degrade local-only (đúng §13.2 — không gãy business local); runbook revoke + rotate creds cho compromise scenario |
+
+**Lưu ý cost:** P1 không chỉ "bật leaf node" — workstream security này chiếm phần lớn effort và phải xong TRƯỚC khi leaf đầu tiên connect hub qua internet. Migration path: bật TLS+auth trên bus hiện tại TRƯỚC (rolling, không downtime nhờ reconnect), rồi mới dựng hub/leaf — đừng gộp 2 thay đổi vào 1 cutover.
 
 ## 6. Chiến lược từng thành phần (per-service plug-in)
 
@@ -234,7 +249,7 @@ Giả định 4M tenants, ~5% shop active/ngày, ~10 orders/shop-active/ngày �
 1. ~~Forward liên-cell cho API nào?~~ **RESOLVED v1.3 (§15.6):** REJECT `421` + `X-Cell-ApiBase` re-pin — không silent forward.
 2. ~~Cross-cell reporting/consolidated accounting~~ **RESOLVED v1.4 (§16.5):** ETL nightly → warehouse, không query liên cell online.
 3. Metering wallet tenant có di chuyển theo cell không? — đề xuất: KHÔNG, wallet global by design.
-4. **NEW (v1.4):** Data residency — GCP asia-southeast1 = Singapore; sổ sách/PII/hóa đơn quy mô quốc gia có thể chạm quy định lưu trữ trong nước (§16.7) — cần legal sign-off trước P1.
+4. ~~Data residency~~ **RESOLVED v1.8 (§16.7):** ưu tiên VN cho accounting/PII nếu cost hợp lý, không hard-block; data plane tiếp tục GCP Singapore.
 
 ## 13. Deep-dive v1.1: Control Plane HA & Metering Async
 
@@ -347,7 +362,7 @@ Async ingest nghĩa là **balance lag** — deny gate không bao giờ perfect. 
 1. P0: control-plane PG **async standby + manual failover** (RPO ~phút — đủ cho giai đoạn 1-cell; v1.5 staging theo phản biện D2: KHÔNG mua Patroni quorum trước traffic); NATS hub 3-node chỉ khi cell-2 provision thật
 2. P1: Metering consumer qua JetStream + DLQ + lag alerts (trước 500K tenants)
 3. P2: Registry read-replica xuống cells formal hóa (hiện đã có qua sync events, cần inventory + lag monitor)
-4. P3: Reserve-based deny (bounded overspend) — tinh chỉnh sau khi đo lag thật
+4. P3: measuredInflight-based deny (bounded overspend — v1.8 sửa tên, KHÔNG caller-reserve) — tinh chỉnh sau khi đo lag thật
 
 ## 14. Cell Provisioning & CI/CD (v1.2 — gap review bổ sung)
 
@@ -471,8 +486,10 @@ Mọi entity khác đều scope theo **tenant** → home cell rõ ràng (orders,
 
 ```
 Checkout tại cell X (shop's cell = order's cell, buyer roaming):
- 1. Read cell-local materialized balance + pendingReserve
-    → allow nếu spend ≤ min(HARD_CAP_TX, balance + reserve)
+ 1. Read cell-local materialized balance − measuredInflight
+    (thụ động — cùng một cơ chế §13.4 metering, KHÔNG caller-reserve;
+    v1.8 unify: toàn doc chỉ 1 pattern bounded-overspend)
+    → allow nếu spend ≤ min(HARD_CAP_TX, balance − measuredInflight)
     (HARD_CAP_TX = vd 500K điểm/tx — bound worst-case overspend)
  2. Append LoyaltyEvent vào cell-local Outbox — CÙNG TX với order
     (tái dùng Outbox pattern; crash giữa chừng = zero-loss)
@@ -565,17 +582,21 @@ Cells ×N ──ETL nightly──▶ Warehouse (**net-new 100%** — v1.7 đính
 - Export cho thanh tra thuế = **per-MST full extract** (entries + chứng từ + hóa đơn + audit trail `IAuditTrailService` đã có) — spec endpoint admin export theo TenantId, verifiable (đếm được, đối chiếu được với ledger).
 - `AccountingEntry` immutable + reversal giữ nguyên qua replication — event sync chỉ copy, không transform giá trị.
 
-### 16.7 Data residency — flag (chưa chốt)
+### 16.7 Data residency — DECIDED v1.8 (ưu tiên VN, không hard-block)
 
-Hạ tầng hiện trên GCP `asia-southeast1` (Singapore). Dữ liệu kế toán/thuế/hóa đơn + PII quy mô quốc gia có thể chạm quy định lưu trữ dữ liệu trong nước (NĐ53/LuatTTTTT + quy định hóa đơn điện tử qua provider VN). **Open question compliance** — quyết trước P1: e-invoice qua provider VN thì dữ liệu HĐ đã nằm VN; phần sổ sách/PII cần legal sign-off, có thể cân nhắc region VN khi GCP mở hoặc private DC cho control-plane accounting.
+**Quyết định owner (2026-12):** ưu tiên trong nước cho sổ kế toán/HĐĐT/PII **nếu chi phí hợp lý — KHÔNG phải legal hard-block**. Hệ quả:
+
+- **Accounting DB (§16.9)** đặt VPS trong nước khi tách Mức-1 — cost-check là điều kiện duy nhất (so giá VPS VN vs GCP e2 tương đương); hóa đơn điện tử vốn đã qua provider VN nên dữ liệu HĐ nằm VN sẵn.
+- **Data plane** (orders realtime, media, PWA, NATS federation) tiếp tục GCP `asia-southeast1` — latency/edge CDN quan trọng hơn; PII operational trong orders (tên/SĐT buyer) chấp nhận ở GCP, revisit nếu legal review sau này khác.
+- **Không còn là P1-blocker** — downgrade thành cost-check item trong track §16.9; legal review vẫn nên làm nhưng không chặn roadmap.
 
 ### 16.8 Checklist compliance → map roadmap
 
 | Phase | Việc |
 |---|---|
-| P0 | `Tenant.CellId` định nghĩa lại = cell của MST (doc §16.1); `DocumentSequence` allocator audit; ghi `IssuedAt`/`SubmittedAt` trên hóa đơn |
+| P0 | `Tenant.CellId` định nghĩa lại = cell của MST (doc §16.1); `VoucherSequence` allocator audit; ghi `IssuedAt`/`SubmittedAt` trên hóa đơn |
 | P1 | ETL orders+entries+invoice+commission → warehouse; báo cáo thuế mẫu cho 1 MST đa-điểm-bán (group by ShopInstanceId) |
-| P2 | Per-MST export endpoint (thanh tra); block-allocation spec ready (chưa implement); legal review data residency |
+| P2 | Per-MST export endpoint (thanh tra); block-allocation spec ready (chưa implement); cost-check VPS VN cho accounting (residency đã quyết §16.7 — chỉ còn so giá) |
 | P0-iso (track độc lập — §16.9) | Audit cross-context joins + formulas; nếu sạch → accounting DB sang VPS riêng → cân nhắc region VN theo residency |
 | P0-model (Gate 5 — v1.7) | `Outlet`/`Branch` entity + `Order.OutletId` snapshot — **prerequisite** cho báo cáo thuế đa-tỉnh §16.4; data model hiện không có branch concept nào |
 
@@ -598,9 +619,29 @@ Hạ tầng hiện trên GCP `asia-southeast1` (Singapore). Dữ liệu kế to�
 **Lợi ích:**
 - **Data residency (§16.7):** sổ kế toán/HĐĐT/PII đặt VPS trong nước, data-plane còn lại ở GCP → lối thoát kỹ thuật đầu tiên cho P1-blocker.
 - Blast radius + backup/retention policy riêng cho sổ sách (≥10 năm — §16.6).
-- Accounting thành 1 DB duy nhất → `DocumentSequence` per MST single-writer tự nhiên (§16.2), block-allocation fallback thừa, consolidation §16.5 nhẹ đi.
+- Accounting thành 1 DB duy nhất → `VoucherSequence` per MST single-writer tự nhiên (§16.2), block-allocation fallback thừa, consolidation §16.5 nhẹ đi.
 
 **Scope guard:** độc lập hoàn toàn cell timeline — làm được ngay cả khi không bao giờ có cell-2; nên làm TRƯỚC cell-2 nếu đi. KHÔNG tính vào cell rollout.
+
+### 16.10 Outlet entity — minimal spec (v1.8, prerequisite Gate 5)
+
+Spec tối thiểu trước khi implement — chi tiết hơn mức này là scope creep ở phase hiện tại:
+
+```
+Outlet : BaseEntity (TenantId = MST owner)
+  Name, ProvinceCode, Address, IsActive
+
+Order.OutletId : Guid? — snapshot lúc tạo đơn
+  NULL = tenant 1 điểm bán (backward compatible, KHÔNG cần backfill)
+```
+
+Quyết định phạm vi tối thiểu:
+- **Catalog/inventory:** phase đầu CHIA SẺ theo tenant (1 menu, 1 kho) — multi-outlet inventory là scope sau, không nằm trong prerequisite.
+- **POS/kitchen scoping theo outlet:** deferred — phase đầu outlet chỉ phục vụ phân chia báo cáo thuế (group by `Order.OutletId`, §16.4), không đổi operations.
+- **Quyền staff theo outlet:** deferred cùng lý do.
+- **Backfill:** không migrate dữ liệu cũ; tenant chỉ tạo outlet khi thật sự mở điểm bán thứ 2 (`OutletId` null ≡ điểm bán duy nhất).
+
+→ Prerequisite này NHỎ về mặt data (1 entity + 1 nullable column + group-by trong report) nhưng là Domain work qua Gate 5 và phải xong trước khi §16.4 implement được. Việc lớn thật sự là UI chọn outlet lúc tạo đơn + phân quyền — đều deferred, không chặn báo cáo thuế.
 
 ## 17. Decision summary
 
@@ -615,7 +656,7 @@ Hạ tầng hiện trên GCP `asia-southeast1` (Singapore). Dữ liệu kế to�
 | D7 | Metering giữ single ledger + JetStream ingest **với DLQ + backpressure + bounded overspend** | Append-only low-QPS global OK; spec đầy đủ §13.3–13.4; check=advisory, ledger=truth |
 | D8 | Graceful degradation là contract: buyer/staff-facing degrade, chỉ admin/onboarding hard-fail | §13.2 matrix — control plane outage ≠ outage toàn hệ thống |
 | D9 | CI/CD tách 2 luồng: platform pipeline (control plane) + cell pipeline (`cd-cell.yml`, dynamic matrix từ Cells registry) | Workflow hiện tại hardcode job per-VPS — provision mới = sửa YAML; matrix động → thêm cell = insert row, không sửa workflow (§14) |
-| D10 | Loyalty/wallet = **event-sourced eventual consistency** (`LoyaltyEvent` append-only + materialized balance per cell), bounded overspend bằng cap + reserve + velocity flag — KHÔNG sync cross-cell write | Entity duy nhất phá single-writer-per-cell; chấp nhận race có biên, thu hồi qua UnpaidCredits tương đương (§15) |
+| D10 | Loyalty/wallet = **event-sourced eventual consistency** (`LoyaltyEvent` append-only + materialized balance per cell), bounded overspend bằng HARD_CAP_TX + `balance − measuredInflight` + velocity flag — KHÔNG sync cross-cell write, KHÔNG caller-reserve | Entity duy nhất phá single-writer-per-cell; chấp nhận race có biên, thu hồi qua `WalletOverdraft` ledger riêng — KHÔNG trộn metering `UnpaidCredits` (§15.3 — v1.8 unify, xóa mâu thuẫn reserve/UnpaidCredits sót từ v1.3) |
 | D11 | Buyer gọi nhầm cell → **REJECT `421` + `X-Cell-ApiBase`** re-pin, không forward | Silent forward = latency liên vùng + vòng lặp lỗi khó debug; pin apiBase theo shop (§15.6) |
 | D12 | `Tenant.CellId` = cell của **pháp nhân (MST)**, không phải điểm bán vật lý | Ranh giới kế toán = ranh giới pháp nhân → chứng từ/hóa đơn gap-free single-writer; chi nhánh đa tỉnh không phải migrate cell — **conditional**: cần Outlet entity trước (v1.7, §16.1) |
 | D13 | Báo cáo liên vùng/thuế tổng hợp = **ETL nightly → warehouse**, không query liên cell online | Online cross-cell query = latency + coupling; báo cáo per-MST đọc trực tiếp home cell (§16.5) |
