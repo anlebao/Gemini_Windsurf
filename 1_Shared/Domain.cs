@@ -2397,6 +2397,18 @@ namespace VanAn.Shared.Domain
         // Null = tenant bán không phải HTX (không áp dụng).
         public bool? IsInternalToHtx { get; protected set; }
 
+        // TRACK A T2 (2026-12-02, spec §16.10): điểm bán/chi nhánh nơi phát sinh đơn — snapshot tại creation.
+        // Nullable pass-through: null ≡ single-outlet tenant (backward compatible — KHÔNG backfill).
+        // Prerequisite cho báo cáo thuế đa-tỉnh (join Outlet.ProvinceCode). Multi-outlet inventory/POS/quyền: deferred.
+        public Guid? OutletId { get; protected set; }
+
+        /// <summary>TRACK A T2: snapshot OutletId tại order creation (nullable pass-through — null hợp lệ).</summary>
+        public void SetOutletId(Guid? outletId)
+        {
+            OutletId = outletId;
+            UpdateAudit();
+        }
+
         /// <summary>TT 71 (2026-10-02): đánh dấu giao dịch nội bộ HTX (service — Gateway order creator).</summary>
         public void SetHtxInternalFlag(bool isInternal)
         {
@@ -7414,6 +7426,58 @@ namespace VanAn.Shared.Domain
         public void Relabel(string? label)
         {
             Label = label;
+            UpdateAudit();
+        }
+    }
+
+    /// <summary>
+    /// TRACK A T2 (2026-12-02 — spec docs/design/cell-based-regional-scale.md §16.10, Gate 5 approved):
+    /// Outlet = điểm bán/chi nhánh của tenant (multi-province tax reporting prerequisite).
+    /// Minimal spec: tenant-owned, NO business-key VO (single identity = BaseEntity.Id — pattern AssistantLink).
+    /// NON-SCOPE (deferred): multi-outlet inventory/catalog/POS/quyền staff — catalog/inventory share theo tenant.
+    /// PG-only (control-plane) — không replicate SQLite; Order.OutletId là snapshot tham chiếu.
+    /// </summary>
+    public class Outlet : BaseEntity
+    {
+        /// <summary>Tên điểm bán (vd "Chi nhánh Đà Nẵng").</summary>
+        public string Name { get; protected set; } = string.Empty;
+        /// <summary>Mã tỉnh/thành theo cơ quan thuế (2 chữ số, vd "01" Hà Nội, "48" Đà Nẵng) — validate app layer, không constraint DB.</summary>
+        public string ProvinceCode { get; protected set; } = string.Empty;
+        /// <summary>Địa chỉ điểm bán — optional.</summary>
+        public string? Address { get; protected set; }
+        public bool IsActive { get; protected set; } = true;
+
+        protected Outlet() { }
+
+        public Outlet(TenantId tenantId, string name, string provinceCode, string? address)
+            : base(tenantId)
+        {
+            if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Outlet name is required.", nameof(name));
+            if (string.IsNullOrWhiteSpace(provinceCode)) throw new ArgumentException("Province code is required.", nameof(provinceCode));
+            Name = name;
+            ProvinceCode = provinceCode;
+            Address = address;
+            IsActive = true;
+        }
+
+        public void Deactivate()
+        {
+            if (!IsActive) return;
+            IsActive = false;
+            UpdateAudit();
+        }
+
+        public void Activate()
+        {
+            if (IsActive) return;
+            IsActive = true;
+            UpdateAudit();
+        }
+
+        public void Rename(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Outlet name is required.", nameof(name));
+            Name = name;
             UpdateAudit();
         }
     }

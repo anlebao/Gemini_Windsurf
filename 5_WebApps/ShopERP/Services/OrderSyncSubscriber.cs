@@ -317,6 +317,15 @@ namespace VanAn.ShopERP.Services
                     order.SetHtxInternalFlag(false);
                 }
 
+                // TRACK A T2 (2026-12-02): sync OutletId → SQLite mirror (replica fidelity).
+                // Defensive parse — payload cũ không có field; null cũng hợp lệ (single-outlet).
+                if (root.TryGetProperty("OutletId", out var outletProp)
+                    && outletProp.ValueKind == JsonValueKind.String
+                    && Guid.TryParse(outletProp.GetString(), out Guid outletGuid))
+                {
+                    order.SetOutletId(outletGuid);
+                }
+
                 // Set customer info if provided
                 if (root.TryGetProperty("CustomerInfo", out var infoProp))
                 {

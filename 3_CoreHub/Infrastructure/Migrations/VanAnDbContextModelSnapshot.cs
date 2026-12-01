@@ -6216,6 +6216,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasDefaultValue("DINEIN");
 
+                    b.Property<Guid?>("OutletId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("OwnerTenantId")
                         .HasColumnType("uuid");
 
@@ -6324,6 +6327,8 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.HasIndex("CustomerId");
 
                     b.HasIndex("OrderDate");
+
+                    b.HasIndex("OutletId");
 
                     b.HasIndex("OwnerTenantId");
 
@@ -6589,6 +6594,56 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.HasIndex("TenantId", "OrderId", "CreatedAt");
 
                     b.ToTable("OrderStatusHistories", (string)null);
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Outlet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ProvinceCode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("Outlets");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.PaymentTransaction", b =>

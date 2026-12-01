@@ -134,6 +134,10 @@ namespace VanAn.ShopERP.Infrastructure
         // truth — slug resolution + owner management qua Gateway API). DbSet contract-only.
         public DbSet<AssistantLink> AssistantLinks { get; set; }
 
+        // TRACK A T2 (2026-12-02): Outlet PG-only (control-plane — tax reporting). DbSet
+        // contract-only cho IVanAnDbContext; Ignored bên dưới — không replicate POS/kitchen.
+        public DbSet<Outlet> Outlets { get; set; }
+
         // Issue #195: lịch sử trạng thái đơn — bảng THẬT trong SQLite (ghi tại
         // OrderWorkflowService khi transition ở ShopERP; timeline UI đọc local).
         public DbSet<OrderStatusHistory> OrderStatusHistories { get; set; }
@@ -388,6 +392,10 @@ namespace VanAn.ShopERP.Infrastructure
             // VOICE SERVICE C3 (2026-11-11): VoiceTenantConfig PG-only — /admin/voice
             // đọc/ghi qua Gateway admin API, không query SQLite.
             _ = modelBuilder.Ignore<VoiceTenantConfig>();
+
+            // TRACK A T2 (2026-12-02): Outlet PG-only (control-plane tax reporting — không
+            // replicate SQLite). Ignore MUST sau ApplyConfigurationsFromAssembly.
+            _ = modelBuilder.Ignore<Outlet>();
 
             // UNIVERSAL AI ASSISTANT W1 (2026-11-22): AssistantLink PG-only — quản lý
             // + resolve slug qua Gateway, không query SQLite.

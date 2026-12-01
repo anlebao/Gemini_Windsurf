@@ -1,6 +1,9 @@
 # TASK T2 — OUTLET ENTITY + ORDER.OUTLETID (Gate 5)
 
-> **Status:** ⬜ NEW — chưa start · IMPLEMENT sau khi user approve Gate 5
+> **Status:** ✅ CODE DONE 2026-12-02 (`3bc5c3dc` — chưa deploy) — Gate 5 approved · build 0 err · tests 9/9 outlet + full suite 3301/3301 · guard PASSED · migrations PG+SQLite tạo sẵn, apply khi deploy
+
+> **Acceptance verify:** [x] Outlet single-identity (không VO — pattern AssistantLink) [x] `Order.OutletId` nullable, migrations clean đúng 3 thay đổi [x] regression order creation: pass-through chỉ khi command có giá trị, mặc định null [x] không UI nào bị buộc chọn outlet [x] guard + build + Core.Tests PASS
+> **Ops note:** migration apply tự động khi deploy qua `MigrateAsync` (Program.cs) — không cần manual step. CD + RV chạy ở lần deploy kế.
 > Master plan: `docs/AI/plans/track-a-accounting-isolation-master-plan.md` · Spec: `docs/design/cell-based-regional-scale.md` v1.8 §16.10 (minimal Outlet spec)
 > Độc lập T1 — song song được. Gate 5: Domain entity mới → cần approve trước khi implement
 

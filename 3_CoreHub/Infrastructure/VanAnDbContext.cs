@@ -295,6 +295,10 @@ namespace VanAn.CoreHub.Infrastructure
         // (Gateway source of truth — public slug resolution + owner management).
         public DbSet<AssistantLink> AssistantLinks { get; set; }
 
+        // TRACK A T2 (2026-12-02 — spec §16.10): Outlet điểm bán/chi nhánh per tenant.
+        // PG-only (Gateway source of truth — tax reporting control-plane).
+        public DbSet<Outlet> Outlets { get; set; }
+
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

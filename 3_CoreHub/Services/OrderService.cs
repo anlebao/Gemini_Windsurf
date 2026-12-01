@@ -1164,6 +1164,13 @@ namespace VanAn.CoreHub.Services
                     order.SetTrackingCode(command.TrackingCode.Trim());
                 }
 
+                // TRACK A T2 (spec §16.10): snapshot điểm bán — nullable pass-through.
+                // Null ≡ single-outlet tenant; không force, không validate (Outlet management deferred).
+                if (command.OutletId.HasValue)
+                {
+                    order.SetOutletId(command.OutletId);
+                }
+
                 // TT 71/2024 (2026-10-03, RV fix): path đặt hàng thật (checkout) — tag nội bộ/ngoài.
                 // Trước đây chỉ CreateOrderAsync (POS) có tag → đơn checkout IsInternalToHtx luôn null
                 // → internal không bao giờ định khoản 512/612 trên production.
@@ -1268,6 +1275,9 @@ namespace VanAn.CoreHub.Services
                         // TT 71 (2026-10-03, RV fix): sync IsInternalToHtx → SQLite mirror — subscriber
                         // sinh bút toán từ SQLite, thiếu flag → nội bộ (512/612) không bao giờ kích hoạt.
                         IsInternalToHtx = createdOrder.IsInternalToHtx,
+                        // TRACK A T2: sync OutletId → SQLite mirror (replica fidelity — subscriber
+                        // đọc defensive TryGetProperty, null cũng hợp lệ).
+                        OutletId = createdOrder.OutletId,
                         OrderType = createdOrder.OrderType ?? "DineIn",
                         // Issue #195: sync SourceType → SQLite mirror + PG sync payload.
                         SourceType = createdOrder.SourceType,

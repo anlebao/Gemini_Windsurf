@@ -103,6 +103,11 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             // Issue #195 (approved Q3): nguồn tạo đơn "pos"|"checkout"|"booking" — nullable additive.
             _ = builder.Property(o => o.SourceType).HasMaxLength(20);
 
+            // TRACK A T2 (spec §16.10): điểm bán phát sinh đơn — nullable snapshot, không FK tới Outlets
+            // (snapshot tham chiếu — outlet có thể deactivate; null ≡ single-outlet tenant).
+            _ = builder.Property(o => o.OutletId);
+            _ = builder.HasIndex(o => o.OutletId);
+
             // Navigation properties
             _ = builder.HasOne(o => o.Customer)
                   .WithMany(c => c.Orders)

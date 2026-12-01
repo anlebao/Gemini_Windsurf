@@ -199,6 +199,10 @@ namespace VanAn.CoreHub.Infrastructure
         // resolution cho public assistant page). PG-only (Gateway source of truth).
         DbSet<AssistantLink> AssistantLinks { get; }
 
+        // TRACK A T2 (2026-12-02 — spec §16.10): Outlet điểm bán/chi nhánh per tenant —
+        // prerequisite báo cáo thuế đa-tỉnh. PG-only (control-plane, không replicate POS).
+        DbSet<Outlet> Outlets { get; }
+
         Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
         Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default);
 

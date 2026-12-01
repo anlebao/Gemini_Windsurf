@@ -66,6 +66,11 @@ namespace VanAn.CoreHub.Commands
         /// <summary>Issue #195 follow-up (2026-10-29): cọc booking đã thu (snapshot). Đơn booking:
         /// khi "Thanh toán" cuối, số còn lại = Total − DepositPaidAmount. Additive — mặc định 0.</summary>
         public decimal DepositPaidAmount { get; set; }
+
+        /// <summary>TRACK A T2 (2026-12-02 — spec §16.10): điểm bán phát sinh đơn — nullable pass-through,
+        /// snapshot vào Order.OutletId tại creation. Null ≡ single-outlet tenant (backward compatible).
+        /// Không validate tồn tại ở đây — Outlet management UI deferred, giá trị do caller chịu trách nhiệm.</summary>
+        public Guid? OutletId { get; set; }
     }
 
     public class OrderItemRequest

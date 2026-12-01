@@ -2869,6 +2869,9 @@ namespace VanAn.ShopERP.Migrations
                         .HasColumnType("TEXT")
                         .HasDefaultValue("DINEIN");
 
+                    b.Property<Guid?>("OutletId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("OwnerTenantId")
                         .HasColumnType("TEXT");
 
@@ -2977,6 +2980,8 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("CustomerId");
 
                     b.HasIndex("OrderDate");
+
+                    b.HasIndex("OutletId");
 
                     b.HasIndex("OwnerTenantId");
 
