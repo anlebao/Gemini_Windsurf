@@ -1,6 +1,6 @@
 # Cell-Based Regional Scale — Kiến trúc scale-out 4M tenants / 40 tỉnh-thành
 
-> **Trạng thái:** PROPOSAL v1.4 (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15); v1.4 Compliance kế toán/thuế/hóa đơn điện tử (§16)
+> **Trạng thái:** PROPOSAL v1.5 (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15); v1.4 Compliance (§16); v1.5 errata sau phản biện v1.4 (clock-skew, overdraft ledger, reserve, retention, cutover, HA staging)
 > **Bối cảnh:** 1 tỉnh/thành ≈ 100K tenants, 1–2M buyers → mục tiêu 40 tỉnh/thành ≈ 4M tenants, 40–80M buyers
 > **Nguồn:** `docs/knowledge-base/03-architecture/SystemOverview.md` + `DataFlow.md` (cập nhật 2026-12-01) · Option C master plan · `.devin/rules/metering.md`
 > **Policy:** LOCAL-ONLY doc (Doc Commit Policy 2026-12-01) — commit local, không push
@@ -188,7 +188,14 @@ Buyer mở PWA (CDN global, shell giống nhau mọi vùng)
 - **Cell outage:** tenant của cell đó gián đoạn (POS offline-first nhờ SQLite replica + outbox đã có sẵn); cell khác không ảnh hưởng. **Đây là ROI lớn nhất của kiến trúc** — blast radius = 1 vùng thay vì quốc gia.
 - **Cross-cell events:** eventual consistency, at-least-once → mọi consumer idempotent (dedupe key — tái dùng pattern `Idempotency-Key`).
 - **Order write:** single-writer trong home cell — strong consistency như hiện nay, không distributed transaction.
-- **Tenant move cell:** op hiếm (shop đổi vùng) → `Draining` status: ngừng nhận order mới → flush outbox → export/import tenant scope → `Active`. KHÔNG auto-migrate.
+- **Tenant move cell / split cell-0 (v1.5 — spec chi tiết, op khó nhất toàn proposal):**
+  1. `Draining`: cell nguồn ngừng nhận write mới cho tenant (reject `421` theo §15.6)
+  2. **Fencing token:** tenant-row `WriterEpoch` bump — mọi write kèm epoch, epoch cũ → reject (chặn writer zombie sau cutover)
+  3. Flush outbox hoàn tất: verify `pending=0` cho tenant scope (đo, không giả định)
+  4. Export/import tenant scope theo **batch nhỏ** (orders → entries → inventory → audit) + **dual-run verification**: count + checksum/SUM per bảng nguồn↔đích; lệch → abort, không `Active`
+  5. Re-point: `Tenant.CellId` update + routed subjects/apiBase đổi; pending events trong stream replay vào cell đích
+  6. `Active` tại cell đích; cell nguồn giữ read-only snapshot đến hết retention (đối soát)
+  - KHÔNG auto-migrate; split cell-0 chạy theo batch tenant + rollback plan per batch.
 
 ## 10. Phased roadmap
 
@@ -222,6 +229,7 @@ Giả định 4M tenants, ~5% shop active/ngày, ~10 orders/shop-active/ngày �
 | 1 PG per cell vẫn là SPOF trong cell | PG HA (replica + failover) khi cell >500K tenant; trước đó chấp nhận + backup |
 | ~~Control plane = SPOF toàn quốc~~ (v1.1 — addressed) | §13.1 small-cluster multi-AZ + §13.2 degradation matrix |
 | ~~Metering async chưa spec~~ (v1.1 — addressed) | §13.3 pipeline + DLQ; §13.4 bounded overspend + reconciliation |
+| ~~v1.4 residual spec gaps~~ (v1.5 — addressed) | §15.2 ordering=stream-seq (không dùng edge clock cho semantics); §15.3 `WalletOverdraft` ledger riêng (không trộn `UnpaidCredits`); §15.4 snapshot+resync; §13.4 reserve→measuredInFlight; §13.3 schema versioning; §16.2 sequence atomicity; §16.5 PIT cutoff; §9 cutover fencing+dual-run; §13.5 HA staging |
 | Seed data tenant→cell khi split cell-0 | Tenant có sẵn gán `CellId` theo địa lý; tenant chưa rõ → cell mặc định, move sau |
 
 **Open questions (cần quyết trước P1):**
@@ -233,6 +241,8 @@ Giả định 4M tenants, ~5% shop active/ngày, ~10 orders/shop-active/ngày �
 ## 13. Deep-dive v1.1: Control Plane HA & Metering Async
 
 > Bổ sung sau phản biện v1.0 — fix 3 lỗ hổng: (a) Control Plane "1 site" = SPOF toàn quốc, (b) Metering async chưa spec DLQ/backpressure/đối soát, (c) graceful-degradation semantics chưa định nghĩa.
+
+**Staging note (v1.5):** diagram dưới là **trạng thái đích** khi đã multi-cell. Ngày-1 (1 cell): PG async standby + manual failover (RPO ~phút) là đủ — không mua quorum cluster trước khi có traffic tương xứng (phản biện D2).
 
 ### 13.1 Control Plane — thành phần & phân loại tải thật
 
@@ -322,20 +332,21 @@ Caller (ShopERP/Gateway/Directory per cell)
 | JetStream stream | `MaxMsgs/MaxBytes/MaxAge` cấu hình rõ (vd 10M msg / 7 ngày); stream full → publish fail → event nằm lại outbox caller (đã durable) → retry |
 | Consumer | Batch size cap; lag metric `num_pending` → alert ngưỡng (vd >50K pending = trang vàng, >500K = đỏ) |
 | DLQ | `metering.usage.dlq` — msg vào đây = poison (bad payload/schema) → alert, manual replay sau fix; KHÔNG auto-drop |
+| Schema (v1.5) | Payload `version` field bắt buộc; contract test producer↔consumer trong CI; consumer gặp unknown-version → DLQ, không crash-loop |
 
 ### 13.4 Balance consistency khi deduct bất đồng bộ — bài toán thật
 
 Async ingest nghĩa là **balance lag** — deny gate không bao giờ perfect. Spec rõ:
 
 1. **Check = advisory, Enforcement = eventually-consistent.** `GET /check` trả balance có thể stale tối đa = ingest lag + 30s client cache. Chấp nhận **bounded overspend**.
-2. **Bound overspend bằng estimate reserve:** caller gửi `estimate` kèm event; khi balance sắp cạn, Deny kích hoạt sớm hơn (check dùng `balance - pendingReserve` thay vì balance thô). Reserve = xấp xỉ in-flight events, expiry ~5 phút.
+2. **Bound overspend bằng measured in-flight (v1.5 — KHÔNG caller-reserve):** deny check dùng `balance − measuredInflight`, với `measuredInflight` = metric **thụ động** đo từ stream lag/consumer position + client-side recent-sent estimate. Đính chính phản biện: caller-reserve (giữ chỗ + expiry 5 phút) tạo **phantom-lock** khi caller crash giữa chừng → deny oan giao dịch hợp lệ — KHÔNG dùng. Reserve tường minh chỉ chấp nhận nếu có release-explicit + heartbeat + TTL, và vẫn không khuyến nghị.
 3. **Ledger vẫn là truth:** ingest `applied = min(required, balance)` → dư vào `UnpaidCredits` — giữ nguyên semantics hiện tại, chỉ là phần "dư" có thể lớn hơn khi lag. UnpaidCredits > ngưỡng → auto-deny tenant đó (escalating enforcement).
 4. **Reconciliation job:** daily per-cell — đối chiếu count + sum events caller-báo vs ledger-nhận; mismatch >0.1% → report admin. Đây là đối soát kiểm toán, không phải online path.
 5. **Ingest lag SLO:** p99 < 60s bình thường; lag >5 phút → cảnh báo ops (giờ cao điểm hub backlog).
 
 ### 13.5 Thứ tự ưu tiên khi implement mảng này
 
-1. P0: control-plane PG standby + NATS hub 3-node (rẻ, trước cell-2)
+1. P0: control-plane PG **async standby + manual failover** (RPO ~phút — đủ cho giai đoạn 1-cell; v1.5 staging theo phản biện D2: KHÔNG mua Patroni quorum trước traffic); NATS hub 3-node chỉ khi cell-2 provision thật
 2. P1: Metering consumer qua JetStream + DLQ + lag alerts (trước 500K tenants)
 3. P2: Registry read-replica xuống cells formal hóa (hiện đã có qua sync events, cần inventory + lag monitor)
 4. P3: Reserve-based deny (bounded overspend) — tinh chỉnh sau khi đo lag thật
@@ -455,7 +466,7 @@ Mọi entity khác đều scope theo **tenant** → home cell rõ ràng (orders,
   points, cellId (cell phát sinh), orderId?, occurredAtUtc, seq }
 ```
 
-- **Deterministic ordering** = `(occurredAtUtc, cellId, eventId)` → replay idempotent trên mọi cell materializer.
+- **Deterministic ordering** = `(occurredAtUtc, cellId, eventId)` cho convergence — sum giao hoán nên tiebreak chỉ cần deterministic, mọi replica apply cùng thứ tự → cùng trạng thái cuối. **V1.5 đính chính (clock skew):** `occurredAtUtc` = audit metadata, TUYỆT ĐỐI không mang ngữ nghĩa business — ordering cho replay/gap/semantics dùng **stream/log sequence server-assigned** (JetStream seq per wallet partition), không dùng edge timestamp.
 - **Balance = materialized view** — đã có sẵn mầm: `LoyaltySyncSubscriber` mirror `vanan.cloud.loyalty.changed.{deviceId}` xuống SQLite cho offline display. Mở rộng thành authoritative materializer (PG per cell).
 
 ### 15.3 Write path — spend tại cell X
@@ -470,8 +481,11 @@ Checkout tại cell X (shop's cell = order's cell, buyer roaming):
  3. Publish vanan.cloud.loyalty.changed.{deviceId} (GIỮ subject
     hiện tại) qua leaf → super-cluster → mọi cell materializer
  4. Materializer apply (idempotent by eventId):
-    balance < 0 sau apply → flag overdraft:
-      • UnpaidCredits tương đương → collect ở order kế tiếp
+    balance < 0 sau apply → `WalletOverdraft` entry (LEDGER RIÊNG —
+    v1.5: KHÔNG trộn metering `UnpaidCredits` — điểm khuyến mại ≠
+    công nợ phí nền tảng, sổ cái và đối soát khác nhau):
+      • thu hồi bằng earn-offset — earn kế tiếp trừ overdraft trước
+        khi cộng balance
       • velocity breach → fraud flag + alert ops
 ```
 
@@ -482,6 +496,7 @@ Checkout tại cell X (shop's cell = order's cell, buyer roaming):
 - Per-wallet `Version` = số events đã apply (monotonic). Payload `loyalty.changed` mang `version` + `lastEventId`.
 - Cell materializer nhận `v+2` trong khi local `v` → **gap** → pull missing events từ JetStream durable stream (replay range) — KHÔNG blind apply (ngăn lost-update lặng lẽ).
 - Daily reconciliation: digest per-wallet (`Σ earn − Σ spend` vs balance materialized); mismatch → resync từ event log + alert.
+- **Retention vs offline window (v1.5):** stream `MaxAge` PHẢI > max-offline-SLO của cell (cell offline 10 ngày, stream 7 ngày = mất event không replay được). Fallback bắt buộc: **balance snapshot per-cell định kỳ** (daily checkpoint → stream `loyalty.snapshot`) — resync = snapshot gần nhất + replay events sau đó, không cần toàn bộ history.
 
 ### 15.5 Refund / hủy đơn
 
@@ -515,6 +530,7 @@ Sửa nghĩa `Tenant.CellId` (§4): CellId của tenant = **cell của đơn v�
 ### 16.2 Số chứng từ & ký hiệu hóa đơn — sequence allocator per MST
 
 - Chứng từ (`Số CT` trên sổ) + ký hiệu/số hóa đơn phải **gap-free per MST** — single-writer home cell cho phép sequence allocator tại chỗ (bảng `DocumentSequence` per TenantId+LoaiCT+Year — pattern có sẵn trong voucher framework).
+- **Atomicity (v1.5):** cấp số PHẢI trong cùng tx với ghi chứng từ — không pre-allocate ngoài tx (crash/retry giữa chừng = nhảy số); insert-conflict → retry trong tx; `Draining` freeze sequence theo bộ sổ; mọi gap phát hiện (số cấp mà không ghi) PHẢI có audit log giải trình — chứng từ không được trùng/lệch so với HĐĐT đã phát hành gửi CQT.
 - **Block-allocation fallback** (spec sẵn, chưa cần): nếu tương lai 1 MST thật sự ghi sổ từ 2 cells, mỗi cell được cấp block số riêng (cell A: 1–1M, cell B: 1M–2M theo năm/kỳ) → vẫn gap-free theo pháp nhân, không bao giờ interleave allocator online.
 - Rule bất biến: **không reuse số** — chứng từ hủy để trống (ghi "hủy"), không xóa (đồng nhất với append-only).
 
@@ -541,6 +557,7 @@ Cells ×N ──ETL nightly──▶ Warehouse (BigQuery — đang trên GCP)
 
 - **Quyết định: báo cáo liên vùng từ warehouse, KHÔNG query liên cell online** — trả lời Open Question 2. Online cross-cell query = latency + coupling, chỉ dùng khi bất đắc dĩ (admin debug).
 - Cell-local báo cáo thuế cho 1 MST vẫn đọc trực tiếp home cell (đủ nhanh, đủ fresh).
+- **PIT/tax cut-off (v1.5):** khấu trừ/quyết toán KHÔNG chỉ dựa ETL chạy trôi — cần **controlled period-close snapshot** (đối xứng period-closing workflow hiện có): chốt số liệu theo kỳ + đối chiếu chứng từ gốc (commission entries ↔ orders ↔ payment events) trước khi xuất tờ khai. ETL mismatch tại thời điểm chốt → block kê khai, giải trình trước.
 
 ### 16.6 Retention, audit trail & tax inspection
 
