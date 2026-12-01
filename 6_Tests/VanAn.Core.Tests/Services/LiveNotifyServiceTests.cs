@@ -3,6 +3,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using VanAn.CoreHub.Domain.Repositories;
+using VanAn.CoreHub.Infrastructure;
+using VanAn.CoreHub.Infrastructure.Messaging;
 using VanAn.CoreHub.Services;
 using VanAn.CoreHub.Tests.TestInfrastructure;
 using VanAn.Shared.Domain;
@@ -40,7 +42,8 @@ public class LiveNotifyServiceTests
         }).Build();
         var repo = new Mock<IPushSubscriptionRepository>();
         var sender = new Mock<PushNotificationService>(
-            config, NullLogger<PushNotificationService>.Instance, repo.Object);
+            config, NullLogger<PushNotificationService>.Instance, repo.Object,
+            (INatsEventPublisher?)null, (IVanAnDbContext?)null);
 
         var ids = new List<IReadOnlyList<Guid>>();
         var urls = new List<string?>();
