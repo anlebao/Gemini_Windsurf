@@ -27,8 +27,18 @@ public record LivestreamPublicDto(
     IReadOnlyList<LivestreamPinnedItem> PinnedItems,
     int ViewerPeak);
 
-/// <summary>Món seller ghim lúc live — snapshot name+price (products sống ShopERP SQLite).</summary>
-public record LivestreamPinnedItem(Guid ProductId, string Name, decimal Price);
+/// <summary>Món seller ghim lúc live — snapshot name+price (products sống ShopERP SQLite).
+/// PU4: LiveOnly = chỉ mua được khi session đang Live; LivePrice = giá riêng trong live
+/// (null = giá gốc, chỉ giới hạn availability). Defaults giữ backward-compat JSON cũ.</summary>
+public record LivestreamPinnedItem(
+    Guid ProductId, string Name, decimal Price,
+    bool LiveOnly = false, decimal? LivePrice = null);
+
+/// <summary>PU4: kết quả validate đơn có món live-only (checkout enforce server-side).</summary>
+public record LiveOrderCheck(
+    bool SessionLive,
+    Guid SessionTenantId,
+    IReadOnlyDictionary<Guid, decimal?> LiveOnlyPrices);
 
 public record UpdatePinnedItemsRequest(IReadOnlyList<LivestreamPinnedItem> Items);
 

@@ -102,6 +102,24 @@
     margin-top: 2px;
 }
 
+.pinned-badge {
+    display: inline-block;
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: #fff;
+    background: #dc2626;
+    border-radius: 4px;
+    padding: 1px 5px;
+    margin-bottom: 3px;
+}
+
+.pinned-price-old {
+    font-weight: 400;
+    font-size: 0.75rem;
+    color: #94a3b8;
+    margin-right: 4px;
+}
+
 /* W3 live chat */
 .chat-panel {
     background: #fff;

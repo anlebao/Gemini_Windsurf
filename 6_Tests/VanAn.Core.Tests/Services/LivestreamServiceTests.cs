@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using VanAn.CoreHub.Services;
@@ -197,6 +198,105 @@ public class LivestreamServiceTests
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
             () => svc.UpdatePinnedItemsAsync(TenantA, session.Id, items));
+    }
+
+    // ── PU4: live-only deal (SRS_PullUsers FR-PU4) ────────────────
+
+    [Fact(DisplayName = "PU4-T1: pin liveOnly + livePrice < price → lưu snapshot đúng")]
+    public async Task Pin_LiveOnly_Valid_Saves()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await EnableFlagAsync(scope, TenantA);
+        var svc = NewService(scope);
+        var (session, _) = await svc.CreateAsync(TenantA, null);
+
+        var pid = Guid.NewGuid();
+        await svc.UpdatePinnedItemsAsync(TenantA, session.Id,
+            [new LivestreamPinnedItem(pid, "Combo T5", 30000m, LiveOnly: true, LivePrice: 25000m)]);
+
+        var check = await svc.CheckLiveOrderAsync(session.Id, [pid]);
+        Assert.True(check.LiveOnlyPrices.ContainsKey(pid));
+        Assert.Equal(25000m, check.LiveOnlyPrices[pid]);
+    }
+
+    [Fact(DisplayName = "PU4-T2: livePrice >= giá gốc → ArgumentException")]
+    public async Task Pin_LivePrice_GtePrice_Throws()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await EnableFlagAsync(scope, TenantA);
+        var svc = NewService(scope);
+        var (session, _) = await svc.CreateAsync(TenantA, null);
+
+        var items = new[]
+        {
+            new LivestreamPinnedItem(Guid.NewGuid(), "X", 30000m, LiveOnly: true, LivePrice: 30000m)
+        };
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => svc.UpdatePinnedItemsAsync(TenantA, session.Id, items));
+    }
+
+    [Fact(DisplayName = "PU4-T3: session đang Live → check trả SessionLive=true + tenant đúng")]
+    public async Task CheckLiveOrder_LiveSession_ReturnsLive()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await EnableFlagAsync(scope, TenantA);
+        var svc = NewService(scope);
+        var (session, _) = await svc.CreateAsync(TenantA, null);
+        var entity = scope.Context.LivestreamSessions.IgnoreQueryFilters().First(s => s.Id == session.Id);
+        entity.MarkLive(DateTime.UtcNow);
+        await scope.Context.SaveChangesAsync();
+
+        var pid = Guid.NewGuid();
+        await svc.UpdatePinnedItemsAsync(TenantA, session.Id,
+            [new LivestreamPinnedItem(pid, "M", 20000m, LiveOnly: true)]);
+
+        var check = await svc.CheckLiveOrderAsync(session.Id, [pid]);
+        Assert.True(check.SessionLive);
+        Assert.Equal(TenantA, check.SessionTenantId);
+    }
+
+    [Fact(DisplayName = "PU4-T4: session Ended/Created → SessionLive=false (deal hết hiệu lực)")]
+    public async Task CheckLiveOrder_NotLive_ReturnsNotLive()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await EnableFlagAsync(scope, TenantA);
+        var svc = NewService(scope);
+        var (session, _) = await svc.CreateAsync(TenantA, null); // Created — chưa publish
+
+        var pid = Guid.NewGuid();
+        await svc.UpdatePinnedItemsAsync(TenantA, session.Id,
+            [new LivestreamPinnedItem(pid, "M", 20000m, LiveOnly: true)]);
+
+        var check = await svc.CheckLiveOrderAsync(session.Id, [pid]);
+        Assert.False(check.SessionLive);
+        Assert.True(check.LiveOnlyPrices.ContainsKey(pid)); // vẫn báo liveOnly để caller reject
+    }
+
+    [Fact(DisplayName = "PU4-T5: session không tồn tại → check rỗng, đơn đi tiếp bình thường")]
+    public async Task CheckLiveOrder_MissingSession_ReturnsEmpty()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var svc = NewService(scope);
+
+        var check = await svc.CheckLiveOrderAsync(Guid.NewGuid(), [Guid.NewGuid()]);
+        Assert.False(check.SessionLive);
+        Assert.Empty(check.LiveOnlyPrices);
+    }
+
+    [Fact(DisplayName = "PU4-T6: item thường (không liveOnly) → không nằm trong LiveOnlyPrices")]
+    public async Task CheckLiveOrder_NormalItem_NotInMap()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await EnableFlagAsync(scope, TenantA);
+        var svc = NewService(scope);
+        var (session, _) = await svc.CreateAsync(TenantA, null);
+
+        var pid = Guid.NewGuid();
+        await svc.UpdatePinnedItemsAsync(TenantA, session.Id,
+            [new LivestreamPinnedItem(pid, "M", 20000m)]); // liveOnly=false default
+
+        var check = await svc.CheckLiveOrderAsync(session.Id, [pid]);
+        Assert.False(check.LiveOnlyPrices.ContainsKey(pid));
     }
 
     // ── History (FR-A7) ──────────────────────────────────────────

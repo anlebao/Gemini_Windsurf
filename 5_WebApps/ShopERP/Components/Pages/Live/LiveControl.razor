@@ -127,6 +127,31 @@
                                 </button>
                             }
                         </div>
+                        @if (_pinned.Count > 0)
+                        {
+                            <div class="pin-deals mt-2" data-testid="pin-deals">
+                                @foreach (var item in _pinned)
+                                {
+                                    <div class="pin-deal-row d-flex align-items-center gap-2 flex-wrap py-1">
+                                        <span class="pin-deal-name small">@item.Name</span>
+                                        <label class="small mb-0 d-flex align-items-center gap-1">
+                                            <input type="checkbox" checked="@item.LiveOnly"
+                                                   @onchange="e => SetLiveOnly(item, e.Value is bool b && b)" />
+                                            ⚡ Chỉ bán trong live
+                                        </label>
+                                        @if (item.LiveOnly)
+                                        {
+                                            <input type="number" class="form-control form-control-sm pin-liveprice"
+                                                   style="width:130px" min="0" step="1000"
+                                                   placeholder="Giá live (đ)"
+                                                   value="@item.LivePrice"
+                                                   @onchange="e => SetLivePrice(item, e.Value)" />
+                                            <span class="text-muted small">để trống = giá gốc</span>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
                         <VanAButton Variant="primary" Size="small" OnClick="SavePinsAsync"
                                     Loading="@_pinBusy" Disabled="@(_pinned.Count == 0)">
                             Lưu món ghim (@_pinned.Count/5)
@@ -384,6 +409,22 @@
         if (existing != null) { _pinned.Remove(existing); return; }
         if (_pinned.Count >= 5) { _error = "Tối đa 5 món ghim."; return; }
         _pinned.Add(new LivestreamPinnedItem(p.ProductId, p.Name, p.Price));
+    }
+
+    // PU4: đánh dấu món "chỉ bán trong live" + giá live riêng (null = giá gốc).
+    private void SetLiveOnly(LivestreamPinnedItem item, bool liveOnly)
+    {
+        var i = _pinned.IndexOf(item);
+        if (i < 0) return;
+        _pinned[i] = item with { LiveOnly = liveOnly, LivePrice = liveOnly ? item.LivePrice : null };
+    }
+
+    private void SetLivePrice(LivestreamPinnedItem item, object? raw)
+    {
+        var i = _pinned.IndexOf(item);
+        if (i < 0) return;
+        decimal? price = decimal.TryParse(raw?.ToString(), out var v) && v > 0 ? v : null;
+        _pinned[i] = item with { LivePrice = price };
     }
 
     private async Task SavePinsAsync()

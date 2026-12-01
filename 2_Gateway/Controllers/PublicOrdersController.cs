@@ -30,6 +30,8 @@ namespace VanAn.Gateway.Controllers
         ILoyaltyPointLedgerService? loyaltyLedgerService,
         // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ — tra cứu cho Pickup Ticket
         IPickupCodeService? pickupCodeService,
+        // PU4 (FR-PU4.3): live-only deal enforce — session Live + giá live server-side.
+        ILivestreamService? livestreamService,
         ILogger<PublicOrdersController> logger) : ControllerBase
     {
         private readonly IOrderService _orderService = orderService;
@@ -41,6 +43,7 @@ namespace VanAn.Gateway.Controllers
         private readonly ISalesmanService? _salesmanService = salesmanService;
         private readonly ILoyaltyPointLedgerService? _loyaltyLedgerService = loyaltyLedgerService;
         private readonly IPickupCodeService? _pickupCodeService = pickupCodeService;
+        private readonly ILivestreamService? _livestreamService = livestreamService;
         private readonly ILogger<PublicOrdersController> _logger = logger;
 
         [HttpPost]
@@ -175,6 +178,39 @@ namespace VanAn.Gateway.Controllers
                     return BadRequest(new { error = "Dữ liệu đơn hàng không hợp lệ.", details = sanityFailures });
                 }
 
+                // PU4 (FR-PU4.3): live-only deal enforce — item đánh dấu liveOnly trong
+                // pinned snapshot chỉ mua được khi session đang Live + đúng tenant.
+                // livePrice là giá server-authoritative: override UnitPrice trước Tier 1
+                // và skip FeaturedProducts cross-check cho các item đó (giá live ≠ giá thường).
+                var livePriceApplied = new HashSet<Guid>();
+                if (request.LiveSessionId.HasValue && _livestreamService != null)
+                {
+                    var check = await _livestreamService.CheckLiveOrderAsync(
+                        request.LiveSessionId.Value,
+                        request.Items.Select(i => i.ProductId));
+                    var liveOnlyFailures = new List<string>();
+                    foreach (var item in request.Items)
+                    {
+                        if (!check.LiveOnlyPrices.TryGetValue(item.ProductId, out var livePrice)) continue;
+                        if (!check.SessionLive || check.SessionTenantId != item.TenantId)
+                        {
+                            liveOnlyFailures.Add(
+                                $"Sản phẩm '{item.ProductName}': deal chỉ còn trong lúc shop đang live.");
+                            continue;
+                        }
+                        if (livePrice.HasValue)
+                        {
+                            item.UnitPrice = livePrice.Value;
+                            livePriceApplied.Add(item.ProductId);
+                        }
+                    }
+                    if (liveOnlyFailures.Count > 0)
+                    {
+                        _logger.LogWarning("Checkout rejected — live-only deal expired/tenant mismatch: {Failures}", string.Join("; ", liveOnlyFailures));
+                        return BadRequest(new { error = "Deal live đã kết thúc.", details = liveOnlyFailures });
+                    }
+                }
+
                 // TIER 1: FeaturedProducts cross-check — compare client UnitPrice against
                 // Gateway PG FeaturedProducts.DisplayPrice (local query, ~5ms).
                 // Only applies to products that ARE in FeaturedProducts (QR-scanned products skip).
@@ -203,7 +239,9 @@ namespace VanAn.Gateway.Controllers
                         }
 
                         // Price cross-check only for Paid products with DisplayPrice > 0.
-                        if (fp.ProductType == FeaturedProductType.Paid && fp.DisplayPrice > 0)
+                        // PU4: item đã áp livePrice server-side → skip (giá live ≠ giá thường by design).
+                        if (fp.ProductType == FeaturedProductType.Paid && fp.DisplayPrice > 0
+                            && !livePriceApplied.Contains(fp.ProductId))
                         {
                             decimal tolerance = fp.DisplayPrice * 0.05m; // 5% tolerance
                             decimal diff = Math.Abs(clientItem.UnitPrice - fp.DisplayPrice);
@@ -611,6 +649,11 @@ namespace VanAn.Gateway.Controllers
         /// from a salesman QR (stored in KhachLink localStorage "vanan_referral_code"). When set, the
         /// Gateway resolves it and links the order to the salesman → SalesReferral commission on completion.</summary>
         public string? ReferralCode { get; set; }
+
+        /// <summary>PU4 (FR-PU4.3): phiên live khách đến từ (`?live={id}` → CartState.LiveSessionId).
+        /// Khi có → server enforce live-only deal: item liveOnly chỉ mua được khi session Live,
+        /// livePrice override UnitPrice server-side.</summary>
+        public Guid? LiveSessionId { get; set; }
     }
 
     public class CheckoutOrderItem

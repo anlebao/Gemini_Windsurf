@@ -1698,6 +1698,10 @@
 
                 ReferralCode = string.IsNullOrWhiteSpace(referralCode) ? null : referralCode,
 
+                // PU4 (FR-PU4.3): phiên live — server enforce live-only deal
+                // (item chỉ-bán-trong-live reject khi session hết Live; livePrice server-side).
+                LiveSessionId = cartState.LiveSessionId,
+
                 // CC-S1: Delivery fields — only meaningful when OrderType=DELIVERY
 
                 DeliveryAddress = selectedOrderType == "DELIVERY" ? guestAddress : null,

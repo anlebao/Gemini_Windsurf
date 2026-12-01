@@ -86,8 +86,22 @@
                     @foreach (var item in _stream.PinnedItems)
                     {
                         <button class="pinned-card" @onclick="@(() => GoOrder())">
+                            @if (item.LiveOnly)
+                            {
+                                <span class="pinned-badge" data-testid="live-only-badge">⚡ CHỈ TRONG LIVE</span>
+                            }
                             <span class="pinned-name">@item.Name</span>
-                            <span class="pinned-price">@item.Price.ToString("N0")đ</span>
+                            @if (item.LiveOnly && item.LivePrice.HasValue)
+                            {
+                                <span class="pinned-price">
+                                    <s class="pinned-price-old">@item.Price.ToString("N0")đ</s>
+                                    @item.LivePrice.Value.ToString("N0")đ
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="pinned-price">@item.Price.ToString("N0")đ</span>
+                            }
                         </button>
                     }
                 </div>

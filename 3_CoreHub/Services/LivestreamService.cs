@@ -67,6 +67,12 @@ public interface ILivestreamService
 
     /// <summary>SystemAdmin force-end: Ended + revoke key + chốt phí + kick mediamtx (abuse lever).</summary>
     Task<bool> ForceEndAsync(Guid streamId, CancellationToken ct = default);
+
+    /// <summary>PU4 (FR-PU4.3): checkout enforce — trả session live-state + map productId→livePrice
+    /// cho các món liveOnly. Session không tồn tại → check rỗng (đơn đi tiếp bình thường).
+    /// Controller dùng để: reject liveOnly item khi session không Live/sai tenant, và
+    /// override UnitPrice = livePrice (server-side, không tin giá client gửi).</summary>
+    Task<LiveOrderCheck> CheckLiveOrderAsync(Guid liveSessionId, IEnumerable<Guid> productIds, CancellationToken ct = default);
 }
 
 /// <summary>Livestream URLs — ingest (rtmp) + playback (hls) base, inject qua config.</summary>
@@ -240,12 +246,37 @@ public class LivestreamService(
     {
         if (items.Count > LivestreamSessionEntity.MaxPinnedItems)
             throw new ArgumentOutOfRangeException(nameof(items), $"Tối đa {LivestreamSessionEntity.MaxPinnedItems} món ghim.");
+        // PU4: giá live phải thấp hơn giá gốc — null = chỉ giới hạn availability.
+        if (items.Any(i => i.LivePrice.HasValue && i.LivePrice.Value >= i.Price))
+            throw new ArgumentException("Giá live phải thấp hơn giá gốc.", nameof(items));
         if (!await GlobalOnAsync(ct)) return false;
         var session = await FindOwnedAsync(tenantId, streamId, ct);
         if (session == null) return false;
         session.SetPinnedItems(items.Count == 0 ? null : JsonSerializer.Serialize(items, JsonOpts));
         await db.SaveChangesAsync(ct);
         return true;
+    }
+
+    public async Task<LiveOrderCheck> CheckLiveOrderAsync(
+        Guid liveSessionId, IEnumerable<Guid> productIds, CancellationToken ct = default)
+    {
+        var session = await db.LivestreamSessions.IgnoreQueryFilters().AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Id == liveSessionId, ct);
+        if (session == null)
+            return new LiveOrderCheck(false, Guid.Empty, new Dictionary<Guid, decimal?>());
+
+        var liveOnly = new Dictionary<Guid, decimal?>();
+        if (!string.IsNullOrEmpty(session.PinnedItemsJson))
+        {
+            var pinned = JsonSerializer.Deserialize<List<LivestreamPinnedItem>>(session.PinnedItemsJson, JsonOpts) ?? [];
+            var wanted = productIds.ToHashSet();
+            foreach (var p in pinned.Where(p => p.LiveOnly && wanted.Contains(p.ProductId)))
+                liveOnly[p.ProductId] = p.LivePrice;
+        }
+        return new LiveOrderCheck(
+            session.Status == LivestreamSessionEntity.StatusLive,
+            session.TenantId.Value,
+            liveOnly);
     }
 
     // ── Admin (SystemAdmin) — monitor + enforcement ──────────────
