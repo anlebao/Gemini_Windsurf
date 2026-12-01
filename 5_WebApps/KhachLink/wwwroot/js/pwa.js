@@ -471,6 +471,11 @@ window.vananPWA = {
         return false;
     },
 
+    // PU3: check push support (SW + PushManager). iOS Safari → false (no web push).
+    isPushSupported() {
+        return 'serviceWorker' in navigator && 'PushManager' in window;
+    },
+
     // Push Notifications - ENABLED in Wave 9 (KhachLink-W4)
     async subscribeToPush() {
         if ('serviceWorker' in navigator && 'PushManager' in window) {

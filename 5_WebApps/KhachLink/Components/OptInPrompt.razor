@@ -1,0 +1,253 @@
+@* PU3: hot-moment opt-in — push + email sau checkout thành công / lần nhận điểm đầu.
+   Chỉ render khi có customer_token (guest → IdentityUpgradeModal lo).
+   iOS (no PushManager) → chỉ hiện email. Suppress localStorage: done 30d / dismiss 7d. *@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Services.PWA
+@inject IHttpClientFactory HttpClientFactory
+@inject IJSRuntime JSRuntime
+@inject PWAService PWA
+@inject ILogger<OptInPrompt> Logger
+
+@if (_visible)
+{
+    <div class="mt-3">
+    <VanAnCard Header="🔔 Đừng bỏ lỡ deal & điểm thưởng">
+        <p class="small text-muted mb-3">
+            Bật thông báo để biết ngay khi shop live / có deal — và nhận bill + điểm qua email.
+        </p>
+
+        @if (_showPush)
+        {
+            <div class="mb-3">
+                @if (_pushDone)
+                {
+                    <p class="small mb-0"><i class="bi bi-check-circle-fill text-success me-1"></i>Đã bật thông báo đẩy — shop live là bạn biết ngay.</p>
+                }
+                else
+                {
+                    <VanAnButton Variant="ButtonVariant.Primary" OnClick="EnablePushAsync" Disabled="@_busy" TestId="optin-btn-push">
+                        @(_busy && _busyWhat == "push" ? "Đang bật..." : "🔔 Bật thông báo đẩy")
+                    </VanAnButton>
+                }
+            </div>
+        }
+
+        @if (_showEmail)
+        {
+            @if (_emailDone)
+            {
+                <p class="small mb-0"><i class="bi bi-check-circle-fill text-success me-1"></i>Đã lưu email nhận bill & điểm.</p>
+            }
+            else
+            {
+                <div class="input-group mb-2">
+                    <input type="email" class="form-control" placeholder="Email nhận bill & điểm"
+                           @bind="_email" data-testid="optin-input-email" />
+                    <button class="btn btn-outline-primary" @onclick="SaveEmailAsync" disabled="@_busy"
+                            data-testid="optin-btn-email">
+                        @(_busy && _busyWhat == "email" ? "..." : "Lưu")
+                    </button>
+                </div>
+            }
+        }
+
+        @if (!string.IsNullOrEmpty(_message))
+        {
+            <p class="small @(_messageIsError ? "text-danger" : "text-success") mb-2">@_message</p>
+        }
+
+        <div class="text-end">
+            <button class="btn btn-link btn-sm text-muted" @onclick="DismissAsync" data-testid="optin-btn-dismiss">
+                Để sau
+            </button>
+        </div>
+    </VanAnCard>
+    </div>
+}
+
+@code {
+    /// <summary>Gọi sau khi khách hoàn tất cả opt-in (push + email) — parent có thể ẩn card phụ.</summary>
+    [Parameter] public EventCallback OnAllDone { get; set; }
+
+    private bool _visible;
+    private bool _busy;
+    private string _busyWhat = "";
+    private bool _pushSupported;
+    private bool _showPush;
+    private bool _showEmail = true;
+    private bool _pushDone;
+    private bool _emailDone;
+    private string _email = "";
+    private string _message = "";
+    private bool _messageIsError;
+    private string? _token;
+    private string? _customerId;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        _token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+        _customerId = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_id");
+        if (string.IsNullOrEmpty(_token)) return; // guest → không render
+
+        // Suppress: đã hoàn tất ≤30d hoặc dismiss ≤7d → không nhắc lại
+        var doneAt = await GetSuppressTimestampAsync("optin_done");
+        if (doneAt.HasValue && (DateTime.UtcNow - doneAt.Value).TotalDays < 30) return;
+        var dismissedAt = await GetSuppressTimestampAsync("optin_dismissed");
+        if (dismissedAt.HasValue && (DateTime.UtcNow - dismissedAt.Value).TotalDays < 7) return;
+
+        // Server status: đã opt-in đủ thì không render phần đó
+        try
+        {
+            _pushSupported = await JSRuntime.InvokeAsync<bool>("vananPWA.isPushSupported");
+
+            var client = HttpClientFactory.CreateClient("gateway");
+
+            var optinReq = new HttpRequestMessage(HttpMethod.Get, "/api/customer-profile/optin-status");
+            optinReq.Headers.Add("X-Customer-Token", _token);
+            var optinResp = await client.SendAsync(optinReq);
+            if (optinResp.IsSuccessStatusCode)
+            {
+                var status = await optinResp.Content.ReadFromJsonAsync<OptInStatusResponse>();
+                _emailDone = status?.EmailOptIn ?? false;
+            }
+
+            if (_pushSupported)
+            {
+                var pushReq = new HttpRequestMessage(HttpMethod.Get, "/api/notifications/push/status");
+                pushReq.Headers.Add("X-Customer-Token", _token);
+                var pushResp = await client.SendAsync(pushReq);
+                if (pushResp.IsSuccessStatusCode)
+                {
+                    var push = await pushResp.Content.ReadFromJsonAsync<PushStatusResponse>();
+                    _pushDone = push?.Enabled ?? false;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "OptInPrompt: status check failed — show default card");
+        }
+
+        _showPush = _pushSupported; // iOS (no PushManager) → ẩn nút push, chỉ email (FR-PU3.4)
+        _showEmail = !_emailDone;
+        _visible = _showPush || _showEmail;
+        if (!_visible) await SetSuppressTimestampAsync("optin_done");
+        StateHasChanged();
+    }
+
+    private async Task EnablePushAsync()
+    {
+        if (_token == null) return;
+        _busy = true; _busyWhat = "push"; _message = "";
+        try
+        {
+            var subscriptionJson = await PWA.SubscribeToPushAsync();
+            if (string.IsNullOrEmpty(subscriptionJson))
+            {
+                _message = "Không bật được thông báo — trình duyệt có thể đang chặn.";
+                _messageIsError = true;
+                return;
+            }
+            var client = HttpClientFactory.CreateClient("gateway");
+            var req = new HttpRequestMessage(HttpMethod.Post, "/api/notifications/push/subscribe");
+            req.Headers.Add("X-Customer-Token", _token);
+            req.Content = new StringContent(subscriptionJson, System.Text.Encoding.UTF8, "application/json");
+            var resp = await client.SendAsync(req);
+            if (resp.IsSuccessStatusCode)
+            {
+                _pushDone = true;
+                _message = "Đã bật thông báo đẩy.";
+                _messageIsError = false;
+                await MaybeFinishAsync();
+            }
+            else
+            {
+                _message = "Lỗi khi đăng ký — thử lại sau.";
+                _messageIsError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "OptInPrompt: push subscribe failed");
+            _message = "Lỗi khi bật thông báo — thử lại sau.";
+            _messageIsError = true;
+        }
+        finally { _busy = false; _busyWhat = ""; }
+    }
+
+    private async Task SaveEmailAsync()
+    {
+        if (_token == null) return;
+        if (string.IsNullOrWhiteSpace(_email) || !_email.Contains('@'))
+        {
+            _message = "Email chưa đúng định dạng.";
+            _messageIsError = true;
+            return;
+        }
+        _busy = true; _busyWhat = "email"; _message = "";
+        try
+        {
+            var client = HttpClientFactory.CreateClient("gateway");
+            var req = new HttpRequestMessage(HttpMethod.Post, "/api/customer-profile/email-optin");
+            req.Headers.Add("X-Customer-Token", _token);
+            req.Content = JsonContent.Create(new { email = _email.Trim() });
+            var resp = await client.SendAsync(req);
+            if (resp.IsSuccessStatusCode)
+            {
+                _emailDone = true;
+                _message = "Đã lưu email.";
+                _messageIsError = false;
+                await MaybeFinishAsync();
+            }
+            else
+            {
+                _message = "Email chưa đúng — kiểm tra lại.";
+                _messageIsError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "OptInPrompt: email opt-in failed");
+            _message = "Lỗi khi lưu email — thử lại sau.";
+            _messageIsError = true;
+        }
+        finally { _busy = false; _busyWhat = ""; }
+    }
+
+    private async Task DismissAsync()
+    {
+        await SetSuppressTimestampAsync("optin_dismissed");
+        _visible = false;
+    }
+
+    private async Task MaybeFinishAsync()
+    {
+        var allDone = (!_pushSupported || _pushDone) && _emailDone;
+        if (!allDone) return;
+        await SetSuppressTimestampAsync("optin_done");
+        if (OnAllDone.HasDelegate) await OnAllDone.InvokeAsync();
+    }
+
+    private async Task<DateTime?> GetSuppressTimestampAsync(string key)
+    {
+        var raw = await JSRuntime.InvokeAsync<string?>(
+            "localStorage.getItem", $"vanan_{key}_{_customerId}");
+        return DateTime.TryParse(raw, out var t) ? t : null;
+    }
+
+    private Task SetSuppressTimestampAsync(string key) =>
+        JSRuntime.InvokeVoidAsync(
+            "localStorage.setItem", $"vanan_{key}_{_customerId}", DateTime.UtcNow.ToString("O")).AsTask();
+
+    private sealed class OptInStatusResponse
+    {
+        public bool EmailOptIn { get; set; }
+    }
+
+    private sealed class PushStatusResponse
+    {
+        public bool Enabled { get; set; }
+    }
+}

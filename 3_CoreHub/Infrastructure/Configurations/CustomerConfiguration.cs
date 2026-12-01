@@ -58,6 +58,10 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             // ATRS-3 (2026-11-15): TokenVersion — token revocation (additive int)
             _ = builder.Property(e => e.TokenVersion);
 
+            // PU3: email opt-in — flag + timestamp (không mã hóa, không PII nhạy)
+            _ = builder.Property(e => e.EmailOptIn);
+            _ = builder.Property(e => e.EmailOptInAt);
+
             // TenantId converter
             _ = builder.Property(e => e.TenantId)
                 .IsRequired();

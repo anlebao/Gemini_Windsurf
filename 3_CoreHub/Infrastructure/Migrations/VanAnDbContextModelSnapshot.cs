@@ -4556,6 +4556,12 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<bool>("EmailOptIn")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("EmailOptInAt")
+                        .HasColumnType("timestamp without time zone");
+
                     b.Property<int>("FacebookShareCount")
                         .HasColumnType("integer");
 

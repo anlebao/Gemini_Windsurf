@@ -209,6 +209,67 @@ namespace VanAn.ShopERP.Controllers
                 Message = $"+{missionResult.PointsAwarded} điểm thưởng cho chia sẻ!"
             });
         }
+
+        /// <summary>
+        /// PU3: POST /api/customer-profile/email-optin — khách opt-in nhận email
+        /// (bill, điểm, thông báo shop live). Single opt-in v1 — idempotent, ghi đè email mới nhất.
+        /// </summary>
+        [HttpPost("email-optin")]
+        public async Task<IActionResult> SetEmailOptIn(
+            [FromHeader(Name = "X-Customer-Token")] string? token,
+            [FromBody] EmailOptInRequest request)
+        {
+            var customerId = _customerTokenService.ValidateToken(token ?? "");
+            if (!customerId.HasValue)
+                return Unauthorized(new { error = "Token không hợp lệ hoặc đã hết hạn." });
+
+            if (!IsValidEmail(request.Email))
+                return BadRequest(new { error = "Email không hợp lệ." });
+
+            var customer = await _customerRepository.GetByIdAsync(customerId.Value);
+            if (customer == null)
+                return NotFound(new { error = "Không tìm thấy khách hàng." });
+
+            customer.SetEmailOptIn(request.Email);
+            await _customerRepository.UpdateAsync(customer);
+            _logger.LogInformation("Customer {CustomerId} opted in to email notifications", customer.Id);
+
+            return Ok(new { success = true, emailOptIn = true, message = "Đã lưu email nhận thông báo." });
+        }
+
+        /// <summary>
+        /// PU3: GET /api/customer-profile/optin-status — trạng thái opt-in hiện tại
+        /// (client quyết định có hiện prompt không — đã opt-in đủ thì không nhắc lại).
+        /// </summary>
+        [HttpGet("optin-status")]
+        public async Task<IActionResult> GetOptInStatus([FromHeader(Name = "X-Customer-Token")] string? token)
+        {
+            var customerId = _customerTokenService.ValidateToken(token ?? "");
+            if (!customerId.HasValue)
+                return Unauthorized(new { error = "Token không hợp lệ hoặc đã hết hạn." });
+
+            var customer = await _customerRepository.GetByIdAsync(customerId.Value);
+            if (customer == null)
+                return NotFound(new { error = "Không tìm thấy khách hàng." });
+
+            return Ok(new { emailOptIn = customer.EmailOptIn });
+        }
+
+        private static bool IsValidEmail(string? email)
+        {
+            if (string.IsNullOrWhiteSpace(email)) return false;
+            try
+            {
+                var addr = new System.Net.Mail.MailAddress(email.Trim());
+                return addr.Address == email.Trim();
+            }
+            catch { return false; }
+        }
+    }
+
+    public class EmailOptInRequest
+    {
+        public string? Email { get; set; }
     }
 
     public class SetBirthdayRequest

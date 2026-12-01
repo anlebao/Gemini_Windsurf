@@ -989,6 +989,22 @@ namespace VanAn.Shared.Domain
         /// <summary>Loyalty-C WS-B: Count of TikTok share missions completed (for daily cap tracking).</summary>
         public int TikTokShareCount { get; protected set; }
 
+        /// <summary>PU3: customer opted in to email (bill, điểm, thông báo shop live).</summary>
+        public bool EmailOptIn { get; protected set; }
+        /// <summary>PU3: khi nào customer opt-in email lần gần nhất.</summary>
+        public DateTime? EmailOptInAt { get; protected set; }
+
+        /// <summary>PU3: opt-in email — set Email + flag + timestamp. Idempotent (ghi đè email mới nhất).</summary>
+        public void SetEmailOptIn(string email)
+        {
+            if (string.IsNullOrWhiteSpace(email))
+                throw new ArgumentException("Email cannot be empty", nameof(email));
+            Email = email.Trim();
+            EmailOptIn = true;
+            EmailOptInAt = DateTime.UtcNow;
+            UpdateAudit();
+        }
+
         /// <summary>Loyalty-C WS-B: Set birthday (date only).</summary>
         public void SetBirthday(DateTime birthday)
         {
