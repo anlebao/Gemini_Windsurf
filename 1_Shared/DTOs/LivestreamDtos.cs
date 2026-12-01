@@ -25,7 +25,10 @@ public record LivestreamPublicDto(
     string Status,                  // "created" | "live" | "ended"
     string PlaybackUrl,
     IReadOnlyList<LivestreamPinnedItem> PinnedItems,
-    int ViewerPeak);
+    int ViewerPeak,
+    /// <summary>D4-resume: publisher đang rớt mạng trong grace window — status
+    /// vẫn "live" nhưng tín hiệu gián đoạn. Trailing param giữ JSON cũ tương thích.</summary>
+    DateTime? InterruptedAt = null);
 
 /// <summary>Món seller ghim lúc live — snapshot name+price (products sống ShopERP SQLite).
 /// PU4: LiveOnly = chỉ mua được khi session đang Live; LivePrice = giá riêng trong live
@@ -51,7 +54,9 @@ public record LivestreamHistoryItem(
     DateTime? PublishedAt,
     DateTime? EndedAt,
     int ViewerPeak,
-    int? DurationMinutes);
+    int? DurationMinutes,
+    /// <summary>D4-resume: đang trong grace window rớt mạng (status vẫn "live").</summary>
+    DateTime? InterruptedAt = null);
 
 /// <summary>Dòng giám sát phiên live cho SystemAdmin — legal/abuse monitoring.</summary>
 public record LivestreamAdminItem(

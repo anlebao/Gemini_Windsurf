@@ -214,13 +214,15 @@ public class LivestreamService(
     {
         var session = await FindByPathAsync(path, ct);
         if (session == null) return false;
-        session.MarkEnded(DateTime.UtcNow);
-        // W5: chốt viewer peak tại lúc end (hub counter track peak lũy theo phiên).
+        // D4-resume: KHÔNG end ngay — publisher rớt 4G vài phút là chuyện thường;
+        // Larix auto-reconnect → publish hook → MarkLive resume. Watchdog chốt
+        // Ended + accrue sau ReconnectGrace nếu không ai quay lại.
+        session.MarkInterrupted(DateTime.UtcNow);
+        // W5: chốt viewer peak tại lúc interrupt (hub counter track peak lũy theo phiên).
         if (chat != null) session.ReportViewerPeak(chat.GetViewerPeak(session.Id));
         await db.SaveChangesAsync(ct);
-        logger.LogInformation("Livestream {Id} → ENDED", session.Id);
-        _ = AuditAsync($"livestream.publish-stopped session={session.Id}");
-        await AccrueMinutesAsync(session, ct);
+        logger.LogInformation("Livestream {Id} → INTERRUPTED (grace resume window)", session.Id);
+        _ = AuditAsync($"livestream.publish-interrupted session={session.Id}");
         return true;
     }
 
@@ -228,8 +230,13 @@ public class LivestreamService(
     {
         var session = await FindOwnedAsync(tenantId, streamId, ct);
         if (session == null) return false;
-        session.MarkEnded(DateTime.UtcNow);
+        // Billing end = InterruptedAt nếu đang offline (phút thật có tín hiệu), else now.
+        session.MarkEnded(session.InterruptedAt ?? DateTime.UtcNow);
+        if (chat != null) session.ReportViewerPeak(chat.GetViewerPeak(session.Id));
         await db.SaveChangesAsync(ct);
+        await AccrueMinutesAsync(session, ct);
+        // Cắt publisher zombie — RTMP có thể vẫn chạy dù session đã Ended.
+        _ = KickMediamtxAsync(session.Id);
         return true;
     }
 
@@ -307,7 +314,7 @@ public class LivestreamService(
             .FirstOrDefaultAsync(x => x.Id == streamId, ct);
         if (session == null) return false;
         var wasLive = session.Status == LivestreamSessionEntity.StatusLive;
-        session.MarkEnded(DateTime.UtcNow);
+        session.MarkEnded(session.InterruptedAt ?? DateTime.UtcNow);
         // Revoke key — publisher không reconnect được sau khi bị cắt.
         session.RotateKey(Hash(MintKey()));
         if (chat != null) session.ReportViewerPeak(chat.GetViewerPeak(session.Id));
@@ -349,7 +356,8 @@ public class LivestreamService(
             .ToListAsync(ct);
         return rows.Select(s => new LivestreamHistoryItem(
             s.Id, s.Title, StatusName(s.Status), s.CreatedAt, s.PublishedAt, s.EndedAt, s.ViewerPeak,
-            s.PublishedAt.HasValue ? (int)Math.Max(0, ((s.EndedAt ?? DateTime.UtcNow) - s.PublishedAt.Value).TotalMinutes) : null))
+            s.PublishedAt.HasValue ? (int)Math.Max(0, ((s.EndedAt ?? DateTime.UtcNow) - s.PublishedAt.Value).TotalMinutes) : null,
+            s.InterruptedAt))
             .ToList();
     }
 
@@ -478,7 +486,7 @@ public class LivestreamService(
             : JsonSerializer.Deserialize<List<LivestreamPinnedItem>>(s.PinnedItemsJson, JsonOpts) ?? [];
         return new LivestreamPublicDto(
             s.Id, s.TenantId.Value, slug, s.Title, StatusName(s.Status),
-            PlaybackUrl(s.Id), pinned, s.ViewerPeak);
+            PlaybackUrl(s.Id), pinned, s.ViewerPeak, s.InterruptedAt);
     }
 
     private static string StatusName(int status) => status switch

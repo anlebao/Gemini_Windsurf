@@ -27,10 +27,14 @@ COPY ["5_WebApps/ShopERP/VanAn.ShopERP.csproj", "5_WebApps/ShopERP/"]
 COPY ["5_WebApps/KhachLink/VanAn.KhachLink.csproj", "5_WebApps/KhachLink/"]
 RUN dotnet restore "5_WebApps/KhachLink/VanAn.KhachLink.csproj"
 
+# wasm-tools: DisableWasmEH=true (tắt WASM exception handling — hỗ trợ browser
+# cũ / Zalo WebView) đòi re-link runtime pack → cần workload này.
+RUN dotnet workload install wasm-tools --skip-manifest-update
+
 # Copy everything else and publish
 COPY . .
 WORKDIR "/src/5_WebApps/KhachLink"
-RUN dotnet publish "VanAn.KhachLink.csproj" -c Release -o /app/publish
+RUN dotnet publish "VanAn.KhachLink.csproj" -c Release -o /app/publish -p:DisableWasmEH=true
 
 # Runtime stage — nginx serving static files
 FROM nginx:alpine AS final

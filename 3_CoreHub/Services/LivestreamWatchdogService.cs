@@ -21,6 +21,9 @@ public class LivestreamWatchdogService(
 {
     /// <summary>Ngưỡng auto-end — khớp SRS: 3 giờ.</summary>
     public static readonly TimeSpan MaxLiveDuration = TimeSpan.FromHours(3);
+    /// <summary>D4-resume: grace window cho publisher rớt mạng — interrupt quá
+    /// 15 phút không reconnect → end thật, chốt phí đến InterruptedAt.</summary>
+    public static readonly TimeSpan ReconnectGrace = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan TickInterval = TimeSpan.FromMinutes(5);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -45,18 +48,25 @@ public class LivestreamWatchdogService(
             var db = scope.ServiceProvider.GetRequiredService<IVanAnDbContext>();
             var svc = scope.ServiceProvider.GetRequiredService<ILivestreamService>();
 
-            var cutoff = DateTime.UtcNow - MaxLiveDuration;
+            var now = DateTime.UtcNow;
+            var durationCutoff = now - MaxLiveDuration;
+            var interruptCutoff = now - ReconnectGrace;
+            // 2 lý do end: (a) interrupted quá grace — billing đến InterruptedAt;
+            // (b) live >3h không interrupt — billing đến now (giữ nguyên SRS).
             var stale = await db.LivestreamSessions.IgnoreQueryFilters()
                 .Where(x => x.Status == LivestreamSessionEntity.StatusLive
-                            && x.PublishedAt != null
-                            && x.PublishedAt < cutoff)
+                            && ((x.InterruptedAt != null && x.InterruptedAt < interruptCutoff)
+                                || (x.InterruptedAt == null && x.PublishedAt != null && x.PublishedAt < durationCutoff)))
                 .ToListAsync(ct);
             if (stale.Count == 0) return;
 
             foreach (var s in stale)
             {
-                s.MarkEnded(DateTime.UtcNow);
-                logger.LogWarning("Livestream {Id} auto-ENDED by watchdog (live > {Hours}h, no unpublish)", s.Id, MaxLiveDuration.TotalHours);
+                s.MarkEnded(s.InterruptedAt ?? now);
+                logger.LogWarning("Livestream {Id} auto-ENDED by watchdog ({Reason})",
+                    s.Id, s.InterruptedAt != null
+                        ? $"interrupted > {ReconnectGrace.TotalMinutes}min"
+                        : $"live > {MaxLiveDuration.TotalHours}h, no unpublish");
             }
             await db.SaveChangesAsync(ct);
             // Accrue qua service (có metering) — path OnUnpublish đi trực tiếp db nên

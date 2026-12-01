@@ -115,8 +115,8 @@ public class LivestreamServiceTests
 
     // ── Liveness từ webhook (D4) ─────────────────────────────────
 
-    [Fact(DisplayName = "OnPublish → StatusLive; OnUnpublish → Ended (webhook là truth)")]
-    public async Task Publish_Unpublish_Lifecycle()
+    [Fact(DisplayName = "OnPublish → Live; OnUnpublish → interrupt (vẫn Live, InterruptedAt set)")]
+    public async Task Publish_Unpublish_Interrupts_NotEnds()
     {
         using var scope = VanAnDbContextTestFactory.Create();
         await EnableFlagAsync(scope, TenantA);
@@ -126,10 +126,33 @@ public class LivestreamServiceTests
         Assert.True(await svc.OnPublishAsync(PathOf(session.Id)));
         var live = await svc.GetPublicAsync(session.Id);
         Assert.Equal("live", live!.Status);
+        Assert.Null(live.InterruptedAt);
 
+        // D4-resume: unpublish = mất tín hiệu, KHÔNG phải kết thúc phiên.
         Assert.True(await svc.OnUnpublishAsync(PathOf(session.Id)));
-        var ended = await svc.GetPublicAsync(session.Id);
-        Assert.Equal("ended", ended!.Status);
+        var interrupted = await svc.GetPublicAsync(session.Id);
+        Assert.Equal("live", interrupted!.Status);
+        Assert.NotNull(interrupted.InterruptedAt);
+    }
+
+    [Fact(DisplayName = "Interrupt → re-publish resume: InterruptedAt cleared, auth vẫn allow")]
+    public async Task Interrupt_RePublish_Resumes()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await EnableFlagAsync(scope, TenantA);
+        var svc = NewService(scope);
+        var (session, plainKey) = await svc.CreateAsync(TenantA, null);
+        await svc.OnPublishAsync(PathOf(session.Id));
+        await svc.OnUnpublishAsync(PathOf(session.Id));
+
+        // Larix auto-reconnect: auth hook vẫn cho publish (chỉ deny khi Ended).
+        var (allowed, _, _) = await svc.VerifyPublishAsync(PathOf(session.Id), $"secret={plainKey}");
+        Assert.True(allowed);
+
+        Assert.True(await svc.OnPublishAsync(PathOf(session.Id)));
+        var resumed = await svc.GetPublicAsync(session.Id);
+        Assert.Equal("live", resumed!.Status);
+        Assert.Null(resumed.InterruptedAt); // resume xóa cờ interrupt
     }
 
     [Fact(DisplayName = "VerifyPublish trên session đã Ended → deny 'session ended'")]
@@ -140,7 +163,7 @@ public class LivestreamServiceTests
         var svc = NewService(scope);
         var (session, plainKey) = await svc.CreateAsync(TenantA, null);
         await svc.OnPublishAsync(PathOf(session.Id));
-        await svc.OnUnpublishAsync(PathOf(session.Id));
+        await svc.EndAsync(TenantA, session.Id); // end thật chỉ qua seller/watchdog
 
         var (allowed, _, reason) = await svc.VerifyPublishAsync(
             PathOf(session.Id), $"secret={plainKey}");

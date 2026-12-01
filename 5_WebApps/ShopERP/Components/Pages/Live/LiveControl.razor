@@ -88,7 +88,14 @@
                         <span class="text-muted small">Link xem (khách) — gửi link trang xem, KHÔNG gửi link m3u8:</span>
                         <code class="d-block small">@_watchUrl</code>
                     </div>
-                    @if (_active.Status == "live")
+                    @if (_active.Status == "live" && _active.InterruptedAt != null)
+                    {
+                        <div class="alert alert-warning py-2 mb-2" data-testid="signal-badge">
+                            ⚠️ <b>Mất tín hiệu</b> — app phát đã rớt kết nối. Phiên tự khôi phục khi app reconnect;
+                            chỉ kết thúc nếu quá ~15 phút.
+                        </div>
+                    }
+                    else if (_active.Status == "live")
                     {
                         <p class="live-hint mb-2" data-testid="signal-badge">🔴 Đã nhận tín hiệu — ĐANG PHÁT. Món ghim hiện realtime trên trang khách.</p>
                     }
@@ -283,7 +290,7 @@
         var products = await ProductService.GetAllForManagementAsync(tenantId);
         _products = products.Where(p => p.IsActive).OrderBy(p => p.Name).ToList();
         _loading = false;
-        if (_active?.Status == "created") StartSignalPolling();
+        if (_active?.Status is "created" or "live") StartSignalPolling();
     }
 
     private void SetPublishInfo(string publishUrl, Guid streamId)
@@ -353,12 +360,12 @@
     private async Task SignalPollLoopAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
-        var deadline = DateTime.UtcNow.AddMinutes(30); // FR-UX2.2 — bounded, tránh poll vô hạn
+        var deadline = DateTime.UtcNow.AddHours(3); // FR-UX2.2 — bounded; 3h cover cả phiên live (detect interrupt/resume)
         try
         {
             while (DateTime.UtcNow < deadline && await timer.WaitForNextTickAsync(ct))
             {
-                if (_active == null || _active.Status != "created") break;
+                if (_active == null || _active.Status == "ended") break;
                 await PollSignalOnceAsync(ct);
             }
         }
@@ -372,10 +379,10 @@
         if (resp.Ok && resp.Data != null)
         {
             _pollFailCount = 0;
-            if (resp.Data.Status != _active.Status)
+            if (resp.Data.Status != _active.Status || resp.Data.InterruptedAt != _active.InterruptedAt)
             {
-                _active = _active with { Status = resp.Data.Status };
-                if (_active.Status != "created") StopSignalPolling();
+                _active = _active with { Status = resp.Data.Status, InterruptedAt = resp.Data.InterruptedAt };
+                if (_active.Status == "ended") StopSignalPolling();
                 await InvokeAsync(StateHasChanged);
             }
         }

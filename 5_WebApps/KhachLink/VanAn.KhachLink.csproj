@@ -15,6 +15,14 @@
          NullabilityInfoContext_NotSupported when STJ tries to read nullable annotations.
          See: https://github.com/dotnet/runtime/issues/118333 -->
     <NullabilityInfoContextSupport>true</NullabilityInfoContextSupport>
+    <!-- RV fix: .NET 8 WASM EH đòi browser hỗ trợ wasm exception handling —
+         browser cũ + Zalo WebView (kênh share chính VN) crash "Assert failed:
+         This browser/engine doesn't support WASM exception handling". Tắt EH
+         → runtime dùng cơ chế cũ, tương thích mọi WebView.
+         Conditional: flag bật re-link runtime pack → đòi workload wasm-tools —
+         chỉ áp khi publish production trong KhachLink Dockerfile (-p:DisableWasmEH=true),
+         để `dotnet build VanAn.sln` trên CI/dev không cần cài workload. -->
+    <WasmEnableExceptionHandling Condition="'$(DisableWasmEH)' == 'true'">false</WasmEnableExceptionHandling>
   </PropertyGroup>
 
   <ItemGroup>

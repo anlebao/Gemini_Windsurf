@@ -24,6 +24,7 @@ public class LivestreamSessionConfiguration : IEntityTypeConfiguration<Livestrea
         builder.Property(e => e.Status).IsRequired().HasDefaultValue(0);
         builder.Property(e => e.ViewerPeak).IsRequired().HasDefaultValue(0);
         builder.Property(e => e.PinnedItemsJson).HasMaxLength(4000);
+        builder.Property(e => e.InterruptedAt);
 
         // Badge storefront + auth hook path
         builder.HasIndex("TenantId", nameof(LivestreamSessionEntity.Status));

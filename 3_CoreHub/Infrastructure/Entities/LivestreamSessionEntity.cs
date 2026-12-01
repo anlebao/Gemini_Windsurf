@@ -28,6 +28,11 @@ public class LivestreamSessionEntity : BaseEntity
     /// <summary>Webhook onUnpublish / seller End / watchdog set — chốt phí.</summary>
     public DateTime? EndedAt { get; private set; }
 
+    /// <summary>D4-resume: publisher rớt mạng (runOnNotReady) → interrupt nhưng
+    /// GIỮ status Live — Larix auto-reconnect trong grace window resume được.
+    /// Watchdog chốt Ended sau grace; null = đang phát bình thường / chưa từng live.</summary>
+    public DateTime? InterruptedAt { get; private set; }
+
     /// <summary>Peak viewer (W5 điền từ mediamtx API — MVP 0).</summary>
     public int ViewerPeak { get; private set; }
 
@@ -50,17 +55,33 @@ public class LivestreamSessionEntity : BaseEntity
         Status = StatusCreated;
     }
 
-    /// <summary>D4: onPublish → Live. Idempotent — re-publish sau reconnect chỉ
-    /// cập nhật lại PublishedAt nếu đang Created (không reset Ended).</summary>
+    /// <summary>D4: onPublish → Live. Resume sau interrupt (reconnect trong grace):
+    /// xóa InterruptedAt, GIỮ PublishedAt gốc — billing tính liên tục qua gap.
+    /// Session Ended (seller end/watchdog) là final — không resume được.</summary>
     public void MarkLive(DateTime at)
     {
+        if (Status == StatusLive)
+        {
+            if (InterruptedAt.HasValue) { InterruptedAt = null; UpdateAudit(); }
+            return;
+        }
         if (Status != StatusCreated) return;
         Status = StatusLive;
         PublishedAt = at;
         UpdateAudit();
     }
 
-    /// <summary>onUnpublish / seller End / watchdog → Ended. Idempotent.</summary>
+    /// <summary>runOnNotReady (publisher rớt 4G) → interrupt, KHÔNG end. Phiên vẫn
+    /// Live: auth hook vẫn allow re-publish, viewer vẫn thấy badge. Watchdog end
+    /// thật sau ReconnectGrace; accrue phí tính đến InterruptedAt.</summary>
+    public void MarkInterrupted(DateTime at)
+    {
+        if (Status != StatusLive || InterruptedAt.HasValue) return;
+        InterruptedAt = at;
+        UpdateAudit();
+    }
+
+    /// <summary>seller End / watchdog (hết grace hoặc quá 3h) → Ended. Idempotent.</summary>
     public void MarkEnded(DateTime at)
     {
         if (Status == StatusEnded) return;

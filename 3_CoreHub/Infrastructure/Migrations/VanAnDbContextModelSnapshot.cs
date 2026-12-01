@@ -728,6 +728,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<DateTime?>("EndedAt")
                         .HasColumnType("timestamp without time zone");
 
+                    b.Property<DateTime?>("InterruptedAt")
+                        .HasColumnType("timestamp without time zone");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
