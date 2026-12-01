@@ -82,13 +82,28 @@
                     <summary class="small text-muted" style="cursor:pointer">Thiết lập thủ công (app khác: Prism / IRL Pro / OBS — miễn phí không giới hạn giờ)</summary>
                     <div class="mt-2">
                         <p class="small mb-1">Dán đường dẫn này vào ô <b>RTMP URL / Server URL</b> của app phát (đã gồm sẵn mã kết nối):</p>
-                        <div class="key-once">
-                            <code class="key-text" data-testid="publish-url-text">@_publishUrl</code>
-                            <VanAButton Variant="secondary" Size="small" OnClick="CopyPublishUrlAsync">Copy</VanAButton>
+                        <div class="d-flex flex-wrap gap-3 align-items-start">
+                            <div class="flex-grow-1" style="min-width:220px">
+                                <div class="key-once">
+                                    <code class="key-text" data-testid="publish-url-text">@_publishUrl</code>
+                                    <VanAButton Variant="secondary" Size="small" OnClick="CopyPublishUrlAsync">Copy</VanAButton>
+                                </div>
+                                <p class="text-warning small mt-1 mb-0">
+                                    ⚠️ Không gửi link này cho ai — ai có link đều phát được vào buổi live của bạn.
+                                </p>
+                            </div>
+                            @if (!string.IsNullOrEmpty(_rtmpQrPayload))
+                            {
+                                <div class="text-center">
+                                    <img src="/api/orders/order-qr?url=@Uri.EscapeDataString(_rtmpQrPayload)"
+                                         alt="QR chuyển link phát qua điện thoại" width="140" height="140"
+                                         data-testid="rtmp-qr-img" />
+                                    <p class="small text-muted mb-0" style="max-width:160px">
+                                        Quét bằng <b>điện thoại phát</b> — trang có nút Copy link + link cài app free
+                                    </p>
+                                </div>
+                            }
                         </div>
-                        <p class="text-warning small mt-1 mb-0">
-                            ⚠️ Không gửi link này cho ai — ai có link đều phát được vào buổi live của bạn.
-                        </p>
                     </div>
                     <p class="text-muted small mt-2 mb-0">
                         Mã kết nối riêng (chỉ cần khi app tách URL/key, vd OBS): <code>@_keyOnce</code>
@@ -288,6 +303,13 @@
     private string? _groveQrPayload => string.IsNullOrEmpty(_groveUrl)
         ? null
         : $"{Nav.BaseUri.TrimEnd('/')}/l/larix#{_groveUrl}";
+
+    // QR thứ 2 cho app KHÔNG phải Larix (Prism/IRL Pro — không đọc được grove link):
+    // encode "{ShopERP}/l/rtmp#{publishUrl}" → trang cầu nối có nút Copy RTMP URL
+    // (chuyển secret sang điện thoại phát qua clipboard thay vì gõ tay) + link cài app.
+    private string? _rtmpQrPayload => string.IsNullOrEmpty(_publishUrl)
+        ? null
+        : $"{Nav.BaseUri.TrimEnd('/')}/l/rtmp#{_publishUrl}";
 
     protected override async Task OnInitializedAsync()
     {

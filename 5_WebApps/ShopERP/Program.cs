@@ -1595,6 +1595,72 @@ namespace VanAn.ShopERP
                 </html>
                 """, "text/html; charset=utf-8")).AllowAnonymous();
 
+            // LIVESTREAM encoder backup path: GET /l/rtmp — cầu nối cho app KHÔNG phải
+            // Larix (Prism/IRL Pro/OBS — không đọc được grove link). QR thứ 2 trong mục
+            // "Thiết lập thủ công" encode "{base}/l/rtmp#{rtmpUrl}" — điện thoại phát quét
+            // → trang này cho nút Copy RTMP URL (đưa secret qua clipboard thay vì gõ tay)
+            // + link cài app free đúng hệ điều hành. Secret trong fragment → không lộ log.
+            _ = app.MapGet("/l/rtmp", () => Results.Content("""
+                <!doctype html>
+                <html lang="vi">
+                <head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <title>Phát sóng bằng app khác — VanAn Live</title>
+                <style>
+                body{font-family:system-ui,sans-serif;max-width:30rem;margin:2rem auto;padding:0 1rem;color:#222}
+                .btn{display:block;width:100%;padding:14px;border:none;border-radius:10px;font-size:1rem;
+                     font-weight:700;cursor:pointer;background:#dc2626;color:#fff;margin:12px 0}
+                .btn.ok{background:#16a34a}
+                code{display:block;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:8px;
+                     padding:10px;word-break:break-all;font-size:.8rem;margin:8px 0}
+                .muted{color:#666;font-size:.9rem}
+                a{color:#0b5ed7}
+                ol{padding-left:1.2rem}
+                li{margin:.4rem 0}
+                </style>
+                </head>
+                <body>
+                <h2>📡 Phát bằng app khác (miễn phí, không giới hạn giờ)</h2>
+                <ol>
+                    <li><b>Sao chép đường dẫn phát</b> (nút đỏ dưới — đã gồm mã kết nối)</li>
+                    <li>Cài app phát — chọn 1 trong 2 app miễn phí bên dưới</li>
+                    <li>Trong app: chọn <b>Custom RTMP / RTMP Server</b> → <b>dán</b> đường dẫn → phát</li>
+                </ol>
+                <button id="copyBtn" class="btn" onclick="copyUrl()">📋 Sao chép đường dẫn phát</button>
+                <code id="urlBox">…</code>
+                <p class="muted">⚠️ Không gửi link này cho ai — ai có link đều phát được vào buổi live của bạn.</p>
+                <p class="muted"><b>App miễn phí đề xuất:</b><br>
+                • <b>Prism Live Studio</b> —
+                <a href="https://play.google.com/store/apps/details?id=com.prism.live">Android</a> ·
+                <a href="https://apps.apple.com/app/id1319056339">iPhone</a><br>
+                • <b>IRL Pro</b> (SRT — chống rớt mạng tốt hơn) —
+                <a href="https://play.google.com/store/apps/details?id=app.irlpro.android">Android</a> ·
+                <a href="https://irlpro.app">iPhone</a></p>
+                <script>
+                var url = location.hash.length > 1 ? location.hash.slice(1) : '';
+                var box = document.getElementById('urlBox');
+                var btn = document.getElementById('copyBtn');
+                if (/^rtmps?:\/\//i.test(url)) { box.textContent = url; }
+                else {
+                    box.textContent = 'Link thiếu cấu hình — quét lại mã QR trên trang /live của ShopERP.';
+                    btn.disabled = true; btn.style.opacity = .5;
+                }
+                function copyUrl() {
+                    navigator.clipboard.writeText(url).then(function () {
+                        btn.textContent = '✅ Đã sao chép — mở app và dán vào ô Server/RTMP URL';
+                        btn.className = 'btn ok';
+                    }, function () {
+                        // Clipboard bị chặn (HTTP/thiếu quyền) → hiện link để copy tay.
+                        btn.textContent = 'Nhấn giữ ô link bên dưới để sao chép';
+                        box.style.userSelect = 'all';
+                    });
+                }
+                </script>
+                </body>
+                </html>
+                """, "text/html; charset=utf-8")).AllowAnonymous();
+
             _ = app.MapRazorComponents<Components.App>()
                 .AddInteractiveServerRenderMode();
             // Blazor is the main app — unmatched routes fall through to Blazor App.razor
