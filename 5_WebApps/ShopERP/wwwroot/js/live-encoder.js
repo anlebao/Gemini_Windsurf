@@ -14,9 +14,17 @@ window.vananLiveEncoder = {
         return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
     },
 
+    PENDING_KEY: 'vananLivePending',
+    _grovePending: null,
+    _attemptAt: 0,
+
     // Trả 'android-intent' | 'ios-deeplink' | 'desktop' — Blazor quyết UI theo kết quả.
-    openOrInstall: function (groveUrl) {
+    // fromResume=true (auto-retry sau khi quay lại từ store): không đánh dấu lại
+    // pending — tránh bounce vòng nếu user về tab mà vẫn chưa cài app.
+    openOrInstall: function (groveUrl, fromResume) {
         var ua = navigator.userAgent || '';
+        this._grovePending = fromResume ? null : groveUrl;
+        this._attemptAt = Date.now();
 
         if (/android/i.test(ua)) {
             // intent://set/v1/?...#Intent;scheme=larix;package=...;S.browser_fallback_url=...;end
@@ -58,3 +66,25 @@ window.vananLiveEncoder = {
         document.addEventListener('visibilitychange', onHide);
     }
 };
+
+// AUTO-RESUME sau khi cài app. Phân biệt 2 trường hợp sau khi bấm nút:
+//  - Đi cài app: tab navigate tới store → pagehide (page unload).
+//  - Mở app OK: app chiếm foreground nhưng page KHÔNG unload — chỉ hidden.
+// Chỉ mark pending khi pagehide trong 30s sau attempt → quay lại tab (pageshow,
+// gồm cả back-forward cache lẫn reload) sẽ tự thử mở app lại đúng 1 lần để nạp
+// grove config. Seller cài xong app chỉ cần quay lại tab — không bấm gì thêm.
+window.addEventListener('pagehide', function () {
+    var enc = window.vananLiveEncoder;
+    if (enc && enc._grovePending && Date.now() - enc._attemptAt < 30000) {
+        try { sessionStorage.setItem(enc.PENDING_KEY, enc._grovePending); } catch (e) { }
+    }
+});
+window.addEventListener('pageshow', function () {
+    var enc = window.vananLiveEncoder;
+    var u = null;
+    try {
+        u = sessionStorage.getItem(enc.PENDING_KEY);
+        if (u) sessionStorage.removeItem(enc.PENDING_KEY);
+    } catch (e) { }
+    if (enc && u) enc.openOrInstall(u, true);
+});

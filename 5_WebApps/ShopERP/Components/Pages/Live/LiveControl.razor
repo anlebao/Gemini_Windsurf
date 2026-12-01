@@ -49,12 +49,12 @@
         {
             <VanACard Header="📱 Cài đặt phát sóng — chỉ làm 1 lần" data-testid="key-once-card">
                 <div class="d-flex flex-wrap gap-3 align-items-start">
-                    <img src="/api/orders/order-qr?url=@Uri.EscapeDataString(_groveUrl)"
-                         alt="QR cài đặt phát sóng" width="180" height="180" data-testid="grove-qr-img" />
+                    <img src="/api/orders/order-qr?url=@Uri.EscapeDataString(_groveQrPayload)"
+                         alt="QR cài app + cài đặt phát sóng" width="180" height="180" data-testid="grove-qr-img" />
                     <div class="flex-grow-1" style="min-width:220px">
                         <ol class="small mb-2 ps-3">
-                            <li>Cần app <b>Larix Broadcaster</b> trên điện thoại phát (bản miễn phí phát được ~60 phút/phiên).</li>
-                            <li><b>Quét mã QR</b> bên cạnh bằng camera — hoặc bấm nút dưới nếu xem trang này trên điện thoại.</li>
+                            <li><b>Quét mã QR</b> bên cạnh bằng camera điện thoại phát — chưa có app sẽ tự mở trang cài <b>Larix Broadcaster</b>, cài xong quay lại là tự nạp cấu hình (bản miễn phí phát được ~60 phút/phiên).</li>
+                            <li>Đang xem trang này trên điện thoại phát thì bấm nút dưới — cùng tác dụng.</li>
                             <li>Trong app, bấm <b>nút tròn đỏ</b> để phát sóng.</li>
                         </ol>
                         <button type="button" class="btn btn-primary btn-sm" data-testid="btn-open-larix"
@@ -72,7 +72,7 @@
                             </p>
                         }
                         <p class="text-muted small mt-2 mb-0">
-                            Chưa cài app? Bấm nút trên — điện thoại sẽ tự mở trang cài đặt (Android đi thẳng Play Store).
+                            QR chứa sẵn cấu hình — sau khi cài app chỉ cần quay lại trang trên điện thoại là cấu hình tự nạp.
                             Giữ nguyên cài đặt trong app để không giật lag.
                             Mã này <b>chỉ hiện 1 lần</b> — mất mã thì dùng "Tạo mã kết nối mới".
                         </p>
@@ -280,6 +280,14 @@
     private string? _watchUrl => _active == null
         ? null
         : $"{_khachLinkBase.TrimEnd('/')}/live/{_active.StreamId}";
+
+    // QR giờ encode "{ShopERP}/l/larix#larix://..." thay vì larix:// trần — điện thoại
+    // quét mở trang trung gian: có app thì tự nạp grove config từ hash, chưa có thì đi
+    // đúng store (cài xong quay lại → auto-resume nạp config). Secret nằm trong
+    // fragment nên không đi trong HTTP request → không lộ access log.
+    private string? _groveQrPayload => string.IsNullOrEmpty(_groveUrl)
+        ? null
+        : $"{Nav.BaseUri.TrimEnd('/')}/l/larix#{_groveUrl}";
 
     protected override async Task OnInitializedAsync()
     {

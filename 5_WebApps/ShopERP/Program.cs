@@ -1542,6 +1542,59 @@ namespace VanAn.ShopERP
             }).RequireAuthorization("OwnerOnly");
 
             _ = app.MapRazorPages(); // Login.cshtml, Logout.cshtml, Guard/Scan.cshtml
+
+            // LIVESTREAM encoder onboarding: GET /l/larix — trang "mở app / cài app" 1-chạm.
+            // Grove QR trên LiveControl encode "{base}/l/larix#larix://..." — điện thoại quét →
+            // trang này tự deep-link larix:// (nạp config đọc từ location.hash) nếu đã cài app,
+            // không thì UA-sniff đi đúng store. Secret nằm trong hash nên KHÔNG gửi lên server
+            // (fragment không đi trong HTTP request) → không lộ trong access log.
+            _ = app.MapGet("/l/larix", () => Results.Content("""
+                <!doctype html>
+                <html lang="vi">
+                <head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <title>Larix Broadcaster — VanAn Live</title>
+                <style>
+                body{font-family:system-ui,sans-serif;max-width:30rem;margin:2rem auto;padding:0 1rem;color:#222}
+                a{color:#0b5ed7}
+                .muted{color:#666;font-size:.9rem}
+                </style>
+                </head>
+                <body>
+                <h2>📱 Larix Broadcaster</h2>
+                <p id="msg">Đang mở ứng dụng…</p>
+                <p class="muted">Nếu chưa cài Larix, điện thoại sẽ tự mở trang cài đặt.
+                Cài xong quay lại trang này — cấu hình phát sóng sẽ tự nạp vào app.</p>
+                <p class="muted">Cài thủ công:
+                <a href="https://play.google.com/store/apps/details?id=com.wmspanel.larix_broadcaster">Google Play (Android)</a> ·
+                <a href="https://apps.apple.com/app/id1042474385">App Store (iPhone)</a></p>
+                <script src="/js/live-encoder.js"></script>
+                <script>
+                (function () {
+                    var hash = location.hash.length > 1 ? location.hash.slice(1) : '';
+                    var enc = window.vananLiveEncoder;
+                    var ua = navigator.userAgent || '';
+                    var store = /android/i.test(ua)
+                        ? 'https://play.google.com/store/apps/details?id=com.wmspanel.larix_broadcaster'
+                        : (/iPad|iPhone|iPod/.test(ua) ? 'https://apps.apple.com/app/id1042474385' : null);
+                    if (/^larix:/i.test(hash)) {
+                        if (enc) enc.openOrInstall(hash);
+                        else location.href = hash;
+                        document.getElementById('msg').textContent =
+                            'Đang mở Larix và nạp cấu hình phát sóng…';
+                    } else {
+                        // QR trần không kèm config → chỉ điều hướng cài app theo UA.
+                        if (store) location.replace(store);
+                        else document.getElementById('msg').textContent =
+                            'Mở trang này trên điện thoại để cài Larix.';
+                    }
+                })();
+                </script>
+                </body>
+                </html>
+                """, "text/html; charset=utf-8")).AllowAnonymous();
+
             _ = app.MapRazorComponents<Components.App>()
                 .AddInteractiveServerRenderMode();
             // Blazor is the main app — unmatched routes fall through to Blazor App.razor
