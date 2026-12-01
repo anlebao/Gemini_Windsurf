@@ -53,27 +53,46 @@
                          alt="QR cài đặt phát sóng" width="180" height="180" data-testid="grove-qr-img" />
                     <div class="flex-grow-1" style="min-width:220px">
                         <ol class="small mb-2 ps-3">
-                            <li>Tải app <b>Larix Broadcaster</b> (miễn phí — App Store / Google Play).</li>
+                            <li>Cần app <b>Larix Broadcaster</b> trên điện thoại phát (bản miễn phí phát được ~60 phút/phiên).</li>
                             <li><b>Quét mã QR</b> bên cạnh bằng camera — hoặc bấm nút dưới nếu xem trang này trên điện thoại.</li>
                             <li>Trong app, bấm <b>nút tròn đỏ</b> để phát sóng.</li>
                         </ol>
-                        <a href="@_groveUrl" class="btn btn-primary btn-sm" data-testid="btn-open-larix">
-                            Mở app Larix (tự cài đặt sẵn)
-                        </a>
+                        <button type="button" class="btn btn-primary btn-sm" data-testid="btn-open-larix"
+                                @onclick="OpenOrInstallEncoderAsync">
+                            Mở app Larix / Cài app
+                        </button>
+                        @if (_showEncoderStoreLinks)
+                        {
+                            <p class="small mt-2 mb-0" data-testid="encoder-store-links">
+                                Trên điện thoại cần cài Larix:
+                                <a href="https://play.google.com/store/apps/details?id=com.wmspanel.larix_broadcaster"
+                                   target="_blank" rel="noopener">Google Play (Android)</a> ·
+                                <a href="https://apps.apple.com/app/id1042474385"
+                                   target="_blank" rel="noopener">App Store (iPhone)</a>
+                            </p>
+                        }
                         <p class="text-muted small mt-2 mb-0">
+                            Chưa cài app? Bấm nút trên — điện thoại sẽ tự mở trang cài đặt (Android đi thẳng Play Store).
                             Giữ nguyên cài đặt trong app để không giật lag.
                             Mã này <b>chỉ hiện 1 lần</b> — mất mã thì dùng "Tạo mã kết nối mới".
                         </p>
                     </div>
                 </div>
                 <details class="mt-2" data-testid="advanced-setup-details">
-                    <summary class="small text-muted" style="cursor:pointer">Thiết lập thủ công (nâng cao — OBS / máy tính)</summary>
-                    <div class="key-once mt-2">
-                        <code class="key-text">@_keyOnce</code>
-                        <VanAButton Variant="secondary" Size="small" OnClick="CopyKeyAsync">Copy</VanAButton>
+                    <summary class="small text-muted" style="cursor:pointer">Thiết lập thủ công (app khác: Prism / IRL Pro / OBS — miễn phí không giới hạn giờ)</summary>
+                    <div class="mt-2">
+                        <p class="small mb-1">Dán đường dẫn này vào ô <b>RTMP URL / Server URL</b> của app phát (đã gồm sẵn mã kết nối):</p>
+                        <div class="key-once">
+                            <code class="key-text" data-testid="publish-url-text">@_publishUrl</code>
+                            <VanAButton Variant="secondary" Size="small" OnClick="CopyPublishUrlAsync">Copy</VanAButton>
+                        </div>
+                        <p class="text-warning small mt-1 mb-0">
+                            ⚠️ Không gửi link này cho ai — ai có link đều phát được vào buổi live của bạn.
+                        </p>
                     </div>
-                    <p class="text-muted small mt-1 mb-0">
-                        Mã kết nối (chỉ cần khi dùng OBS/máy tính): <code>@_publishUrl</code>
+                    <p class="text-muted small mt-2 mb-0">
+                        Mã kết nối riêng (chỉ cần khi app tách URL/key, vd OBS): <code>@_keyOnce</code>
+                        <VanAButton Variant="secondary" Size="small" OnClick="CopyKeyAsync">Copy</VanAButton>
                     </p>
                 </details>
             </VanACard>
@@ -458,6 +477,36 @@
     {
         try { await JS.InvokeVoidAsync("navigator.clipboard.writeText", _keyOnce); }
         catch { /* clipboard permission — key vẫn hiện để copy tay */ }
+    }
+
+    private async Task CopyPublishUrlAsync()
+    {
+        try { await JS.InvokeVoidAsync("navigator.clipboard.writeText", _publishUrl); }
+        catch { /* clipboard permission — URL vẫn hiện để copy tay */ }
+    }
+
+    private bool _showEncoderStoreLinks;
+
+    /// <summary>Nút "Mở app Larix / Cài app": Android → intent:// (có app thì mở,
+    /// chưa có thì Play Store); iOS → larix:// + fallback App Store sau 2s;
+    /// desktop → hiện link store để seller tự cài trên điện thoại.</summary>
+    private async Task OpenOrInstallEncoderAsync()
+    {
+        if (string.IsNullOrEmpty(_groveUrl)) return;
+        try
+        {
+            var mode = await JS.InvokeAsync<string>("vananLiveEncoder.openOrInstall", _groveUrl);
+            if (mode == "desktop")
+            {
+                _showEncoderStoreLinks = true;
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "vananLiveEncoder.openOrInstall failed — fallback hiện store links");
+            _showEncoderStoreLinks = true;
+        }
     }
 
     [Inject] private IJSRuntime JS { get; set; } = default!;
