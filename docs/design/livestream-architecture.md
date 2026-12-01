@@ -1,8 +1,8 @@
 # Livestream HLS Bán Hàng — Kiến trúc & cách thức hoạt động
 
-> **Spec:** `docs/specs/SRS_Livestream_HLS_BanHang_v1.0.md` (D1–D12) · **Plan:** `docs/AI/plans/livestream-hls-master-plan.md`
+> **Spec:** `docs/specs/SRS_Livestream_HLS_BanHang_v1.0.md` (D1–D12) · `docs/specs/SRS_Livestream_SellerUX_v1.0.md` (Grove QR + signal poll) · **Plan:** `docs/AI/plans/livestream-hls-master-plan.md`
 > **Trạng thái:** Production-deployed 2026-11-30 · media host `vanan-live` (34.142.181.60, asia-southeast1-b)
-> Cập nhật: 2026-11-30 · Nguồn: code + deployment thật — không phải thiết kế trên giấy
+> Cập nhật: 2026-12-01 (governance gate `73525a1e` + seller-UX `a70bb1dc`) · Nguồn: code + deployment thật — không phải thiết kế trên giấy
 
 ---
 
@@ -27,7 +27,8 @@ Use-case: "quán live bán hàng, khách chỉ xem + chat" → **HLS thắng SFU
   RTMP :1935 ──────►│  mediamtx 1.15.3-ffmpeg  ──► HLS muxer :8888    │
                     │     │                      (LL-HLS: seg 2s,     │
                     │     │ API :9997               part 200ms)        │
-                    │     │ (localhost only)            ▲             │
+                    │     │ (VPC-internal,              ▲             │
+                    │     │  authHTTPExclude:api)       │             │
                     │     └─ auth/publish/unpublish     │ proxy       │
                     │        HTTP hooks ─────────┐      │             │
                     │                            │   nginx :80/:443   │
@@ -52,7 +53,8 @@ Use-case: "quán live bán hàng, khách chỉ xem + chat" → **HLS thắng SFU
 | `nginx` trên vanan-live | TLS `live.timlathay.com` + proxy `/hls/` → :8888 | CORS `*` cho hls.js; ACME webroot cho cert renew; cert certbot standalone ở `/etc/letsencrypt` |
 | Gateway | Control plane + hooks receiver | `Livestream__WebhookSecret` env |
 | KhachLink `/live/{id}` | Viewer page: hls.js player + chat + pinned products + viewer count | hls.js qua CDN script tag — không thêm dependency build |
-| ShopERP `/live` | Seller console: tạo phiên, key display, pin products, end-live, Larix guide | InteractiveServer |
+| ShopERP `/live` | Seller console: tạo phiên, **QR Grove + deep-link Larix** (ẩn rtmp/key khỏi seller), signal badge auto-poll, pin products, end-live | InteractiveServer; thiết lập thủ công (OBS) giấu trong `<details>` |
+| ShopERP `/admin/livestreams` | SystemAdmin console: global kill-switch + per-tenant grants + live monitor + force-end | `LivestreamAdmin.razor` + `LivestreamAdminApiClient` |
 | `LiveChatHub` (`/hubs/liveChat`) | Broadcast chat + `ViewerCount` + pinned updates; **viewer counting** qua connection tracking | Group `live_{id}`; join no-auth (D9 guest readonly) |
 
 ## 3. Luồng hoạt động chi tiết
@@ -61,7 +63,8 @@ Use-case: "quán live bán hàng, khách chỉ xem + chat" → **HLS thắng SFU
 
 ```
 ShopERP /live ──JWT──► POST /api/livestreams ──► LivestreamService.CreateAsync
-                                                    ├─ flag Livestream_Enabled gate
+                                                    ├─ flag Livestream_GlobalEnabled gate (kill-switch, default OFF)
+                                                    ├─ flag Livestream_Enabled gate (admin-grant per tenant)
                                                     ├─ sinh session (status=Draft)
                                                     ├─ sk_{random} → SHA-256 hash lưu DB
                                                     │   (plaintext key trả về 1 lần duy nhất)
@@ -69,6 +72,20 @@ ShopERP /live ──JWT──► POST /api/livestreams ──► LivestreamServi
 ```
 
 `StreamKeyHash` unique-indexed; DB không giữ plaintext (rotation = hash mới).
+
+**Seller UX (SRS_Livestream_SellerUX FR-UX1):** seller không bao giờ thấy `publishUrl`/`sk_` trực tiếp. `LivestreamGroveLink.BuildUrl(publishUrl, connName)` (CoreHub, static, 12 tests) build **Larix Grove deep-link**:
+
+```
+larix://set/v1/?conn[][url]=<escaped publishUrl>&conn[][name]=VanAn%20Live{xxxxxx}
+   &conn[][overwrite]=on&conn[][active]=on&conn[][mode]=va
+   &enc[vid][res]=1280x720&enc[vid][fps]=30&enc[vid][bitrate]=1500
+   &enc[vid][format]=avc&enc[vid][keyframe]=2&enc[vid][adaptiveBitrate]=1
+   &enc[aud][bitrate]=128&enc[aud][channels]=2&enc[aud][samples]=48000
+```
+
+`LiveControl.razor` render QR bằng endpoint có sẵn `GET /api/orders/order-qr?url={groveUrl}` (server-side `IQrCodeService` PNG — reuse pattern `OrderQr.razor`, auth-gated cùng trang) + nút `href={groveUrl}` cho seller mở trang trên chính điện thoại. Encoder preset **khóa trong QR** — seller không tự chọn res/bitrate (O4). Chỉ hiện khi `_keyOnce` non-empty (sau create/rotate — key chỉ hiện 1 lần). OBS/manual setup giấu trong `<details>`.
+
+**Signal badge (FR-UX2):** khi session `created`, page chạy `PeriodicTimer(5s)` poll `GET /api/livestreams/active` — publish webhook → status `live` → badge "⏳ Chưa nhận tín hiệu" tự chuyển "🔴 Đã nhận tín hiệu — ĐANG PHÁT" (không cần F5). Poll bounded 30 phút + nút "Kiểm tra tín hiệu" manual; `@implements IDisposable` hủy CTS khi rời trang.
 
 ### 3.2 Publish — 2 hook của mediamtx
 
@@ -81,6 +98,7 @@ mediamtx POST → {GATEWAY}/api/livestreams/hooks/auth?hook_secret=SECRET
     ├─ hook_secret fixed-time compare (fail-closed — không set secret = deny)
     ├─ action=read → allow (nhưng đã exclude ở mediamtx nên không gọi tới)
     ├─ path → session lookup; key hash compare constant-time
+    ├─ flag Livestream_GlobalEnabled ON (kill-switch)
     ├─ flag Livestream_Enabled ON
     ├─ FREE QUOTA: monthUsed < 100ph → allow
     └─ monthUsed ≥ 100ph → ví check qua IMeteringClient (deny nếu không đủ)
@@ -162,6 +180,7 @@ Rate-card: `live.minutes`, unit `minute`, **1000đ/phút**, enforcement **Deny**
 | Latency 8-15s | HLS nature | Không gỡ (đủ cho bán hàng); nếu cần tương tác realtime → đánh giá lại SFU |
 | Chat moderation tối thiểu | throttle 2s + login-gate | Tools (ban/slow-mode) khi có abuse thật |
 | Không scheduled streams | MVP | Phase sau |
+| Browser-publish (WHIP) chưa bật | SellerUX Phase 2 — mediamtx hỗ trợ WebRTC/WHIP ingest nhưng cần `webrtc: yes` + UDP 8189 + proxy `/whip` HTTPS + publisher page | Khi pilot cho thấy Larix+QR vẫn ma sát (SRS SellerUX §deferred) |
 
 ## 7. Tham chiếu nhanh
 
@@ -173,6 +192,9 @@ Rate-card: `live.minutes`, unit `minute`, **1000đ/phút**, enforcement **Deny**
 | Viewer page | `{khachlink}/live/{session-guid}` |
 | Seller console | ShopERP `/live` |
 | Hooks base | `http://{gateway-ip}/api/livestreams/hooks` (`/auth` `?hook_secret=`, `/publish`, `/unpublish`) |
+| Admin API (SystemAdmin) | `GET /api/admin/livestreams/live` · `GET /api/admin/livestreams/grants` · `PUT /api/admin/livestreams/grants/{tenantId}` · `POST /api/admin/livestreams/{streamId}/force-end` · grant alt: `PUT /api/v1/tenants/{id}/livestream` · global flag: `PUT /api/admin/feature-flags` (`Livestream_GlobalEnabled`) |
+| Admin UI | ShopERP `/admin/livestreams` (kill-switch + grants + live monitor + force-end) · flag page `/admin/valcn-features` |
+| mediamtx API | `http://10.148.0.10:9997` (VPC-internal, `authHTTPExclude: api`) — gateway env `Livestream__MediamtxApiUrl` (default trong `docker-compose.gateway.yml` qua `DEPLOY_LIVE_API_URL`) — force-end kick: `DELETE /v3/paths/delete/live/{id}` |
 | Compose/env | `/opt/vanan-livestream/` trên vanan-live · `.env.livestream` = `GATEWAY_INTERNAL_URL` + `LIVE_HOOK_SECRET` |
 | Rate-card | `live.minutes` 1000đ/ph, Deny, Global, ACTIVE |
 | Sweep RV | `node 6_Testing/rv-scripts/livestream-infra-sweep.mjs` — 18 checks |

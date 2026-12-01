@@ -2,7 +2,7 @@
 
 > **Dành cho:** chủ quán & nhân viên (seller), khách xem live (viewer)
 > **Spec:** `docs/specs/SRS_Livestream_HLS_BanHang_v1.0.md` · **Kiến trúc:** `docs/design/livestream-architecture.md`
-> Cập nhật: 2026-11-30 · Trạng thái: **production-deployed** (`live.timlathay.com`)
+> Cập nhật: 2026-12-01 (governance + seller-UX QR flow) · Trạng thái: **production-deployed** (`live.timlathay.com` — global flag đang TẮT, cần SystemAdmin bật)
 
 ---
 
@@ -69,9 +69,9 @@ Khi được cấp quyền livestream, seller chịu trách nhiệm nội dung p
 | 2 | **Quét mã QR** trên ShopERP bằng camera điện thoại — hoặc bấm **"Mở app Larix"** nếu đang xem trang trên chính điện thoại đó |
 | 3 | Trong app, bấm **nút tròn đỏ** để phát sóng |
 
-App tự cài đặt sẵn đường truyền + chất lượng (720p · 30fps — tự hạ khi mạng yếu). **Không cần nhập gì, giữ nguyên cài đặt để không giật lag.**
+App tự cài đặt sẵn đường truyền + chất lượng (720p · 30fps · ~1500kbps — tự hạ khi mạng yếu). **Không cần nhập gì, giữ nguyên cài đặt để không giật lag.**
 
-~5-10 giây sau khi bấm phát, ShopERP tự đổi badge **🔴 Đã nhận tín hiệu — ĐANG PHÁT** + storefront gắn badge ĐANG LIVE (không cần F5).
+ShopERP tự kiểm tra mỗi **5 giây** — khi tín hiệu lên, badge **⏳ Chưa nhận tín hiệu** tự chuyển **🔴 Đã nhận tín hiệu — ĐANG PHÁT** (không cần F5) + storefront gắn badge ĐANG LIVE. Muốn kiểm tra ngay thì bấm nút **"Kiểm tra tín hiệu"** cạnh badge.
 
 > **OBS (máy tính — nâng cao):** mở mục "Thiết lập thủ công" trên `/live` để lấy mã kết nối → Settings → Stream → Service `Custom` → Server `rtmp://live.timlathay.com/live` → Stream Key `{session-id}?secret=sk_...` → Output 720p30 CBR ~1500kbps.
 
@@ -125,7 +125,7 @@ App tự cài đặt sẵn đường truyền + chất lượng (720p · 30fps �
 |---|---|---|
 | Larix "connection failed" | QR cũ (đã tạo phiên/mã mới) · mất mạng | Tạo mã kết nối mới trên `/live` → quét lại QR; kiểm tra 4G/Wi-Fi |
 | Larix bị từ chối ngay khi phát | Mã kết nối hết hạn/đã đổi · chưa được cấp quyền · hết ví khi quá 100ph | Tạo mã mới · liên hệ quản trị cấp quyền · nạp ví |
-| Đã bấm phát nhưng badge vẫn "Chưa nhận tín hiệu" | App chưa gửi được stream | Bấm "Kiểm tra tín hiệu"; đổi mạng; thử lại |
+| Đã bấm phát nhưng badge vẫn "Chưa nhận tín hiệu" | App chưa gửi được stream | Badge tự refresh mỗi 5s; bấm "Kiểm tra tín hiệu" để check ngay; đổi mạng; thử lại |
 | Khách vào link nhưng không thấy video | Stream vừa lên — chờ 5-15s buffer | Refresh trang xem; check badge 🔴 ĐANG PHÁT |
 | Video giật/lag | Upload yếu | Đổi chỗ mạng mạnh hơn; app đã cài ABR tự hạ chất lượng — nếu vẫn lag giảm 540p trong app |
 | Quên end live | Watchdog tự end sau 3h + chốt phí đúng | Không cần làm gì — phí tính đúng theo thời gian stream |
