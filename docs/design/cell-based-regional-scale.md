@@ -595,7 +595,7 @@ Cells ×N ──ETL nightly──▶ Warehouse (**net-new 100%** — v1.7 đính
 | Phase | Việc |
 |---|---|
 | P0 | `Tenant.CellId` định nghĩa lại = cell của MST (doc §16.1); `VoucherSequence` allocator audit; ghi `IssuedAt`/`SubmittedAt` trên hóa đơn |
-| P1 | ETL orders+entries+invoice+commission → warehouse; báo cáo thuế mẫu cho 1 MST đa-điểm-bán (group by ShopInstanceId) |
+| P1 | ETL orders+entries+invoice+commission → warehouse; báo cáo thuế mẫu cho 1 MST đa-điểm-bán (group by `Order.OutletId` → `Outlet.ProvinceCode` — cần P0-model trước) |
 | P2 | Per-MST export endpoint (thanh tra); block-allocation spec ready (chưa implement); cost-check VPS VN cho accounting (residency đã quyết §16.7 — chỉ còn so giá) |
 | P0-iso (track độc lập — §16.9) | Audit cross-context joins + formulas; nếu sạch → accounting DB sang VPS riêng → cân nhắc region VN theo residency |
 | P0-model (Gate 5 — v1.7) | `Outlet`/`Branch` entity + `Order.OutletId` snapshot — **prerequisite** cho báo cáo thuế đa-tỉnh §16.4; data model hiện không có branch concept nào |
