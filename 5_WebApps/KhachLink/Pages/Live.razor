@@ -54,7 +54,14 @@
             <div class="live-player-wrap">
                 <video @ref="_videoEl" class="live-video" playsinline muted autoplay
                        controls="@_playerReady" data-testid="live-video"></video>
-                @if (!_playerReady)
+                @if (_stream.InterruptedAt != null)
+                {
+                    <div class="player-overlay" data-testid="interrupt-overlay">
+                        <i class="bi bi-wifi-off ended-icon"></i>
+                        <p class="mt-2 mb-0">Tín hiệu tạm gián đoạn — shop đang kết nối lại…</p>
+                    </div>
+                }
+                else if (!_playerReady)
                 {
                     <div class="player-overlay">
                         <div class="spinner-border text-light" role="status"></div>
@@ -177,6 +184,39 @@
         _customerToken = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
         _canChat = !string.IsNullOrEmpty(_customerToken);
         _loading = false;
+        // Poll stream status — detect interrupt (overlay) / resume / ended.
+        _pollCts = new CancellationTokenSource();
+        _ = StatusPollLoopAsync(_pollCts.Token);
+    }
+
+    private CancellationTokenSource? _pollCts;
+
+    /// <summary>Poll public state mỗi 8s trong phiên live — cập nhật InterruptedAt
+    /// (hiện overlay "tạm gián đoạn") và Status (→ ended screen). Video tự hồi phục
+    /// qua retry trong live-player.js — ở đây chỉ cần state cho UI.</summary>
+    private async Task StatusPollLoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(8));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (_stream == null || _stream.Status == "ended") break;
+                var fresh = await LiveApi.GetPublicAsync(StreamId);
+                if (fresh == null) continue;
+                if (fresh.Status != _stream.Status || fresh.InterruptedAt != _stream.InterruptedAt)
+                {
+                    _stream = _stream with { Status = fresh.Status, InterruptedAt = fresh.InterruptedAt };
+                    await InvokeAsync(StateHasChanged);
+                }
+                if (fresh.Status == "ended") break;
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "live status poll stopped");
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -285,6 +325,8 @@
 
     public async ValueTask DisposeAsync()
     {
+        _pollCts?.Cancel();
+        _pollCts?.Dispose();
         try { await JSRuntime.InvokeVoidAsync("vananLive.destroy", _videoEl); }
         catch { /* rời trang — JS cleanup best-effort */ }
         if (_chatHub != null)

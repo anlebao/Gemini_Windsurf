@@ -22,21 +22,69 @@
     }
 
     window.vananLive = {
+        _url: null,
+        _retryTimer: null,
+
         // Gắn stream vào <video>. Trả true nếu attach được (hls.js hoặc native).
         init: function (videoEl, url) {
             if (!videoEl || !url) return Promise.resolve(false);
             this.destroy(videoEl);
+            this._url = url;
+            var self = this;
             if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
                 videoEl.src = url; // Safari native HLS
+                // Safari: manifest 404 trong interrupt gap (publisher rớt mạng) →
+                // video.error và không tự phục hồi — poll nạp lại src cho tới khi play.
+                this._retryTimer = setInterval(function () {
+                    if (!self._url) { self._clearRetry(); return; }
+                    if (videoEl.error || videoEl.readyState === 0) {
+                        try {
+                            videoEl.src = self._url;
+                            videoEl.load();
+                            videoEl.play().catch(function () { });
+                        } catch (e) { self._clearRetry(); }
+                    }
+                }, 5000);
                 return Promise.resolve(true);
             }
             return loadHls().then(function () {
                 if (!window.Hls || !window.Hls.isSupported()) return false;
-                _instance = new window.Hls({ lowLatencyMode: true, backBufferLength: 30 });
-                _instance.loadSource(url);
-                _instance.attachMedia(videoEl);
+                var hls = new window.Hls({ lowLatencyMode: true, backBufferLength: 30 });
+                _instance = hls;
+                hls.on(window.Hls.Events.ERROR, function (event, data) {
+                    if (!data || !data.fatal) return;
+                    if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+                        hls.recoverMediaError();
+                        return;
+                    }
+                    // NETWORK_ERROR — manifest 404 khi publisher rớt mạng trong grace
+                    // window. hls.js mặc định bỏ cuộc → màn đen vĩnh viễn dù stream quay
+                    // lại; retry loadSource định kỳ — publisher reconnect là tự hồi phục.
+                    self._scheduleRetry();
+                });
+                hls.loadSource(url);
+                hls.attachMedia(videoEl);
                 return true;
             }).catch(function () { return false; });
+        },
+
+        _scheduleRetry: function () {
+            if (this._retryTimer) return;
+            var self = this;
+            this._retryTimer = setInterval(function () {
+                if (!_instance || !self._url) { self._clearRetry(); return; }
+                try {
+                    _instance.loadSource(self._url);
+                    _instance.startLoad();
+                } catch (e) { self._clearRetry(); }
+            }, 4000);
+        },
+
+        _clearRetry: function () {
+            if (this._retryTimer) {
+                clearInterval(this._retryTimer);
+                this._retryTimer = null;
+            }
         },
 
         setMuted: function (videoEl, muted) {
@@ -60,6 +108,8 @@
         },
 
         destroy: function (videoEl) {
+            this._clearRetry();
+            this._url = null;
             if (_instance) {
                 try { _instance.destroy(); } catch (e) { /* noop */ }
                 _instance = null;
