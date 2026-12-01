@@ -293,6 +293,11 @@ Example: `CartItem.Id` (PK) ≠ `CartItem.ProductId` (FK to Product). Mapping wr
 - Always wait for User approval before implementation, refactoring, architecture changes, or high-risk fixes
 - Include error count before/after, files modified, root cause summary
 
+## DOC COMMIT POLICY (user directive 2026-12-01)
+- Docs **mô tả hệ thống** (architecture, data flow, internal design — e.g. `docs/knowledge-base/**`) và docs **mô hình kinh doanh** (strategy, business plans): **commit LOCAL only — NEVER `git push`.**
+- Docs **hướng dẫn sử dụng** (usage/user guides): commit + push tùy nhu cầu.
+- Khi commit docs thuộc nhóm local-only: KHÔNG chạy `git push` trong session đó; nếu push batch có kèm file khác, vẫn được miễn là file local-only không bị đẩy lên (thực tế: giữ các file này trong commit riêng không push).
+
 ## REVIEW SCOPE CONTROL
 - Review findings must be tied to the changed code or active review target.
 - Pre-existing bugs: report only if they directly affect changed code or are security/data integrity risks.

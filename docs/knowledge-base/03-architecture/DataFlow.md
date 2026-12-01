@@ -34,12 +34,41 @@ Exception: GET /api/catalog/recommended → pure PG query (FeaturedProducts)
 
 | Direction | Data | Mechanism |
 |---|---|---|
-| PG → SQLite | New orders (routed by ShopInstanceId) | `vanan.cloud.order.created.{shopInstanceId}` |
-| SQLite → PG | Order status updates (kitchen/POS ops) | NATS status sync (DataSyncSubscriber) |
-| SQLite → PG | Payment confirmed | `vanan.cloud.order.payment.confirmed.{shop}` |
-| PG → stations | Notifications, loyalty changes | `vanan.cloud.notification.created`, `vanan.cloud.loyalty.changed.*` |
-| Both | Tenant profile/type changes | `vanan.cloud.tenant.profile.updated`, `vanan.cloud.tenant.type.changed` |
+| PG → SQLite | New orders (routed by ShopInstanceId) | `vanan.cloud.order.created.{shopInstanceId}` → `OrderSyncSubscriber` |
+| PG → SQLite | Order status changed phía cloud | `vanan.cloud.order.status.changed.{shopInstanceId}` → `OrderSyncSubscriber` |
+| PG → SQLite | Payment confirmed | `vanan.cloud.order.payment.confirmed.{shopInstanceId}` → `PaymentConfirmedSubscriber` |
+| PG → SQLite | Tenant verified / profile / type | `vanan.cloud.tenant.verified` · `.profile.updated` · `.type.changed` → `TenantSyncSubscriber` |
+| PG → SQLite | User upsert (self-serve onboarding) | `vanan.cloud.user.upserted` → `UserSyncSubscriber` |
+| PG → SQLite | Loyalty balance + config | `vanan.cloud.loyalty.changed.{deviceId}` (wildcard `.>`) · `vanan.cloud.loyalty.config.changed` → `LoyaltySyncSubscriber` |
+| PG → stations | Notifications | `vanan.cloud.notification.created` → `NotificationHubNotifier` → SignalR `NotificationsHub` |
+| SQLite → PG | Order status/complete/create/payment, customer, ETA, feature settings, user status | `vanan.shoperp.*` → `DataSyncSubscriber` (Gateway) |
 | ~~SQLite → PG~~ | Product sync | **DISABLED** (Phase 3 — products live in ShopERP only) |
+
+### NATS subject map
+
+```
+vanan.cloud.*            cloud → edge  (publish: Gateway services / NatsSyncWorker-PG)
+ ├── order.created.{shopInstanceId}          routed — mỗi ShopERP chỉ sub subject của mình
+ ├── order.status.changed.{shopInstanceId}   routed — status đổi trên PG replicate xuống
+ ├── order.payment.confirmed.{shopInstanceId}
+ ├── tenant.verified / tenant.profile.updated / tenant.type.changed
+ ├── user.upserted
+ ├── loyalty.changed.{deviceId}   (edge sub wildcard: loyalty.changed.>)
+ ├── loyalty.config.changed
+ └── notification.created  → NotificationHubNotifier → SignalR push
+
+vanan.shoperp.*          edge → cloud  (publish: ShopERP NatsSyncWorker qua Outbox)
+ ├── order.status.changed / order.completed / order.created
+ ├── order.payment.status.changed
+ ├── order.eta.set          (kitchen ETA → PickupCodeRecords.EtaMinutes)
+ ├── customer.created
+ ├── shop.feature.settings.changed
+ └── user.status.changed
+        └─→ DataSyncSubscriber (Gateway, sub "vanan.shoperp.>") → IVanAnDbContext (PG)
+
+unprefixed (local bus):  order.status.changed · loyalty.points.changed
+        └─→ PushNotificationBackgroundService
+```
 
 **Outbox pattern** (skill: `outbox-pattern-implementation`) vẫn áp dụng cho các sync cần durability — local write + outbox entry atomic, worker publish NATS.
 
@@ -117,11 +146,29 @@ Hubs chủ yếu host trên **Gateway (5001)** + Redis backplane:
 | `KitchenHub` | `/kitchenhub` | Kitchen display updates |
 | `LocationHub` | `/hubs/location` | Location tracking |
 | `ChatHub` | `/hubs/chat` | Customer chat |
+| `LiveChatHub` | `/hubs/live-chat` | Live chat |
 | `MessagingHub` | `/hubs/messaging` | Messaging |
 | `TrackingHub` | `/hubs/tracking` | Delivery tracking |
 | `NotificationsHub` | `/hubs/notifications` | Push notifications (new order, alerts…) |
 
 ShopERP (5003) map `/orderHub` cho staff UI.
+
+## Metering "phí nền tảng" Flow (quota gate — fail-open)
+
+```
+Caller host (ShopERP / Gateway / Directory — mỗi host có MeteringApiClient riêng)
+       │ HTTP  X-Caller-Id + X-Metering-Key   (3s timeout · 5-fail/60s breaker · fail-open)
+       ▼
+Metering VPS :5050 (internal-only — public qua gateway nginx /admin/metering/api/)
+  ├─ GET  /v1/wallets/{t}/check?serviceCode=&estimate=  → Deny? (chỉ khi rate head Enforcement=Deny && balance<required)
+  ├─ POST /v1/usage/events  (Idempotency-Key) → deduct wallet TRONG CÙNG TX; dư → UnpaidCredits
+  ├─ POST /v1/topups → VietQR → admin confirm → grant + cycle reset (idempotent)
+  └─ /v1/rate-cards — append-only chain, PATCH tạo version mới
+       │
+       ▼ UI (ShopERP): MeteringWalletBanner (poll 60s) + <MeteringDenyGate ServiceCode="…">
+```
+
+Detail rules: `.devin/rules/metering.md` (API contract, SQLite decimal pitfalls, caller seeding).
 
 ## Current State
 
@@ -130,5 +177,5 @@ Known issues/roadmap KHÔNG track ở file này — xem `docs/AI/project_state.m
 ---
 
 *Document Status: Active*
-*Last Updated: 2026-10-19*
-*Source: Program.cs (Gateway/ShopERP), VanAnDbContext, ShopERPDbContext, DataSyncSubscriber, OrderFlow configs, governance.md (Option C), ADR-001/002/003*
+*Last Updated: 2026-12-01*
+*Source: Program.cs (Gateway/ShopERP), VanAnDbContext, ShopERPDbContext, DataSyncSubscriber, OrderSyncSubscriber, TenantSyncSubscriber, UserSyncSubscriber, LoyaltySyncSubscriber, PaymentConfirmedSubscriber, OrderFlow configs, governance.md (Option C), metering.md, ADR-001/002/003*
