@@ -1,6 +1,6 @@
 # Cell-Based Regional Scale — Kiến trúc scale-out 4M tenants / 40 tỉnh-thành
 
-> **Trạng thái:** PROPOSAL v1.5 (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15); v1.4 Compliance (§16); v1.5 errata sau phản biện v1.4 (clock-skew, overdraft ledger, reserve, retention, cutover, HA staging)
+> **Trạng thái:** PROPOSAL v1.5 (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15); v1.4 Compliance (§16); v1.5 errata sau phản biện v1.4 (clock-skew, overdraft ledger, reserve, retention, cutover, HA staging); v1.6 Accounting DB isolation Mức-1 (§16.9)
 > **Bối cảnh:** 1 tỉnh/thành ≈ 100K tenants, 1–2M buyers → mục tiêu 40 tỉnh/thành ≈ 4M tenants, 40–80M buyers
 > **Nguồn:** `docs/knowledge-base/03-architecture/SystemOverview.md` + `DataFlow.md` (cập nhật 2026-12-01) · Option C master plan · `.devin/rules/metering.md`
 > **Policy:** LOCAL-ONLY doc (Doc Commit Policy 2026-12-01) — commit local, không push
@@ -174,7 +174,7 @@ Buyer mở PWA (CDN global, shell giống nhau mọi vùng)
 | Data | Cell-local | Global-master | Replicate xuống cell |
 |---|---|---|---|
 | Orders, OrderItems, status | ✅ home cell | — | — |
-| AccountingEntry | ✅ home cell | — | (ETL nightly → warehouse) |
+| AccountingEntry | ✅ home cell — Mức-1: có thể tách sang accounting DB riêng (§16.9) | — | (ETL nightly → warehouse) |
 | Products/Inventory (SQLite) | ✅ ShopERP | — | — |
 | Tenants, ShopInstances, Cells | — | ✅ control plane | ✅ read-only (routing cache) |
 | Users/auth | — | ✅ | token verify local (shared key) |
@@ -230,6 +230,7 @@ Giả định 4M tenants, ~5% shop active/ngày, ~10 orders/shop-active/ngày �
 | ~~Control plane = SPOF toàn quốc~~ (v1.1 — addressed) | §13.1 small-cluster multi-AZ + §13.2 degradation matrix |
 | ~~Metering async chưa spec~~ (v1.1 — addressed) | §13.3 pipeline + DLQ; §13.4 bounded overspend + reconciliation |
 | ~~v1.4 residual spec gaps~~ (v1.5 — addressed) | §15.2 ordering=stream-seq (không dùng edge clock cho semantics); §15.3 `WalletOverdraft` ledger riêng (không trộn `UnpaidCredits`); §15.4 snapshot+resync; §13.4 reserve→measuredInFlight; §13.3 schema versioning; §16.2 sequence atomicity; §16.5 PIT cutoff; §9 cutover fencing+dual-run; §13.5 HA staging |
+| Accounting DB split gãy cross-context joins (runtime, không compile-time — cùng EF model) | §16.9 preconditions — audit joins + `SUM_ACCOUNT` formulas TRƯỚC khi trỏ `ACCOUNTING_CONNECTION_STRING` |
 | Seed data tenant→cell khi split cell-0 | Tenant có sẵn gán `CellId` theo địa lý; tenant chưa rõ → cell mặc định, move sau |
 
 **Open questions (cần quyết trước P1):**
@@ -576,6 +577,30 @@ Hạ tầng hiện trên GCP `asia-southeast1` (Singapore). Dữ liệu kế to�
 | P0 | `Tenant.CellId` định nghĩa lại = cell của MST (doc §16.1); `DocumentSequence` allocator audit; ghi `IssuedAt`/`SubmittedAt` trên hóa đơn |
 | P1 | ETL orders+entries+invoice+commission → warehouse; báo cáo thuế mẫu cho 1 MST đa-điểm-bán (group by ShopInstanceId) |
 | P2 | Per-MST export endpoint (thanh tra); block-allocation spec ready (chưa implement); legal review data residency |
+| P0-iso (track độc lập — §16.9) | Audit cross-context joins + formulas; nếu sạch → accounting DB sang VPS riêng → cân nhắc region VN theo residency |
+
+### 16.9 Accounting DB isolation — Mức 1: tách VPS kế toán (v1.6, track độc lập)
+
+**Phát biểu:** trỏ `ACCOUNTING_CONNECTION_STRING` sang PG trên VPS riêng, migrate cluster ~20 bảng accounting (`AccountingEntries`, `JournalEntries`, `AccountCharts`, `VoucherSequences`, `BankAccounts`, `OrderPayments`, `PurchaseReceipts`, `PeriodClosingStatuses`, `PendingInvoiceQueues`, `ElectronicInvoices`…). App code gần như không đổi. **Mức 2 (service riêng kiểu Metering) = DEFERRED** — chỉ khi scale/residency ép; phần đắt là ~34 consumers + UI/reporting path, không phải service host.
+
+**Vì sao khả thi sớm — seam đã đào sẵn:**
+- `IAccountingDbContext` — abstraction riêng "accounting always online" (ADR-001); ~34 consumers trong CoreHub dùng interface này, KHÔNG dùng `IVanAnDbContext` chung
+- `ACCOUNTING_CONNECTION_STRING` — ShopERP đã trỏ accounting sang PG riêng (DB `vanan_accounting`), tách hẳn `ShopERPDbContext` (SQLite business)
+- `EntryPostingStatus` (Pending/Posted/Failed + retry worker) — async posting machinery có sẵn
+- Tiền lệ `8_Metering` — sln riêng + DB riêng + client contract (template cho Mức 2 nếu sau này cần)
+
+**Preconditions — audit TRƯỚC khi trỏ conn string:**
+1. **Cross-context LINQ joins** (`Orders`↔`OrderPayments`↔`Entries`, `PendingInvoiceQueue`, `PurchaseReceipts`) — cùng 1 EF model nên KHÔNG có lỗi compile; query trộn 2 context gãy runtime. Audit toàn bộ trước.
+2. **Formula `SUM_ACCOUNT`/DataProvider** trộn dữ liệu vận hành + kế toán trong 1 phép tính → đứt nếu tách DB.
+3. **Same-tx order→entry ở Gateway** — hiện cả hai context là 1 instance/1 tx. Tách DB → order viết xong entry chưa post → chuyển async posting (`EntryPostingStatuses` sẵn) + job phát hiện "order không bút toán".
+4. **`PendingInvoiceQueue` degrade** khi accounting VPS rớt — HKD máy tính tiền phải queue local đúng §16.3.
+
+**Lợi ích:**
+- **Data residency (§16.7):** sổ kế toán/HĐĐT/PII đặt VPS trong nước, data-plane còn lại ở GCP → lối thoát kỹ thuật đầu tiên cho P1-blocker.
+- Blast radius + backup/retention policy riêng cho sổ sách (≥10 năm — §16.6).
+- Accounting thành 1 DB duy nhất → `DocumentSequence` per MST single-writer tự nhiên (§16.2), block-allocation fallback thừa, consolidation §16.5 nhẹ đi.
+
+**Scope guard:** độc lập hoàn toàn cell timeline — làm được ngay cả khi không bao giờ có cell-2; nên làm TRƯỚC cell-2 nếu đi. KHÔNG tính vào cell rollout.
 
 ## 17. Decision summary
 
@@ -594,6 +619,7 @@ Hạ tầng hiện trên GCP `asia-southeast1` (Singapore). Dữ liệu kế to�
 | D11 | Buyer gọi nhầm cell → **REJECT `421` + `X-Cell-ApiBase`** re-pin, không forward | Silent forward = latency liên vùng + vòng lặp lỗi khó debug; pin apiBase theo shop (§15.6) |
 | D12 | `Tenant.CellId` = cell của **pháp nhân (MST)**, không phải điểm bán vật lý | Ranh giới kế toán = ranh giới pháp nhân → chứng từ/hóa đơn gap-free single-writer; chi nhánh đa tỉnh không phải migrate cell (§16.1) |
 | D13 | Báo cáo liên vùng/thuế tổng hợp = **ETL nightly → warehouse**, không query liên cell online | Online cross-cell query = latency + coupling; báo cáo per-MST đọc trực tiếp home cell (§16.5) |
+| D14 | Accounting tách DB+VPS riêng (**Mức 1** — conn string + migration, app code giữ nguyên); service extraction (Mức 2) deferred | Seam sẵn `IAccountingDbContext` + `ACCOUNTING_CONNECTION_STRING` + `EntryPostingStatus` retry; giải data residency §16.7; MST single-writer 1 DB; preconditions join-audit §16.9; track độc lập cell timeline |
 
 ---
 
