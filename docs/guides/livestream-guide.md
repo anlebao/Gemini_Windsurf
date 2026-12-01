@@ -55,25 +55,25 @@ Khi được cấp quyền livestream, seller chịu trách nhiệm nội dung p
 
 ### 3.1 Tạo phiên trên ShopERP
 
-1. Vào **`/live`** → nút **"Tạo phiên mới"**.
+1. Vào **`/live`** → nút **"Tạo phiên live mới"**.
 2. Nhập tiêu đề buổi live (vd: "Live tối T5 — combo cuối tuần").
-3. ShopERP trả về **Server URL** + **Stream key** (`sk_...` — chỉ hiện 1 lần).
+3. ShopERP hiện **mã QR cài đặt** + nút **"Mở app Larix"** — chỉ hiện **1 lần**.
 
-> ⚠️ Stream key = "chìa khóa phát" — **không gửi qua Zalo/chat**, không share cho người ngoài. Lộ key → dùng nút **"Đổi key"** (rotate) — key cũ vô hiệu ngay.
+> ⚠️ Mã QR chứa "mã kết nối" bí mật — **không gửi qua Zalo/chat**, không share cho người ngoài. Lộ → dùng **"Tạo mã kết nối mới"** — mã cũ vô hiệu ngay.
 
-### 3.2 Cài Larix Broadcaster (khuyến nghị — miễn phí iOS/Android)
+### 3.2 Phát bằng Larix Broadcaster — 3 bước (khuyến nghị)
 
-| Bước | Trong app Larix |
+| Bước | Thao tác |
 |---|---|
-| 1 | Settings → **New connection** |
-| 2 | Server/URL: `rtmp://live.timlathay.com/live` |
-| 3 | Stream key: `{session-id}?secret=sk_...` *(dán nguyên chuỗi ShopERP đưa)* |
-| 4 | Video: **720p · 30fps · bitrate ~1500 kbps** · Audio: AAC 128kbps |
-| 5 | Lưu → bấm **Start** |
+| 1 | Tải app **Larix Broadcaster** (miễn phí — App Store / Google Play) |
+| 2 | **Quét mã QR** trên ShopERP bằng camera điện thoại — hoặc bấm **"Mở app Larix"** nếu đang xem trang trên chính điện thoại đó |
+| 3 | Trong app, bấm **nút tròn đỏ** để phát sóng |
 
-~5-15 giây sau ShopERP hiện trạng thái **🔴 LIVE** + storefront tự gắn badge.
+App tự cài đặt sẵn đường truyền + chất lượng (720p · 30fps — tự hạ khi mạng yếu). **Không cần nhập gì, giữ nguyên cài đặt để không giật lag.**
 
-> **OBS (máy tính):** Settings → Stream → Service `Custom` → Server `rtmp://live.timlathay.com/live` → Stream Key `{session-id}?secret=sk_...` → Output 720p30 CBR ~1500kbps.
+~5-10 giây sau khi bấm phát, ShopERP tự đổi badge **🔴 Đã nhận tín hiệu — ĐANG PHÁT** + storefront gắn badge ĐANG LIVE (không cần F5).
+
+> **OBS (máy tính — nâng cao):** mở mục "Thiết lập thủ công" trên `/live` để lấy mã kết nối → Settings → Stream → Service `Custom` → Server `rtmp://live.timlathay.com/live` → Stream Key `{session-id}?secret=sk_...` → Output 720p30 CBR ~1500kbps.
 
 ### 3.3 Khi nào cần chuẩn bị trước
 
@@ -123,10 +123,11 @@ Khi được cấp quyền livestream, seller chịu trách nhiệm nội dung p
 
 | Triệu chứng | Nguyên nhân hay gặp | Xử lý |
 |---|---|---|
-| Larix "connection failed" | Sai URL/key | Kiểm tra `rtmp://live.timlathay.com/live` + key `{id}?secret=sk_...` (nguyên chuỗi, có `?secret=`) |
-| Larix bị từ chối ngay khi start | Key sai/hết hạn/đã rotate · flag OFF · hết ví khi quá 100ph | Tạo key mới (rotate) · kiểm tra flag · nạp ví |
-| Stream lên nhưng khách không xem được | Chờ 5-15s HLS buffer | Refresh trang xem; check phiên có status 🔴 LIVE chưa |
-| Video giật/lag | Upload yếu | Giảm xuống 540p/1.2Mbps trong Larix; đổi mạng |
+| Larix "connection failed" | QR cũ (đã tạo phiên/mã mới) · mất mạng | Tạo mã kết nối mới trên `/live` → quét lại QR; kiểm tra 4G/Wi-Fi |
+| Larix bị từ chối ngay khi phát | Mã kết nối hết hạn/đã đổi · chưa được cấp quyền · hết ví khi quá 100ph | Tạo mã mới · liên hệ quản trị cấp quyền · nạp ví |
+| Đã bấm phát nhưng badge vẫn "Chưa nhận tín hiệu" | App chưa gửi được stream | Bấm "Kiểm tra tín hiệu"; đổi mạng; thử lại |
+| Khách vào link nhưng không thấy video | Stream vừa lên — chờ 5-15s buffer | Refresh trang xem; check badge 🔴 ĐANG PHÁT |
+| Video giật/lag | Upload yếu | Đổi chỗ mạng mạnh hơn; app đã cài ABR tự hạ chất lượng — nếu vẫn lag giảm 540p trong app |
 | Quên end live | Watchdog tự end sau 3h + chốt phí đúng | Không cần làm gì — phí tính đúng theo thời gian stream |
 | Chat không gửi được | Chưa đăng nhập / gửi quá nhanh | Đăng nhập KhachLink; throttle 1 tin/2s/người |
 

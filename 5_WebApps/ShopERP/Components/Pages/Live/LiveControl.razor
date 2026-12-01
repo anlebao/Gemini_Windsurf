@@ -13,8 +13,10 @@
 @inject ITenantProvider TenantProvider
 @inject NavigationManager Nav
 @inject ILogger<LiveControl> Logger
+@implements IDisposable
 
-@* LIVESTREAM (SRS G1 — seller broadcast): stream key + pin món + end-live.
+@* LIVESTREAM (SRS G1 — seller broadcast + SRS_Livestream_SellerUX_v1.0):
+   QR Grove + deep-link (ẩn rtmp/key), signal badge tự poll, pin món, end-live.
    Flag Livestream_Enabled bắt buộc (OFF → hướng dẫn bật ở /settings/shop-features).
    Key plaintext chỉ hiện 1 lần sau create/rotate (DB chỉ giữ hash — D3). *@
 
@@ -41,18 +43,38 @@
     }
     else
     {
-        @* ── Key hiện 1 lần sau create/rotate ── *@
-        @if (!string.IsNullOrEmpty(_keyOnce))
+        @* ── Cài đặt phát sóng: QR Grove + deep-link (key chỉ hiện 1 lần sau create/rotate) ── *@
+        @if (!string.IsNullOrEmpty(_keyOnce) && !string.IsNullOrEmpty(_groveUrl))
         {
-            <VanACard Header="🔑 Stream key — chỉ hiện 1 lần, copy ngay!" data-testid="key-once-card">
-                <div class="key-once">
-                    <code class="key-text">@_keyOnce</code>
-                    <VanAButton Variant="secondary" Size="small" OnClick="CopyKeyAsync">Copy</VanAButton>
+            <VanACard Header="📱 Cài đặt phát sóng — chỉ làm 1 lần" data-testid="key-once-card">
+                <div class="d-flex flex-wrap gap-3 align-items-start">
+                    <img src="/api/orders/order-qr?url=@Uri.EscapeDataString(_groveUrl)"
+                         alt="QR cài đặt phát sóng" width="180" height="180" data-testid="grove-qr-img" />
+                    <div class="flex-grow-1" style="min-width:220px">
+                        <ol class="small mb-2 ps-3">
+                            <li>Tải app <b>Larix Broadcaster</b> (miễn phí — App Store / Google Play).</li>
+                            <li><b>Quét mã QR</b> bên cạnh bằng camera — hoặc bấm nút dưới nếu xem trang này trên điện thoại.</li>
+                            <li>Trong app, bấm <b>nút tròn đỏ</b> để phát sóng.</li>
+                        </ol>
+                        <a href="@_groveUrl" class="btn btn-primary btn-sm" data-testid="btn-open-larix">
+                            Mở app Larix (tự cài đặt sẵn)
+                        </a>
+                        <p class="text-muted small mt-2 mb-0">
+                            Giữ nguyên cài đặt trong app để không giật lag.
+                            Mã này <b>chỉ hiện 1 lần</b> — mất mã thì dùng "Tạo mã kết nối mới".
+                        </p>
+                    </div>
                 </div>
-                <p class="text-muted small mt-2 mb-0">
-                    Dán vào app <b>Larix Broadcaster</b> / <b>OBS</b>: server = <code>@_publishUrl</code>.
-                    Key này không xem lại được — mất thì dùng "Tạo key mới".
-                </p>
+                <details class="mt-2" data-testid="advanced-setup-details">
+                    <summary class="small text-muted" style="cursor:pointer">Thiết lập thủ công (nâng cao — OBS / máy tính)</summary>
+                    <div class="key-once mt-2">
+                        <code class="key-text">@_keyOnce</code>
+                        <VanAButton Variant="secondary" Size="small" OnClick="CopyKeyAsync">Copy</VanAButton>
+                    </div>
+                    <p class="text-muted small mt-1 mb-0">
+                        Mã kết nối (chỉ cần khi dùng OBS/máy tính): <code>@_publishUrl</code>
+                    </p>
+                </details>
             </VanACard>
         }
 
@@ -67,11 +89,21 @@
                     </div>
                     @if (_active.Status == "live")
                     {
-                        <p class="live-hint mb-2">🔴 Đang phát — món ghim hiện realtime trên trang khách.</p>
+                        <p class="live-hint mb-2" data-testid="signal-badge">🔴 Đã nhận tín hiệu — ĐANG PHÁT. Món ghim hiện realtime trên trang khách.</p>
                     }
                     else
                     {
-                        <p class="text-muted small mb-2">Chưa phát — mở app broadcast với stream key để bắt đầu.</p>
+                        <div class="alert alert-secondary py-2 mb-2 d-flex align-items-center gap-2 flex-wrap" data-testid="signal-badge">
+                            <span>⏳ <b>Chưa nhận tín hiệu</b> — mở app Larix và bấm nút phát.</span>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" data-testid="btn-check-signal"
+                                    @onclick="CheckSignalAsync" disabled="@_signalChecking">
+                                @(_signalChecking ? "Đang kiểm tra…" : "Kiểm tra tín hiệu")
+                            </button>
+                        </div>
+                        @if (!string.IsNullOrEmpty(_signalError))
+                        {
+                            <p class="text-danger small mb-2">@_signalError</p>
+                        }
                     }
                 </div>
 
@@ -107,7 +139,7 @@
                         Kết thúc live
                     </VanAButton>
                     <VanAButton Variant="secondary" OnClick="RotateKeyAsync" Loading="@_busy">
-                        Tạo key mới
+                        Tạo mã kết nối mới
                     </VanAButton>
                 </div>
             </VanACard>
@@ -122,21 +154,16 @@
                            maxlength="200" @bind="_title" />
                 </div>
                 <VanAButton Variant="primary" OnClick="CreateSessionAsync" Loading="@_busy">
-                    🎥 Tạo phiên & lấy stream key
+                    🎥 Tạo phiên live mới
                 </VanAButton>
-                <details class="larix-guide mt-3">
-                    <summary class="small fw-semibold" style="cursor:pointer">📱 Hướng dẫn phát live bằng điện thoại (Larix)</summary>
-                    <ol class="small text-muted mt-2 mb-0 ps-3">
-                        <li>Tải app <b>Larix Broadcaster</b> (miễn phí, iOS/Android).</li>
-                        <li>Vào <b>Settings → Connections → New → RTMP</b>: dán nguyên link server (đã gồm stream key).</li>
-                        <li>Đặt chất lượng <b>720p · 30fps · bitrate ~1500 kbps</b> (khuyến nghị — cao hơn không được phát).</li>
-                        <li>Bấm nút quay tròn đỏ để lên sóng → quay lại trang này sẽ thấy "Đang phát".</li>
-                        <li>Pin WiFi/4G ổn định — ngắt quá 3 giờ hệ thống tự kết thúc phiên.</li>
-                    </ol>
-                </details>
+                <div class="alert alert-info small mt-3 mb-0 py-2">
+                    <b>Cách phát sóng:</b> tạo phiên → <b>quét mã QR</b> bằng camera điện thoại →
+                    bấm nút phát trong app <b>Larix Broadcaster</b>. Không cần nhập gì thêm.
+                    Mạng yếu thì app tự hạ chất lượng — cứ phát bình thường.
+                </div>
                 <p class="text-muted small mt-2 mb-0">
                     Miễn phí <b>100 phút/tháng</b> — vượt quota trừ ví phí nền tảng.
-                    Máy tính dùng <b>OBS Studio</b>: Settings → Stream → Server = link trên.
+                    Ngắt quá 3 giờ hệ thống tự kết thúc phiên.
                 </p>
             </VanACard>
         }
@@ -183,7 +210,14 @@
     private List<LivestreamHistoryItem> _history = [];
     private string? _keyOnce;
     private string? _publishUrl;
+    private string? _groveUrl;
     private string? _playbackUrl;
+
+    // FR-UX2 — signal poll: chỉ chạy khi _active.Status == "created"
+    private CancellationTokenSource? _pollCts;
+    private int _pollFailCount;
+    private bool _signalChecking;
+    private string? _signalError;
 
     private List<VanAn.Shared.DTOs.ProductDetailDto> _products = [];
     private List<LivestreamPinnedItem> _pinned = [];
@@ -213,6 +247,13 @@
         var products = await ProductService.GetAllForManagementAsync(tenantId);
         _products = products.Where(p => p.IsActive).OrderBy(p => p.Name).ToList();
         _loading = false;
+        if (_active?.Status == "created") StartSignalPolling();
+    }
+
+    private void SetPublishInfo(string publishUrl, Guid streamId)
+    {
+        _publishUrl = publishUrl;
+        _groveUrl = LivestreamGroveLink.BuildUrl(publishUrl, $"VanAn Live {streamId.ToString()[..6]}");
     }
 
     private async Task CreateSessionAsync()
@@ -220,12 +261,13 @@
         _busy = true; _error = null;
         var resp = await LiveApi.CreateAsync(_title);
         _busy = false;
-        if (!resp.Ok || resp.Data == null) { _error = resp.Error; return; }
+        if (!resp.Ok || resp.Data == null) { _error = FriendlyError(resp.Error); return; }
         _keyOnce = resp.Data.KeyOnce;
-        _publishUrl = resp.Data.PublishUrl;
+        SetPublishInfo(resp.Data.PublishUrl, resp.Data.StreamId);
         _playbackUrl = resp.Data.PlaybackUrl;
         _active = new LivestreamHistoryItem(resp.Data.StreamId, resp.Data.Title, "created",
             DateTime.UtcNow, null, null, 0, null);
+        StartSignalPolling();
     }
 
     private async Task EndSessionAsync()
@@ -235,8 +277,10 @@
         var resp = await LiveApi.EndAsync(_active.StreamId);
         _busy = false;
         if (!resp.Ok) { _error = resp.Error; return; }
+        StopSignalPolling();
         _active = null;
         _keyOnce = null;
+        _groveUrl = null;
         var hist = await LiveApi.GetHistoryAsync(20);
         if (hist.Ok && hist.Data != null) _history = hist.Data;
     }
@@ -249,8 +293,90 @@
         _busy = false;
         if (!resp.Ok || resp.Data == null) { _error = resp.Error; return; }
         _keyOnce = resp.Data.Key;
-        _publishUrl = resp.Data.PublishUrl;
+        SetPublishInfo(resp.Data.PublishUrl, _active.StreamId);
     }
+
+    // ── FR-UX2: signal poll ──────────────────────────────────────
+
+    private void StartSignalPolling()
+    {
+        StopSignalPolling();
+        _signalError = null;
+        _pollFailCount = 0;
+        _pollCts = new CancellationTokenSource();
+        _ = SignalPollLoopAsync(_pollCts.Token);
+    }
+
+    private void StopSignalPolling()
+    {
+        _pollCts?.Cancel();
+        _pollCts?.Dispose();
+        _pollCts = null;
+    }
+
+    private async Task SignalPollLoopAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        var deadline = DateTime.UtcNow.AddMinutes(30); // FR-UX2.2 — bounded, tránh poll vô hạn
+        try
+        {
+            while (DateTime.UtcNow < deadline && await timer.WaitForNextTickAsync(ct))
+            {
+                if (_active == null || _active.Status != "created") break;
+                await PollSignalOnceAsync(ct);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task PollSignalOnceAsync(CancellationToken ct = default)
+    {
+        if (_active == null) return;
+        var resp = await LiveApi.GetPublicAsync(_active.StreamId, ct);
+        if (resp.Ok && resp.Data != null)
+        {
+            _pollFailCount = 0;
+            if (resp.Data.Status != _active.Status)
+            {
+                _active = _active with { Status = resp.Data.Status };
+                if (_active.Status != "created") StopSignalPolling();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        else if (ct == CancellationToken.None || !ct.IsCancellationRequested)
+        {
+            // FR-UX2.3 — >3 lỗi liên tiếp → báo seller + dừng
+            _pollFailCount++;
+            if (_pollFailCount > 3)
+            {
+                StopSignalPolling();
+                _signalError = "Không kiểm tra được tín hiệu — kiểm tra mạng rồi bấm 'Kiểm tra tín hiệu'.";
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private async Task CheckSignalAsync()
+    {
+        if (_active == null) return;
+        _signalChecking = true; _signalError = null;
+        await PollSignalOnceAsync();
+        if (_active.Status == "created" && _signalError == null)
+        {
+            _signalError = "Chưa thấy tín hiệu — kiểm tra đã bấm phát trong app Larix chưa.";
+        }
+        _signalChecking = false;
+    }
+
+    private static string FriendlyError(string? error) => error switch
+    {
+        null or "" => "Có lỗi xảy ra — thử lại sau.",
+        var e when e.Contains("toàn hệ thống") => "Tính năng livestream đang tạm đóng trên toàn hệ thống — liên hệ quản trị nền tảng.",
+        var e when e.Contains("chưa được cấp") => "Shop chưa được cấp quyền livestream — liên hệ quản trị nền tảng để xin mở.",
+        var e => e,
+    };
+
+    public void Dispose() => StopSignalPolling();
 
     private void TogglePin(VanAn.Shared.DTOs.ProductDetailDto p)
     {
