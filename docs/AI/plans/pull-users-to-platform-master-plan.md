@@ -18,7 +18,7 @@
 
 | Wave | Task card | Nội dung | Phụ thuộc | Effort |
 |---|---|---|---|---|
-| **PU1 — Gate** | `task_pu1_cdn_capacity_gate.md` | Cloudflare/R2 trước `live.timlathay.com`, cache segments, capacity verify | — | S (ops) |
+| **PU1 — Gate** | `task_pu1_cdn_capacity_gate.md` | **Load test → resize e2-medium (+$13.6/th) → BunnyCDN CNAME khi cần** — impact tối thiểu, không move DNS zone | — | S (ops) |
 | **PU2** | `task_pu2_live_push_trigger.md` | `OnPublish` → push/email tới subscribers, rate-cap 6h, setting tắt | PU1, R5/R8 | M |
 | **PU3** | `task_pu3_hot_optin.md` | Push+email opt-in sau checkout + lần nhận điểm đầu; iOS→email-only; `Customer.EmailOptIn` | R5/R8 | M |
 | **PU4** | `task_pu4_live_only_deal.md` | Pinned item flag live-only (+giá live), enforce server-side lúc checkout | R1 | M |
@@ -38,7 +38,7 @@
 | Q2 | `?ref=` lưu đơn ở đâu? | **Column `ReferralCode` trên order** (query được) — KHÔNG nhét notes như `[Live:]` |
 | Q3 | Push "đang live" gửi cho ai? | Customer của tenant có active push-subscription (đã opt-in) — không gửi khách lạ |
 | Q4 | Email marketing consent tách transactional? | **Có** — `Customer.EmailOptIn` (bool) riêng; bill/đơn vẫn gửi transactional |
-| Q5 | CDN chọn gì? | **Cloudflare free trước** `live.timlathay.com` (DNS-only → proxied, cache `.ts/.m4s`); R2 là option B nếu muốn trả phí egress = 0 nhưng setup phức tạp hơn |
+| Q5 | CDN chọn gì? | **CHỐT: đo trước → resize e2-medium (+$13.6/th) → BunnyCDN CNAME (~$14/th, giữ URL, không move zone)** — CF Free move zone chỉ là bước cuối khi scale ổn định |
 | Q6 | First-scan QR reward có vào scope PU5? | **Defer** — nice-to-have, đánh giá sau pilot |
 | Q7 | Pilot tenant? | Vạn An Cafe (đã từng làm pilot mọi feature) |
 
