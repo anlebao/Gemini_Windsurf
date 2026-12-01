@@ -1,6 +1,6 @@
 # Cell-Based Regional Scale — Kiến trúc scale-out 4M tenants / 40 tỉnh-thành
 
-> **Trạng thái:** PROPOSAL v1.5 (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15); v1.4 Compliance (§16); v1.5 errata sau phản biện v1.4 (clock-skew, overdraft ledger, reserve, retention, cutover, HA staging); v1.6 Accounting DB isolation Mức-1 (§16.9)
+> **Trạng thái:** PROPOSAL v1.5 (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15); v1.4 Compliance (§16); v1.5 errata sau phản biện v1.4 (clock-skew, overdraft ledger, reserve, retention, cutover, HA staging); v1.6 Accounting DB isolation Mức-1 (§16.9); v1.7 errata đối chiếu codebase (Order.ShopInstanceId không tồn tại, ShopInstance≠branch, Redis backplane/BigQuery zero-presence, NATS interest-based + zero-security, POS offline creation)
 > **Bối cảnh:** 1 tỉnh/thành ≈ 100K tenants, 1–2M buyers → mục tiêu 40 tỉnh/thành ≈ 4M tenants, 40–80M buyers
 > **Nguồn:** `docs/knowledge-base/03-architecture/SystemOverview.md` + `DataFlow.md` (cập nhật 2026-12-01) · Option C master plan · `.devin/rules/metering.md`
 > **Policy:** LOCAL-ONLY doc (Doc Commit Policy 2026-12-01) — commit local, không push
@@ -17,7 +17,7 @@ Hệ thống hiện tại (Option C, 8 deploy targets) đã phân tán ở **1 t
 | ShopERP ×N | ✅ Plug-in (ShopInstances + routed subject) | Không — mô hình đã đúng |
 | Gateway + PG | ❌ 1 writer duy nhất | Toàn bộ order cả nước đổ vào 1 PG primary |
 | NATS bus | ❌ 1 bus | Subject routing OK nhưng đều hội tụ 1 cụm |
-| SignalR + Redis backplane | ⚠️ Scale-out *trong* 1 backplane, không liên vùng | Concurrent connections ~buyers |
+| SignalR | ❌ `AddSignalR()` trần — KHÔNG có backplane nào hiện nay (v1.7 đính chính: Redis trong codebase chỉ là distributed cache optional, không phải SignalR backplane) | Concurrent connections ~buyers; backplane = net-new |
 | KhachLink | ❌ 1 origin | Static PWA — dễ nhất, chỉ cần CDN |
 | Livestream MediaMTX | ❌ 1 origin | RTMP ingest điểm đơn; viewer HLS tập trung |
 | Voice / TenantAI / ATRS | ❌ 1 VPS/role | Không có replica story |
@@ -98,17 +98,11 @@ Thêm cột vào bảng có sẵn:
 | `Tenant` | `CellId` (FK → Cell) | Home cell của tenant — orders/accounting/loyalty-write của tenant này xử lý trong cell |
 | `CellId` trên Tenant | indexed | Resolve tenant → cell là lookup PK-indexed, không scan |
 
-**Routing resolution (publish path):**
+**Routing — v1.7 đính chính cơ chế (đối chiếu codebase):**
 
-```
-Gateway cell X cần phát order cho ShopInstance S:
-  ShopInstance.CellId → Cell.NatsLeafUrl
-  S.CellId == cell hiện tại?  → publish thẳng vào local NATS leaf
-  S.CellId != cell hiện tại?  → publish vào super-cluster subject routed;
-                                NATS federation deliver tới leaf của cell đích
-```
+Routing key được **bake vào outbox row lúc enqueue** (`OutboxMessage.RoutingKey` = ShopInstanceId — đã có từ Phase 3), `NatsSyncWorker` poll outbox và publish subject `vanan.cloud.order.created.{shopInstanceId}` — KHÔNG tồn tại component `OrderSyncPublisher`, cũng không có "resolution ở publish path". NATS leaf/supercluster là **interest-based**: publisher chỉ publish vào leaf local, message tự chảy tới leaf nào có subscriber interest — không cần resolve `CellId` để "address" message tới cell đích.
 
-→ Code change tối thiểu: `OrderSyncPublisher` resolve thêm 1 hop `CellId` (đã resolve `ShopInstanceId` sẵn). Subject format `vanan.cloud.order.created.{shopInstanceId}` **giữ nguyên**.
+→ Code change thật còn nhỏ hơn v1.0 tưởng: publish path KHÔNG đổi gì. Chỉ cần (a) ShopERP cell X connect leaf cell X + subscribe đúng subject (đã làm hôm nay), (b) federation interest propagation là việc của NATS. `CellId` trên ShopInstance phục vụ provisioning/config (connect leaf nào), KHÔNG nằm trên data path. Subject format `vanan.cloud.order.created.{shopInstanceId}` giữ nguyên.
 
 **Buyer roaming:** buyer đi tỉnh khác vẫn hit cell bất kỳ qua GeoDNS, nhưng order của tenant X luôn ghi ở home cell của X (API call forward liên-cell hoặc PWA resolve đúng `api-{cell}` cho tenant đó — xem §7). Loyalty balance = global-readable.
 
@@ -132,6 +126,7 @@ CELL A leaf                    HUB (super-cluster)              CELL B leaf
 - **Subject flow:** routed subjects `vanan.cloud.order.*.{shopInstanceId}` chỉ cần đến leaf của cell đích → federation route. `vanan.shoperp.*` (edge→cloud) publish qua leaf → hub → control-plane consumer.
 - **JetStream ở hub** cho cross-cell durable events: metering usage events, tenant replication, audit. Semantics at-least-once → **idempotency bắt buộc ở mọi consumer** (đã có pattern Idempotency-Key ở metering/topups — tái dùng).
 - **Cell-local events KHÔNG lên hub:** `order.status.changed` trong-cell, SignalR fanout — giữ local leaf để giảm WAN traffic.
+- **V1.7 — security gap hiện trạng (đối chiếu codebase):** NATS production hôm nay là single server **không auth, không TLS, không accounts**, port 4222 expose (`docker-compose.yml`). Federation qua internet bắt buộc TLS + credentials/accounts/permissioning TRƯỚC — đây là re-architecture bảo mật thật sự, KHÔNG phải "config built-in bật lên". Cost này phải nằm tường minh trong P-5 runbook (§14.3) và scope của P1.
 
 ## 6. Chiến lược từng thành phần (per-service plug-in)
 
@@ -139,7 +134,7 @@ CELL A leaf                    HUB (super-cluster)              CELL B leaf
 |---|---|---|
 | **Gateway** | 1 instance (sau đó N replicas) per cell. Stateless + cell-scoped connstring → **cùng image, khác env** (`CELL_ID`, PG conn, NATS leaf URL) | `CellId` resolution trong publish path; cell-config bootstrap |
 | **PostgreSQL** | Primary per cell + read replica. Orders partition theo tháng khi >50M rows/cell. **Schema version lock-step** giữa cells (deploy train) | Migration phải chạy all cells trong cùng release |
-| **SignalR** | Redis backplane **per cell** — realtime là tenant-scoped nên fit cell boundary tự nhiên. Sticky session theo cell | Không có cross-cell groups |
+| **SignalR** | Redis backplane **per cell** — realtime là tenant-scoped nên fit cell boundary tự nhiên. Sticky session theo cell | **Backplane là net-new** (hiện `AddSignalR()` trần, không có backplane — v1.7); không có cross-cell groups |
 | **KhachLink** | PWA static → **CDN hoàn toàn**. `region.json` discovery: service worker resolve `api-{cell}` base URL theo tenant/domain | API base resolution động (hiện hardcode 1 base) |
 | **ShopERP** | **Không đổi** — vốn đã plug-in; giờ bind `SHOP_INSTANCE_ID` + `CELL_ID` | Chỉ env/config |
 | **Livestream** | MediaMTX **origin per cell** (seller RTMP → origin của home cell); viewer HLS qua **CDN edge pull**. Số origin cần = concurrent publishers, KHÔNG phụ thuộc viewers | Origin registration trong `LivestreamSession` (originUrl per session) |
@@ -185,7 +180,7 @@ Buyer mở PWA (CDN global, shell giống nhau mọi vùng)
 
 ## 9. Failure & consistency semantics
 
-- **Cell outage:** tenant của cell đó gián đoạn (POS offline-first nhờ SQLite replica + outbox đã có sẵn); cell khác không ảnh hưởng. **Đây là ROI lớn nhất của kiến trúc** — blast radius = 1 vùng thay vì quốc gia.
+- **Cell outage:** tenant của cell đó gián đoạn; cell khác không ảnh hưởng. **Đây là ROI lớn nhất của kiến trúc** — blast radius = 1 vùng thay vì quốc gia. **V1.7 đính chính:** "POS offline-first" chỉ đúng cho xem menu/kitchen/products local (SQLite replica) — **tạo đơn mới khi mất kết nối cloud chưa được chứng minh** (Option C: Gateway là order creator, order tạo server-side ở PG); phải verify path staff-POS tạo đơn trước khi dựa vào claim này.
 - **Cross-cell events:** eventual consistency, at-least-once → mọi consumer idempotent (dedupe key — tái dùng pattern `Idempotency-Key`).
 - **Order write:** single-writer trong home cell — strong consistency như hiện nay, không distributed transaction.
 - **Tenant move cell / split cell-0 (v1.5 — spec chi tiết, op khó nhất toàn proposal):**
@@ -231,6 +226,8 @@ Giả định 4M tenants, ~5% shop active/ngày, ~10 orders/shop-active/ngày �
 | ~~Metering async chưa spec~~ (v1.1 — addressed) | §13.3 pipeline + DLQ; §13.4 bounded overspend + reconciliation |
 | ~~v1.4 residual spec gaps~~ (v1.5 — addressed) | §15.2 ordering=stream-seq (không dùng edge clock cho semantics); §15.3 `WalletOverdraft` ledger riêng (không trộn `UnpaidCredits`); §15.4 snapshot+resync; §13.4 reserve→measuredInFlight; §13.3 schema versioning; §16.2 sequence atomicity; §16.5 PIT cutoff; §9 cutover fencing+dual-run; §13.5 HA staging |
 | Accounting DB split gãy cross-context joins (runtime, không compile-time — cùng EF model) | §16.9 preconditions — audit joins + `SUM_ACCOUNT` formulas TRƯỚC khi trỏ `ACCOUNTING_CONNECTION_STRING` |
+| ~~Spec sai sự thật/cơ chế so với codebase~~ (v1.7 — addressed) | `Order.ShopInstanceId` không tồn tại → Outlet entity + `Order.OutletId` là prerequisite (§16.4); ShopInstance≠branch (§16.1); Redis backplane + BigQuery/ETL = net-new, không phải có sẵn (§1/§6/§16.5); NATS interest-based không cần routing resolution (§4); NATS zero-security scaffolding (§5); POS offline creation chưa chứng minh (§9) |
+| Báo cáo thuế đa-tỉnh blocked bởi Domain model | Không có branch/outlet concept nào trong data model — phải qua Gate 5 trước khi §16.4 implement được |
 | Seed data tenant→cell khi split cell-0 | Tenant có sẵn gán `CellId` theo địa lý; tenant chưa rõ → cell mặc định, move sau |
 
 **Open questions (cần quyết trước P1):**
@@ -523,14 +520,14 @@ Events/wallet/day ~ vài chục → 2M orders/day (§11) → loyalty events subs
 Sửa nghĩa `Tenant.CellId` (§4): CellId của tenant = **cell của đơn vị kế toán/pháp nhân (mã số thuế)**, KHÔNG phải cell của địa điểm vật lý.
 
 - Mọi `AccountingEntry`, chứng từ, hóa đơn của 1 MST sống trong **đúng 1 cell** → chuỗi chứng từ sequential + single-writer giữ nguyên, không cần distributed numbering.
-- Chi nhánh/điểm bán vật lý ở tỉnh khác = `ShopInstance` ở cell khác — vẫn nhận routed delivery cho kitchen/POS như thường, nhưng **ghi sổ luôn về home cell của pháp nhân**: ShopERP resolve `Tenant.CellId` → apiBase đúng (cùng cơ chế §15.6).
-- Pháp nhân mở rộng sang tỉnh khác → KHÔNG cần tách cell; chỉ khi pháp nhân tách thành pháp nhân con/điểm bán độc lập hạch toán mới cần `Draining` (§9) — đúng tinh thần "op hiếm".
+- **V1.7 đính chính (đối chiếu codebase):** `ShopInstance` là **infrastructure** — `Tenants.ShopInstanceId` là FK 1-1 gán tenant vào đúng 1 server ShopERP, KHÔNG phải entity chi nhánh. Data model hiện **không có khái niệm chi nhánh/điểm bán nào** — v1.4 mô tả "chi nhánh = ShopInstance ở cell khác" là sai khái niệm. Muốn hỗ trợ MST đa-điểm-bán cần entity mới (vd `Outlet`/`Branch` thuộc Tenant, có địa bàn tỉnh/thành) — Domain work, Gate 5 — và đó là **prerequisite** của §16.4, không phải "đã có sẵn".
+- Khi có Outlet: điểm bán ở tỉnh khác vẫn ghi sổ về home cell của pháp nhân (single-writer per MST giữ nguyên); kitchen/POS của điểm bán nhận routed delivery bình thường. Pháp nhân mở rộng sang tỉnh khác → KHÔNG cần tách cell; chỉ khi tách thành pháp nhân độc lập hạch toán mới cần `Draining` (§9) — đúng tinh thần "op hiếm".
 
 → Giải quyết tension của phản biện: mô hình kinh doanh biến động (mở thêm chi nhánh) **không** bắt migrate cell; CellId cứng theo MST vẫn đúng vì ranh giới kế toán = ranh giới pháp nhân.
 
 ### 16.2 Số chứng từ & ký hiệu hóa đơn — sequence allocator per MST
 
-- Chứng từ (`Số CT` trên sổ) + ký hiệu/số hóa đơn phải **gap-free per MST** — single-writer home cell cho phép sequence allocator tại chỗ (bảng `DocumentSequence` per TenantId+LoaiCT+Year — pattern có sẵn trong voucher framework).
+- Chứng từ (`Số CT` trên sổ) + ký hiệu/số hóa đơn phải **gap-free per MST** — single-writer home cell cho phép sequence allocator tại chỗ (bảng `VoucherSequence` per TenantId+VoucherType+Year — đã có sẵn trong voucher framework, increment + retry-on-conflict; v1.7 sửa tên đúng).
 - **Atomicity (v1.5):** cấp số PHẢI trong cùng tx với ghi chứng từ — không pre-allocate ngoài tx (crash/retry giữa chừng = nhảy số); insert-conflict → retry trong tx; `Draining` freeze sequence theo bộ sổ; mọi gap phát hiện (số cấp mà không ghi) PHẢI có audit log giải trình — chứng từ không được trùng/lệch so với HĐĐT đã phát hành gửi CQT.
 - **Block-allocation fallback** (spec sẵn, chưa cần): nếu tương lai 1 MST thật sự ghi sổ từ 2 cells, mỗi cell được cấp block số riêng (cell A: 1–1M, cell B: 1M–2M theo năm/kỳ) → vẫn gap-free theo pháp nhân, không bao giờ interleave allocator online.
 - Rule bất biến: **không reuse số** — chứng từ hủy để trống (ghi "hủy"), không xóa (đồng nhất với append-only).
@@ -544,13 +541,15 @@ Sửa nghĩa `Tenant.CellId` (§4): CellId của tenant = **cell của đơn v�
 ### 16.4 HKD vs doanh nghiệp — báo cáo theo địa điểm kinh doanh
 
 - `Tenant.Type`/`AccountingStandard` đã phân biệt HKD/doanh nghiệp (HtxProfileService) — cell model không đổi.
-- **Vấn đề thật:** MST có điểm kinh doanh ở N tỉnh → báo cáo nộp **chi cục thuế từng tỉnh** → orders/entries cần phân chia theo điểm bán. Spec: `Order.ShopInstanceId` chính là điểm-bán key → đối soát tỉnh-by-tỉnh = group by ShopInstanceId (đã có cột sẵn, không cần field mới).
+- **Vấn đề thật:** MST có điểm kinh doanh ở N tỉnh → báo cáo nộp **chi cục thuế từng tỉnh** → orders/entries cần phân chia theo điểm bán. **V1.7 đính chính:** `Order.ShopInstanceId` **KHÔNG tồn tại** — claim v1.4 "đã có cột sẵn, không cần field mới" là sai (`ShopInstanceId` chỉ có trên `Tenants` làm server-FK và `OutboxMessage.RoutingKey` transient). Đối soát theo điểm bán đòi hỏi Outlet entity (§16.1) + `Order.OutletId` snapshot lúc tạo đơn — Domain work, Gate 5, **prerequisite** trước khi báo cáo đa-tỉnh chạy được.
 - Thu khác liên cell: **PIT khấu trừ hoa hồng salesman** (>100tr/năm) — salesman có thể bán xuyên cell → commission ledger phải aggregate theo `salesmanId` ở ETL (§16.5), không thể chỉ dựa cell-local.
 
 ### 16.5 Consolidation — báo cáo thuế/báo cáo tổng hợp liên vùng
 
 ```
-Cells ×N ──ETL nightly──▶ Warehouse (BigQuery — đang trên GCP)
+Cells ×N ──ETL nightly──▶ Warehouse (**net-new 100%** — v1.7 đính chính: không có
+                            BigQuery/ETL pipeline nào trong codebase hiện nay;
+                            chọn engine khi implement, đừng giả định đã có)
    • orders, accounting_entries, invoice, commission ledger
    • dedupe by Id + incremental theo EntryDate/CreatedAt
    • báo cáo thuế/CTGS/VAT/PIT/tổng hợp query TỪ ĐÂY
@@ -578,6 +577,7 @@ Hạ tầng hiện trên GCP `asia-southeast1` (Singapore). Dữ liệu kế to�
 | P1 | ETL orders+entries+invoice+commission → warehouse; báo cáo thuế mẫu cho 1 MST đa-điểm-bán (group by ShopInstanceId) |
 | P2 | Per-MST export endpoint (thanh tra); block-allocation spec ready (chưa implement); legal review data residency |
 | P0-iso (track độc lập — §16.9) | Audit cross-context joins + formulas; nếu sạch → accounting DB sang VPS riêng → cân nhắc region VN theo residency |
+| P0-model (Gate 5 — v1.7) | `Outlet`/`Branch` entity + `Order.OutletId` snapshot — **prerequisite** cho báo cáo thuế đa-tỉnh §16.4; data model hiện không có branch concept nào |
 
 ### 16.9 Accounting DB isolation — Mức 1: tách VPS kế toán (v1.6, track độc lập)
 
@@ -617,7 +617,7 @@ Hạ tầng hiện trên GCP `asia-southeast1` (Singapore). Dữ liệu kế to�
 | D9 | CI/CD tách 2 luồng: platform pipeline (control plane) + cell pipeline (`cd-cell.yml`, dynamic matrix từ Cells registry) | Workflow hiện tại hardcode job per-VPS — provision mới = sửa YAML; matrix động → thêm cell = insert row, không sửa workflow (§14) |
 | D10 | Loyalty/wallet = **event-sourced eventual consistency** (`LoyaltyEvent` append-only + materialized balance per cell), bounded overspend bằng cap + reserve + velocity flag — KHÔNG sync cross-cell write | Entity duy nhất phá single-writer-per-cell; chấp nhận race có biên, thu hồi qua UnpaidCredits tương đương (§15) |
 | D11 | Buyer gọi nhầm cell → **REJECT `421` + `X-Cell-ApiBase`** re-pin, không forward | Silent forward = latency liên vùng + vòng lặp lỗi khó debug; pin apiBase theo shop (§15.6) |
-| D12 | `Tenant.CellId` = cell của **pháp nhân (MST)**, không phải điểm bán vật lý | Ranh giới kế toán = ranh giới pháp nhân → chứng từ/hóa đơn gap-free single-writer; chi nhánh đa tỉnh không phải migrate cell (§16.1) |
+| D12 | `Tenant.CellId` = cell của **pháp nhân (MST)**, không phải điểm bán vật lý | Ranh giới kế toán = ranh giới pháp nhân → chứng từ/hóa đơn gap-free single-writer; chi nhánh đa tỉnh không phải migrate cell — **conditional**: cần Outlet entity trước (v1.7, §16.1) |
 | D13 | Báo cáo liên vùng/thuế tổng hợp = **ETL nightly → warehouse**, không query liên cell online | Online cross-cell query = latency + coupling; báo cáo per-MST đọc trực tiếp home cell (§16.5) |
 | D14 | Accounting tách DB+VPS riêng (**Mức 1** — conn string + migration, app code giữ nguyên); service extraction (Mức 2) deferred | Seam sẵn `IAccountingDbContext` + `ACCOUNTING_CONNECTION_STRING` + `EntryPostingStatus` retry; giải data residency §16.7; MST single-writer 1 DB; preconditions join-audit §16.9; track độc lập cell timeline |
 
