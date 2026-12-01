@@ -35,6 +35,9 @@ public class FeatureFlagService : IFeatureFlagService
         ("Audit_Accounting", "Audit — Kế toán", "Bút toán + đóng/mở kỳ + điều chỉnh/hoàn逆转 (ghi đồng bộ)", "Sprint 3", true),
         ("Audit_Security", "Audit — Bảo mật", "Đăng nhập thất bại + rate limit + đáng ngờ (ghi async)", "Sprint 3", true),
         ("Audit_KhachLink", "Audit — KhachLink", "Thay đổi profile KhachLink instance (ghi async)", "Sprint 3", true),
+        // Livestream legal gate (2026-11-30): kill switch toàn nền tảng — default OFF.
+        // Livestream bán hàng thuộc vùng điều tiết nội dung → chỉ mở khi sẵn sàng vận hành.
+        ("Livestream_GlobalEnabled", "Livestream (Global)", "Kill switch toàn nền tảng — legal gate, default OFF. OFF = dập mọi create/publish/playback/chat", "Livestream", false),
     ];
 
     public FeatureFlagService(IServiceScopeFactory scopeFactory, IMemoryCache cache)

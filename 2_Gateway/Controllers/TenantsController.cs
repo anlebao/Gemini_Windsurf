@@ -17,9 +17,11 @@ namespace VanAn.Gateway.Controllers
     [Authorize(Policy = "SystemAdmin")]
     public class TenantsController(
         ITenantManagementService tenantService,
+        VanAn.Shared.Services.IShopFeatureSettingsService featureSettings,
         ILogger<TenantsController> logger) : ControllerBase
     {
         private readonly ITenantManagementService _tenantService = tenantService;
+        private readonly VanAn.Shared.Services.IShopFeatureSettingsService _featureSettings = featureSettings;
         private readonly ILogger<TenantsController> _logger = logger;
 
         [HttpGet]
@@ -293,6 +295,29 @@ namespace VanAn.Gateway.Controllers
                 return StatusCode(500, new { error = ex.Message });
             }
         }
+
+        /// <summary>Livestream grant — admin-grant-only (legal gate): tenant KHÔNG
+        /// tự bật được; SystemAdmin cấp/thu qua đây. Hiệu lực cần cả
+        /// FeatureFlag Livestream_GlobalEnabled (kill switch) + flag này.</summary>
+        [HttpPut("{tenantId:guid}/livestream")]
+        public async Task<ActionResult> SetLivestreamEnabled(Guid tenantId, [FromBody] SetLivestreamRequest request, CancellationToken ct)
+        {
+            try
+            {
+                var dto = await _featureSettings.GetSettingsAsync(tenantId, ct);
+                dto.Livestream_Enabled = request.Enabled;
+                await _featureSettings.UpdateSettingsAsync(tenantId, dto, ct);
+                _logger.LogInformation("Livestream_Enabled={Enabled} for tenant {TenantId} (admin grant)", request.Enabled, tenantId);
+                return Ok(new { success = true, enabled = request.Enabled });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error setting livestream flag tenant {TenantId}", tenantId);
+                return StatusCode(500, new { error = ex.Message });
+            }
+        }
+
+        public record SetLivestreamRequest(bool Enabled);
 
         [HttpPost("{tenantId:guid}/reactivate")]
         public async Task<ActionResult> Reactivate(Guid tenantId)

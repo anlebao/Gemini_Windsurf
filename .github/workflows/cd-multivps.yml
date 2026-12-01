@@ -605,6 +605,7 @@ jobs:
               "TENANTAI_CTX_SIGNING_SECRET=${FINAL_TAI_SIGN}" \
               "ATRS_INTERNAL_API_KEY=${FINAL_ATRS_INT_KEY}" \
               "Livestream__WebhookSecret=${DEPLOY_LIVE_HOOK_SECRET:-}" \
+              "Livestream__MediamtxApiUrl=${DEPLOY_LIVE_API_URL:-http://10.148.0.10:9997}" \
               > .env.gateway
 
             # Login to GHCR

@@ -58,6 +58,15 @@ public interface ILivestreamService
 
     /// <summary>URL phát HLS công khai.</summary>
     string PlaybackUrl(Guid sessionId);
+
+    /// <summary>Global kill switch (Livestream_GlobalEnabled) — legal gate, OFF = toàn bộ đóng.</summary>
+    Task<bool> IsGlobalEnabledAsync(CancellationToken ct = default);
+
+    /// <summary>Admin monitor: tất cả session đang Live (IgnoreQueryFilters, mọi tenant).</summary>
+    Task<IReadOnlyList<LivestreamAdminItem>> ListLiveAllAsync(CancellationToken ct = default);
+
+    /// <summary>SystemAdmin force-end: Ended + revoke key + chốt phí + kick mediamtx (abuse lever).</summary>
+    Task<bool> ForceEndAsync(Guid streamId, CancellationToken ct = default);
 }
 
 /// <summary>Livestream URLs — ingest (rtmp) + playback (hls) base, inject qua config.</summary>
@@ -68,6 +77,9 @@ public class LivestreamOptions
     public string IngestBaseUrl { get; set; } = "rtmp://live.timlathay.com";
     /// <summary>https://live.timlathay.com — viewer HLS base.</summary>
     public string PlaybackBaseUrl { get; set; } = "https://live.timlathay.com";
+    /// <summary>http://{live-vps-internal}:9997 — mediamtx control API (VPC-internal only,
+    /// force-end kick DELETE /v3/paths/delete/live/{id}).</summary>
+    public string MediamtxApiUrl { get; set; } = "";
 }
 
 public class LivestreamService(
@@ -78,7 +90,9 @@ public class LivestreamService(
     IMeteringClient? metering = null,
     IMeteringTenantAttributeResolver? attrResolver = null,
     IAuditTrailService? audit = null,
-    ILiveChatService? chat = null) : ILivestreamService
+    ILiveChatService? chat = null,
+    IFeatureFlagService? featureFlags = null,
+    IHttpClientFactory? httpFactory = null) : ILivestreamService
 {
     private const string KeyPrefix = "sk_";
     /// <summary>W4: rate-card code — phút phát sóng, charge seller (D7).</summary>
@@ -88,11 +102,22 @@ public class LivestreamService(
     public const int FreeMonthlyMinutes = 100;
     private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
+    /// <summary>Global kill switch — legal gate (FeatureFlag "Livestream_GlobalEnabled",
+    /// default OFF). Null dep = host không wire flag (test) → treat as ON.</summary>
+    private Task<bool> GlobalOnAsync(CancellationToken ct)
+        => featureFlags == null
+            ? Task.FromResult(true)
+            : featureFlags.IsEnabledAsync("Livestream_GlobalEnabled", false, ct);
+
+    public Task<bool> IsGlobalEnabledAsync(CancellationToken ct = default) => GlobalOnAsync(ct);
+
     public async Task<(LivestreamSessionEntity Session, string PlainKey)> CreateAsync(
         Guid tenantId, string? title, CancellationToken ct = default)
     {
+        if (!await GlobalOnAsync(ct))
+            throw new InvalidOperationException("Livestream đang tạm đóng trên toàn hệ thống.");
         if (!await featureSettings.IsEnabledAsync(tenantId, nameof(ShopFeatureSettingsDto.Livestream_Enabled), ct))
-            throw new InvalidOperationException("Livestream_Enabled chưa bật — bật trong /settings/shop-features trước.");
+            throw new InvalidOperationException("Livestream_Enabled chưa được cấp — liên hệ quản trị nền tảng.");
 
         string plainKey = MintKey();
         var session = new LivestreamSessionEntity(
@@ -107,6 +132,7 @@ public class LivestreamService(
 
     public async Task<LivestreamPublicDto?> GetPublicAsync(Guid streamId, CancellationToken ct = default)
     {
+        if (!await GlobalOnAsync(ct)) return null; // global OFF → playback đóng
         var s = await db.LivestreamSessions.IgnoreQueryFilters()
             .FirstOrDefaultAsync(x => x.Id == streamId, ct);
         return s == null ? null : await ToPublicDtoAsync(s, ct);
@@ -114,6 +140,7 @@ public class LivestreamService(
 
     public async Task<LivestreamPublicDto?> GetLiveByTenantAsync(Guid tenantId, CancellationToken ct = default)
     {
+        if (!await GlobalOnAsync(ct)) return null; // badge tắt theo kill switch
         var tid = new TenantId(tenantId);
         var s = await db.LivestreamSessions.IgnoreQueryFilters().AsNoTracking()
             .Where(x => x.TenantId == tid && x.Status == LivestreamSessionEntity.StatusLive)
@@ -134,6 +161,8 @@ public class LivestreamService(
         if (secret == null || !FixedTimeEquals(Hash(secret), session.StreamKeyHash))
             return (false, session.Id, "bad key");
 
+        if (!await GlobalOnAsync(ct))
+            return (false, session.Id, "feature disabled");
         if (!await featureSettings.IsEnabledAsync(session.TenantId.Value, nameof(ShopFeatureSettingsDto.Livestream_Enabled), ct))
         {
             _ = AuditAsync($"livestream.publish-denied session={session.Id} reason=flag-off");
@@ -195,6 +224,7 @@ public class LivestreamService(
 
     public async Task<string?> RotateKeyAsync(Guid tenantId, Guid streamId, CancellationToken ct = default)
     {
+        if (!await GlobalOnAsync(ct)) return null;
         var session = await FindOwnedAsync(tenantId, streamId, ct);
         if (session == null) return null;
         string plainKey = MintKey();
@@ -210,6 +240,7 @@ public class LivestreamService(
     {
         if (items.Count > LivestreamSessionEntity.MaxPinnedItems)
             throw new ArgumentOutOfRangeException(nameof(items), $"Tối đa {LivestreamSessionEntity.MaxPinnedItems} món ghim.");
+        if (!await GlobalOnAsync(ct)) return false;
         var session = await FindOwnedAsync(tenantId, streamId, ct);
         if (session == null) return false;
         session.SetPinnedItems(items.Count == 0 ? null : JsonSerializer.Serialize(items, JsonOpts));
@@ -217,9 +248,63 @@ public class LivestreamService(
         return true;
     }
 
+    // ── Admin (SystemAdmin) — monitor + enforcement ──────────────
+
+    public async Task<IReadOnlyList<LivestreamAdminItem>> ListLiveAllAsync(CancellationToken ct = default)
+    {
+        var rows = await db.LivestreamSessions.IgnoreQueryFilters().AsNoTracking()
+            .Where(x => x.Status == LivestreamSessionEntity.StatusLive)
+            .OrderByDescending(x => x.PublishedAt)
+            .Take(200)
+            .ToListAsync(ct);
+        var now = DateTime.UtcNow;
+        return rows.Select(s => new LivestreamAdminItem(
+            s.Id, s.TenantId.Value, s.Title, StatusName(s.Status),
+            s.CreatedAt, s.PublishedAt, s.ViewerPeak,
+            s.PublishedAt.HasValue ? (int)Math.Max(0, (now - s.PublishedAt.Value).TotalMinutes) : null))
+            .ToList();
+    }
+
+    public async Task<bool> ForceEndAsync(Guid streamId, CancellationToken ct = default)
+    {
+        var session = await db.LivestreamSessions.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(x => x.Id == streamId, ct);
+        if (session == null) return false;
+        var wasLive = session.Status == LivestreamSessionEntity.StatusLive;
+        session.MarkEnded(DateTime.UtcNow);
+        // Revoke key — publisher không reconnect được sau khi bị cắt.
+        session.RotateKey(Hash(MintKey()));
+        if (chat != null) session.ReportViewerPeak(chat.GetViewerPeak(session.Id));
+        await db.SaveChangesAsync(ct);
+        logger.LogWarning("Livestream {Id} FORCE-ENDED by admin (wasLive={WasLive})", session.Id, wasLive);
+        _ = AuditAsync($"livestream.force-end session={session.Id} tenant={session.TenantId.Value}");
+        if (wasLive) await AccrueMinutesAsync(session, ct);
+        // Kick mediamtx path — cắt publisher + tất cả readers ngay lập tức.
+        // Fail-open: DB đã Ended; kick lỗi chỉ log (stream tự chết khi publisher ngắt).
+        _ = KickMediamtxAsync(session.Id);
+        return true;
+    }
+
+    /// <summary>mediamtx control API: DELETE /v3/paths/delete/{name} — kill path =
+    /// ngắt RTMP publisher + mọi HLS reader. Chỉ chạy khi có MediamtxApiUrl cấu hình
+    /// (VPC-internal). Không chặn luồng chính — fire-and-forget có log.</summary>
+    private async Task KickMediamtxAsync(Guid sessionId)
+    {
+        var baseUrl = options.Value.MediamtxApiUrl;
+        if (httpFactory == null || string.IsNullOrEmpty(baseUrl)) return;
+        try
+        {
+            var url = $"{baseUrl.TrimEnd('/')}/v3/paths/delete/{Uri.EscapeDataString($"live/{sessionId}")}";
+            using var resp = await httpFactory.CreateClient().DeleteAsync(url);
+            logger.LogInformation("mediamtx kick live/{Id} → {Status}", sessionId, (int)resp.StatusCode);
+        }
+        catch (Exception ex) { logger.LogWarning(ex, "mediamtx kick failed live/{Id}", sessionId); }
+    }
+
     public async Task<IReadOnlyList<LivestreamHistoryItem>> ListHistoryAsync(
         Guid tenantId, int take, CancellationToken ct = default)
     {
+        if (!await GlobalOnAsync(ct)) return [];
         var tid = new TenantId(tenantId);
         var rows = await db.LivestreamSessions.IgnoreQueryFilters().AsNoTracking()
             .Where(x => x.TenantId == tid)

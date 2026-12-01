@@ -27,14 +27,29 @@
 - Trang cửa hàng `/store/{slug}` tự hiện badge **🔴 ĐANG LIVE** khi đang phát.
 - Phí tính theo **phút phát thật** (`live.minutes`) — **100 phút đầu mỗi tháng MIỄN PHÍ**, vượt mới trừ ví. Xem/playback **không tính phí**.
 
-## 2. Bật tính năng
+## 2. Bật tính năng — do quản trị nền tảng cấp
 
-| Bước | Thao tác |
-|---|---|
-| 1 | Vào **ShopERP → `/settings/shop-features`** |
-| 2 | Bật flag **"Livestream bán hàng"** (`Livestream_Enabled`) |
-| 3 | Menu **"🔴 Live"** (`/live`) xuất hiện trong Sitemap — dùng ngay |
-| Tắt | Tắt flag → không tạo phiên mới được; phiên đang chạy vẫn end bình thường. **Publish cũng bị chặn** khi flag OFF (trừ khi tắt giữa phiên đang live — xem §7) |
+⚖️ **Livestream là tính năng có điều tiết pháp lý** — tenant **không tự bật được**. Cần 2 lớp phê chuẩn:
+
+| Lớp | Ai | Cách |
+|---|---|---|
+| Kill-switch toàn cục `Livestream_GlobalEnabled` | SystemAdmin | `/admin/livestreams` hoặc `/admin/valcn-features` — **mặc định TẮT** |
+| Grant per-tenant `Livestream_Enabled` | SystemAdmin | `/admin/livestreams` → mục "Grant per-tenant" (hoặc `PUT /api/v1/tenants/{id}/livestream`) |
+
+Trang **`/settings/shop-features`** của tenant chỉ hiển thị toggle **read-only "do quản trị cấp"** — tenant xin qua quản trị nền tảng (kèm cam kết điều khoản nội dung §2.1).
+
+Sau khi được cấp: menu **"🔴 Live"** (`/live`) xuất hiện trong Sitemap — dùng ngay.
+
+> Admin cũng có thể **force-end** phiên đang phát ngay lập tức từ `/admin/livestreams` (ngắt publisher + viewers, thu hồi key, chốt phí tới điểm cắt).
+
+### 2.1 Điều khoản nội dung (seller cam kết)
+
+Khi được cấp quyền livestream, seller chịu trách nhiệm nội dung phát sóng theo pháp luật VN (NĐ 147/2024 về quản lý internet, NĐ 52/2013 TMĐT):
+
+- **Không** phát nội dung vi phạm pháp luật: hàng cấm/giả, kích động, đồi trụy, cờ bạc, vi phạm bản quyền.
+- **Không** quảng cáo sản phẩm/dịch vụ bị cấm kinh doanh hoặc cần giấy phép mà chưa có.
+- Nội dung live có thể bị **giám sát và cắt ngay** (force-end) nếu vi phạm; lịch sử phiên (thời gian, thời lượng, viewers) được lưu lại phục vụ đối chiếu.
+- Vi phạm → thu hồi grant + có thể khóa tài khoản tenant.
 
 ## 3. Phát live lần đầu
 

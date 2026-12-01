@@ -152,8 +152,13 @@
                             <a href="/live" class="small" data-testid="link-live">🔴 Mở bảng điều khiển livestream →</a>
                         </div>
                         <div class="form-check form-switch">
+                            @* Admin-grant-only (legal gate): tenant KHÔNG tự bật được —
+                               SystemAdmin cấp qua PUT /api/v1/tenants/{id}/livestream.
+                               Checkbox disabled + badge; giá trị vẫn round-trip trong DTO
+                               nên tenant save các toggle khác không reset flag này. *@
                             <input class="form-check-input" type="checkbox" role="switch"
-                                   id="livestream" @bind="settings.Livestream_Enabled" />
+                                   id="livestream" @bind="settings.Livestream_Enabled" disabled />
+                            <span class="badge bg-secondary ms-2" title="Do quản trị nền tảng cấp — liên hệ admin để bật/tắt">do quản trị cấp</span>
                         </div>
                     </div>
 

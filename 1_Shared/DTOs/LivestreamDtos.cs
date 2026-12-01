@@ -43,6 +43,20 @@ public record LivestreamHistoryItem(
     int ViewerPeak,
     int? DurationMinutes);
 
+/// <summary>Dòng giám sát phiên live cho SystemAdmin — legal/abuse monitoring.</summary>
+public record LivestreamAdminItem(
+    Guid StreamId,
+    Guid TenantId,
+    string Title,
+    string Status,
+    DateTime CreatedAt,
+    DateTime? PublishedAt,
+    int ViewerPeak,
+    int? DurationMinutes);
+
+/// <summary>Dòng grant per-tenant cho SystemAdmin — Livestream_Enabled (admin-grant-only).</summary>
+public record LivestreamGrantItem(Guid TenantId, string TenantName, bool Enabled);
+
 /// <summary>Tin chat livestream — ephemeral ring buffer, không persist (W3).</summary>
 public record LiveChatMessage(
     Guid Id,

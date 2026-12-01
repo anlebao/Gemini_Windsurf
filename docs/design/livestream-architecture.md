@@ -137,15 +137,16 @@ Rate-card: `live.minutes`, unit `minute`, **1000đ/phút**, enforcement **Deny**
 | Viewer read | `authHTTPExclude: [read]` — HLS segment fetch không gọi auth (per-segment auth sẽ dội gateway + playback vốn public) |
 | Chat | join group no-auth (D9) · send qua REST + customer JWT · throttle 1 tin/2s/sender · ring buffer giới hạn |
 | Seller endpoints | `[Authorize]` class-level + tenant-scoped (session thuộc tenant mới thao tác được) |
-| mediamtx API :9997 | **chỉ bind localhost** (127.0.0.1:9997) — không expose public; authMethod http bảo vệ cả API (401) |
+| mediamtx API :9997 | **VPC-internal only** — publish :9997 tất cả interface nhưng GCP firewall chặn external (chỉ mở 1935/80/443); `default-allow-internal` cho gateway reach `10.148.0.10:9997` (force-end kick). `authHTTPExclude: [read, api]` — API không qua auth hook vì đã chặn lớp mạng |
 | Liveness | webhook truth — client không tự mark Live |
+| Governance (legal gate) | **admin-grant-only 3 tầng**: ① `Livestream_GlobalEnabled` FeatureFlag default OFF (kill-switch — `LivestreamService.GlobalOnAsync` gate create/publish-auth/public-playback/live-badge; unpublish/end-bookkeeping KHÔNG gate — phải chốt phí được) ② `Livestream_Enabled` grant-only (SystemAdmin `PUT /api/admin/livestreams/grants/{tid}` hoặc `PUT /api/v1/tenants/{id}/livestream`; tenant UI read-only) ③ admin force-end `POST /api/admin/livestreams/{id}/force-end` → Ended + rotate key + chốt phí + `DELETE /v3/paths/delete/live/{id}` kick mediamtx. Effective = global AND tenant. UI: `/admin/livestreams` (LivestreamAdmin.razor) |
 
 ## 5. Bài học triển khai (ops pitfalls — đã fix, ghi để tái dùng)
 
 1. **`mediamtx.yml` KHÔNG expand `${VAR}`** — env chỉ override param qua `MTX_PARAMNAME` (MTX_AUTHHTTPADDRESS set trong compose `environment:` interpolate từ `--env-file .env.livestream`). runOn* commands chỉ thấy biến mediamtx cấp (`$MTX_PATH`...) — env thường cần `sh -c` wrapper (issue upstream #828).
 2. **`externalAuthenticationURL` deprecated** ở 1.15.x → `authMethod: http` + `authHTTPAddress` + `authHTTPExclude` (list `{action:}`, không phải `authHTTPExcludeActions`).
 3. **Image base scratch** — không `sh`/`wget`/`ls` → `-ffmpeg` variant (alpine, có busybox wget + ffmpeg sẵn cho 360p ladder).
-4. **`authMethod: http` bảo vệ cả API :9997** → healthcheck/smoke-check phải chấp nhận 401 (busybox wget exit 1 không phải GNU-8; kiểm tra qua `wget -S | grep 'HTTP/'`).
+4. **`authMethod: http` bảo vệ cả API :9997** → muốn gateway gọi control API (force-end) phải thêm `authHTTPExclude: {action: api}` + bind ra VPC-internal (publish :9997, GCP firewall vẫn chặn external). Healthcheck kiểm tra qua `wget -S | grep 'HTTP/'` (busybox wget luôn exit 1, không phải GNU-8).
 5. **Viewer count**: mediamtx `/v3/hlsmuxers` không đếm được HLS viewer (stateless, upstream discussion #2881) → đếm `LiveChatHub` connections (`LiveChatService.TrackJoin/TrackLeave`), peak → `ReportViewerPeak` persist lúc unpublish.
 6. **CD SSH user gateway = `vanan-deploy`** (uid 1002 — KHÔNG phải `deploy`/`lebaoan81`). `sudo mv` file vào `/opt/vanan` tạo root-ownership → scp-tar "Permission denied". Rule: deploy files qua CD hoặc `chown vanan-deploy:vanan-deploy` sau.
 7. **Gateway edge :80 `default_server` proxy `/api/` không redirect** → hook URL `http://{gateway-ip}/api/livestreams/hooks` đi thẳng tới container, không cần HTTPS nội bộ.

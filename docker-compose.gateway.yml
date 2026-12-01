@@ -123,6 +123,9 @@ services:
       - Atrs__InternalApiKey=${ATRS_INTERNAL_API_KEY:-}
       # Livestream: secret verify MediaMTX auth/publish hooks (khớp LIVE_HOOK_SECRET trên vanan-live)
       - Livestream__WebhookSecret=${Livestream__WebhookSecret:-}
+      # Livestream governance: mediamtx control API VPC-internal (force-end kick
+      # DELETE /v3/paths/delete/{name}) — default vanan-live internal 10.148.0.10.
+      - Livestream__MediamtxApiUrl=${Livestream__MediamtxApiUrl:-http://10.148.0.10:9997}
       # 2026-10-01: Business-info lookup proxy (phiếu thu/chi MST lookup) — doanhnghiep.vn key
       # shared with crawler (same DOANHNGHIEP_API_KEY from .env.gateway, preserved by CD).
       - BusinessLookup__ApiKey=${DOANHNGHIEP_API_KEY:-}

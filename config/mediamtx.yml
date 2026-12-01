@@ -19,20 +19,23 @@ hlsPartDuration: 200ms
 hlsAlwaysRemux: no
 hlsDirectory: /data/hls
 
-# ── API nội bộ (viewer count W5 — chỉ bind local) ──────────────────
+# ── API control (force-end kick /v3/paths/delete/{name}) ───────────
 api: yes
-apiAddress: :9997   # published 127.0.0.1:9997:9997 — chỉ host localhost reach được
+apiAddress: :9997   # published :9997 — GCP firewall chặn ngoài, VPC-internal reach được
 
 # ── Auth: HTTP hook → Gateway verify (publish fail-closed) ──────────
 # mediamtx 1.15.x: externalAuthenticationURL deprecated → authMethod/authHTTPAddress.
 # mediamtx POST JSON {action,path,protocol,query,...} tới authHTTPAddress; 2xx=allow.
 # Exclude 'read': viewer HLS fetch per-segment — auth mỗi request sẽ dội gateway
 # (playback public anyway — controller cũng allow read).
+# Exclude 'api': gateway gọi DELETE /v3/paths/delete/{name} để force-end (admin
+# abuse lever) — an toàn vì :9997 chỉ VPC-internal reach được (GCP firewall).
 authMethod: http
 # authHTTPAddress chứa hook_secret → set qua MTX_AUTHHTTPADDRESS env trong compose,
 # không hardcode vào file này.
 authHTTPExclude:
 - action: read
+- action: api
 
 # ── Tắt protocol không dùng ───────────────────────────────────────
 webrtc: no

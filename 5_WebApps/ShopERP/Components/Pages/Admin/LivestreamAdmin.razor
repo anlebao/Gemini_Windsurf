@@ -1,0 +1,316 @@
+@page "/admin/livestreams"
+@rendermode InteractiveServer
+@layout AdminLayout
+@attribute [Authorize(Policy = "SystemAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@using VanAn.Shared.Services
+@using VanAn.Shared.DTOs
+@using VanAn.ShopERP.Services
+@inject LivestreamAdminApiClient LiveApi
+@inject IFeatureFlagService FeatureFlags
+@inject IThemeProvider ThemeProvider
+@inject ILogger<LivestreamAdmin> Logger
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthStateProvider
+
+@* LIVESTREAM GOVERNANCE (admin-grant-only — legal gate): SystemAdmin quản 3 tầng —
+   1) Kill-switch global Livestream_GlobalEnabled (default OFF)
+   2) Grant per-tenant Livestream_Enabled (tenant KHÔNG tự bật được — ShopFeatures read-only)
+   3) Giám sát phiên đang live + force-end (kick mediamtx path, chốt phí tới điểm cắt)
+   Effective enable = global AND tenant grant. *@
+<div class="livestream-admin-page @ThemeProvider.CurrentTheme">
+    <header class="page-header">
+        <h1><i class="bi bi-broadcast"></i> Quản trị Livestream</h1>
+        <div class="header-actions">
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadAllAsync" IsLoading="@_isLoading">
+                Làm mới
+            </VanAButton>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Variant="@_alertType" Message="@_alertMessage" Dismissible="true" OnDismiss="() => _alertMessage = string.Empty" />
+    }
+
+    <VanACard>
+        <ChildContent>
+            <div class="alert alert-info mb-0 py-2">
+                <i class="bi bi-shield-lock"></i>
+                <strong>Cổng pháp lý 3 tầng:</strong>
+                ① <strong>Kill-switch toàn cục</strong> — tắt = toàn bộ livestream đóng ngay (kể cả đang live);
+                ② <strong>Grant per-tenant</strong> — tenant không tự bật được (trang Shop Features chỉ đọc);
+                ③ <strong>Force-end</strong> — cắt phiên vi phạm: ngắt publisher + viewers, thu hồi key, chốt phí.
+            </div>
+        </ChildContent>
+    </VanACard>
+
+    @if (!_isSystemAdmin)
+    {
+        <VanACard>
+            <ChildContent>
+                <p class="text-muted mb-0">Trang này chỉ dành cho SystemAdmin.</p>
+            </ChildContent>
+        </VanACard>
+    }
+    else if (_isLoading)
+    {
+        <VanACard>
+            <ChildContent>
+                <div class="loading-state"><VanASpinner Size="large" /><p>Đang tải trạng thái livestream...</p></div>
+            </ChildContent>
+        </VanACard>
+    }
+    else
+    {
+        <VanACard Header="① Kill-switch toàn cục">
+            <ChildContent>
+                <div class="d-flex align-items-center gap-3">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" role="switch"
+                               id="global-enabled" @bind="_globalEnabled"
+                               @bind:after="SaveGlobalAsync" disabled="@_savingGlobal" />
+                        <label class="form-check-label" for="global-enabled">
+                            <strong>Livestream_GlobalEnabled</strong>
+                            @( _globalEnabled ? "— ĐANG BẬT (toàn nền tảng)" : "— ĐANG TẮT (default)")
+                        </label>
+                    </div>
+                    @if (_savingGlobal)
+                    {
+                        <VanASpinner Size="small" />
+                    }
+                </div>
+                <p class="text-muted small mt-2 mb-0">
+                    Tắt switch này dập tắt mọi phiên đang phát và chặn tạo phiên mới trên toàn hệ thống —
+                    dùng khi cần đóng khẩn cấp toàn bộ tính năng vì lý do pháp lý/vận hành.
+                </p>
+            </ChildContent>
+        </VanACard>
+
+        <VanACard Header="② Phiên đang LIVE (giám sát nội dung)">
+            <ChildContent>
+                @if (_liveSessions.Count == 0)
+                {
+                    <p class="text-muted mb-0">Không có phiên nào đang phát sóng.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle">
+                            <thead>
+                                <tr>
+                                    <th>Tenant</th>
+                                    <th>Tiêu đề</th>
+                                    <th>Bắt đầu phát</th>
+                                    <th>Thời lượng</th>
+                                    <th>Viewers (peak)</th>
+                                    <th style="width: 160px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var s in _liveSessions)
+                                {
+                                    var cutting = _forceEndingId == s.StreamId;
+                                    <tr data-testid="livestream-live-row">
+                                        <td><code class="small">@s.TenantId.ToString()[..8]</code></td>
+                                        <td>@s.Title</td>
+                                        <td class="small">@(s.PublishedAt?.ToLocalTime().ToString("HH:mm dd/MM") ?? "—")</td>
+                                        <td>@(s.DurationMinutes?.ToString() ?? "—") phút</td>
+                                        <td>@s.ViewerPeak</td>
+                                        <td class="text-end">
+                                            <VanAButton Variant="error" Size="small"
+                                                        OnClick="() => ForceEndAsync(s)" IsLoading="cutting" Disabled="cutting">
+                                                <i class="bi bi-stop-circle"></i> Force-End
+                                            </VanAButton>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </ChildContent>
+        </VanACard>
+
+        <VanACard Header="③ Grant per-tenant (Livestream_Enabled)">
+            <ChildContent>
+                @if (_grants.Count == 0)
+                {
+                    <p class="text-muted mb-0">Chưa có tenant nào (Active).</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle">
+                            <thead>
+                                <tr>
+                                    <th>Tenant</th>
+                                    <th style="width: 200px;">Livestream (grant)</th>
+                                    <th style="width: 140px;">Trạng thái hiệu lực</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var g in _grants)
+                                {
+                                    var saving = _savingTenantId == g.TenantId;
+                                    <tr data-testid="livestream-grant-row">
+                                        <td>
+                                            <strong>@g.TenantName</strong>
+                                            <div class="small text-muted">@g.TenantId.ToString()[..8]</div>
+                                        </td>
+                                        <td>
+                                            <div class="form-check form-switch d-flex align-items-center gap-2">
+                                                <input class="form-check-input" type="checkbox" role="switch"
+                                                       id="grant-@g.TenantId" checked="@g.Enabled"
+                                                       @onchange="e => ToggleGrantAsync(g, (bool)(e.Value ?? false))"
+                                                       disabled="@saving" />
+                                                @if (saving)
+                                                {
+                                                    <VanASpinner Size="small" />
+                                                }
+                                            </div>
+                                        </td>
+                                        <td>
+                                            @if (g.Enabled && _globalEnabled)
+                                            {
+                                                <span class="badge bg-success">Được phép</span>
+                                            }
+                                            else if (g.Enabled)
+                                            {
+                                                <span class="badge bg-warning text-dark" title="Tenant được cấp nhưng kill-switch global đang TẮT">Cấp (global tắt)</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-secondary">Chưa cấp</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </ChildContent>
+        </VanACard>
+    }
+</div>
+
+@code {
+    private bool _isLoading = true;
+    private bool _isSystemAdmin;
+    private bool _globalEnabled;
+    private bool _savingGlobal;
+    private string? _alertMessage;
+    private string _alertType = "info";
+    private List<LivestreamAdminItem> _liveSessions = new();
+    private List<LivestreamGrantItem> _grants = new();
+    private Guid? _savingTenantId;
+    private Guid? _forceEndingId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        _isSystemAdmin = auth.User.IsInRole("SystemAdmin");
+        if (!_isSystemAdmin) { _isLoading = false; return; }
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        _isLoading = true;
+        _alertMessage = string.Empty;
+        try
+        {
+            var globalTask = FeatureFlags.IsEnabledAsync("Livestream_GlobalEnabled", false);
+            var liveTask = LiveApi.GetLiveAsync();
+            var grantsTask = LiveApi.GetGrantsAsync();
+            await Task.WhenAll(globalTask, liveTask, grantsTask);
+            _globalEnabled = globalTask.Result;
+            _liveSessions = liveTask.Result;
+            _grants = grantsTask.Result;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "LivestreamAdmin: load failed");
+            _alertType = "error";
+            _alertMessage = $"Không tải được trạng thái livestream: {ex.Message}";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task SaveGlobalAsync()
+    {
+        _savingGlobal = true;
+        _alertMessage = string.Empty;
+        try
+        {
+            await FeatureFlags.SetEnabledAsync("Livestream_GlobalEnabled", _globalEnabled, Guid.Empty);
+            _alertType = "success";
+            _alertMessage = _globalEnabled
+                ? "Đã BẬT livestream toàn hệ thống — tenant được cấp grant có thể phát sóng."
+                : "Đã TẮT livestream toàn hệ thống — mọi phiên đang phát sẽ bị chặn ở hook kế tiếp.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "LivestreamAdmin: set global flag failed");
+            _globalEnabled = !_globalEnabled; // revert UI
+            _alertType = "error";
+            _alertMessage = $"Lưu kill-switch thất bại: {ex.Message}";
+        }
+        finally
+        {
+            _savingGlobal = false;
+        }
+    }
+
+    private async Task ToggleGrantAsync(LivestreamGrantItem grant, bool enabled)
+    {
+        _savingTenantId = grant.TenantId;
+        _alertMessage = string.Empty;
+        try
+        {
+            await LiveApi.SetGrantAsync(grant.TenantId, enabled);
+            var idx = _grants.FindIndex(g => g.TenantId == grant.TenantId);
+            if (idx >= 0) _grants[idx] = grant with { Enabled = enabled };
+            _alertType = "success";
+            _alertMessage = $"Đã {(enabled ? "CẤP" : "THU")} quyền livestream cho '{grant.TenantName}'.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "LivestreamAdmin: set grant failed tenant {TenantId}", grant.TenantId);
+            _alertType = "error";
+            _alertMessage = $"Lưu grant thất bại: {ex.Message}";
+        }
+        finally
+        {
+            _savingTenantId = null;
+        }
+    }
+
+    private async Task ForceEndAsync(LivestreamAdminItem session)
+    {
+        _forceEndingId = session.StreamId;
+        _alertMessage = string.Empty;
+        try
+        {
+            await LiveApi.ForceEndAsync(session.StreamId);
+            _liveSessions.RemoveAll(s => s.StreamId == session.StreamId);
+            _alertType = "success";
+            _alertMessage = $"Đã force-end phiên '{session.Title}' — publisher và viewers bị ngắt, phí chốt tới thời điểm cắt.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "LivestreamAdmin: force-end failed stream {StreamId}", session.StreamId);
+            _alertType = "error";
+            _alertMessage = $"Force-end thất bại: {ex.Message}";
+        }
+        finally
+        {
+            _forceEndingId = null;
+        }
+    }
+}

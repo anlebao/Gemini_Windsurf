@@ -12,7 +12,10 @@ services:
       - "1935:1935"    # RTMP ingest (seller)
       - "8888:8888"    # HLS out (viewer qua nginx live.timlathay.com)
       - "8554:8554"    # RTSP (dự phòng — tắt bằng config nếu không dùng)
-      - "127.0.0.1:9997:9997"  # API nội bộ — viewer count W5, chỉ host localhost
+      # API control :9997 — publish all-interface nhưng GCP firewall CHẶN external
+      # (chỉ 1935/80/443 mở). VPC-internal reachable (default-allow-internal) để
+      # gateway gọi DELETE /v3/paths/delete/{name} cho admin force-end.
+      - "9997:9997"
     volumes:
       - ./config/mediamtx.yml:/mediamtx.yml:ro
       - ./data:/data   # HLS segments tmp dir (xóa sau end — không VOD)
@@ -23,8 +26,8 @@ services:
       # --env-file .env.livestream (deploy job đã truyền flag này).
       MTX_AUTHHTTPADDRESS: "${GATEWAY_INTERNAL_URL}/auth?hook_secret=${LIVE_HOOK_SECRET}"
     healthcheck:
-      # API trả 401 (authMethod http bảo vệ cả API) → verify có HTTP response:
-      # wget -S in header "HTTP/1.1 ..." ra stderr; busybox wget luôn exit 1.
+      # API trong authHTTPExclude → trả 200; verify có HTTP response header bất
+      # kỳ: wget -S in "HTTP/1.1 ..." ra stderr; busybox wget luôn exit 1.
       test: ["CMD-SHELL", "wget -S -q -O /dev/null http://localhost:9997/v3/config/global/get 2>&1 | grep -q 'HTTP/'"]
       interval: 30s
       timeout: 10s
