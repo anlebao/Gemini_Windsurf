@@ -1,0 +1,130 @@
+# 🔴 Livestream Bán Hàng — Hướng dẫn vận hành
+
+> **Dành cho:** chủ quán & nhân viên (seller), khách xem live (viewer)
+> **Spec:** `docs/specs/SRS_Livestream_HLS_BanHang_v1.0.md` · **Kiến trúc:** `docs/design/livestream-architecture.md`
+> Cập nhật: 2026-11-30 · Trạng thái: **production-deployed** (`live.timlathay.com`)
+
+---
+
+## 📑 MỤC LỤC
+
+1. [Tổng quan nhanh](#1-tổng-quan-nhanh)
+2. [Bật tính năng (feature flag)](#2-bật-tính-năng)
+3. [Phát live lần đầu — Seller](#3-phát-live-lần-đầu)
+4. [Trong phiên live — pin sản phẩm & theo dõi](#4-trong-phiên-live)
+5. [Kết thúc phiên & phí](#5-kết-thúc-phiên--phí)
+6. [Dành cho khách xem (viewer)](#6-dành-cho-khách-xem)
+7. [Sự cố thường gặp](#7-sự-cố-thường-gặp)
+8. [FAQ](#8-faq)
+
+---
+
+## 1. Tổng quan nhanh
+
+- Seller phát live bằng **điện thoại + app Larix Broadcaster** (miễn phí) hoặc OBS — không cần thiết bị đặc biệt.
+- Khách xem qua **link web `/live/{id}`** — không cần cài app; **guest xem được luôn**, muốn chat thì đăng nhập.
+- Trong live có thể **pin tối đa 5 sản phẩm** — khách chạm thẻ sản phẩm → vào trang đặt hàng, đơn tự gắn nhãn nguồn live.
+- Trang cửa hàng `/store/{slug}` tự hiện badge **🔴 ĐANG LIVE** khi đang phát.
+- Phí tính theo **phút phát thật** (`live.minutes`) — **100 phút đầu mỗi tháng MIỄN PHÍ**, vượt mới trừ ví. Xem/playback **không tính phí**.
+
+## 2. Bật tính năng
+
+| Bước | Thao tác |
+|---|---|
+| 1 | Vào **ShopERP → `/settings/shop-features`** |
+| 2 | Bật flag **"Livestream bán hàng"** (`Livestream_Enabled`) |
+| 3 | Menu **"🔴 Live"** (`/live`) xuất hiện trong Sitemap — dùng ngay |
+| Tắt | Tắt flag → không tạo phiên mới được; phiên đang chạy vẫn end bình thường. **Publish cũng bị chặn** khi flag OFF (trừ khi tắt giữa phiên đang live — xem §7) |
+
+## 3. Phát live lần đầu
+
+### 3.1 Tạo phiên trên ShopERP
+
+1. Vào **`/live`** → nút **"Tạo phiên mới"**.
+2. Nhập tiêu đề buổi live (vd: "Live tối T5 — combo cuối tuần").
+3. ShopERP trả về **Server URL** + **Stream key** (`sk_...` — chỉ hiện 1 lần).
+
+> ⚠️ Stream key = "chìa khóa phát" — **không gửi qua Zalo/chat**, không share cho người ngoài. Lộ key → dùng nút **"Đổi key"** (rotate) — key cũ vô hiệu ngay.
+
+### 3.2 Cài Larix Broadcaster (khuyến nghị — miễn phí iOS/Android)
+
+| Bước | Trong app Larix |
+|---|---|
+| 1 | Settings → **New connection** |
+| 2 | Server/URL: `rtmp://live.timlathay.com/live` |
+| 3 | Stream key: `{session-id}?secret=sk_...` *(dán nguyên chuỗi ShopERP đưa)* |
+| 4 | Video: **720p · 30fps · bitrate ~1500 kbps** · Audio: AAC 128kbps |
+| 5 | Lưu → bấm **Start** |
+
+~5-15 giây sau ShopERP hiện trạng thái **🔴 LIVE** + storefront tự gắn badge.
+
+> **OBS (máy tính):** Settings → Stream → Service `Custom` → Server `rtmp://live.timlathay.com/live` → Stream Key `{session-id}?secret=sk_...` → Output 720p30 CBR ~1500kbps.
+
+### 3.3 Khi nào cần chuẩn bị trước
+
+- Dùng **Wi-Fi/4G ổn định ≥5 Mbps upload** — live đứt giữa chừng là trải nghiệm xấu nhất.
+- Phiên live **tự kết thúc sau 3 giờ** (watchdog chống treo — quên tắt vẫn chốt phí đúng giờ).
+- Kiểm tra quota còn lại trong ví trước khi live dài (xem §5).
+
+## 4. Trong phiên live
+
+### Pin sản phẩm (tối đa 5)
+
+- Trên `/live` → mục sản phẩm → chọn **pin** — thẻ sản phẩm hiện ngay trên trang xem của khách (realtime, không cần refresh).
+- Khách chạm thẻ → vào `/store/{slug}/order?live={id}` đặt mua — đơn hàng ghi `[Live: {id}]` trong ghi chú để đối chiếu nguồn.
+- Unpin bất cứ lúc nào → thẻ biến mất khỏi trang khách ngay.
+
+### Theo dõi
+
+- **Số người đang xem** hiện trên trang `/live` (đếm kết nối đang mở trang — không đếm qua player).
+- Chat của khách đổ về realtime trên cùng trang — seller đọc trực tiếp.
+
+## 5. Kết thúc phiên & phí
+
+| Cách kết thúc | Điều gì xảy ra |
+|---|---|
+| Seller bấm **"Kết thúc live"** trên `/live` | Phiên → Ended. Nếu vẫn đang publish, media server tự ngắt (unpublish webhook) |
+| Tắt app Larix/mất mạng | Media server báo **unpublish** → phiên tự Ended + chốt phí. *Đây là truth của liveness — không tin nút client* |
+| Quá 3 giờ | Watchdog tự end + chốt phí |
+
+**Cách tính phí (`live.minutes`, 1000đ/phút):**
+- Phút tính từ **publish → unpublish** (thời gian stream thật, không tính thời gian tạo phiên).
+- **100 phút đầu mỗi tháng miễn phí** — chỉ phần **vượt 100** mới trừ ví.
+- Ví dụ: đã dùng 80ph trong tháng, phiên này 40ph → trừ ví 20ph × 1000đ = 20.000đ.
+- **Deny-gate:** khi đã vượt 100ph và ví không đủ tiền → publish bị từ chối (seller thấy lỗi rõ trên `/live`).
+
+## 6. Dành cho khách xem
+
+| | |
+|---|---|
+| **Vào xem** | Link `/live/{id}` (seller share) hoặc badge **🔴 ĐANG LIVE** trên trang cửa hàng → chạm là vào |
+| **Cần đăng nhập?** | ❌ Không — guest xem video + đọc chat bình thường |
+| **Chat** | Cần **đăng nhập KhachLink** (chống spam) — input hiện CTA đăng nhập cho guest |
+| **Mua hàng** | Chạm thẻ sản phẩm pin → trang đặt hàng → checkout như thường. Trang order có chip **"← Quay lại live"** |
+| **Share** | Nút share trên trang xem → gửi link cho bạn bè |
+| **Kết thúc** | Trang hiện "Phiên đã kết thúc" + link về cửa hàng |
+
+## 7. Sự cố thường gặp
+
+| Triệu chứng | Nguyên nhân hay gặp | Xử lý |
+|---|---|---|
+| Larix "connection failed" | Sai URL/key | Kiểm tra `rtmp://live.timlathay.com/live` + key `{id}?secret=sk_...` (nguyên chuỗi, có `?secret=`) |
+| Larix bị từ chối ngay khi start | Key sai/hết hạn/đã rotate · flag OFF · hết ví khi quá 100ph | Tạo key mới (rotate) · kiểm tra flag · nạp ví |
+| Stream lên nhưng khách không xem được | Chờ 5-15s HLS buffer | Refresh trang xem; check phiên có status 🔴 LIVE chưa |
+| Video giật/lag | Upload yếu | Giảm xuống 540p/1.2Mbps trong Larix; đổi mạng |
+| Quên end live | Watchdog tự end sau 3h + chốt phí đúng | Không cần làm gì — phí tính đúng theo thời gian stream |
+| Chat không gửi được | Chưa đăng nhập / gửi quá nhanh | Đăng nhập KhachLink; throttle 1 tin/2s/người |
+
+## 8. FAQ
+
+**Có xem lại (VOD) không?** Không — MVP không lưu recording (tiết kiệm storage). Cân nhắc khi pilot có nhu cầu.
+
+**Giới hạn số người xem?** Serve trực tiếp chịu được ~150-200 viewer đồng thời (200Mbps). Gắn CDN khi cần vượt ngưỡng — đã vào backlog.
+
+**1 tenant phát được mấy phiên cùng lúc?** 1 phiên active tại 1 thời điểm.
+
+**Khách ở nước ngoài xem được không?** Được — HLS qua HTTPS chuẩn. Latency ~8-15s (đủ cho bán hàng, không phải realtime).
+
+**Free 100 phút reset khi nào?** Theo **tháng UTC** — sang tháng mới reset về 100.
+
+**Stream key khác nhau giữa các phiên?** Có — mỗi phiên 1 key riêng, rotate được bất cứ lúc nào.
