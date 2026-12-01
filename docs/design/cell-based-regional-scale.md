@@ -1,6 +1,6 @@
 # Cell-Based Regional Scale — Kiến trúc scale-out 4M tenants / 40 tỉnh-thành
 
-> **Trạng thái:** PROPOSAL (chưa approve) — design doc, chưa có code
+> **Trạng thái:** PROPOSAL v1.1 (chưa approve) — v1.1 deep-dive Control Plane HA & Metering async (§13) sau vòng phản biện kỹ thuật
 > **Bối cảnh:** 1 tỉnh/thành ≈ 100K tenants, 1–2M buyers → mục tiêu 40 tỉnh/thành ≈ 4M tenants, 40–80M buyers
 > **Nguồn:** `docs/knowledge-base/03-architecture/SystemOverview.md` + `DataFlow.md` (cập nhật 2026-12-01) · Option C master plan · `.devin/rules/metering.md`
 > **Policy:** LOCAL-ONLY doc (Doc Commit Policy 2026-12-01) — commit local, không push
@@ -219,6 +219,8 @@ Giả định 4M tenants, ~5% shop active/ngày, ~10 orders/shop-active/ngày �
 | Buyer roaming loyalty | Wallet/balance global-readable (đã thiết kế cross-tenant `AllianceWallet`); write về home cell |
 | Tenant đổi cell | Manual `Draining` procedure (§9) — accept là op hiếm, không auto |
 | 1 PG per cell vẫn là SPOF trong cell | PG HA (replica + failover) khi cell >500K tenant; trước đó chấp nhận + backup |
+| ~~Control plane = SPOF toàn quốc~~ (v1.1 — addressed) | §13.1 small-cluster multi-AZ + §13.2 degradation matrix |
+| ~~Metering async chưa spec~~ (v1.1 — addressed) | §13.3 pipeline + DLQ; §13.4 bounded overspend + reconciliation |
 | Seed data tenant→cell khi split cell-0 | Tenant có sẵn gán `CellId` theo địa lý; tenant chưa rõ → cell mặc định, move sau |
 
 **Open questions (cần quyết trước P1):**
@@ -226,17 +228,128 @@ Giả định 4M tenants, ~5% shop active/ngày, ~10 orders/shop-active/ngày �
 2. Cross-cell reporting/consolidated accounting — ETL nightly ra BigQuery hay query liên-cell? — đề xuất ETL.
 3. Metering wallet tenant có di chuyển theo cell không? — đề xuất: KHÔNG, wallet global by design.
 
-## 13. Decision summary
+## 13. Deep-dive v1.1: Control Plane HA & Metering Async
+
+> Bổ sung sau phản biện v1.0 — fix 3 lỗ hổng: (a) Control Plane "1 site" = SPOF toàn quốc, (b) Metering async chưa spec DLQ/backpressure/đối soát, (c) graceful-degradation semantics chưa định nghĩa.
+
+### 13.1 Control Plane — thành phần & phân loại tải thật
+
+Phản biện đúng khi chỉ ra "1 site" là SPOF, nhưng cần đính chính tải để không over-provision:
+
+| Sub-component | Tải thật | Vì sao |
+|---|---|---|
+| Cells/Tenants/ShopInstances registry | Rất thấp (write hiếm); read cao nhưng **cacheable** | Cells đã replicate registry xuống local (TenantSyncSubscriber pattern) → routing lookup hit cell-local copy, chỉ miss mới lên control plane |
+| Auth token verify | ~0 lên control plane | JWT verify = local (shared signing key) — phản biện đánh giá cao phần này |
+| User/tenant config lookup | Trung bình, cacheable 30–300s | Read replica per cell + TTL cache — đã có trong matrix §8 |
+| Metering ledger write | Thấp–trung bình | Chỉ ghi **metered ops** (AI tokens, livestream phút, phí nền tảng) — KHÔNG phải 250 orders/s |
+| ATRS | Rất thấp | Recovery op hiếm by nature |
+| Onboarding/admin writes | Thấp | Tenant mới, cell provision, topup confirm |
+
+→ **Vấn đề thật là HA & graceful degradation, không phải QPS.** Control Plane được thiết kế như "small-cluster, multi-AZ" chứ không "1 VPS":
+
+```
+CONTROL PLANE (small cluster, 3 nodes cross-zone — KHÔNG 1 VPS)
+┌─────────────────────────────────────────────────────────────┐
+│ nginx/internal LB                                            │
+│ ┌───────────┐ ┌───────────┐ ┌───────────┐                   │
+│ │ Metering  │ │ Metering  │ │ ATRS      │  ← stateless API  │
+│ │ API ×2    │ │ API       │ │ API ×2    │    replicas        │
+│ └─────┬─────┘ └─────┬─────┘ └─────┬─────┘                   │
+│       └─────────────┼─────────────┘                          │
+│                     ▼                                        │
+│        ┌─────────────────────────┐                           │
+│        │ Control-plane PG        │  Patroni-style failover   │
+│        │ primary + sync standby  │  (Tenants/Cells/          │
+│        │ + async replica         │   ShopInstances/metering) │
+│        └─────────────────────────┘                           │
+│        NATS hub cluster ×3 + JetStream (RAFT quorum)        │
+└─────────────────────────────────────────────────────────────┘
+```
+
+- API tiers (metering, ATRS, registry admin) = stateless → N replicas sau LB.
+- Stateful phần duy nhất = control-plane PG → primary + **sync standby** (auto-failover, RPO≈0) + async replica cho read/backup.
+- NATS hub = 3-node cluster + JetStream quorum — mất 1 node không đứt federation.
+
+### 13.2 Graceful degradation matrix — control plane sập thì sao?
+
+| Control plane down | Cell vẫn hoạt động | Degrade/fail |
+|---|---|---|
+| Registry read | ✅ cell-local replicated copy (TenantSync/TenantSyncSubscriber data đã ở cell) | Stale OK — tenant profile thay đổi chậm đồng bộ |
+| Routing resolve (ShopInstance→Cell) | ✅ cached trong cell | Chỉ entity MỚI provision trong lúc sập mới miss |
+| JWT verify | ✅ local | — |
+| Metering balance check | ✅ fail-open = allow (đã là design hiện tại) | Overspend có biên — xem §13.4 |
+| Metering usage ingest | ✅ buffered: leaf NATS queue hoặc outbox local → replay khi hub up | Ledger lag — chấp nhận |
+| Onboarding tenant mới | ❌ fail (global op) | Chấp nhận — op hiếm, retry sau |
+| Cell provision/drain | ❌ fail (admin op) | Chấp nhận |
+| Topup confirm (admin) | ❌ fail | Chấp nhận — retry |
+| Cross-cell order delivery | ⚠️ leaf-buffered | NATS leaf queue giữ message, deliver khi link up |
+
+**Nguyên tắc:** mọi thứ buyer/staff-facing phải degrade, chỉ admin/onboarding mới hard-fail. Đây là lý do control-plane HA chỉ cần "small cluster" chứ không cần chạy đua 5-nines.
+
+### 13.3 Metering async ingest — pipeline đầy đủ
+
+```
+Caller (ShopERP/Gateway/Directory per cell)
+  │ MeteringApiClient — contract GIỮ NGUYÊN (sync check fail-open)
+  │
+  ├─ path 1 (sync, hiện tại): GET /v1/wallets/check → advisory only
+  │
+  └─ path 2 (async, mới): usage event → local Outbox entry
+         │  (tái dùng Outbox pattern đã có — cùng tx với business write,
+         │   zero-loss khi caller crash giữa chừng)
+         ▼
+   NatsSyncWorker/publisher → JetStream stream METERING_USAGE (hub)
+         │  subject: metering.usage.{callerId}
+         │  msg: {eventId=IdempotencyKey, tenantId, serviceCode,
+         │        quantity, occurredAtUtc, cellId}
+         ▼
+   Metering ingest consumer (batch ≤500, cùng tx)
+         │  dedupe (CallerId,IdempotencyKey) unique index — replay an toàn
+         │  resolve rate @ occurredAtUtc → deduct → dư → UnpaidCredits
+         │  ack → xóa khỏi stream
+         ▼
+   max-deliver (vd 8 lần) fail → DLQ subject metering.usage.dlq
+         → alert + reconcile console (admin)
+```
+
+**Backpressure & overflow:**
+
+| Tầng | Cơ chế |
+|---|---|
+| Caller | Outbox local (SQLite/PG) — unlimited growth? Không: outbox retention + alert khi backlog > N. Worker publish có rate-limit, không block business write |
+| JetStream stream | `MaxMsgs/MaxBytes/MaxAge` cấu hình rõ (vd 10M msg / 7 ngày); stream full → publish fail → event nằm lại outbox caller (đã durable) → retry |
+| Consumer | Batch size cap; lag metric `num_pending` → alert ngưỡng (vd >50K pending = trang vàng, >500K = đỏ) |
+| DLQ | `metering.usage.dlq` — msg vào đây = poison (bad payload/schema) → alert, manual replay sau fix; KHÔNG auto-drop |
+
+### 13.4 Balance consistency khi deduct bất đồng bộ — bài toán thật
+
+Async ingest nghĩa là **balance lag** — deny gate không bao giờ perfect. Spec rõ:
+
+1. **Check = advisory, Enforcement = eventually-consistent.** `GET /check` trả balance có thể stale tối đa = ingest lag + 30s client cache. Chấp nhận **bounded overspend**.
+2. **Bound overspend bằng estimate reserve:** caller gửi `estimate` kèm event; khi balance sắp cạn, Deny kích hoạt sớm hơn (check dùng `balance - pendingReserve` thay vì balance thô). Reserve = xấp xỉ in-flight events, expiry ~5 phút.
+3. **Ledger vẫn là truth:** ingest `applied = min(required, balance)` → dư vào `UnpaidCredits` — giữ nguyên semantics hiện tại, chỉ là phần "dư" có thể lớn hơn khi lag. UnpaidCredits > ngưỡng → auto-deny tenant đó (escalating enforcement).
+4. **Reconciliation job:** daily per-cell — đối chiếu count + sum events caller-báo vs ledger-nhận; mismatch >0.1% → report admin. Đây là đối soát kiểm toán, không phải online path.
+5. **Ingest lag SLO:** p99 < 60s bình thường; lag >5 phút → cảnh báo ops (giờ cao điểm hub backlog).
+
+### 13.5 Thứ tự ưu tiên khi implement mảng này
+
+1. P0: control-plane PG standby + NATS hub 3-node (rẻ, trước cell-2)
+2. P1: Metering consumer qua JetStream + DLQ + lag alerts (trước 500K tenants)
+3. P2: Registry read-replica xuống cells formal hóa (hiện đã có qua sync events, cần inventory + lag monitor)
+4. P3: Reserve-based deny (bounded overspend) — tinh chỉnh sau khi đo lag thật
+
+## 14. Decision summary
 
 | # | Quyết định | Lý do |
 |---|---|---|
 | D1 | Cell-based regional sharding, KHÔNG namespace-per-tỉnh | Partition theo tải; 3 cells ≠ 40 |
 | D2 | `Cell` registry generalize từ `ShopInstances` | Pattern đã chứng minh ở production (Option C) |
 | D3 | NATS leaf nodes + federation | Built-in topology, zero custom bridge, cell sống khi mất WAN |
-| D4 | Control plane global (Metering/ATRS/Registry), data plane per-cell | Op hiếm global; QPS cao local |
+| D4 | Control plane global **small-cluster multi-AZ** (Metering/ATRS/Registry), data plane per-cell | Op hiếm global; QPS cao local; HA spec §13.1 — KHÔNG "1 VPS" |
 | D5 | Single-writer-per-cell, KHÔNG multi-writer | Giữ Option C consistency, không distributed tx |
 | D6 | Live scale qua CDN edge, KHÔNG thêm origin theo viewer | Origin count chỉ phụ thuộc concurrent publishers |
-| D7 | Metering giữ single ledger + JetStream ingest | Append-only low-QPS global OK; kill sync-HTTP choke |
+| D7 | Metering giữ single ledger + JetStream ingest **với DLQ + backpressure + bounded overspend** | Append-only low-QPS global OK; spec đầy đủ §13.3–13.4; check=advisory, ledger=truth |
+| D8 | Graceful degradation là contract: buyer/staff-facing degrade, chỉ admin/onboarding hard-fail | §13.2 matrix — control plane outage ≠ outage toàn hệ thống |
 
 ---
 
