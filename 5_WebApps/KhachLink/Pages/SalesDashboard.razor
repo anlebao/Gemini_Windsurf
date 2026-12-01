@@ -68,6 +68,29 @@
                 </div>
             </div>
 
+            <!-- PU5: share card — the salesman's bare ?ref= code + storefront share link. -->
+            @if (_store != null && _store.Products.Count > 0)
+            {
+                var salesmanCode = _store.Products[0].CompositeCode.Split('|')[0];
+                var shareLink = $"{Navigation.BaseUri.TrimEnd('/')}/store/by-id/{_store.Products[0].TenantId}?ref={salesmanCode}";
+                <VanAnCard Shadow="true" CssClass="p-3 mb-4">
+                    <h6 class="mb-2"><i class="bi bi-share text-primary"></i> Link giới thiệu cửa hàng</h6>
+                    <p class="text-muted small mb-2">
+                        Chia sẻ link này — mọi đơn đặt sau khi khách mở link sẽ ghi nhận hoa hồng cho bạn.
+                        Mã của bạn: <strong>@salesmanCode</strong>
+                    </p>
+                    <div class="input-group input-group-sm">
+                        <input class="form-control" readonly value="@shareLink" />
+                        <button class="btn btn-outline-primary" @onclick="@(() => CopyToClipboard(shareLink))">
+                            <i class="bi bi-clipboard"></i> Copy
+                        </button>
+                    </div>
+                    <a class="small d-inline-block mt-2" href="/community/salesman-store">
+                        QR theo từng sản phẩm →
+                    </a>
+                </VanAnCard>
+            }
+
             <!-- Commission records -->
             <h5 class="mb-2">Lịch sử hoa hồng</h5>
             @if (_summary.CommissionRecords.Count == 0)
@@ -187,6 +210,7 @@
     private bool _isLoggedIn = false;
     private string _customerToken = "";
     private CommissionSummaryDto? _summary;
+    private SalesmanStoreDto? _store;
 
     protected override async Task OnInitializedAsync()
     {
@@ -202,6 +226,10 @@
         try
         {
             _summary = await CommunityHttp.GetCommissionsAsync(_customerToken);
+            // PU5: share card — derive salesman code + tenant from the store's first product.
+            // Best-effort: a store-load failure must not blank the whole dashboard.
+            try { _store = await CommunityHttp.GetSalesmanStoreAsync(_customerToken, new Uri(Navigation.Uri).Host); }
+            catch { }
         }
         catch { }
 
@@ -209,4 +237,10 @@
     }
 
     private void GoToLogin() => Navigation.NavigateTo("/login");
+
+    private async Task CopyToClipboard(string text)
+    {
+        try { await JSRuntime.InvokeVoidAsync("navigator.clipboard.writeText", text); }
+        catch { }
+    }
 }

@@ -82,9 +82,12 @@ window.vananAppInstall = {
         });
     },
 
-    // Save referral code from scanned QR URL
+    // Save referral code — composite "{code}|{productShort}" (scanned QR) or a bare
+    // salesman code from a storefront share link (?ref=CODE, PU5). Bare codes are
+    // resolved to a composite server-side at checkout.
     saveReferralCode: function (compositeCode) {
-        if (!compositeCode || compositeCode.indexOf('|') === -1) return false;
+        if (!compositeCode) return false;
+        if (compositeCode.indexOf('|') === -1 && !/^[A-Za-z0-9_-]{4,30}$/.test(compositeCode)) return false;
         localStorage.setItem('vanan_referral_code', compositeCode);
         console.log('[vananAppInstall] Saved referral code:', compositeCode);
         return true;

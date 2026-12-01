@@ -1446,6 +1446,18 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // PU5: salesman share link "?ref={salesmanCode}" — persist so checkout attributes
+        // the order (bare code is resolved server-side to a composite referral code).
+        if (firstRender)
+        {
+            try
+            {
+                var refCode = System.Web.HttpUtility.ParseQueryString(new Uri(Navigation.Uri).Query)["ref"];
+                if (!string.IsNullOrWhiteSpace(refCode))
+                    await JSRuntime.InvokeAsync<bool>("vananAppInstall.saveReferralCode", refCode.Trim());
+            }
+            catch { /* referral capture is best-effort — never break storefront */ }
+        }
         if (!_revealScanned && !_loading && _store is not null)
         {
             _revealScanned = true;

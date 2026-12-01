@@ -302,6 +302,39 @@ public class SalesmanService(
         return (role.CustomerId, config.ProductId);
     }
 
+    /// <summary>
+    /// PU5: bare "?ref={salesmanCode}" storefront share link → resolve the salesman role, then
+    /// map to the role-tenant's first active ProductReferralConfig so the order flows through the
+    /// exact same composite pipeline (SalesmanId + ReferralProductId + ReferralCode) as a scanned
+    /// product QR. Without an active config there is no product to attribute — return null.
+    /// </summary>
+    public async Task<(Guid salesmanId, Guid productId, string compositeCode)?> ResolveBareSalesmanCodeAsync(string salesmanCode)
+    {
+        if (string.IsNullOrWhiteSpace(salesmanCode) || salesmanCode.Contains('|'))
+            return null;
+
+        var code = salesmanCode.Trim();
+        var role = await _dbContext.CommunityRoles
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.SalesmanCode == code
+                && r.RoleType == CommunityRoleType.Salesman
+                && r.IsActive);
+        if (role == null)
+            return null;
+
+        var config = await _dbContext.ProductReferralConfigs
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(c => c.TenantId == role.TenantId && c.IsActive)
+            .OrderBy(c => c.CreatedAt)
+            .FirstOrDefaultAsync();
+        if (config == null || string.IsNullOrEmpty(config.ProductShortCode))
+            return null;
+
+        return (role.CustomerId, config.ProductId, $"{code}|{config.ProductShortCode}");
+    }
+
     public async Task<SalesReferral?> CreateCommissionAsync(Guid orderId)
     {
         // Load order + line items (cross-tenant). Items are required for a PER-PRODUCT commission base.

@@ -37,6 +37,14 @@ public interface ISalesmanService
     Task<(Guid salesmanId, Guid productId)?> ResolveCompositeReferralCodeAsync(string referralCode);
 
     /// <summary>
+    /// PU5: Resolve a BARE salesman code (storefront ?ref=CODE share link) to the tenant's first
+    /// active ProductReferralConfig → (salesmanId, productId, compositeCode). The composite shape
+    /// keeps Order.ReferralCode + SalesReferral pipeline unchanged. Returns null when the code is
+    /// composite-shaped, unknown, or the tenant has no active referral config.
+    /// </summary>
+    Task<(Guid salesmanId, Guid productId, string compositeCode)?> ResolveBareSalesmanCodeAsync(string salesmanCode);
+
+    /// <summary>
     /// v1.1: Create commission when Order completes. Per-product commission from ProductReferralConfig.
     /// v1.2: Computes RiskScore + sets CommissionStatus (Pending/Held/Rejected).
     /// </summary>

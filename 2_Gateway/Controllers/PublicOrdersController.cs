@@ -341,7 +341,23 @@ namespace VanAn.Gateway.Controllers
                     {
                         try
                         {
-                            var resolved = await _salesmanService.ResolveCompositeReferralCodeAsync(request.ReferralCode.Trim());
+                            // PU5: bare "?ref=CODE" storefront link resolves via the tenant's default
+                            // referral config; composite "{code}|{shortCode}" keeps the QR path.
+                            // Both resolve to the same (salesmanId, productId, compositeCode) shape.
+                            (Guid salesmanId, Guid productId)? resolved;
+                            string? resolvedComposite = null;
+                            var trimmedCode = request.ReferralCode.Trim();
+                            if (trimmedCode.Contains('|'))
+                            {
+                                resolved = await _salesmanService.ResolveCompositeReferralCodeAsync(trimmedCode);
+                                resolvedComposite = trimmedCode;
+                            }
+                            else
+                            {
+                                var bare = await _salesmanService.ResolveBareSalesmanCodeAsync(trimmedCode);
+                                resolved = bare == null ? null : (bare.Value.salesmanId, bare.Value.productId);
+                                resolvedComposite = bare?.compositeCode;
+                            }
                             if (resolved != null)
                             {
                                 // Self-referral guard: a salesman must not earn commission on their own
@@ -357,7 +373,7 @@ namespace VanAn.Gateway.Controllers
                                 {
                                     referralSalesmanId = resolved.Value.salesmanId;
                                     referralProductId = resolved.Value.productId;
-                                    referralCode = request.ReferralCode.Trim();
+                                    referralCode = resolvedComposite;
                                     _logger.LogInformation(
                                         "Checkout: referral code {Code} resolved to salesman {SalesmanId}, product {ProductId}",
                                         referralCode, referralSalesmanId, referralProductId);

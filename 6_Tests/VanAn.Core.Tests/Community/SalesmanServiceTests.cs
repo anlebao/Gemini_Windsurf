@@ -656,3 +656,98 @@ public class SalesmanServiceTests : IDisposable
         Assert.False(string.IsNullOrEmpty(reloaded.SalesmanCode));
     }
 }
+
+// PU5 (?ref= attribution): bare salesman-code resolution — a shared storefront link
+// (?ref={salesmanCode}) must map to the tenant's default referral product so the existing
+// composite pipeline (Order.ReferralCode → SalesReferral) stays untouched.
+public class SalesmanBareCodeTests : IDisposable
+{
+    private readonly SqliteConnection _connection;
+    private readonly VanAnDbContext _context;
+    private readonly SalesmanService _service;
+    private static readonly Guid SalesmanId = Guid.NewGuid();
+    private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-0000000000B5");
+    private static readonly Guid ProductId = Guid.NewGuid();
+
+    public SalesmanBareCodeTests()
+    {
+        _connection = new SqliteConnection($"DataSource=test_{Guid.NewGuid()};Mode=Memory;Cache=Shared");
+        _connection.Open();
+        var efServiceProvider = new ServiceCollection().AddEntityFrameworkSqlite().BuildServiceProvider();
+        var options = new DbContextOptionsBuilder<VanAnDbContext>()
+            .UseInternalServiceProvider(efServiceProvider).UseSqlite(_connection)
+            .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning))
+            .Options;
+        _context = new VanAnDbContext(options);
+        _context.Database.EnsureCreated();
+        _service = new SalesmanService(_context, new RiskScoringService(),
+            new FraudFlagService(_context, NullLogger<FraudFlagService>.Instance),
+            NullLogger<SalesmanService>.Instance);
+    }
+
+    public void Dispose()
+    {
+        _context.Dispose();
+        _connection.Dispose();
+    }
+
+    private async Task<(CommunityRole role, string code)> SeedAsync(bool withConfig = true, bool active = true)
+    {
+        var role = new CommunityRole(new TenantId(TenantId), SalesmanId, CommunityRoleType.Salesman, Guid.NewGuid());
+        _context.CommunityRoles.Add(role);
+        if (withConfig)
+        {
+            var config = new ProductReferralConfig(new TenantId(TenantId), ProductId, 0.05m, 10000, "TR-BARE");
+            if (!active)
+                config.Update(0.05m, 10000, "TR-BARE", isActive: false);
+            _context.ProductReferralConfigs.Add(config);
+        }
+        await _context.SaveChangesAsync();
+        var code = (await _context.CommunityRoles.IgnoreQueryFilters()
+            .FirstAsync(r => r.Id == role.Id)).SalesmanCode!;
+        return (role, code);
+    }
+
+    [Fact(DisplayName = "PU5-T1: bare salesman code resolves to tenant's first active referral product")]
+    public async Task ResolveBareCode_Valid_ReturnsComposite()
+    {
+        var (_, code) = await SeedAsync();
+        var result = await _service.ResolveBareSalesmanCodeAsync(code);
+        Assert.NotNull(result);
+        Assert.Equal(SalesmanId, result.Value.salesmanId);
+        Assert.Equal(ProductId, result.Value.productId);
+        Assert.Equal($"{code}|TR-BARE", result.Value.compositeCode);
+    }
+
+    [Fact(DisplayName = "PU5-T2: unknown bare code returns null")]
+    public async Task ResolveBareCode_Unknown_ReturnsNull()
+        => Assert.Null(await _service.ResolveBareSalesmanCodeAsync("ZZZZZZ"));
+
+    [Fact(DisplayName = "PU5-T3: composite code input returns null (bare-only contract)")]
+    public async Task ResolveBareCode_Composite_ReturnsNull()
+    {
+        var (_, code) = await SeedAsync();
+        Assert.Null(await _service.ResolveBareSalesmanCodeAsync($"{code}|TR-BARE"));
+    }
+
+    [Fact(DisplayName = "PU5-T4: salesman without active referral config returns null")]
+    public async Task ResolveBareCode_NoConfig_ReturnsNull()
+    {
+        var (_, code) = await SeedAsync(withConfig: false);
+        Assert.Null(await _service.ResolveBareSalesmanCodeAsync(code));
+    }
+
+    [Fact(DisplayName = "PU5-T5: config deactivated → null (no stale attribution)")]
+    public async Task ResolveBareCode_InactiveConfig_ReturnsNull()
+    {
+        var (_, code) = await SeedAsync(active: false);
+        Assert.Null(await _service.ResolveBareSalesmanCodeAsync(code));
+    }
+
+    [Fact(DisplayName = "PU5-T6: null/empty input returns null")]
+    public async Task ResolveBareCode_Empty_ReturnsNull()
+    {
+        Assert.Null(await _service.ResolveBareSalesmanCodeAsync(null!));
+        Assert.Null(await _service.ResolveBareSalesmanCodeAsync("   "));
+    }
+}
