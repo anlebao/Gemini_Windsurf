@@ -1,6 +1,6 @@
 # Cell-Based Regional Scale — Kiến trúc scale-out 4M tenants / 40 tỉnh-thành
 
-> **Trạng thái:** PROPOSAL v1.1 (chưa approve) — v1.1 deep-dive Control Plane HA & Metering async (§13) sau vòng phản biện kỹ thuật
+> **Trạng thái:** PROPOSAL v1.2 (chưa approve) — v1.1 deep-dive Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14) sau gap review deploy
 > **Bối cảnh:** 1 tỉnh/thành ≈ 100K tenants, 1–2M buyers → mục tiêu 40 tỉnh/thành ≈ 4M tenants, 40–80M buyers
 > **Nguồn:** `docs/knowledge-base/03-architecture/SystemOverview.md` + `DataFlow.md` (cập nhật 2026-12-01) · Option C master plan · `.devin/rules/metering.md`
 > **Policy:** LOCAL-ONLY doc (Doc Commit Policy 2026-12-01) — commit local, không push
@@ -338,7 +338,99 @@ Async ingest nghĩa là **balance lag** — deny gate không bao giờ perfect. 
 3. P2: Registry read-replica xuống cells formal hóa (hiện đã có qua sync events, cần inventory + lag monitor)
 4. P3: Reserve-based deny (bounded overspend) — tinh chỉnh sau khi đo lag thật
 
-## 14. Decision summary
+## 14. Cell Provisioning & CI/CD (v1.2 — gap review bổ sung)
+
+> Phản biện vận hành: doc v1.x nói "provision cell template" nhưng chưa spec **quy trình đưa VPS mới lên chạy** lẫn **CI/CD tách luồng ra sao**. `cd-multivps.yml` hiện tại = job hardcode per VPS + secret per-VPS (`VPS_GATEWAY_HOST`, `VPS_SHOP_HOST`…) — thêm 1 cell = sửa workflow file → **vi phạm nguyên tắc plug-in**. Phần này fix gap đó.
+
+### 14.1 Gap hiện tại
+
+```
+cd-multivps.yml (hiện tại — 8 deploy jobs hardcode)
+ impact-analysis → deploy_set = [gateway, khachlink, shoperp, …, atrs]
+ build-and-push (matrix per image, scoped by deploy_set)
+ pre-deployment-validation (secrets check per app — hardcode)
+ deploy-gateway / deploy-khachlink / deploy-shoperp / deploy-metering /
+   deploy-tenantai / deploy-voice / deploy-livestream / deploy-atrs
+   → mỗi job: environment production-<app>, secrets VPS_<APP>_*,
+     copy compose qua SSH, compose up, smoke test
+```
+
+Cell mới theo mô hình này cần: 1 job mới + 1 environment + ≥3 secrets + 1 compose + chỉnh deploy_set — **mọi provision đều là 1 PR sửa workflow**. Sai tinh thần "thêm tỉnh = insert row".
+
+### 14.2 CI/CD mục tiêu — 2 pipelines
+
+```
+┌─ PLATFORM PIPELINE (giữ cd-multivps.yml, phạm vi thu hẹp) ─────────┐
+│ Deploy: control-plane services (registry API, metering, ATRS,      │
+│ NATS hub, directory master, infra) — thay đổi hiếm                 │
+└───────────────────────────────────────────────────────────────────┘
+
+┌─ CELL PIPELINE (cd-cell.yml — MỚI) ────────────────────────────────┐
+│ 1. cell-discovery job: đọc Cells registry (hoặc cells.json         │
+│    trong repo khi chưa có registry API) → output JSON matrix       │
+│    [{code:"north",apiBase,…}, {code:"south",…}] lọc Status=Active  │
+│ 2. build-once: images đã build ở platform pipeline → promote tag   │
+│    (vd :v1.2.3 → :v1.2.3-cell-deployed), KHÔNG build lại per cell  │
+│ 3. deploy-cell (matrix over cells — reusable workflow_call):       │
+│    environment: production-cell-${{ matrix.code }}                │
+│    secrets: VPS_CELL_${{ matrix.code }}_* (naming convention)      │
+│    → rsync compose bundle → compose up → smoke + RV per cell       │
+│ 4. schema-parity job: assert schema_version giống nhau all cells   │
+└───────────────────────────────────────────────────────────────────┘
+```
+
+**Điểm then chốt:** `strategy.matrix` generate **động** từ Cells registry → thêm cell = insert row registry (hoặc commit cells.json), workflow **không sửa**. Đây chính là "plug-in" ở tầng CI — tương tự ShopInstances cho runtime.
+
+### 14.3 Runbook — đưa VPS mới thành cell (checklist)
+
+```
+P-1  GCP: create VPS (e2-standard-4, asia-southeast1-b, tag vanan-cell-{code})
+P-2  Bootstrap script (dùng chung 1 script, giống các deploy job hiện cài
+     docker-compose-plugin): docker + ufw + swap + logrotate + agent user
+P-3  DNS: api-{cell}.<domain> → VPS IP; live-{cell}.<domain> nếu cell có
+     MediaMTX origin (certbot init-ssl chạy 1 lần)
+P-4  GH secrets (naming convention §14.4): VPS_CELL_{CODE}_HOST/USER/
+     SSH_PRIVATE_KEY + CELL_{CODE}_ENV_BUNDLE (1 secret JSON gồm
+     POSTGRES_PASSWORD, JWT_SECRET, NATS leaf creds…)
+P-5  NATS: thêm leaf-node remote vào hub account config (hub reload —
+     hoặc account dùng wildcard URL per cell nếu đã thiết kế)
+P-6  Registry: INSERT Cell row (code, NatsLeafUrl, ApiBaseUrl,
+     Status=Provisioning) + gán tenants/ShopInstances vào cell
+P-7  Deploy: cd-cell.yml matrix pick up cell mới → copy compose bundle
+     (docker-compose.cell.yml dùng env CELL_ID/NATS_LEAF_URL/…) → up
+P-8  Verify: schema migration đã chạy (cell PG khởi tạo = migrate fresh),
+     /health, OrderSyncSubscriber subscribe đúng routed subject,
+     RV 5-layer cho cell (giống RV gateway hiện tại)
+P-9  Registry: Status → Active → traffic cho phép (GeoDNS weight / PWA
+     region.json thấy cell mới)
+P-10 Offboard ngược lại: Status=Draining → flush outbox → export tenant
+     scope → Decommissioned (chỉ khi tenant move — op hiếm)
+```
+
+### 14.4 Secrets & vars convention (bắt buộc để matrix hoạt động)
+
+| Pattern hiện tại | Pattern cell (v1.2) |
+|---|---|
+| `VPS_GATEWAY_HOST/USER/SSH_PRIVATE_KEY` | `VPS_CELL_{CODE}_HOST/USER/SSH_PRIVATE_KEY` |
+| `.env.gateway`, `.env.shoperp` per-VPS | `CELL_{CODE}_ENV_BUNDLE` — 1 secret JSON/cell, render thành `.env` lúc deploy (giống DEPLOY_* envs hiện tại nhưng bundle per-cell) |
+| `environment: production-gateway` | `environment: production-cell-{code}` — tạo environment theo naming khi register cell (gh api, automation trong provision job) |
+| `SHOP_INSTANCE_ID` env | thêm `CELL_ID` env — app resolve cell-local config qua nó |
+| Compose per app (gateway/shoperp/…) | `docker-compose.cell.yml` — 1 file template duy nhất, parameter hóa hoàn toàn bằng env |
+
+### 14.5 Deploy ordering & schema parity
+
+- **Migration-first per cell:** cell deploy job chạy `dotnet ef database update` (hoặc migration container one-shot) **trước** `compose up` app mới — giống thứ tự EF migrations hiện hành nhưng bắt buộc per cell.
+- **Parity gate:** job cuối pipeline assert `schema_version`/`__EFMigrationsHistory` mới nhất giống nhau trên mọi cell Active — lệch → pipeline fail + alert (đây là enforcement cho "lock-step" mà v1.0 nói suông).
+- **Deploy train, không big-bang:** cell deploy chạy tuần tự hoặc batch nhỏ (matrix `max-parallel: 1..2`); cell đang `Draining` bị skip bởi cell-discovery filter.
+- **Rollback:** giữ nguyên image-tag promotion — rollback cell X = re-deploy tag cũ cho riêng cell X (per-cell rollback, không ảnh hưởng cell khác). Schema rollback vẫn theo quy tắc expand-only (chi tiết = deep-dive migration, chưa spec trong doc này).
+
+### 14.6 Việc phải làm ở P0–P2 cho phần này (bổ sung vào §10)
+
+- **P0:** viết `cells.json` registry tạm (file trong repo) + bootstrap script chuẩn hóa từ các `deploy-*.sh` hiện có + secrets naming convention chuẩn
+- **P1:** `cd-cell.yml` reusable workflow + dynamic matrix từ cells.json; provision cell-2 hoàn toàn theo runbook §14.3 (dogfood)
+- **P2:** chuyển cell-discovery đọc từ Cells registry API (bảng `Cell` §4) + `environment` auto-create qua gh api + schema-parity gate job
+
+## 15. Decision summary
 
 | # | Quyết định | Lý do |
 |---|---|---|
@@ -350,6 +442,7 @@ Async ingest nghĩa là **balance lag** — deny gate không bao giờ perfect. 
 | D6 | Live scale qua CDN edge, KHÔNG thêm origin theo viewer | Origin count chỉ phụ thuộc concurrent publishers |
 | D7 | Metering giữ single ledger + JetStream ingest **với DLQ + backpressure + bounded overspend** | Append-only low-QPS global OK; spec đầy đủ §13.3–13.4; check=advisory, ledger=truth |
 | D8 | Graceful degradation là contract: buyer/staff-facing degrade, chỉ admin/onboarding hard-fail | §13.2 matrix — control plane outage ≠ outage toàn hệ thống |
+| D9 | CI/CD tách 2 luồng: platform pipeline (control plane) + cell pipeline (`cd-cell.yml`, dynamic matrix từ Cells registry) | Workflow hiện tại hardcode job per-VPS — provision mới = sửa YAML; matrix động → thêm cell = insert row, không sửa workflow (§14) |
 
 ---
 
