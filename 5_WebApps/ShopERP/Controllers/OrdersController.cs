@@ -203,10 +203,13 @@ namespace VanAn.ShopERP.Controllers
         [HttpGet("order-qr")]
         public ActionResult GetOrderQrCode([FromQuery] string url, [FromServices] IQrCodeService qrCodeService)
         {
-            if (string.IsNullOrWhiteSpace(url) || url.Length > 500 ||
-                !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https")
+            // allowlist scheme: https (order/store links) + larix (Larix Grove deep-link cho
+            // QR cài đặt livestream — RV fix: larix:// bị reject → QR vỡ trên LiveControl).
+            if (string.IsNullOrWhiteSpace(url) || url.Length > 2000 ||
+                !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != "https" && uri.Scheme != "larix"))
             {
-                return BadRequest("url must be an absolute https URL (max 500 chars)");
+                return BadRequest("url must be an absolute https/larix URL (max 2000 chars)");
             }
             byte[] png = qrCodeService.GenerateQRCode(url);
             return File(png, "image/png", "order-qr.png");

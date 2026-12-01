@@ -461,8 +461,11 @@ public class LivestreamService(
     public string PublishUrl(Guid sessionId, string plainKey)
         => $"{options.Value.IngestBaseUrl.TrimEnd('/')}/live/{sessionId}?secret={plainKey}";
 
+    // mediamtx path = "live/{sessionId}" (xem mediamtx.yml paths '~^live/') → HLS manifest
+    // phục vụ tại /live/{id}/index.m3u8. nginx live.timlathay.com proxy root → mediamtx:8888,
+    // không có /hls/ prefix rewrite — RV fix 2026-12-01 (viewer quay vòng vì 404 manifest).
     public string PlaybackUrl(Guid sessionId)
-        => $"{options.Value.PlaybackBaseUrl.TrimEnd('/')}/hls/{sessionId}/index.m3u8";
+        => $"{options.Value.PlaybackBaseUrl.TrimEnd('/')}/live/{sessionId}/index.m3u8";
 
     private async Task<LivestreamPublicDto> ToPublicDtoAsync(LivestreamSessionEntity s, CancellationToken ct)
     {

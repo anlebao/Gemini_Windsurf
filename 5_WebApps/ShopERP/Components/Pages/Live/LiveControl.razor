@@ -12,6 +12,7 @@
 @inject IProductService ProductService
 @inject ITenantProvider TenantProvider
 @inject NavigationManager Nav
+@inject IConfiguration Configuration
 @inject ILogger<LiveControl> Logger
 @implements IDisposable
 
@@ -84,8 +85,8 @@
             <VanACard Header="@($"🎬 {_active.Title} — {StatusLabel(_active.Status)}")" data-testid="active-session-card">
                 <div class="session-info">
                     <div class="mb-2">
-                        <span class="text-muted small">Link xem (khách):</span>
-                        <code class="d-block small">@_playbackUrl</code>
+                        <span class="text-muted small">Link xem (khách) — gửi link trang xem, KHÔNG gửi link m3u8:</span>
+                        <code class="d-block small">@_watchUrl</code>
                     </div>
                     @if (_active.Status == "live")
                     {
@@ -247,8 +248,18 @@
     private List<VanAn.Shared.DTOs.ProductDetailDto> _products = [];
     private List<LivestreamPinnedItem> _pinned = [];
 
+    // Link gửi khách = trang xem /live/{id} trên KhachLink — KHÔNG phải manifest .m3u8
+    // (m3u8 mở bằng trình duyệt chỉ tải file text, RV fix 2026-12-01).
+    private string _khachLinkBase = "https://shopai.timlathay.com";
+    private string? _watchUrl => _active == null
+        ? null
+        : $"{_khachLinkBase.TrimEnd('/')}/live/{_active.StreamId}";
+
     protected override async Task OnInitializedAsync()
     {
+        _khachLinkBase = Configuration["ExternalUrls:KhachLink"]
+            ?? Configuration["KhachLink:BaseUrl"]
+            ?? _khachLinkBase;
         if (!TenantProvider.HasTenant) { _loading = false; return; }
         var tenantId = TenantProvider.TenantId;
         _flagOn = await SettingsService.IsEnabledAsync(tenantId, nameof(ShopFeatureSettingsDto.Livestream_Enabled));

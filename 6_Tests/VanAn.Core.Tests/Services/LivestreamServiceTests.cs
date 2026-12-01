@@ -328,7 +328,7 @@ public class LivestreamServiceTests
         var id = Guid.NewGuid();
 
         Assert.Equal($"rtmp://live.timlathay.com/live/{id}?secret=sk_k", svc.PublishUrl(id, "sk_k"));
-        Assert.Equal($"https://live.timlathay.com/hls/{id}/index.m3u8", svc.PlaybackUrl(id));
+        Assert.Equal($"https://live.timlathay.com/live/{id}/index.m3u8", svc.PlaybackUrl(id));
     }
 
     [Theory(DisplayName = "ParseSessionId/ExtractSecret các dạng path/query")]
