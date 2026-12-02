@@ -323,6 +323,9 @@ namespace VanAn.CoreHub.Infrastructure
             modelBuilder.Ignore<GuardScanLogId>();
             // VA-FI-MVP2 (2026-08-21): BusinessProfile business key VO (Single-Identity Pattern).
             modelBuilder.Ignore<BusinessProfileId>();
+            // Customer Context CC-W2 (2026-12-02): StoreVisitEvent là SQLite-only (D9) —
+            // không map sang PG Gateway. Entity vẫn khai báo ở 1_Shared/Domain.cs.
+            modelBuilder.Ignore<StoreVisitEvent>();
 
             base.OnModelCreating(modelBuilder);
 

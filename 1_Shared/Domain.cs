@@ -876,6 +876,18 @@ namespace VanAn.Shared.Domain
 
     public record CustomerId(Guid Value);
 
+    /// <summary>
+    /// Customer Context CC-W1 (2026-12-02, SRS_Customer_Context_Greeting_v1.0): nguồn của danh xưng.
+    /// Chỉ <see cref="Customer"/> và <see cref="StaffConfirmed"/> được phép hiển thị cho nhân viên
+    /// (INV-01). <see cref="Imported"/> là dữ liệu nhập hàng loạt, chưa được xác nhận.
+    /// </summary>
+    public enum CustomerNameSource
+    {
+        Customer = 0,
+        StaffConfirmed = 1,
+        Imported = 2
+    }
+
     // Customer CRM Entity for Loyalty & Tier Management
     public class Customer : BaseEntity, IMustHaveTenant
     {
@@ -1040,6 +1052,78 @@ namespace VanAn.Shared.Domain
             TikTokShareCount++;
             UpdateAudit();
         }
+
+        // === Customer Context CC-W1 (2026-12-02, SRS_Customer_Context_Greeting_v1.0) ===
+        // Danh xưng có nguồn gốc: tên chỉ được hiển thị khi NameSource là Customer hoặc
+        // StaffConfirmed (INV-01). Salutation do người đặt — KHÔNG suy từ tên/giới tính (FR-NM-2).
+
+        /// <summary>Cách gọi khách dùng (vd "Hùng"), không phải FullName. Null = chưa có.</summary>
+        public string? PreferredName { get; protected set; }
+
+        /// <summary>Cách xưng hô: "anh" | "chị" | "em" | "quý khách". Null = dùng trung tính.</summary>
+        public string? Salutation { get; protected set; }
+
+        /// <summary>Nguồn của danh xưng — quyết định có được hiển thị hay không.</summary>
+        public CustomerNameSource? NameSource { get; protected set; }
+
+        public DateTime? NameConfirmedAt { get; protected set; }
+        public Guid? NameConfirmedBy { get; protected set; }
+
+        /// <summary>FR-NM-5: biệt danh được phép dùng trước mặt người lạ hay không.</summary>
+        public bool NicknamePublic { get; protected set; }
+
+        private static readonly string[] AllowedSalutations = { "anh", "chị", "em", "quý khách" };
+
+        /// <summary>
+        /// Đặt danh xưng. Tên rỗng → xoá danh xưng (không giữ salutation mồ côi).
+        /// </summary>
+        public void SetPreferredName(string? preferredName, string? salutation, CustomerNameSource source, Guid? confirmedBy = null)
+        {
+            var name = string.IsNullOrWhiteSpace(preferredName) ? null : preferredName.Trim();
+            if (name is { Length: > 50 })
+                throw new ArgumentException("PreferredName cannot exceed 50 characters.", nameof(preferredName));
+
+            var sal = string.IsNullOrWhiteSpace(salutation) ? null : salutation.Trim().ToLowerInvariant();
+            if (sal is not null && Array.IndexOf(AllowedSalutations, sal) < 0)
+                throw new ArgumentException(
+                    $"Salutation must be one of: {string.Join(", ", AllowedSalutations)}.", nameof(salutation));
+
+            if (name is null)
+            {
+                ClearPreferredName();
+                return;
+            }
+
+            PreferredName = name;
+            Salutation = sal;
+            NameSource = source;
+            NameConfirmedAt = DateTime.UtcNow;
+            NameConfirmedBy = confirmedBy;
+            UpdateAudit();
+        }
+
+        /// <summary>FR-NM-6: xoá thật danh xưng theo yêu cầu của khách (không chỉ ẩn).</summary>
+        public void ClearPreferredName()
+        {
+            PreferredName = null;
+            Salutation = null;
+            NameSource = null;
+            NameConfirmedAt = null;
+            NameConfirmedBy = null;
+            NicknamePublic = false;
+            UpdateAudit();
+        }
+
+        public void SetNicknameVisibility(bool isPublic)
+        {
+            NicknamePublic = isPublic;
+            UpdateAudit();
+        }
+
+        /// <summary>INV-01: chỉ hiển thị tên khi khách tự khai hoặc nhân viên đã xác nhận.</summary>
+        public bool CanDisplayPreferredName =>
+            !string.IsNullOrWhiteSpace(PreferredName)
+            && NameSource is CustomerNameSource.Customer or CustomerNameSource.StaffConfirmed;
     }
 
     // ====================================================================
@@ -6155,6 +6239,101 @@ namespace VanAn.Shared.Domain
     }
 
     public record VehicleSessionId(Guid Value);
+
+    /// <summary>
+    /// Customer Context CC-W2 (2026-12-02, SRS_Customer_Context_Greeting_v1.0 §7.3): nguồn ghi nhận
+    /// một lần khách đến shop. Append-only — không có update/delete nghiệp vụ.
+    /// </summary>
+    public enum VisitSource
+    {
+        Qr = 0,
+        Plate = 1,
+        Pickup = 2,
+        Pos = 3,
+        Geofence = 4,
+        Manual = 5
+    }
+
+    /// <summary>
+    /// CC-W2 (SRS §4.2): mức tin cậy của một lần đến.
+    /// Confirmed = khách/đơn xác nhận · Pseudonymous = biển số/thiết bị · Inferred = geofence.
+    /// </summary>
+    public enum VisitConfidence
+    {
+        Confirmed = 0,
+        Pseudonymous = 1,
+        Inferred = 2
+    }
+
+    /// <summary>
+    /// CC-W2: log lần đến (append-only, ShopERP SQLite — D9). "Lần thứ N" chỉ đếm
+    /// Confirmed + Pseudonymous (FR-VS-4); Inferred bị loại.
+    /// Dedupe 4 giờ theo identity (INV-05) — DedupeKey unique.
+    /// </summary>
+    public class StoreVisitEvent : BaseEntity, IMustHaveTenant
+    {
+        public VisitSource Source { get; protected set; }
+        public VisitConfidence Confidence { get; protected set; }
+        public DateTime OccurredAt { get; protected set; }
+
+        /// <summary>Khách đã xác định (null = guest/bí danh).</summary>
+        public Guid? CustomerId { get; protected set; }
+
+        /// <summary>Thiết bị KhachLink (guest fallback).</summary>
+        public string? DeviceId { get; protected set; }
+
+        /// <summary>Phiên giữ xe nguồn (khi Source=Plate).</summary>
+        public Guid? VehicleSessionId { get; protected set; }
+
+        /// <summary>Biển số đã chuẩn hoá (bỏ dấu/space/dot/dash, upper) — FR-VS-5.</summary>
+        public string? PlateNormalized { get; protected set; }
+
+        /// <summary>Khoá chống trùng: visit:{tenant}:{identity}:{bucket4h}.</summary>
+        public string DedupeKey { get; protected set; } = string.Empty;
+
+        protected StoreVisitEvent() { }
+
+        public StoreVisitEvent(
+            TenantId tenantId,
+            VisitSource source,
+            VisitConfidence confidence,
+            string dedupeKey,
+            DateTime occurredAtUtc,
+            Guid? customerId = null,
+            string? deviceId = null,
+            Guid? vehicleSessionId = null,
+            string? plateNormalized = null)
+            : base(tenantId)
+        {
+            if (string.IsNullOrWhiteSpace(dedupeKey))
+                throw new ArgumentException("DedupeKey is required.", nameof(dedupeKey));
+            if (customerId is null && string.IsNullOrWhiteSpace(deviceId) && string.IsNullOrWhiteSpace(plateNormalized))
+                throw new ArgumentException("A visit needs at least one identity (customer, device or plate).");
+
+            Id = Guid.NewGuid();
+            Source = source;
+            Confidence = confidence;
+            OccurredAt = occurredAtUtc;
+            CustomerId = customerId;
+            DeviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId.Trim();
+            VehicleSessionId = vehicleSessionId;
+            PlateNormalized = string.IsNullOrWhiteSpace(plateNormalized) ? null : plateNormalized.Trim();
+            DedupeKey = dedupeKey.Trim();
+        }
+
+        /// <summary>FR-VS-4: gắn khách cho lần đến bí danh (từ [Gán khách]) → Confirmed.</summary>
+        public void AssignCustomer(Guid customerId)
+        {
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            if (CustomerId is not null && CustomerId != customerId)
+                throw new InvalidOperationException("Visit already assigned to another customer.");
+
+            CustomerId = customerId;
+            Confidence = VisitConfidence.Confirmed;
+            UpdateAudit();
+        }
+    }
 
     /// <summary>
     /// Guard scan log — records each verification attempt.

@@ -1782,6 +1782,18 @@ namespace VanAn.ShopERP.Migrations
                     b.Property<int>("LoyaltyPoints")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("NameConfirmedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("NameConfirmedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("NameSource")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("NicknamePublic")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime?>("OtpVerifiedAt")
                         .HasColumnType("TEXT");
 
@@ -1791,6 +1803,14 @@ namespace VanAn.ShopERP.Migrations
                     b.Property<string>("PhoneNumber")
                         .IsRequired()
                         .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreferredName")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Salutation")
+                        .HasMaxLength(10)
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("TenantId")
@@ -5235,6 +5255,74 @@ namespace VanAn.ShopERP.Migrations
                     b.Navigation("Ingredient");
 
                     b.Navigation("Shift");
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.StoreVisitEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Confidence")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DedupeKey")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlateNormalized")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("VehicleSessionId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DedupeKey")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "CustomerId", "OccurredAt");
+
+                    b.HasIndex("TenantId", "PlateNormalized", "OccurredAt");
+
+                    b.ToTable("StoreVisitEvents");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.TheoreticalConsumption", b =>

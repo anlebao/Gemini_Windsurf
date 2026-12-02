@@ -1,0 +1,108 @@
+@using VanAn.ShopERP.Modules.CustomerContext
+
+@* Customer Context CC-W1/W2 (SRS_Customer_Context_Greeting_v1.0 §7.2–7.3):
+   Card ngữ cảnh cho nhân viên quầy. Read-only + hành động: sửa danh xưng / gán khách / từ chối.
+   INV-01: tên chỉ hiển thị khi Context.NameConfirmed = true — DisplayName đã được service áp rule.
+   INV-06: biển số chỉ hiện dạng "XE QUEN", không dùng để suy ra tên. *@
+
+<VanACard Header="@HeaderText" data-testid="customer-context-card">
+    @if (Context is null)
+    {
+        <p class="text-muted mb-0" data-testid="customer-context-empty">
+            Chưa có dữ liệu khách. Hãy tìm theo tên hoặc tra biển số.
+        </p>
+    }
+    else
+    {
+        @if (!string.IsNullOrWhiteSpace(Context.PlateNormalized))
+        {
+            <div class="small text-uppercase text-muted mb-1" data-testid="customer-context-plate">
+                Xe quen · @Context.PlateNormalized
+            </div>
+        }
+
+        <div class="d-flex align-items-center gap-2 mb-1">
+            <h3 class="h4 mb-0" data-testid="customer-context-name">@Context.DisplayName</h3>
+            <span class="badge @(Context.Confidence == "confirmed" ? "bg-success" : "bg-secondary")"
+                  data-testid="customer-context-confidence">
+                @(Context.Confidence == "confirmed" ? "Đã xác định" : "Chưa xác định")
+            </span>
+        </div>
+
+        <div class="small text-muted mb-2">
+            @if (Context.VisitCount > 0)
+            {
+                <span data-testid="customer-context-visit-count">Lần thứ @Context.VisitCount</span>
+                @if (Context.LastVisitAt is not null)
+                {
+                    <span> · lần cuối @Context.LastVisitAt.Value.ToString("dd/MM/yyyy")</span>
+                }
+                <span> · </span>
+            }
+            @if (!string.IsNullOrWhiteSpace(Context.Tier))
+            {
+                <span>Hạng @Context.Tier · </span>
+            }
+            <span>@Context.LoyaltyPoints điểm · @Context.OrderCount đơn</span>
+            @if (Context.LastOrderDate is not null)
+            {
+                <span> · đơn cuối @Context.LastOrderDate.Value.ToString("dd/MM/yyyy")</span>
+            }
+        </div>
+
+        @if (Context.RecentOrders.Count > 0)
+        {
+            <h6 class="mt-3 mb-1">Đơn gần nhất</h6>
+            <ul class="list-unstyled small mb-2" data-testid="customer-context-orders">
+                @foreach (var order in Context.RecentOrders)
+                {
+                    <li class="mb-1">
+                        <span class="text-muted">@order.CreatedAt.ToString("dd/MM HH:mm")</span>
+                        — @string.Join(", ", order.ItemSummaries)
+                        <strong>@order.TotalAmount.ToString("N0")đ</strong>
+                    </li>
+                }
+            </ul>
+        }
+
+        @if (Context.Preferences.Count > 0)
+        {
+            <h6 class="mt-3 mb-1">Hay dùng</h6>
+            <ul class="list-unstyled small mb-2" data-testid="customer-context-preferences">
+                @foreach (var pref in Context.Preferences.Take(5))
+                {
+                    <li>@pref.ProductName — @pref.LatestNote <span class="text-muted">(@pref.Confidence)</span></li>
+                }
+            </ul>
+        }
+
+        <div class="d-flex flex-wrap gap-2 mt-3">
+            @if (Context.CustomerId is not null)
+            {
+                <VanAButton Variant="primary" OnClick="OnEditName" data-testid="customer-context-edit-name">
+                    Sửa cách gọi
+                </VanAButton>
+            }
+            @if (Context.Confidence != "confirmed" && !string.IsNullOrWhiteSpace(Context.PlateNormalized))
+            {
+                <VanAButton Variant="secondary" OnClick="OnAssignCustomer" data-testid="customer-context-assign">
+                    Gán khách
+                </VanAButton>
+            }
+            <VanAButton Variant="outline" OnClick="OnReject" data-testid="customer-context-reject">
+                Không phải khách này
+            </VanAButton>
+        </div>
+    }
+</VanACard>
+
+@code {
+    [Parameter] public CustomerContextDto? Context { get; set; }
+    [Parameter] public EventCallback OnEditName { get; set; }
+    [Parameter] public EventCallback OnAssignCustomer { get; set; }
+    [Parameter] public EventCallback OnReject { get; set; }
+
+    private string HeaderText => string.IsNullOrWhiteSpace(Context?.PlateNormalized)
+        ? "Ngữ cảnh khách"
+        : "Xe quen tại quán";
+}

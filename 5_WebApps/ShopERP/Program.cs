@@ -686,6 +686,14 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.PickupCodeStoreService>();
             // CAFE TAKE-AWAY W4: preference memory (SRS §12)
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.CustomerPreferenceService>();
+            // Customer Context CC-W1 (2026-12-02): ngữ cảnh khách tại quầy — module trong ShopERP (SRS D14)
+            _ = builder.Services.AddScoped<
+                VanAn.ShopERP.Modules.CustomerContext.ICustomerContextService,
+                VanAn.ShopERP.Modules.CustomerContext.CustomerContextService>();
+            // CC-W2 (2026-12-02): visit log local — ghi lúc guard issue / POS / QR (D16)
+            _ = builder.Services.AddScoped<
+                VanAn.ShopERP.Modules.CustomerContext.IVisitRecorder,
+                VanAn.ShopERP.Modules.CustomerContext.VisitRecorder>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.ICustomerTokenService, VanAn.ShopERP.Services.CustomerTokenService>();
 
             // MFA-1 (2026-11-10, user duyệt): Admin MFA — TOTP + trusted device + email fallback

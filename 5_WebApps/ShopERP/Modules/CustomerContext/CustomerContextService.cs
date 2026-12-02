@@ -1,0 +1,244 @@
+using Microsoft.EntityFrameworkCore;
+using VanAn.Shared.Domain;
+using VanAn.Shared.Domain.Common;
+using VanAn.ShopERP.Infrastructure;
+using VanAn.ShopERP.Services;
+
+namespace VanAn.ShopERP.Modules.CustomerContext;
+
+/// <summary>
+/// Customer Context CC-W1 (SRS_Customer_Context_Greeting_v1.0):
+/// aggregate dữ liệu LOCAL của ShopERP SQLite (Customer stub + Orders + ItemNoteText + preference).
+/// Không gọi Gateway, không gọi AI (D14/D15). Mọi query filter TenantId tường minh (INV-02).
+/// </summary>
+public class CustomerContextService(ShopERPDbContext db, CustomerPreferenceService preferences)
+    : ICustomerContextService
+{
+    public async Task<CustomerContextDto?> GetContextAsync(
+        Guid tenantId, Guid? customerId, Guid? deviceId, string? plate = null, CancellationToken ct = default)
+    {
+        var plateNormalized = PlateNormalizer.Normalize(plate);
+        if (tenantId == Guid.Empty || (customerId is null && deviceId is null && plateNormalized is null))
+            return null;
+
+        var tenant = new TenantId(tenantId);
+        var deviceKey = deviceId?.ToString().ToLowerInvariant();
+
+        Customer? customer = null;
+        if (customerId is not null || deviceId is not null)
+        {
+            customer = await db.Customers
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => !c.IsDeleted && c.TenantId == tenant
+                    && ((customerId != null && c.Id == customerId)
+                        || (customerId == null && deviceId != null && c.DeviceId == deviceId)), ct);
+
+            // Resolve được khách → confirmed; chỉ có device → pseudonymous (SRS §4.2).
+            if (customer is null && customerId is not null)
+                return null;
+        }
+        else
+        {
+            // W2: chỉ có biển số → dùng khách của lần đến gần nhất đã được gán (nếu có).
+            var assignedCustomerId = await db.StoreVisitEvents
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(v => !v.IsDeleted && v.TenantId == tenant
+                    && v.PlateNormalized == plateNormalized && v.CustomerId != null)
+                .OrderByDescending(v => v.OccurredAt)
+                .Select(v => v.CustomerId)
+                .FirstOrDefaultAsync(ct);
+
+            if (assignedCustomerId is Guid assigned)
+            {
+                customer = await db.Customers
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(c => !c.IsDeleted && c.TenantId == tenant && c.Id == assigned, ct);
+            }
+        }
+
+        var ordersQuery = db.Orders
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(o => !o.IsDeleted && o.TenantId == tenant
+                && ((customer != null && o.CustomerId == customer.Id)
+                    || (customer == null && deviceKey != null
+                        && o.CustomerDeviceId != null && o.CustomerDeviceId.ToLower() == deviceKey)));
+
+        var orderCount = await ordersQuery.CountAsync(ct);
+
+        // Project raw fields only — string composition happens in memory so EF never has to
+        // translate int→string concat (SQLite provider cannot).
+        var rawOrders = await ordersQuery
+            .OrderByDescending(o => o.CreatedAt)
+            .Take(5)
+            .Select(o => new
+            {
+                o.Id,
+                o.CreatedAt,
+                o.TotalAmount,
+                o.OrderType,
+                Items = o.Items
+                    .Select(i => new { i.ProductName, i.Quantity, i.ItemNoteText })
+                    .ToList()
+            })
+            .ToListAsync(ct);
+
+        var recentOrders = rawOrders
+            .Select(o => new CustomerContextOrderDto
+            {
+                OrderId = o.Id,
+                CreatedAt = o.CreatedAt,
+                TotalAmount = o.TotalAmount,
+                OrderType = o.OrderType,
+                ItemSummaries = o.Items
+                    .Select(i => $"{i.ProductName} ×{i.Quantity}"
+                        + (string.IsNullOrWhiteSpace(i.ItemNoteText) ? string.Empty : $" ({i.ItemNoteText})"))
+                    .ToList()
+            })
+            .ToList();
+
+        var prefs = await preferences.GetPreferencesAsync(tenantId, deviceKey, customer?.Id, ct);
+
+        // CC-W2 (FR-VS-4): "lần thứ N" — chỉ Confirmed + Pseudonymous.
+        var visitsQuery = db.StoreVisitEvents
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(v => !v.IsDeleted && v.TenantId == tenant
+                && v.Confidence != VisitConfidence.Inferred
+                && ((customer != null && v.CustomerId == customer.Id)
+                    || (customer == null && plateNormalized != null && v.PlateNormalized == plateNormalized)));
+
+        var visitCount = await visitsQuery.CountAsync(ct);
+        var lastVisitAt = await visitsQuery
+            .OrderByDescending(v => v.OccurredAt)
+            .Select(v => (DateTime?)v.OccurredAt)
+            .FirstOrDefaultAsync(ct);
+
+        // FR-CX-4: không có khách, không có đơn, không có lần đến → empty state (null).
+        // Tránh card "xe quen" rỗng cho biển số chưa từng đến.
+        if (customer is null && visitCount == 0 && orderCount == 0)
+            return null;
+
+        return new CustomerContextDto
+        {
+            CustomerId = customer?.Id,
+            PreferredName = customer?.PreferredName,
+            Salutation = customer?.Salutation,
+            NameConfirmed = customer?.CanDisplayPreferredName == true,
+            DisplayName = BuildDisplayName(customer),
+            Tier = customer?.CustomerTier ?? string.Empty,
+            LoyaltyPoints = customer?.LoyaltyPoints ?? 0,
+            TotalSpent = customer?.TotalSpent ?? 0,
+            LastOrderDate = customer?.LastOrderDate,
+            OrderCount = orderCount,
+            VisitCount = visitCount,
+            LastVisitAt = lastVisitAt,
+            PlateNormalized = plateNormalized,
+            Confidence = customer is not null
+                ? "confirmed"
+                : (plateNormalized is not null ? "pseudonymous" : "none"),
+            RecentOrders = recentOrders,
+            Preferences = prefs.Select(p => new CustomerContextPreferenceDto
+            {
+                ProductName = p.ProductName,
+                LatestNote = p.LatestNote,
+                OrderCount = p.OrderCount,
+                Confidence = p.Confidence
+            }).ToList()
+        };
+    }
+
+    public async Task<bool> SetNameAsync(
+        Guid tenantId, Guid customerId, string? preferredName, string? salutation,
+        Guid? staffId, CancellationToken ct = default)
+    {
+        if (tenantId == Guid.Empty || customerId == Guid.Empty)
+            return false;
+
+        var tenant = new TenantId(tenantId);
+        var customer = await db.Customers
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(c => !c.IsDeleted && c.TenantId == tenant && c.Id == customerId, ct);
+
+        if (customer is null)
+            return false;
+
+        customer.SetPreferredName(preferredName, salutation, CustomerNameSource.StaffConfirmed, staffId);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    public async Task<bool> AssignCustomerAsync(
+        Guid tenantId, string plate, Guid customerId, CancellationToken ct = default)
+    {
+        var plateNormalized = PlateNormalizer.Normalize(plate);
+        if (tenantId == Guid.Empty || customerId == Guid.Empty || plateNormalized is null)
+            return false;
+
+        var tenant = new TenantId(tenantId);
+
+        var customerExists = await db.Customers
+            .IgnoreQueryFilters()
+            .AnyAsync(c => !c.IsDeleted && c.TenantId == tenant && c.Id == customerId, ct);
+        if (!customerExists)
+            return false;
+
+        var visit = await db.StoreVisitEvents
+            .IgnoreQueryFilters()
+            .Where(v => !v.IsDeleted && v.TenantId == tenant && v.PlateNormalized == plateNormalized)
+            .OrderByDescending(v => v.OccurredAt)
+            .FirstOrDefaultAsync(ct);
+
+        if (visit is null)
+            return false;
+        if (visit.CustomerId is not null && visit.CustomerId != customerId)
+            return false;
+
+        visit.AssignCustomer(customerId);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    public async Task<List<CustomerSearchResultDto>> SearchAsync(
+        Guid tenantId, string query, int take = 10, CancellationToken ct = default)
+    {
+        var q = query?.Trim();
+        if (tenantId == Guid.Empty || string.IsNullOrWhiteSpace(q))
+            return new List<CustomerSearchResultDto>();
+
+        var tenant = new TenantId(tenantId);
+
+        return await db.Customers
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(c => !c.IsDeleted && c.TenantId == tenant && c.FullName.Contains(q))
+            .OrderByDescending(c => c.LastOrderDate ?? c.UpdatedAt)
+            .Take(Math.Clamp(take, 1, 20))
+            .Select(c => new CustomerSearchResultDto
+            {
+                CustomerId = c.Id,
+                FullName = c.FullName,
+                Tier = c.CustomerTier,
+                HasPreferredName = c.PreferredName != null && c.PreferredName != "",
+                LastOrderDate = c.LastOrderDate
+            })
+            .ToListAsync(ct);
+    }
+
+    /// <summary>INV-01 + FR-NM-2: tên chỉ hiện khi nguồn hợp lệ; không suy giới tính từ tên.</summary>
+    internal static string BuildDisplayName(Customer? customer)
+    {
+        var salutation = string.IsNullOrWhiteSpace(customer?.Salutation) ? null : customer!.Salutation!;
+        var salutationText = string.IsNullOrWhiteSpace(salutation)
+            ? "Anh/Chị"
+            : char.ToUpperInvariant(salutation[0]) + salutation[1..];
+
+        if (customer is not null && customer.CanDisplayPreferredName)
+            return string.IsNullOrWhiteSpace(salutation) ? customer.PreferredName! : $"{salutationText} {customer.PreferredName}";
+
+        return salutationText;
+    }
+}

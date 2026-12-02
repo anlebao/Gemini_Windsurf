@@ -227,6 +227,25 @@ namespace VanAn.ShopERP.Components.Pages.Guard
                 issuedSessionId = result.SessionId;
                 issuedShortCode = result.ShortCode;
 
+                // CC-W2 (SRS D16): ghi visit LOCAL ngay lúc issue — không gọi Gateway.
+                // Fail-open: lỗi visit không được chặn luồng giữ xe.
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(plateNumber))
+                    {
+                        await VisitRecorder.RecordAsync(
+                            TenantProvider.TenantId,
+                            VanAn.Shared.Domain.VisitSource.Plate,
+                            VanAn.Shared.Domain.VisitConfidence.Pseudonymous,
+                            vehicleSessionId: result.SessionId,
+                            plate: plateNumber);
+                    }
+                }
+                catch (Exception visitEx)
+                {
+                    Logger.LogWarning(visitEx, "CC-W2: visit record failed (fail-open) plate={Plate}", plateNumber);
+                }
+
                 // 4. Generate QR image — server-side QRCoder (same quality as product QR)
                 // R-GUARD-QR: Use QrCodeService.GenerateGuardQrCode for ECC level Q + reliable scanning.
                 // Previous client-side qrcode.js used ECC level M (15%) — too low for high-density URL payload.

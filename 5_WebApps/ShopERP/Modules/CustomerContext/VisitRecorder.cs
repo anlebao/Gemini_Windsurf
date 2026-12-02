@@ -1,0 +1,84 @@
+using Microsoft.EntityFrameworkCore;
+using VanAn.Shared.Domain;
+using VanAn.Shared.Domain.Common;
+using VanAn.ShopERP.Infrastructure;
+
+namespace VanAn.ShopERP.Modules.CustomerContext;
+
+public interface IVisitRecorder
+{
+    /// <summary>
+    /// Ghi một lần đến (append-only, idempotent theo cửa sổ 4 giờ — INV-05).
+    /// Trả true khi tạo mới, false khi trùng cửa sổ hoặc thiếu identity.
+    /// </summary>
+    Task<bool> RecordAsync(
+        Guid tenantId,
+        VisitSource source,
+        VisitConfidence confidence,
+        Guid? customerId = null,
+        string? deviceId = null,
+        Guid? vehicleSessionId = null,
+        string? plate = null,
+        DateTime? occurredAtUtc = null,
+        CancellationToken ct = default);
+}
+
+/// <summary>
+/// CC-W2 (SRS FR-VS-1..6, D16): ghi visit LOCAL trong ShopERP — không gọi Gateway.
+/// Nguồn chính: guard issue (biển số), POS/đơn, QR claim, pickup.
+/// </summary>
+public class VisitRecorder(ShopERPDbContext db) : IVisitRecorder
+{
+    /// <summary>INV-05: một lần đến / identity / 4 giờ.</summary>
+    public static readonly TimeSpan DedupeWindow = TimeSpan.FromHours(4);
+
+    public async Task<bool> RecordAsync(
+        Guid tenantId,
+        VisitSource source,
+        VisitConfidence confidence,
+        Guid? customerId = null,
+        string? deviceId = null,
+        Guid? vehicleSessionId = null,
+        string? plate = null,
+        DateTime? occurredAtUtc = null,
+        CancellationToken ct = default)
+    {
+        if (tenantId == Guid.Empty)
+            return false;
+
+        var occurredAt = (occurredAtUtc ?? DateTime.UtcNow).ToUniversalTime();
+        var plateNormalized = PlateNormalizer.Normalize(plate);
+
+        var identity = customerId?.ToString("N")
+            ?? (string.IsNullOrWhiteSpace(deviceId) ? null : deviceId.Trim().ToLowerInvariant())
+            ?? plateNormalized;
+
+        if (string.IsNullOrWhiteSpace(identity))
+            return false;
+
+        var bucket = occurredAt.Ticks / DedupeWindow.Ticks;
+        var dedupeKey = $"visit:{tenantId:N}:{identity}:{bucket}";
+
+        var exists = await db.StoreVisitEvents
+            .IgnoreQueryFilters()
+            .AnyAsync(v => v.DedupeKey == dedupeKey, ct);
+        if (exists)
+            return false;
+
+        db.StoreVisitEvents.Add(new StoreVisitEvent(
+            new TenantId(tenantId), source, confidence, dedupeKey, occurredAt,
+            customerId, deviceId, vehicleSessionId, plateNormalized));
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException)
+        {
+            // Two callers raced on the same window — unique index rejected the loser.
+            db.ChangeTracker.Clear();
+            return false;
+        }
+    }
+}

@@ -1,0 +1,307 @@
+@page "/counter/customer-context"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using Microsoft.AspNetCore.Authorization
+@using System.Security.Claims
+@using VanAn.ShopERP.Modules.CustomerContext
+@using VanAn.Shared.Domain.Common
+@inject ICustomerContextService ContextService
+@inject ITenantProvider TenantProvider
+@inject AuthenticationStateProvider AuthStateProvider
+@inject ILogger<CustomerContextPage> Logger
+
+@* Customer Context CC-W1/W2 — tra cứu khách tại quầy (SRS §6.1–6.3).
+   Dữ liệu local ShopERP SQLite; không gọi Gateway/AI (D14/D15/D16). *@
+
+<PageTitle>Ngữ cảnh khách — ShopERP</PageTitle>
+
+<div data-testid="customer-context-page">
+    <h1 class="h4 mb-3">Tra cứu khách tại quầy</h1>
+
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <input class="form-control" style="max-width:280px"
+               placeholder="Tên khách…"
+               data-testid="customer-context-search-input"
+               @bind="_query" @bind:event="oninput" />
+        <VanAButton Variant="primary" OnClick="SearchAsync" data-testid="customer-context-search-btn">Tìm tên</VanAButton>
+
+        <input class="form-control" style="max-width:200px"
+               placeholder="Biển số (59X1-12345)"
+               data-testid="customer-context-plate-input"
+               @bind="_plate" @bind:event="oninput" />
+        <VanAButton Variant="secondary" OnClick="SearchByPlateAsync" data-testid="customer-context-plate-btn">Tra biển số</VanAButton>
+    </div>
+
+    @if (_assigning)
+    {
+        <VanAAlert Variant="info" Dismissible="false"
+                   Message="Chọn khách bên dưới để gán cho xe này (chỉ gán khi khách đã đồng ý)." />
+    }
+
+    @if (_results.Count > 0)
+    {
+        <ul class="list-group mb-3" style="max-width:560px" data-testid="customer-context-results">
+            @foreach (var result in _results)
+            {
+                <li class="list-group-item d-flex justify-content-between align-items-center">
+                    <span>
+                        @result.FullName
+                        @if (!string.IsNullOrWhiteSpace(result.Tier))
+                        {
+                            <span class="badge bg-light text-dark ms-1">@result.Tier</span>
+                        }
+                        @if (result.HasPreferredName)
+                        {
+                            <span class="badge bg-info text-dark ms-1">đã có cách gọi</span>
+                        }
+                    </span>
+                    <VanAButton Variant="outline" OnClick="@(() => OnPickCustomerAsync(result.CustomerId))">
+                        @(_assigning ? "Gán" : "Chọn")
+                    </VanAButton>
+                </li>
+            }
+        </ul>
+    }
+    else if (_searched && !_loading)
+    {
+        <p class="text-muted" data-testid="customer-context-no-results">Không tìm thấy khách trong shop này.</p>
+    }
+
+    <CustomerContextCard Context="_context"
+                         OnEditName="BeginEditName"
+                         OnAssignCustomer="BeginAssign"
+                         OnReject="ClearContext" />
+
+    @if (_editing && _context?.CustomerId is not null)
+    {
+        <VanACard Header="Cách gọi khách" data-testid="customer-context-name-form">
+            <div class="row g-2 align-items-end">
+                <div class="col-auto">
+                    <label class="form-label small mb-1" for="cc-salutation">Xưng hô</label>
+                    <select id="cc-salutation" class="form-select" @bind="_salutation">
+                        <option value="">—</option>
+                        <option value="anh">Anh</option>
+                        <option value="chị">Chị</option>
+                        <option value="em">Em</option>
+                        <option value="quý khách">Quý khách</option>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <label class="form-label small mb-1" for="cc-name">Tên gọi</label>
+                    <input id="cc-name" class="form-control" maxlength="50"
+                           data-testid="customer-context-name-input" @bind="_preferredName" />
+                </div>
+                <div class="col-auto">
+                    <VanAButton Variant="primary" OnClick="SaveNameAsync" Disabled="_saving"
+                                data-testid="customer-context-name-save">Lưu</VanAButton>
+                </div>
+                <div class="col-auto">
+                    <VanAButton Variant="outline" OnClick="CancelEdit">Huỷ</VanAButton>
+                </div>
+            </div>
+            <p class="small text-muted mt-2 mb-0">
+                Chỉ dùng khi khách đã đồng ý hoặc nhân viên xác nhận. Không tự suy từ tên đầy đủ.
+            </p>
+        </VanACard>
+    }
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <VanAAlert Variant="danger" Dismissible="false" Message="@_error" />
+    }
+</div>
+
+@code {
+    private string _query = string.Empty;
+    private string _plate = string.Empty;
+    private List<CustomerSearchResultDto> _results = new();
+    private CustomerContextDto? _context;
+    private bool _searched;
+    private bool _loading;
+    private bool _editing;
+    private bool _saving;
+    private bool _assigning;
+    private string? _preferredName;
+    private string _salutation = string.Empty;
+    private string? _error;
+
+    private Guid TenantId => TenantProvider.TenantId;
+
+    private async Task SearchAsync()
+    {
+        _error = null;
+        _searched = true;
+        _loading = true;
+        try
+        {
+            _results = await ContextService.SearchAsync(TenantId, _query);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "CustomerContext: search failed tenant={TenantId}", TenantId);
+            _error = "Không tìm được khách. Vui lòng thử lại.";
+            _results = new();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SearchByPlateAsync()
+    {
+        _error = null;
+        _editing = false;
+        _assigning = false;
+
+        if (string.IsNullOrWhiteSpace(_plate))
+        {
+            _error = "Nhập biển số để tra.";
+            return;
+        }
+
+        _loading = true;
+        try
+        {
+            _context = await ContextService.GetContextAsync(TenantId, null, null, _plate);
+            if (_context is null)
+                _error = "Không có lần đến nào cho biển số này trong shop.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "CustomerContext: plate lookup failed tenant={TenantId}", TenantId);
+            _error = "Không tra được biển số.";
+            _context = null;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnPickCustomerAsync(Guid customerId)
+    {
+        if (_assigning)
+        {
+            await AssignAsync(customerId);
+            return;
+        }
+
+        await SelectAsync(customerId);
+    }
+
+    private async Task SelectAsync(Guid customerId)
+    {
+        _error = null;
+        _editing = false;
+        try
+        {
+            _context = await ContextService.GetContextAsync(TenantId, customerId, null);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "CustomerContext: load failed customer={CustomerId}", customerId);
+            _error = "Không tải được ngữ cảnh khách.";
+            _context = null;
+        }
+    }
+
+    private void BeginAssign()
+    {
+        _assigning = true;
+        _editing = false;
+    }
+
+    private async Task AssignAsync(Guid customerId)
+    {
+        var plate = _context?.PlateNormalized ?? _plate;
+        if (string.IsNullOrWhiteSpace(plate))
+            return;
+
+        _saving = true;
+        _error = null;
+        try
+        {
+            var ok = await ContextService.AssignCustomerAsync(TenantId, plate, customerId);
+            if (!ok)
+            {
+                _error = "Không gán được (xe này đã gán cho khách khác hoặc chưa có lần đến).";
+                return;
+            }
+
+            _assigning = false;
+            _plate = plate;
+            await SearchByPlateAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "CustomerContext: assign failed plate={Plate}", plate);
+            _error = "Không gán được khách cho xe này.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void BeginEditName()
+    {
+        if (_context is null)
+            return;
+
+        _editing = true;
+        _assigning = false;
+        _preferredName = _context.PreferredName;
+        _salutation = _context.Salutation ?? string.Empty;
+    }
+
+    private void CancelEdit() => _editing = false;
+
+    private async Task SaveNameAsync()
+    {
+        if (_context?.CustomerId is not Guid customerId)
+            return;
+
+        _saving = true;
+        _error = null;
+        try
+        {
+            var staffId = await GetCurrentUserIdAsync();
+            var ok = await ContextService.SetNameAsync(
+                TenantId, customerId, _preferredName, _salutation, staffId);
+
+            if (!ok)
+            {
+                _error = "Không lưu được cách gọi (khách không thuộc shop này).";
+                return;
+            }
+
+            _editing = false;
+            await SelectAsync(customerId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "CustomerContext: set name failed customer={CustomerId}", customerId);
+            _error = "Không lưu được cách gọi.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    /// <summary>FR-CX-5/6: xoá panel client-side ngay, không round-trip server.</summary>
+    private void ClearContext()
+    {
+        _context = null;
+        _editing = false;
+        _assigning = false;
+    }
+
+    private async Task<Guid?> GetCurrentUserIdAsync()
+    {
+        var state = await AuthStateProvider.GetAuthenticationStateAsync();
+        var raw = state.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        return Guid.TryParse(raw, out var id) ? id : null;
+    }
+}

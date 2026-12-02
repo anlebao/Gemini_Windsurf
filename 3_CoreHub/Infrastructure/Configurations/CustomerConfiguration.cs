@@ -62,6 +62,19 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.EmailOptIn);
             _ = builder.Property(e => e.EmailOptInAt);
 
+            // Customer Context CC-W1 (2026-12-02): danh xưng có nguồn gốc.
+            // NameConfirmedAt/By map tự động (không cần cấu hình).
+            _ = builder.Property(e => e.PreferredName)
+                .HasMaxLength(50);
+
+            _ = builder.Property(e => e.Salutation)
+                .HasMaxLength(10);
+
+            _ = builder.Property(e => e.NameSource)
+                .HasConversion<int>();
+
+            _ = builder.Property(e => e.NicknamePublic);
+
             // TenantId converter
             _ = builder.Property(e => e.TenantId)
                 .IsRequired();

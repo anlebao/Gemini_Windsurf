@@ -4591,6 +4591,18 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<int>("LoyaltyPoints")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime?>("NameConfirmedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("NameConfirmedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("NameSource")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("NicknamePublic")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime?>("OtpVerifiedAt")
                         .HasColumnType("timestamp without time zone");
 
@@ -4601,6 +4613,14 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<string>("PreferredName")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Salutation")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");

@@ -11,6 +11,8 @@
 @inject ILogger<Scan> Logger
 @inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @inject VanAn.CoreHub.Services.IQrCodeService QrCodeService
+@inject VanAn.ShopERP.Modules.CustomerContext.IVisitRecorder VisitRecorder
+@inject VanAn.Shared.Domain.Common.ITenantProvider TenantProvider
 
 <PageTitle>Guard Scanner — Shop AI</PageTitle>
 

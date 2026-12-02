@@ -202,6 +202,10 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<VehicleSession> VehicleSessions { get; set; }
         public DbSet<GuardScanLog> GuardScanLogs { get; set; }
 
+        // Customer Context CC-W2 (2026-12-02): visit log — LOCAL ShopERP SQLite (D9).
+        // Không sync sang PG; "lần thứ N" đếm tại chỗ.
+        public DbSet<StoreVisitEvent> StoreVisitEvents { get; set; }
+
         // KhachLink Multi-Profile R1: PG-only (Gateway), ignored in ShopERP SQLite
         public DbSet<VanAn.Shared.Domain.Aggregates.KhachLinkAggregate.KhachLinkInstance> KhachLinkInstances { get; set; }
 
@@ -313,6 +317,24 @@ namespace VanAn.ShopERP.Infrastructure
             System.Reflection.Assembly coreHubAssembly = typeof(CoreOutboxMessage).Assembly;
             _ = modelBuilder.ApplyConfigurationsFromAssembly(coreHubAssembly,
                 t => t.Name.EndsWith("Configuration") && t.GetInterface(nameof(IEntityConfiguration)) != null);
+
+            // Customer Context CC-W2 (2026-12-02): StoreVisitEvent — SQLite-only entity.
+            // Configured explicitly here (not via assembly scan) because the entity lives in the
+            // ShopERP SQLite model and is Ignored in the Gateway PG model.
+            _ = modelBuilder.Entity<StoreVisitEvent>(b =>
+            {
+                _ = b.HasKey(e => e.Id);
+                _ = b.Property(e => e.Source).HasConversion<string>().HasMaxLength(20);
+                _ = b.Property(e => e.Confidence).HasConversion<string>().HasMaxLength(20);
+                _ = b.Property(e => e.DeviceId).HasMaxLength(64);
+                _ = b.Property(e => e.PlateNormalized).HasMaxLength(20);
+                _ = b.Property(e => e.DedupeKey).HasMaxLength(160).IsRequired();
+                _ = b.HasIndex(e => e.DedupeKey).IsUnique();
+                _ = b.HasIndex(e => new { e.TenantId, e.CustomerId, e.OccurredAt });
+                _ = b.HasIndex(e => new { e.TenantId, e.PlateNormalized, e.OccurredAt });
+                _ = b.HasQueryFilter(e => !e.IsDeleted);
+                _ = b.ToTable("StoreVisitEvents");
+            });
 
             // Community Commerce Sprint 0 (F8 fix 2026-07-26): 11 community entities are PG-only (v1.3).
             // DbSet declarations remain for IVanAnDbContext interface contract, but entities are Ignored

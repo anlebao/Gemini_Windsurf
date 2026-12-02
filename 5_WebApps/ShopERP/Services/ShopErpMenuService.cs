@@ -94,6 +94,8 @@ public sealed class ShopErpMenuService : IShopErpMenuService
                     new() { Title = "Đặt lịch nhanh", Icon = "calendar-plus", Url = "/booking/create" },
                     new() { Title = "Bếp", Icon = "fire", Url = "/kitchen" },
                     new() { Title = "Đơn hàng", Icon = "list-check", Url = "/orders" },
+                    // Customer Context CC-W2 (2026-12-02): ngữ cảnh khách tại quầy (SRS §7.2)
+                    new() { Title = "Khách tại quầy", Icon = "person-badge", Url = "/counter/customer-context" },
                 }
             });
         }
