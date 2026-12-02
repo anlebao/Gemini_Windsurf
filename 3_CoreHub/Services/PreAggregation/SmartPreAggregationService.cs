@@ -271,15 +271,26 @@ namespace VanAn.CoreHub.Services.PreAggregation
 
                 // Sum Amount where EntryType matches the requested side
                 // Revenue → Credit, Expense → Debit, TaxPayment/Adjustment → use side filter via EntryType
-                // SQLite cannot apply aggregate 'Sum' on decimal server-side — materialize Amounts and sum on client
-                // to preserve decimal precision (see NotSupportedException from SqliteQueryableAggregateMethodTranslator).
-                List<decimal> amounts = await query
+                // T3-WAN (2026-12-02): PostgreSQL executes SUM server-side — one roundtrip returning
+                // a scalar, no entry rows cross the WAN. SQLite cannot translate decimal aggregates
+                // (NotSupportedException from SqliteQueryableAggregateMethodTranslator — probe-verified)
+                // → client-side fallback for tests only.
+                IQueryable<AccountingEntry> sideQuery = query
                     .Where(e => wantCredit
                         ? e.EntryType == AccountingEntryType.Revenue
-                        : e.EntryType == AccountingEntryType.Expense)
-                    .Select(e => e.Amount)
-                    .ToListAsync();
-                decimal sum = amounts.Count == 0 ? 0m : amounts.Sum();
+                        : e.EntryType == AccountingEntryType.Expense);
+                bool isPostgres = _accountingContext.ProviderName.Contains("Npgsql")
+                    || _accountingContext.ProviderName.Contains("PostgreSQL");
+                decimal sum;
+                if (isPostgres)
+                {
+                    sum = await sideQuery.SumAsync(e => e.Amount);
+                }
+                else
+                {
+                    List<decimal> amounts = await sideQuery.Select(e => e.Amount).ToListAsync();
+                    sum = amounts.Count == 0 ? 0m : amounts.Sum();
+                }
 
                 _logger.LogDebug("Account sum for tenant {TenantId}, pattern {Pattern}, side {Side}, sector {Sector}: {Sum}",
                     tenantId.Value, accountPattern, side, industrySector?.ToString() ?? "ALL", sum);

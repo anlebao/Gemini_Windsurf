@@ -30,6 +30,35 @@ namespace VanAn.CoreHub.Services.Data
         private const string ACCOUNT_BALANCE_PREFIX = "AccountBalance";
         private const string PERIOD_TOTAL_PREFIX = "PeriodTotal";
 
+        // T3-WAN (2026-12-02): provider-aware aggregation. PostgreSQL executes SUM server-side —
+        // one roundtrip returning a scalar, no entry rows cross the WAN (critical when the
+        // accounting DB lives in a different region than the app). SQLite cannot translate
+        // decimal aggregates (NotSupportedException from SqliteQueryableAggregateMethodTranslator —
+        // verified by probe 2026-12-02) so tests fall back to client-side summation.
+        // Pattern mirrors BookingService/WalletService ProviderName checks.
+        private bool IsPostgres =>
+            _context.ProviderName.Contains("Npgsql") || _context.ProviderName.Contains("PostgreSQL");
+
+        private decimal SumAmounts(IQueryable<AccountingEntry> query)
+        {
+            if (IsPostgres)
+            {
+                return query.Sum(e => e.Amount);
+            }
+            List<decimal> amounts = query.Select(e => e.Amount).ToList();
+            return amounts.Count == 0 ? 0m : amounts.Sum();
+        }
+
+        private decimal SumSignedAmounts(IQueryable<AccountingEntry> query)
+        {
+            if (IsPostgres)
+            {
+                return query.Sum(e => e.EntryType == AccountingEntryType.Expense ? e.Amount : -e.Amount);
+            }
+            List<AccountingEntry> entries = query.ToList();
+            return entries.Sum(e => e.EntryType == AccountingEntryType.Expense ? e.Amount : -e.Amount);
+        }
+
         /// <summary>
         /// Get account sum for specific pattern and side with multi-tenant isolation
         /// </summary>
@@ -75,7 +104,7 @@ namespace VanAn.CoreHub.Services.Data
                         _ => throw new ArgumentException($"Invalid side: {side}")
                     };
 
-                    decimal sum = query.Sum(e => e.Amount);
+                    decimal sum = SumAmounts(query);
 
                     _logger.LogDebug("Account sum calculated: {Pattern} {Side} = {Sum} for tenant {TenantId}",
                         accountPattern, side, sum, context.TenantId.Value);
@@ -138,9 +167,7 @@ namespace VanAn.CoreHub.Services.Data
                         (e.IndustrySector == effectiveSector) ||
                         (e.IndustrySector == null && effectiveSector == IndustrySector.OtherBusiness));
 
-                    // SQLite cannot SumAsync on decimal server-side — materialize then sum on client
-                    List<decimal> amounts = query.Select(e => e.Amount).ToList();
-                    decimal sum = amounts.Count == 0 ? 0m : amounts.Sum();
+                    decimal sum = SumAmounts(query);
 
                     _logger.LogDebug("Sector account sum: {Pattern} {Side} {Sector} = {Sum} for tenant {TenantId}",
                         accountPattern, side, effectiveSector, sum, context.TenantId.Value);
@@ -193,7 +220,7 @@ namespace VanAn.CoreHub.Services.Data
                         query = query;
                     }
 
-                    decimal balance = query.Sum(e => e.EntryType == AccountingEntryType.Expense ? e.Amount : -e.Amount);
+                    decimal balance = SumSignedAmounts(query);
 
                     _logger.LogDebug("Account balance calculated: {Pattern} = {Balance} for tenant {TenantId}",
                         accountPattern, balance, context.TenantId.Value);
@@ -222,23 +249,44 @@ namespace VanAn.CoreHub.Services.Data
 
                 try
                 {
-                    List<AccountingEntry> entries = await _context.AccountingEntries
+                    IQueryable<AccountingEntry> baseQuery = _context.AccountingEntries
                         .Where(e => e.TenantId == context.TenantId &&
                                    e.PeriodYear == context.Period.Year &&
                                    e.PeriodMonth == context.Period.Month &&
-                                   !e.IsDeleted)
-                        .ToListAsync();
+                                   !e.IsDeleted);
+
+                    decimal totalRevenue;
+                    decimal totalExpense;
+
+                    if (IsPostgres)
+                    {
+                        // T3-WAN: server-side filtered SUMs — 2 roundtrips returning scalars,
+                        // no entry rows cross the wire regardless of period volume.
+                        totalRevenue = await baseQuery
+                            .Where(e => e.EntryType == AccountingEntryType.Revenue)
+                            .SumAsync(e => e.Amount);
+                        totalExpense = await baseQuery
+                            .Where(e => e.EntryType == AccountingEntryType.Expense)
+                            .SumAsync(e => e.Amount);
+                    }
+                    else
+                    {
+                        // SQLite (tests): decimal aggregates untranslatable — client fallback.
+                        List<AccountingEntry> entries = await baseQuery.ToListAsync();
+                        totalRevenue = entries
+                            .Where(e => e.EntryType == AccountingEntryType.Revenue)
+                            .Sum(e => e.Amount);
+                        totalExpense = entries
+                            .Where(e => e.EntryType == AccountingEntryType.Expense)
+                            .Sum(e => e.Amount);
+                    }
 
                     Dictionary<string, decimal> aggregatedData = new()
                     {
                         // Pre-aggregate common patterns based on EntryType
-                        ["TotalRevenue_5"] = entries
-                        .Where(e => e.EntryType == AccountingEntryType.Revenue)
-                        .Sum(e => e.Amount),
+                        ["TotalRevenue_5"] = totalRevenue,
 
-                        ["TotalExpense_6"] = entries
-                        .Where(e => e.EntryType == AccountingEntryType.Expense)
-                        .Sum(e => e.Amount),
+                        ["TotalExpense_6"] = totalExpense,
 
                         // Assets, Liabilities, Equity would need AccountNumber property
                         // For now, using EntryType as approximation
@@ -305,7 +353,7 @@ namespace VanAn.CoreHub.Services.Data
                         query = query;
                     }
 
-                    decimal total = query.Sum(e => e.Amount);
+                    decimal total = SumAmounts(query);
 
                     _logger.LogDebug("Period total calculated: {Pattern} = {Total} for tenant {TenantId}",
                         accountPattern, total, context.TenantId.Value);

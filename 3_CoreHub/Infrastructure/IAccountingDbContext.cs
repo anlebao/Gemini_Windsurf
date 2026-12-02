@@ -33,5 +33,8 @@ namespace VanAn.CoreHub.Infrastructure
 
         Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
         Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>EF Core provider name — used for provider-specific query logic (e.g. server-side decimal SUM on PostgreSQL vs client fallback on SQLite, mirroring IVanAnDbContext.ProviderName).</summary>
+        string ProviderName { get; }
     }
 }
