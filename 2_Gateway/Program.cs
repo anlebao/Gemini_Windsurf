@@ -836,12 +836,7 @@ namespace VanAn.Gateway
 
             string businessTarget = ConnectionStringTarget.DescribePostgresTarget(connectionString);
 
-            Log.Information("ACCOUNTING TARGET = {AccountingTarget} (Gateway; business target {BusinessTarget})", accountingTarget, businessTarget);
-
-            if (ConnectionStringTarget.IsSamePostgresDatabase(accountingConnectionString, connectionString))
-            {
-                Log.Error("ACCOUNTING TARGET misconfigured: accounting resolves to the business/mono database after T3 cutoff (2026-12-02). Set ACCOUNTING_REMOTE_HOST / ConnectionStrings__AccountingConnection to the dedicated accounting PostgreSQL VM.");
-            }
+            bool accountingTargetsSameDatabase = ConnectionStringTarget.IsSamePostgresDatabase(accountingConnectionString, connectionString);
 
 
 
@@ -2015,6 +2010,13 @@ namespace VanAn.Gateway
 
 
             WebApplication app = builder.Build();
+
+            // FR-2: emitted post-Build because static Serilog Log.Logger is silent before host wiring.
+            app.Logger.LogInformation("ACCOUNTING TARGET = {AccountingTarget} (Gateway; business target {BusinessTarget})", accountingTarget, businessTarget);
+            if (accountingTargetsSameDatabase)
+            {
+                app.Logger.LogError("ACCOUNTING TARGET misconfigured: accounting resolves to the business/mono database after T3 cutoff (2026-12-02). Set ACCOUNTING_REMOTE_HOST / ConnectionStrings__AccountingConnection to the dedicated accounting PostgreSQL VM.");
+            }
 
             rootProvider = app.Services;  // Late-bind for DynamicCors SetIsOriginAllowed lambda
 
