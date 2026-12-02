@@ -20,12 +20,21 @@ public static class VasSampleDataSeeder
     /// <summary>
     /// Seeds VAS sample data. Idempotent — skips if tenant already exists.
     /// </summary>
-    public static async Task<SeedResult> SeedAsync(VanAnDbContext dbContext, ILogger? logger = null, CancellationToken ct = default)
+    public static Task<SeedResult> SeedAsync(VanAnDbContext dbContext, ILogger? logger = null, CancellationToken ct = default)
+    {
+        return SeedAsync(dbContext, dbContext, logger, ct);
+    }
+
+    public static async Task<SeedResult> SeedAsync(
+        VanAnDbContext businessDbContext,
+        IAccountingDbContext accountingDbContext,
+        ILogger? logger = null,
+        CancellationToken ct = default)
     {
         logger?.LogInformation("VAS W1: Starting sample data seed...");
 
         // Check idempotency — skip if tenant already exists (IgnoreQueryFilters: cross-tenant seed check)
-        bool tenantExists = await dbContext.Tenants
+        bool tenantExists = await businessDbContext.Tenants
             .IgnoreQueryFilters()
             .AnyAsync(t => t.Id == VasEnterpriseTenantId, ct);
         if (tenantExists)
@@ -43,8 +52,8 @@ public static class VasSampleDataSeeder
         var tenant = TenantAggregate.CreateCompany(VasEnterpriseTenantId, "Vạn An Trading Co. (DN vừa TT 133)", settings);
         // W8: Classify tenant as Enterprise_SME with TT 133 standard (for feature flag routing)
         tenant.SetTenantType(TenantType.Enterprise_SME, AccountingStandard.TT133_2016);
-        dbContext.Tenants.Add(tenant);
-        await dbContext.SaveChangesAsync(ct);
+        businessDbContext.Tenants.Add(tenant);
+        await businessDbContext.SaveChangesAsync(ct);
         logger?.LogInformation("VAS W1: Created Enterprise tenant {TenantId}", VasEnterpriseTenantGuid);
 
         // 2. Seed opening balances + transactions
@@ -55,13 +64,13 @@ public static class VasSampleDataSeeder
         // Opening balances (as of 2026-05-01)
         var openingDate = new DateTime(2026, 5, 1);
         var openingPeriod = AccountingPeriod.FromDateTime(openingDate);
-        journalCount += await AddOpeningBalancesAsync(dbContext, openingDate, openingPeriod, ct);
+        journalCount += await AddOpeningBalancesAsync(accountingDbContext, openingDate, openingPeriod, ct);
         accountingCount += 7; // 7 opening balance AccountingEntries
 
         // Month 1: 2026-05
         var month1Date = new DateTime(2026, 5, 15);
         var month1Period = new AccountingPeriod(2026, 5);
-        (int j1, int a1, int l1) = await AddMonth1TransactionsAsync(dbContext, month1Date, month1Period, ct);
+        (int j1, int a1, int l1) = await AddMonth1TransactionsAsync(accountingDbContext, month1Date, month1Period, ct);
         journalCount += j1;
         accountingCount += a1;
         lineCount += l1;
@@ -69,12 +78,12 @@ public static class VasSampleDataSeeder
         // Month 2: 2026-06
         var month2Date = new DateTime(2026, 6, 15);
         var month2Period = new AccountingPeriod(2026, 6);
-        (int j2, int a2, int l2) = await AddMonth2TransactionsAsync(dbContext, month2Date, month2Period, ct);
+        (int j2, int a2, int l2) = await AddMonth2TransactionsAsync(accountingDbContext, month2Date, month2Period, ct);
         journalCount += j2;
         accountingCount += a2;
         lineCount += l2;
 
-        await dbContext.SaveChangesAsync(ct);
+        await accountingDbContext.SaveChangesAsync(ct);
         logger?.LogInformation("VAS W1: Seed complete — {JournalCount} journal entries, {AccountingCount} accounting entries, {LineCount} lines",
             journalCount, accountingCount, lineCount);
 
@@ -82,7 +91,7 @@ public static class VasSampleDataSeeder
     }
 
     // ── Opening Balances ──────────────────────────────────────────────────
-    private static async Task<int> AddOpeningBalancesAsync(VanAnDbContext db, DateTime date, AccountingPeriod period, CancellationToken ct)
+    private static async Task<int> AddOpeningBalancesAsync(IAccountingDbContext db, DateTime date, AccountingPeriod period, CancellationToken ct)
     {
         // Single balanced journal entry for all opening balances
         var je = new JournalEntry(VasEnterpriseTenantId, date, "Số dư đầu kỳ 2026-05-01", "OpeningBalance", null);
@@ -113,7 +122,7 @@ public static class VasSampleDataSeeder
 
     // ── Month 1 Transactions (2026-05) ────────────────────────────────────
     private static async Task<(int journals, int accounting, int lines)> AddMonth1TransactionsAsync(
-        VanAnDbContext db, DateTime baseDate, AccountingPeriod period, CancellationToken ct)
+        IAccountingDbContext db, DateTime baseDate, AccountingPeriod period, CancellationToken ct)
     {
         int journals = 0;
         int accounting = 0;
@@ -165,7 +174,7 @@ public static class VasSampleDataSeeder
 
     // ── Month 2 Transactions (2026-06) ────────────────────────────────────
     private static async Task<(int journals, int accounting, int lines)> AddMonth2TransactionsAsync(
-        VanAnDbContext db, DateTime baseDate, AccountingPeriod period, CancellationToken ct)
+        IAccountingDbContext db, DateTime baseDate, AccountingPeriod period, CancellationToken ct)
     {
         int journals = 0;
         int accounting = 0;
@@ -217,7 +226,7 @@ public static class VasSampleDataSeeder
 
     // ── Helper: Sale entry (revenue + VAT + COGS) ─────────────────────────
     private static (int journals, int accounting, int lines) AddSaleEntry(
-        VanAnDbContext db, DateTime date, AccountingPeriod period, string description,
+        IAccountingDbContext db, DateTime date, AccountingPeriod period, string description,
         string cashAccount, decimal netRevenue, decimal vat, decimal cogs)
     {
         // JournalEntry: 3 lines (debit cash, credit 511, credit 3331) + COGS (debit 632, credit 156)
@@ -249,7 +258,7 @@ public static class VasSampleDataSeeder
 
     // ── Helper: Simple expense (debit expenseAccount, credit cashAccount) ──
     private static (int journals, int accounting, int lines) AddSimpleExpense(
-        VanAnDbContext db, DateTime date, AccountingPeriod period, string description,
+        IAccountingDbContext db, DateTime date, AccountingPeriod period, string description,
         string expenseAccount, string creditAccount, decimal amount, string category)
     {
         var je = new JournalEntry(VasEnterpriseTenantId, date, description, "Expense", null);
@@ -265,7 +274,7 @@ public static class VasSampleDataSeeder
 
     // ── Helper: Simple double-entry (no AccountingEntry — non-revenue/expense) ──
     private static (int journals, int accounting, int lines) AddSimpleEntry(
-        VanAnDbContext db, DateTime date, AccountingPeriod period, string description,
+        IAccountingDbContext db, DateTime date, AccountingPeriod period, string description,
         string debitAccount, string creditAccount, decimal amount)
     {
         var je = new JournalEntry(VasEnterpriseTenantId, date, description, "Adjustment", null);
@@ -284,24 +293,33 @@ public static class VasSampleDataSeeder
     /// <summary>
     /// Cleans up all VAS sample data for the seeded tenant.
     /// </summary>
-    public static async Task CleanupAsync(VanAnDbContext db, CancellationToken ct = default)
+    public static Task CleanupAsync(VanAnDbContext db, CancellationToken ct = default)
     {
-        var journalEntries = await db.JournalEntries
+        return CleanupAsync(db, db, ct);
+    }
+
+    public static async Task CleanupAsync(
+        VanAnDbContext businessDb,
+        IAccountingDbContext accountingDb,
+        CancellationToken ct = default)
+    {
+        var journalEntries = await accountingDb.JournalEntries
             .Where(j => j.TenantId == VasEnterpriseTenantId)
             .ToListAsync(ct);
-        db.JournalEntries.RemoveRange(journalEntries);
+        accountingDb.JournalEntries.RemoveRange(journalEntries);
 
-        var accountingEntries = await db.AccountingEntries
+        var accountingEntries = await accountingDb.AccountingEntries
             .Where(e => e.TenantId == VasEnterpriseTenantId)
             .ToListAsync(ct);
-        db.AccountingEntries.RemoveRange(accountingEntries);
+        accountingDb.AccountingEntries.RemoveRange(accountingEntries);
 
-        var tenant = await db.Tenants
+        var tenant = await businessDb.Tenants
             .FirstOrDefaultAsync(t => t.Id == VasEnterpriseTenantId, ct);
         if (tenant != null)
-            db.Tenants.Remove(tenant);
+            businessDb.Tenants.Remove(tenant);
 
-        await db.SaveChangesAsync(ct);
+        await accountingDb.SaveChangesAsync(ct);
+        await businessDb.SaveChangesAsync(ct);
     }
 
     public record SeedResult(int JournalEntries, int AccountingEntries, int JournalLines, bool Skipped);

@@ -170,3 +170,25 @@ Còn lại / follow-up:
 - Move VPS SG → VN: follow-up task riêng (user quyết, không blocking)
 - F2 runtime degrade test (kill accounting PG → orders vẫn tạo) — chưa chạy, nên làm trước cleanup
 - Tạo cleanup task card + đặt lịch 2026-03-02 vào Next Actions ngay bây giờ (kỷ luật 2)
+
+## FR-3 SWEEP FINDINGS — 2026-12-02 (post-cutover stabilization)
+
+Sweep của toàn bộ concrete-`VanAnDbContext` consumers + SQLite sync topology sau cutover:
+
+**Violations tìm thấy & đã fix:**
+1. **`VasSampleDataSeeder` (3_CoreHub/Infrastructure/Seed/)** — viết `JournalEntries` + `AccountingEntries` qua concrete `VanAnDbContext` → post-split writes rơi vào mono/business DB (R4 stale-write). **FIXED:** overload mới `SeedAsync(VanAnDbContext business, IAccountingDbContext accounting, ...)` — tenant/business writes qua business context, accounting writes qua accounting context. Production call site (ShopERP `Program.cs` ~L1457) truyền cả hai. Legacy 1-arg overload giữ cho tests/mono-compat. Tests cập nhật dùng 2-arg overload (production path).
+
+**Đã verify CLEAN:**
+- `BookingAccountingService` — inject concrete `VanAnDbContext` nhưng KHÔNG chạm bất kỳ accounting DbSet nào trực tiếp (khớp grep 18 tables); accounting writes đi qua `IAccountingService`/`IAccountingEntryRepository` (đã dùng `IAccountingDbContext`).
+- `JournalTemplateRepository` — `JournalTemplate` không thuộc 18 accounting entities → business data, legit.
+- Tất cả accounting services/repos (AccountingEntry/HKDBook/AuditLog/BalanceSheet/IncomeStatement/TrialBalance/CashFlow/PeriodClosing/AccountChart/BankAccount/Voucher/AccountMap/PurchaseReceipt/CongNo/Reconcile) đều inject `IAccountingDbContext` đúng.
+- `ShopERPDbContext` (SQLite) — không có accounting DbSets; `OrderSyncSubscriber` không reference accounting → SQLite sync topology sạch.
+- Gateway/ShopERP concrete-`VanAnDbContext` consumers khác (controllers, e-invoice orchestration, razor pages NavMenu/Sitemap/PrintTicket/UserHeader/QuickSetup, AdminController, SocialAuthController) — business-data consumers, không truy cập accounting tables.
+
+**Architecture test coverage hiện có:** `AccountingDbContextArchitectureTests` (exact-18 model, no concrete `AccountingDbContext` injection, tenant filters) — đủ cho forward-looking guard. Violation seeder là pattern write-sai-chủ qua business context, không phải inject-sai — không có source-scan test mới vì fix đã biến pattern không thể tái diễn qua production call path (overload 2-arg bắt buộc accounting context).
+
+## FR-2 + FR-4 STATUS — 2026-12-02
+
+- **FR-2 DONE (code):** `ConnectionStringTarget` helper + boot log `ACCOUNTING TARGET = <host>` ở cả Gateway + ShopERP; ERROR-level khi accounting resolves về cùng business/mono DB post-cutoff. 5 unit tests. Acceptance "visible in logs after next deploy" — chờ deploy kế tiếp qua CD.
+- **FR-4 DONE (artifacts):** `scripts/reconcile-accounting-split.sql` (sections A-D: per-day compare, EntryPostingStatus backlog, mono frozen-table alarm) + runbook `docs/guides/accounting-reconciliation.md` (incl. idempotent re-post procedure). Chưa chạy thử trên prod — cần SSH window.
+- **F2 degrade test:** chưa chạy — production-touching, cần maintenance window + user approval.

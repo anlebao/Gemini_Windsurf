@@ -174,6 +174,15 @@ namespace VanAn.ShopERP
                 Environment.GetEnvironmentVariable("BUSINESS_CONNECTION_STRING")
                 ?? builder.Configuration.GetConnectionString("BusinessConnection")
                 ?? accountingConnectionString;
+
+            string accountingTarget = ConnectionStringTarget.DescribePostgresTarget(accountingConnectionString);
+            string businessTarget = ConnectionStringTarget.DescribePostgresTarget(businessConnectionString);
+            Log.Information("ACCOUNTING TARGET = {AccountingTarget} (ShopERP; business target {BusinessTarget})", accountingTarget, businessTarget);
+            if (ConnectionStringTarget.IsSamePostgresDatabase(accountingConnectionString, businessConnectionString))
+            {
+                Log.Error("ACCOUNTING TARGET misconfigured: accounting resolves to the business/mono database after T3 cutoff (2026-12-02). Set ACCOUNTING_REMOTE_HOST / ConnectionStrings__AccountingConnection to the dedicated accounting PostgreSQL VM.");
+            }
+
             _ = builder.Services.AddDbContext<VanAn.CoreHub.Infrastructure.VanAnDbContext>(options =>
                 options.UseNpgsql(businessConnectionString));
 
@@ -1445,7 +1454,7 @@ namespace VanAn.ShopERP
                     }
 
                     // VAS Wave 1: Seed Enterprise tenant + sample data for VAS report testing (idempotent)
-                    var vasSeedResult = await CoreHub.Infrastructure.Seed.VasSampleDataSeeder.SeedAsync(vanAnDbForSeed);
+                    var vasSeedResult = await CoreHub.Infrastructure.Seed.VasSampleDataSeeder.SeedAsync(vanAnDbForSeed, accountingContext);
                     if (vasSeedResult.Skipped)
                         Console.WriteLine("VAS W1: Enterprise tenant already seeded, skipping");
                     else

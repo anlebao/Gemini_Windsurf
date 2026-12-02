@@ -27,7 +27,7 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        VasSampleDataSeeder.SeedResult result = await VasSampleDataSeeder.SeedAsync(db);
+        VasSampleDataSeeder.SeedResult result = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
 
         Assert.False(result.Skipped);
         // 1 opening + 10 month-1 + 10 month-2 = 21 journal entries (sales create 2 each: sale + COGS)
@@ -43,8 +43,8 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        _ = await VasSampleDataSeeder.SeedAsync(db);
-        VasSampleDataSeeder.SeedResult secondResult = await VasSampleDataSeeder.SeedAsync(db);
+        _ = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
+        VasSampleDataSeeder.SeedResult secondResult = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
 
         Assert.True(secondResult.Skipped);
     }
@@ -55,7 +55,7 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        _ = await VasSampleDataSeeder.SeedAsync(db);
+        _ = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
 
         // Load all journal entries with lines (need to include owned Lines)
         List<JournalEntry> entries = await db.JournalEntries
@@ -78,7 +78,7 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        _ = await VasSampleDataSeeder.SeedAsync(db);
+        _ = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
 
         JournalEntry? openingEntry = await db.JournalEntries
             .Include(j => j.Lines)
@@ -104,7 +104,7 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        _ = await VasSampleDataSeeder.SeedAsync(db);
+        _ = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
 
         // Find a sale journal entry with VAT (3 lines: debit cash, credit 511, credit 3331)
         List<JournalEntry> saleEntries = await db.JournalEntries
@@ -135,7 +135,7 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        _ = await VasSampleDataSeeder.SeedAsync(db);
+        _ = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
 
         // JournalEntries should span 2 months (2026-05 and 2026-06)
         // EntryDate is now persisted (W1 schema fix)
@@ -156,7 +156,7 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        _ = await VasSampleDataSeeder.SeedAsync(db);
+        _ = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
 
         // Verify both 111 (cash) and 112 (bank) are used in sale entries
         List<JournalEntry> saleEntries = await db.JournalEntries
@@ -179,7 +179,7 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        _ = await VasSampleDataSeeder.SeedAsync(db);
+        _ = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
 
         // AccountingEntries should have various AccountCodes (511, 3331, 632, 6421, 6422, etc.)
         // TT 133: 641 không tồn tại, dùng 6421 (CP bán hàng) + 6422 (CP QLDN)
@@ -202,7 +202,7 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        _ = await VasSampleDataSeeder.SeedAsync(db);
+        _ = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
 
         // COGS journal entries should debit 632 (not 621 — W0 B3 fix)
         List<JournalEntry> cogsEntries = await db.JournalEntries
@@ -224,7 +224,7 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        _ = await VasSampleDataSeeder.SeedAsync(db);
+        _ = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
 
         // Khấu hao: Nợ 6422 / Có 214 (Hao mòn lũy kế) — KHÔNG giảm Nguyên giá 211
         List<JournalEntry> depreciationEntries = await db.JournalEntries
@@ -250,7 +250,7 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        _ = await VasSampleDataSeeder.SeedAsync(db);
+        _ = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
 
         // TT 133: KHÔNG có TK 521. Chiết khấu = ghi giảm Nợ 511 (W0 Option A)
         List<JournalEntry> discountEntries = await db.JournalEntries
@@ -273,7 +273,7 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        _ = await VasSampleDataSeeder.SeedAsync(db);
+        _ = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
 
         // Phí vận chuyển = 5113 (Doanh thu CCDV) — NOT 515 (Doanh thu HĐ tài chính)
         List<JournalEntry> shippingEntries = await db.JournalEntries
@@ -295,7 +295,7 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        _ = await VasSampleDataSeeder.SeedAsync(db);
+        _ = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
 
         // TT 133: KHÔNG có TK 641. CP bán hàng = 6421, CP QLDN = 6422
         List<JournalEntry> allEntries = await db.JournalEntries
@@ -319,7 +319,7 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        _ = await VasSampleDataSeeder.SeedAsync(db);
+        _ = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
 
         // Verify EntryDate is persisted (not default DateTime)
         List<JournalEntry> entries = await db.JournalEntries.ToListAsync();
@@ -340,8 +340,8 @@ public class VasSampleDataSeederTests
         using TestContextScope scope = CreateScopeWithVasTenant();
         VanAnDbContext db = scope.Context;
 
-        _ = await VasSampleDataSeeder.SeedAsync(db);
-        await VasSampleDataSeeder.CleanupAsync(db);
+        _ = await VasSampleDataSeeder.SeedAsync(db, scope.AccountingContext!);
+        await VasSampleDataSeeder.CleanupAsync(db, scope.AccountingContext!);
 
         int journalCount = await db.JournalEntries.CountAsync();
         int accountingCount = await db.AccountingEntries
