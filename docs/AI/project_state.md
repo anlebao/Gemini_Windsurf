@@ -91,6 +91,7 @@
 
 ## 4. Next Actions
 
+**✅ SRS v1.1 stabilization APPROVED + FR-1/FR-2 DONE (2026-12-02):** backup accounting VM live — cron 02:30 UTC hằng ngày trên gateway VM (`/opt/vanan/acc_backup.sh`) → `gs://vanan-prod-acc-backups` (daily 35d rolling + monthly 10y, SA `vanan-backup-sa` objectAdmin-bucket-only, key `/opt/vanan/backup-sa-key.json` chmod600 — KHÔNG còn ở local) · restore drill PASS zero errors · **divergence proof: mono frozen 584 entries, acc-VM 587+ đang grow đúng** · lesson: `gcloud storage cp` KHÔNG dùng GOOGLE_APPLICATION_CREDENTIALS (dùng metadata auth read-only-scope) → phải `gsutil -o Credentials:gs_service_key_file=` + `set -o pipefail`. **Session mới làm tiếp theo SRS `docs/specs/SRS_Accounting_DB_Split_Stabilization_v1.0.md`:** FR-2-startup-log (1 dòng code + deploy) · A1 F2 degrade test (kill acc PG trong maintenance window, verify EntryPostingStatus retry) · FR-3 sweep stale-read · FR-4 reconciliation script+runbook.
 **⏰ CLEANUP DEADLINE 2026-03-02 (cutoff T3 + 1 quý — kỷ luật cứng):** task riêng slim `VanAnDbContext` + drop 18 bảng accounting legacy + drop `PendingInvoiceQueue` chết khỏi mono DB. Trước đó: F2 degrade test (kill accounting PG → orders vẫn tạo) + move VPS SG→VN nếu quyết.
 
 **▶ CAFE TAKE-AWAY PILOT — ✅ W0–W5 CODE DONE (2026-12-01 khép sprint gap-fix) · SRS + MASTER PLAN APPROVED 2026-11-29 · pilot tenant: Vạn An Cafe (HKD Group 1) · Full SRS scope (A) chốt:**
