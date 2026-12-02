@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Infrastructure;
+using VanAn.CoreHub.Services.Reconcile;
 using VanAn.Shared.Domain;
 
 namespace VanAn.CoreHub.Services.GeneralLedger;
@@ -92,6 +93,7 @@ public class GeneralLedgerService(IAccountingDbContext db, ILogger<GeneralLedger
         }
 
         string? accountName = await GetAccountNameAsync(accountCode, cancellationToken);
+        bool isNormalCredit = await GetIsNormalCreditAsync(accountCode, cancellationToken);
 
         return new LedgerReportDto(
             accountCode,
@@ -100,7 +102,8 @@ public class GeneralLedgerService(IAccountingDbContext db, ILogger<GeneralLedger
             rows.Sum(r => r.Debit),
             rows.Sum(r => r.Credit),
             running,
-            rows);
+            rows,
+            isNormalCredit);
     }
 
     public async Task<IReadOnlyList<AccountBalanceDto>> GetBalancesAsync(
@@ -462,5 +465,33 @@ public class GeneralLedgerService(IAccountingDbContext db, ILogger<GeneralLedger
             logger.LogDebug(ex, "Account name lookup failed for {AccountCode}", accountCode);
             return null;
         }
+    }
+
+    /// <summary>
+    /// Hotfix so-cai-sign-aware: chiều dư bình thường của TK. Chart lookup trước (xử lý đúng
+    /// contra accounts — 521 debit-normal dù prefix 5xx; 214/229 credit-normal dù prefix 2xx).
+    /// TK không có trong chart → fallback prefix qua AccountClassifier: 3xx/4xx/5xx/7xx
+    /// (Liability/Equity/Revenue) → credit-normal; còn lại → debit-normal (conservative —
+    /// giữ cảnh báo âm cho TK lạ).
+    /// </summary>
+    private async Task<bool> GetIsNormalCreditAsync(string accountCode, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var entity = await db.AccountCharts
+                .AsNoTracking()
+                .FirstOrDefaultAsync(a => a.AccountCode == accountCode, cancellationToken);
+            if (entity != null)
+            {
+                return entity.IsNormalCredit;
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "IsNormalCredit lookup failed for {AccountCode}", accountCode);
+        }
+
+        AccountGroup group = AccountClassifier.Classify(accountCode);
+        return group is AccountGroup.Liability or AccountGroup.Equity or AccountGroup.Revenue;
     }
 }
