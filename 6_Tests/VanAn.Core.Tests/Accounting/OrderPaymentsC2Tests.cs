@@ -67,7 +67,7 @@ public class OrderPaymentsC2Tests
     public async Task SinglePayment_Parity_NetVatCogsDeposit()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
         Order order = NewOrder(); // SubTotal 200, VAT 20, Total 220
 
         var payment = await svc.RecordOrderPaymentAsync(order, 220m, "CASH", "TXN-1");
@@ -82,7 +82,7 @@ public class OrderPaymentsC2Tests
     public async Task TwoPayments_VatFirst_ThenNet_CogsOnce()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
         Order order = NewOrder(); // Total 220 = net 200 + vat 20
 
         // Payment 1: 50 → VAT 20 trước + net 30; chưa fulfillment → KHÔNG COGS.
@@ -104,7 +104,7 @@ public class OrderPaymentsC2Tests
     public async Task RecordPayment_Idempotent_BySourceEventId()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
         Order order = NewOrder();
 
         var p1 = await svc.RecordOrderPaymentAsync(order, 50m, "CASH", "TXN-SAME");
@@ -119,7 +119,7 @@ public class OrderPaymentsC2Tests
     public async Task RetrySamePayment_NoDuplicateEntries()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
         Order order = NewOrder();
         var payment = await svc.RecordOrderPaymentAsync(order, 220m, "CASH", "TXN-1");
 
@@ -134,7 +134,7 @@ public class OrderPaymentsC2Tests
     public async Task DepositOffset_FirstPaymentOnly_AndExcess3387()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
         Order order = NewOrder(deposit: 50m); // net 200, dep 50, vat 20 → cash owed 170
 
         var p = await svc.RecordOrderPaymentAsync(order, 200m, "CASH", "TXN-D");

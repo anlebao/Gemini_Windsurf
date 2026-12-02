@@ -23,8 +23,8 @@ public class BalanceSheetServiceTests
         VanAnDbContext db = scope.Context;
         _ = await AccountChartSeeder.SeedAsync(db, NullLogger.Instance);
         _ = await VasSampleDataSeeder.SeedAsync(db);
-        var chartSvc = new AccountChartService(db, NullLogger<AccountChartService>.Instance);
-        var svc = new BalanceSheetService(db, chartSvc, NullLogger<BalanceSheetService>.Instance);
+        var chartSvc = new AccountChartService(scope.AccountingContext!, NullLogger<AccountChartService>.Instance);
+        var svc = new BalanceSheetService(scope.AccountingContext!, chartSvc, NullLogger<BalanceSheetService>.Instance);
         return (db, svc);
     }
 
@@ -257,8 +257,8 @@ public class BalanceSheetServiceTests
         scope.TenantProvider?.SetTenant(tenantGuid);
         VanAnDbContext db = scope.Context;
         _ = await AccountChartSeeder.SeedAsync(db, NullLogger.Instance);
-        var chartSvc = new AccountChartService(db, NullLogger<AccountChartService>.Instance);
-        var svc = new BalanceSheetService(db, chartSvc, NullLogger<BalanceSheetService>.Instance);
+        var chartSvc = new AccountChartService(scope.AccountingContext!, NullLogger<AccountChartService>.Instance);
+        var svc = new BalanceSheetService(scope.AccountingContext!, chartSvc, NullLogger<BalanceSheetService>.Instance);
         var tenantId = new TenantId(tenantGuid);
         var je = new JournalEntry(tenantId, new DateTime(2026, 11, 30), "Sổ đã kết chuyển", "Test", null);
         je.AddLine("111", 280_057_500m, 0, "Tiền mặt");
@@ -291,8 +291,8 @@ public class BalanceSheetServiceTests
         VanAnDbContext db = scope.Context;
         _ = await AccountChartSeeder.SeedAsync(db, NullLogger.Instance);
         await Tt71SampleDataSeeder.SeedAsync(db);
-        var chartSvc = new AccountChartService(db, NullLogger<AccountChartService>.Instance);
-        var svc = new BalanceSheetService(db, chartSvc, NullLogger<BalanceSheetService>.Instance);
+        var chartSvc = new AccountChartService(scope.AccountingContext!, NullLogger<AccountChartService>.Instance);
+        var svc = new BalanceSheetService(scope.AccountingContext!, chartSvc, NullLogger<BalanceSheetService>.Instance);
         return (db, svc);
     }
 

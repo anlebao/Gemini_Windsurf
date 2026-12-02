@@ -10,10 +10,12 @@ namespace VanAn.CoreHub.Services.GeneralLedger;
 /// Đọc thuần từ JournalEntry — KHÔNG ghi, KHÔNG đụng Domain.cs.
 /// Filter theo EntryDate range (Known Error Pattern #5 — AccountingPeriod VO không translate).
 /// </summary>
-public class GeneralLedgerService(IAccountingDbContext db, ILogger<GeneralLedgerService> logger) : IGeneralLedgerService
+public class GeneralLedgerService(IAccountingDbContext db, ILogger<GeneralLedgerService> logger, IVanAnDbContext? businessDb = null) : IGeneralLedgerService
 {
-    // Tenants nằm trên VanAnDbContext (PG) — pattern AuditLogRepository (_vanAnContext = context as VanAnDbContext).
-    private readonly VanAnDbContext? _vanAnContext = db as VanAnDbContext;
+    // T3 (F1 fix): tenant lookup goes through IVanAnDbContext — the business seam — instead of
+    // casting the accounting context to VanAnDbContext. The old cast silently degraded to null
+    // once IAccountingDbContext resolved to AccountingDbContext (post Option C repoint).
+    private readonly IVanAnDbContext? _businessDb = businessDb;
 
     // TK công nợ — KHÔNG ghi JournalEntry (quyết định [G6] Thu chi & Công nợ).
     private const string ReceivableAccount = "131";
@@ -209,10 +211,10 @@ public class GeneralLedgerService(IAccountingDbContext db, ILogger<GeneralLedger
     {
         try
         {
-            if (_vanAnContext == null) return null;
+            if (_businessDb == null) return null;
             // Tenants tự tham chiếu (TenantId = Id của chính nó) — IgnoreQueryFilters để tra cứu
             // theo Id, tránh phụ thuộc CurrentTenantId ambient (pattern seed HKDBookGenerationService).
-            var tenant = await _vanAnContext.Tenants
+            var tenant = await _businessDb.Tenants
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .FirstOrDefaultAsync(t => t.Id == tenantId, cancellationToken);

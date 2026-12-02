@@ -44,7 +44,7 @@ namespace VanAn.Core.Tests.Accounting
         public async Task T1_BuiltinParity(string eventCode, TenantType tenantType, string hint, string expectedDebit, string expectedCredit)
         {
             using TestContextScope scope = VanAnDbContextTestFactory.Create();
-            var resolver = CreateResolver(scope.Context, tenantType);
+            var resolver = CreateResolver(scope.AccountingContext!, tenantType);
 
             AccountMapResult? result = await resolver.ResolveAsync(eventCode, new TenantId(Guid.NewGuid()), hint);
 
@@ -65,7 +65,7 @@ namespace VanAn.Core.Tests.Accounting
         public async Task T6_NoRule_ReturnsNull(string eventCode, TenantType tenantType)
         {
             using TestContextScope scope = VanAnDbContextTestFactory.Create();
-            var resolver = CreateResolver(scope.Context, tenantType);
+            var resolver = CreateResolver(scope.AccountingContext!, tenantType);
 
             AccountMapResult? result = await resolver.ResolveAsync(eventCode, new TenantId(Guid.NewGuid()), "131");
 
@@ -79,7 +79,7 @@ namespace VanAn.Core.Tests.Accounting
         {
             using TestContextScope scope = VanAnDbContextTestFactory.Create();
             TenantId tenant = new(Guid.NewGuid());
-            var resolver = CreateResolver(scope.Context, TenantType.Enterprise_SME);
+            var resolver = CreateResolver(scope.AccountingContext!, TenantType.Enterprise_SME);
 
             // Regime rule (TT133): order-revenue → (111, 512)
             scope.Context.AccountMappingRules.Add(new AccountMappingRuleEntity(
@@ -101,7 +101,7 @@ namespace VanAn.Core.Tests.Accounting
         public async Task T2_RegimeRule_WinsOverBuiltin_WhenNoTenantRule()
         {
             using TestContextScope scope = VanAnDbContextTestFactory.Create();
-            var resolver = CreateResolver(scope.Context, TenantType.Enterprise_SME);
+            var resolver = CreateResolver(scope.AccountingContext!, TenantType.Enterprise_SME);
 
             scope.Context.AccountMappingRules.Add(new AccountMappingRuleEntity(
                 "order-vat", "112", "3338", tenantId: null, regime: "TT133", version: 3));
@@ -119,7 +119,7 @@ namespace VanAn.Core.Tests.Accounting
         public async Task T2_CashPlaceholder_UsesCashAccountCode()
         {
             using TestContextScope scope = VanAnDbContextTestFactory.Create();
-            var resolver = CreateResolver(scope.Context, TenantType.Enterprise_SME);
+            var resolver = CreateResolver(scope.AccountingContext!, TenantType.Enterprise_SME);
 
             // cashHint "112" → {cash} = 112 (Phase D nền)
             AccountMapResult? result = await resolver.ResolveAsync(
@@ -278,7 +278,7 @@ namespace VanAn.Core.Tests.Accounting
 
         // ============ HELPERS ============
 
-        private static AccountMapResolver CreateResolver(VanAnDbContext db, TenantType tenantType)
+        private static AccountMapResolver CreateResolver(VanAn.CoreHub.Infrastructure.IAccountingDbContext db, TenantType tenantType)
         {
             var flags = new Mock<IVasFeatureFlagService>();
             flags.Setup(f => f.GetTenantTypeAsync(It.IsAny<TenantId>(), It.IsAny<CancellationToken>()))

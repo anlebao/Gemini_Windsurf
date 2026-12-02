@@ -47,7 +47,21 @@ namespace VanAn.CoreHub.Tests.TestInfrastructure
             VanAnDbContext context = new(options, tenantProvider);
             _ = context.Database.EnsureCreated();
 
-            return new TestContextScope(context, connection, tenantProvider);
+            // T3: companion AccountingDbContext on the SAME SQLite database.
+            // EnsureCreated above already created all tables (legacy VanAnDbContext model is a
+            // superset that still includes the 18 accounting tables during transition), so the
+            // accounting context needs no schema creation — mirroring the production transition
+            // state where both contexts map identical tables.
+            DbContextOptions<AccountingDbContext> accountingOptions = new DbContextOptionsBuilder<AccountingDbContext>()
+                .UseInternalServiceProvider(SharedEfServiceProvider.Value)
+                .UseSqlite(connection)
+                .EnableSensitiveDataLogging()
+                .EnableDetailedErrors()
+                .Options;
+
+            AccountingDbContext accountingContext = new(accountingOptions, tenantProvider);
+
+            return new TestContextScope(context, connection, tenantProvider, accountingContext);
         }
 
         /// <summary>

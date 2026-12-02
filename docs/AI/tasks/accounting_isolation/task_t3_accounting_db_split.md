@@ -57,7 +57,7 @@ Tách 18-tables accounting cluster khỏi `VanAnCoreHub` PG → database riêng,
 - [ ] Provision: PG version khớp production (check `docker-compose.yml` postgres image tag) · backup job + retention ≥10 năm · network internal-only (VPC firewall — pattern metering: chỉ gateway/shop VPS reach được) · monitoring cơ bản
 - [ ] Secrets/CD vars mới: `ACCOUNTING_PG_HOST` `ACCOUNTING_PG_PASSWORD` (+ `POSTGRES_ACCOUNTING_DB` nếu khác tên) — thêm vào deploy env generation (cd-multivps.yml env blocks: gateway ~L491, shop ~L919)
 
-### Phase 2 — `AccountingDbContext` skeleton (code, chưa repoint)
+### Phase 2 — `AccountingDbContext` skeleton (code, chưa repoint) — ✅ CODE DONE 2026-12-02 (chưa deploy)
 - [ ] Tạo `AccountingDbContext` trong `3_CoreHub/Infrastructure`: implement `IAccountingDbContext`, model chỉ 18 entities (reuse configs sẵn có — `ApplyConfigurationsFromAssembly` với filter hoặc explicit), `ConfigureConventions` TenantIdConverter giống VanAnDbContext, DesignTime factory riêng (SQLite support cho tests)
 - [ ] Migration `InitialAccounting` cho AccountingDbContext — verify scaffold chỉ chứa 18 tables
 - [ ] DI chưa đổi (vẫn VanAnDbContext phục vụ) — phase này chỉ thêm class, đăng ký song song, chưa ai dùng
@@ -67,7 +67,7 @@ Tách 18-tables accounting cluster khỏi `VanAnCoreHub` PG → database riêng,
 - [ ] Test harness: accounting service tests chuyển construct `AccountingDbContext` (SQLite in-memory pattern hiện có) — scope thực tế đo trong lúc làm, ước ~20-40 files
 - [ ] Verify: build 0 err + full Core.Tests pass trước khi sang phase 3
 
-### Phase 3 — DI switch dev/test (code, chưa production)
+### Phase 3 — DI switch dev/test (code, chưa production) — ✅ CODE DONE 2026-12-02 (chưa deploy)
 - [ ] Gateway `Program.cs` L805-813: đăng ký `AccountingDbContext` (conn string `AccountingConnection`) + `IAccountingDbContext` → nó (thay vì cast VanAnDbContext)
 - [ ] ShopERP `Program.cs` L158-166: tương tự
 - [ ] **F1 fix:** `GeneralLedgerService` bỏ cast `as VanAnDbContext` — inject thêm `IVanAnDbContext` cho tenant lookup
@@ -127,6 +127,27 @@ Tách 18-tables accounting cluster khỏi `VanAnCoreHub` PG → database riêng,
 | Q2 | DB cũ xóa khi nào? | Không xóa trong task này — freeze; cleanup có **lịch cứng = cutoff + 1 quý** (Kỷ luật 2, Option C) |
 | Q3 | Kiến trúc context? | ✅ **Option C APPROVED 2026-12-02** — additive `AccountingDbContext`, kèm 2 kỷ luật: architecture tests từ Phase 2 + cleanup lịch cứng/schema freeze chuyển tiếp |
 | Q4 | Placement 1a/1b + region? | ⏳ OPEN — quyết ở phase 1 sau cost-check + latency test. Lưu ý WAN-split risk: app tier ở GCP SG mà DB ở VN → latency amplification, VoucherSequence lock-hold tăng, security surface exposure, payment-path availability coupling (phân tích chi tiết đã trình bày; khuyến nghị cân nhắc split trước ở SG rồi migrate sang VN sau vì F3 work placement-independent) |
+
+## IMPLEMENTATION LOG
+
+### 2026-12-02 — Phase 2 + 3 code complete (session implement TDD, local-only, chưa deploy)
+
+**Phase 2 done:**
+- `3_CoreHub/Infrastructure/AccountingDbContext.cs` — model đúng 18 entities qua predicate-filtered `ApplyConfigurationsFromAssembly` + tenant filters replicate (AccountingEntry excluded, parity VanAnDbContext) + TenantIdConverter convention. Whitelist type set `AccountingEntityTypes` là single source of truth dùng chung context + test.
+- Architecture tests `6_Tests/VanAn.Core.Tests/Architecture/AccountingDbContextArchitectureTests.cs` — 5/5 pass: exact-18 whitelist · whitelist↔interface sync · **model parity từng property với VanAnDbContext** (converter/precision/maxlength/nullable/table-name — invariant mạnh hơn thiết kế ban đầu, bắt được cả explicit-conversion override) · tenant filter rules · zero concrete injection scan 4 assemblies.
+- Design-time factory + migration `20261202023552_InitialAccounting` — đúng 19 tables (18 root + `JournalEntryLine` owned child), zero business table.
+- Harness migration: `VanAnDbContextTestFactory` tạo dual-context (share 1 SQLite in-memory db — schema do legacy superset model tạo, mirror đúng transition production state); `TenantAwareModelCacheKeyFactory` extend cho AccountingDbContext; **15 test files migrated** (write paths: payment C2, internal transfer, purchase receipt, import, closing/reconcile, bank, account-map + read paths: BalanceSheet/IncomeStatement/CashFlow/AccountChart + core repos) — **142/142 tests pass trên model mới**.
+
+**Phase 3 done:**
+- Gateway `Program.cs`: đăng ký `AccountingDbContext` (conn `AccountingConnection`, **fallback = business conn → mono-state zero behavior change**) + repoint `IAccountingDbContext`. Startup migrate accounting CHỈ khi split active (conn strings khác nhau) — tránh InitialAccounting crash trên mono-DB có sẵn tables.
+- ShopERP `Program.cs`: tương tự + **giữ concrete `VanAnDbContext` với `BusinessConnection` fallback→accounting conn** cho concrete consumers (`AdminController` customers/loyalty, e-invoice `RetryPolicyService` — latent mono-DB coupling phát hiện trong lúc audit). Startup migrate: VanAnDbContext migrate mono/business + conditional accounting migrate.
+- CoreHub standalone host `Program.cs`: cùng pattern (consistency — host không deploy production).
+- **F1 fixed:** `GeneralLedgerService` bỏ cast — inject `IVanAnDbContext?` cho tenant lookup. **Bonus fix cùng họ:** `AuditLogRepository` bỏ cast `as VanAnDbContext` — inject `ITenantProvider` (cast cũ sẽ silently break thành Guid.Empty tenant-filter post-repoint).
+- F2 static spot-check critical path (OrderService): write-pairing đúng chủ (`OrderPayments.Add`→save accounting context; `OrderStatusHistories`→save business context). Full matrix vẫn để phase 4 runtime.
+
+**⚠️ RUNBOOK REQUIREMENT cho phase 6 (bắt buộc không quên):** khi repoint production phải set **cả hai** cho ShopERP — `AccountingConnection` → accounting DB mới VÀ `BusinessConnection` → business DB (VanAnCoreHub). Nếu chỉ set accounting thì concrete consumers (e-invoice retry, admin customer lookup) đọc nhầm accounting DB — table không tồn tại. Tương tự Gateway: set `ConnectionStrings__AccountingConnection` trỏ DB mới (compose hiện đang trỏ mono — byte-identical DefaultConnection nên split-detect tự tắt đúng mono-state).
+
+**Chưa làm (còn lại của T3):** phase 1 provision VPS · phase 4 F2 runtime matrix + degrade tests · phase 5-7 production ops. Verify end-to-end local (2 DB thật) chưa chạy — cần dev environment có 2 PG databases.
 | Q3 | Kiến trúc context? | ✅ Option C additive — chờ user approve (ghi trong F3) |
 | Q4 | 1a hay 1b? | Quyết ở phase 1 sau cost-check — khuyến nghị thẳng 1b nếu cost VN hợp lý |
 | Q5 | Postgres version DB mới? | Khớp image tag production hiện tại — verify trong phase 1, không nâng version trong cùng task |

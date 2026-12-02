@@ -155,15 +155,27 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<IVanAnDbContext>(provider => provider.GetRequiredService<ShopERPDbContext>());
 
             // ADR-001: Accounting always online on PostgreSQL.
-            // Register VanAnDbContext (PostgreSQL) + IAccountingDbContext for accounting services.
+            // T3 (Option C — approved 2026-12-02): dedicated AccountingDbContext implements IAccountingDbContext.
             string accountingConnectionString =
                 Environment.GetEnvironmentVariable("ACCOUNTING_CONNECTION_STRING")
                 ?? builder.Configuration.GetConnectionString("AccountingConnection")
                 ?? "Host=localhost;Port=5432;Database=vanan_accounting;Username=vanan_admin;Password=VanAn@2024!";
-            _ = builder.Services.AddDbContext<VanAn.CoreHub.Infrastructure.VanAnDbContext>(options =>
+            _ = builder.Services.AddDbContext<VanAn.CoreHub.Infrastructure.AccountingDbContext>(options =>
                 options.UseNpgsql(accountingConnectionString));
             _ = builder.Services.AddScoped<IAccountingDbContext>(provider =>
-                provider.GetRequiredService<VanAn.CoreHub.Infrastructure.VanAnDbContext>());
+                provider.GetRequiredService<VanAn.CoreHub.Infrastructure.AccountingDbContext>());
+
+            // T3: concrete VanAnDbContext retained ONLY for business-PG consumers that bypass the
+            // interface seam (AdminController customers/loyalty lookup, e-invoice RetryPolicyService).
+            // BUSINESS_CONNECTION unset → falls back to the accounting connection, which is byte-for-byte
+            // today's behavior while everything is one mono database. Post-split (phase 5-6 runbook):
+            // set BusinessConnection to the business database, AccountingConnection to the accounting DB.
+            string businessConnectionString =
+                Environment.GetEnvironmentVariable("BUSINESS_CONNECTION_STRING")
+                ?? builder.Configuration.GetConnectionString("BusinessConnection")
+                ?? accountingConnectionString;
+            _ = builder.Services.AddDbContext<VanAn.CoreHub.Infrastructure.VanAnDbContext>(options =>
+                options.UseNpgsql(businessConnectionString));
 
             // Register NATS publisher as Singleton (holds NATS connection)
             // Required by OrderWorkflowService even without --sync-worker mode
@@ -1151,11 +1163,21 @@ namespace VanAn.ShopERP
                 // MIGRATE POSTGRESQL FIRST — Gateway (in-process CoreHub) uses PostgreSQL directly.
                 // If SQLite migration crashes, PostgreSQL must already be migrated so Gateway works.
                 // FAIL-FAST: migration errors are rethrown (don't swallow — data integrity first).
-                CoreHub.Infrastructure.IAccountingDbContext accountingContext = scope.ServiceProvider.GetRequiredService<CoreHub.Infrastructure.IAccountingDbContext>();
-                if (accountingContext is VanAn.CoreHub.Infrastructure.VanAnDbContext vanAnDb)
+                // T3: VanAnDbContext migration covers the mono/business database — its model is a
+                // superset during transition (still maps the 18 legacy accounting tables), so in
+                // mono state this maintains everything exactly as before.
+                var vanAnDb = scope.ServiceProvider.GetRequiredService<VanAn.CoreHub.Infrastructure.VanAnDbContext>();
+                await vanAnDb.Database.MigrateAsync();
+                Console.WriteLine("PostgreSQL (business/mono) database migrated");
+
+                // T3 (Option C): accounting migration ONLY when the split is active (connection
+                // strings differ). In mono state the tables already exist in the shared database —
+                // running InitialAccounting there would fail on existing tables.
+                if (!string.Equals(accountingConnectionString, businessConnectionString, StringComparison.OrdinalIgnoreCase))
                 {
-                    await vanAnDb.Database.MigrateAsync();
-                    Console.WriteLine("PostgreSQL accounting database migrated");
+                    var accountingDb = scope.ServiceProvider.GetRequiredService<VanAn.CoreHub.Infrastructure.AccountingDbContext>();
+                    await accountingDb.Database.MigrateAsync();
+                    Console.WriteLine("PostgreSQL accounting database migrated — split active");
                 }
 
                 ShopERPDbContext context = scope.ServiceProvider.GetRequiredService<ShopERPDbContext>();
@@ -1343,6 +1365,7 @@ namespace VanAn.ShopERP
                 // Reference data is NOT user-editable — clear+reseed propagates label fixes + account additions/removals.
                 // AccountCharts has no FK dependencies, safe to clear before HTTP requests start.
                 // PostgreSQL migration already ran above (before SQLite migration).
+                CoreHub.Infrastructure.IAccountingDbContext accountingContext = scope.ServiceProvider.GetRequiredService<CoreHub.Infrastructure.IAccountingDbContext>();
                 await CoreHub.Infrastructure.Seed.AccountChartSeeder.CleanupAsync(accountingContext);
                 int accountChartCount = await CoreHub.Infrastructure.Seed.AccountChartSeeder.SeedAsync(accountingContext);
                 Console.WriteLine($"W3: AccountChart reference data seeded — {accountChartCount} accounts across 2 standards (TT 133 + TT 99)");
@@ -1355,7 +1378,9 @@ namespace VanAn.ShopERP
                 // Seed tenants into PostgreSQL (shared with Gateway via VanAnDbContext).
                 // Gateway's HKDBookGenerationService queries Tenants table in PostgreSQL — without these rows,
                 // GET /api/hkd-books returns 500 "Tenant not found" because tenants only exist in SQLite.
-                if (accountingContext is VanAn.CoreHub.Infrastructure.VanAnDbContext vanAnDbForSeed)
+                // T3: tenant rows are BUSINESS data — seed through the concrete business context,
+                // not a cast of the accounting context (post-repoint that cast is always null).
+                var vanAnDbForSeed = scope.ServiceProvider.GetRequiredService<VanAn.CoreHub.Infrastructure.VanAnDbContext>();
                 {
                     // Default HKD tenant — Factory method SetTenantId(id) makes TenantId = own Id
                     // (self-referential for multi-tenancy query filter).

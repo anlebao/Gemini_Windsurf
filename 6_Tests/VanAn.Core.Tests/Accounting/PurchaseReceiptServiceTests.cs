@@ -30,7 +30,7 @@ public class PurchaseReceiptServiceTests
     {
         var scope = VanAnDbContextTestFactory.Create();
         scope.TenantProvider!.SetTenant(Tenant.Value);
-        var db = scope.Context;
+        var db = scope.AccountingContext!;
         _ = await AccountChartSeeder.SeedAsync(db, NullLogger.Instance); // validate TK cần chart
         var hkd = new HKDBookRepository(db, NullLogger<HKDBookRepository>.Instance);
         var entryRepo = new AccountingEntryRepository(db, NullLogger<AccountingEntryRepository>.Instance);
@@ -70,7 +70,7 @@ public class PurchaseReceiptServiceTests
     {
         var (svc, scope, _) = await BuildAsync();
         using var _ = scope;
-        var db = scope.Context;
+        var db = scope.AccountingContext!;
 
         var receipt = await svc.CreateAsync(Tenant, "NCC Gạo Miền Tây", "0312345678",
             ReceiptDate, Lines, PurchasePayMethod.Credit, null, "156", 80_000m);
@@ -92,7 +92,7 @@ public class PurchaseReceiptServiceTests
     {
         var (svc, scope, _) = await BuildAsync();
         using var _ = scope;
-        var db = scope.Context;
+        var db = scope.AccountingContext!;
 
         var receipt = await CreateAndPostAsync(svc);
 
@@ -128,7 +128,7 @@ public class PurchaseReceiptServiceTests
     {
         var (svc, scope, _) = await BuildAsync();
         using var _ = scope;
-        var db = scope.Context;
+        var db = scope.AccountingContext!;
 
         var receipt = await CreateAndPostAsync(svc, PurchasePayMethod.Immediate, "111");
 
@@ -148,7 +148,7 @@ public class PurchaseReceiptServiceTests
     {
         var (svc, scope, stock) = await BuildAsync();
         using var _ = scope;
-        var db = scope.Context;
+        var db = scope.AccountingContext!;
 
         var receipt = await CreateAndPostAsync(svc);
 
@@ -180,7 +180,7 @@ public class PurchaseReceiptServiceTests
     {
         var (svc, scope, _) = await BuildAsync();
         using var _ = scope;
-        var db = scope.Context;
+        var db = scope.AccountingContext!;
 
         var first = await svc.CreateAsync(Tenant, "NCC A", null,
             ReceiptDate, Lines, PurchasePayMethod.Credit, null, "156", 0m,
@@ -248,7 +248,7 @@ public class PurchaseReceiptServiceTests
     {
         var (svc, scope, _) = await BuildAsync();
         using var _ = scope;
-        var db = scope.Context;
+        var db = scope.AccountingContext!;
 
         var preview = await svc.PreviewJournalAsync(Tenant, PurchasePayMethod.Credit, null,
             "156", 1_000_000m, 80_000m);
@@ -303,7 +303,7 @@ public class PurchaseReceiptServiceTests
     {
         var (svc, scope, stock) = await BuildAsync();
         using var _ = scope;
-        var db = scope.Context;
+        var db = scope.AccountingContext!;
 
         var lines = new List<PurchaseReceiptLineInput> { new("Gạo", 10m, 50_000m, Guid.NewGuid()) };
         var receipt = await CreateAndPostAsync(svc, lines: lines);

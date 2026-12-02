@@ -33,7 +33,7 @@ namespace VanAn.Core.Tests.Accounting
         {
             TestContextScope scope = VanAnDbContextTestFactory.Create();
             scope.TenantProvider!.SetTenant(tenant.Value);
-            VanAnDbContext ctx = scope.Context;
+            VanAn.CoreHub.Infrastructure.IAccountingDbContext ctx = scope.AccountingContext!;
 
             Mock<IAuditTrailService> audit = new();
             AccountingEntryRepository entryRepo = new(ctx, NullLogger<AccountingEntryRepository>.Instance);

@@ -20,7 +20,7 @@ public class AccountMapRuleServiceTests
         var flags = new Mock<IVasFeatureFlagService>();
         flags.Setup(f => f.GetTenantTypeAsync(It.IsAny<TenantId>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(TenantType.Enterprise_SME); // → TT133
-        var svc = new AccountMapRuleService(scope.Context,
+        var svc = new AccountMapRuleService(scope.AccountingContext!,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<AccountMapRuleService>.Instance, flags.Object);
         return (svc, scope);
     }

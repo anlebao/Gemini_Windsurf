@@ -15,12 +15,16 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
     public class AuditLogRepository : IAuditLogRepository
     {
         private readonly IAccountingDbContext _context;
-        private readonly VanAnDbContext? _vanAnContext;
+        private readonly VanAn.Shared.Domain.Common.ITenantProvider _tenantProvider;
 
-        public AuditLogRepository(IAccountingDbContext context)
+        // T3 (Option C): tenant ambient comes from ITenantProvider — the actual authority —
+        // not from casting the context to a concrete type. The old `context as VanAnDbContext`
+        // cast silently broke (Guid.Empty tenant filter) once IAccountingDbContext resolved
+        // to AccountingDbContext instead of VanAnDbContext.
+        public AuditLogRepository(IAccountingDbContext context, VanAn.Shared.Domain.Common.ITenantProvider tenantProvider)
         {
             _context = context;
-            _vanAnContext = context as VanAnDbContext;
+            _tenantProvider = tenantProvider;
         }
 
         /// <summary>
@@ -28,7 +32,7 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
         /// This ensures controller-side _tenantProvider.SetTenant() is reflected
         /// when the repository methods execute (fixes webhook AuditLog tenant mismatch).
         /// </summary>
-        private Guid CurrentTenantId => _vanAnContext?.CurrentTenantId ?? Guid.Empty;
+        private Guid CurrentTenantId => _tenantProvider.TenantId;
 
         public async Task<AuditLog?> GetByIdAsync(Guid id)
         {

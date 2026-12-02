@@ -802,15 +802,71 @@ namespace VanAn.Gateway
 
 
 
-            // Wave 1-3: Register IAccountingDbContext → VanAnDbContext (same instance, implements both interfaces).
+            // T3 (Option C — approved 2026-12-02): dedicated AccountingDbContext, additive registration.
+
+            // Transition behavior: ConnectionStrings:AccountingConnection UNSET → falls back to the
+
+            // business connection string (mono-DB — physically same database as today, zero behavior change).
+
+            // Post-split: env var points at the dedicated accounting database (phase 5-6 repoint).
+
+            string accountingConnectionString =
+
+                builder.Configuration.GetConnectionString("AccountingConnection")
+
+                ?? connectionString;
+
+
+
+            if (!accountingConnectionString.StartsWith("Data Source=", StringComparison.OrdinalIgnoreCase)
+
+                && !accountingConnectionString.Contains("Maximum Pool Size", StringComparison.OrdinalIgnoreCase)
+
+                && !accountingConnectionString.Contains("MaxPoolSize", StringComparison.OrdinalIgnoreCase))
+
+            {
+
+                accountingConnectionString += ";Maximum Pool Size=100;Minimum Pool Size=5;Connection Idle Lifetime=300";
+
+            }
+
+
+
+            _ = builder.Services.AddDbContext<VanAn.CoreHub.Infrastructure.AccountingDbContext>(options =>
+
+            {
+
+                if (accountingConnectionString.StartsWith("Data Source=", StringComparison.OrdinalIgnoreCase))
+
+                    options.UseSqlite(accountingConnectionString);
+
+                else
+
+                    options.UseNpgsql(accountingConnectionString, npgsql =>
+
+                    {
+
+                        npgsql.EnableRetryOnFailure(
+
+                            maxRetryCount: 3,
+
+                            maxRetryDelay: TimeSpan.FromSeconds(2),
+
+                            errorCodesToAdd: null);
+
+                    });
+
+            });
+
+
 
             // Accounting repositories (AccountingEntryRepository, HKDBookRepository, AuditLogRepository) inject IAccountingDbContext.
 
-            // Without this registration, Gateway crashes on startup with "Unable to resolve service for type IAccountingDbContext".
+            // Post-T3 this resolves to AccountingDbContext (was: VanAnDbContext cast — same instance as business).
 
             _ = builder.Services.AddScoped<VanAn.CoreHub.Infrastructure.IAccountingDbContext>(provider =>
 
-                provider.GetRequiredService<VanAn.CoreHub.Infrastructure.VanAnDbContext>());
+                provider.GetRequiredService<VanAn.CoreHub.Infrastructure.AccountingDbContext>());
 
 
 
@@ -1998,6 +2054,36 @@ namespace VanAn.Gateway
                         await vanAnDb.Database.MigrateAsync();
 
                         Log.Information("PostgreSQL database migrated (Gateway)");
+
+
+
+                        // T3 (Option C): migrate the accounting database ONLY when the split is active
+
+                        // (AccountingConnection configured AND different from the business connection).
+
+                        // In mono-DB transition state the business migration above already covers all tables —
+
+                        // running InitialAccounting there would fail on existing tables.
+
+                        string? accountingConn = builder.Configuration.GetConnectionString("AccountingConnection");
+
+                        string? businessConn = builder.Configuration.GetConnectionString("DefaultConnection");
+
+                        bool accountingSplitActive = !string.IsNullOrWhiteSpace(accountingConn)
+
+                            && !string.Equals(accountingConn, businessConn, StringComparison.OrdinalIgnoreCase);
+
+                        if (accountingSplitActive)
+
+                        {
+
+                            var accountingDb = migrateScope.ServiceProvider.GetRequiredService<VanAn.CoreHub.Infrastructure.AccountingDbContext>();
+
+                            await accountingDb.Database.MigrateAsync();
+
+                            Log.Information("Accounting database migrated (Gateway) — split active");
+
+                        }
 
 
 

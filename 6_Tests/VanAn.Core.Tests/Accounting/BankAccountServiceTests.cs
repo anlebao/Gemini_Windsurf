@@ -26,7 +26,7 @@ public class BankAccountServiceTests
     public async Task ListAsync_LazySeeds_Default111_Idempotent()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
 
         var accounts = await svc.ListAsync(Tenant);
 
@@ -43,7 +43,7 @@ public class BankAccountServiceTests
     public async Task CreateAsync_BankAccount_PersistsAndValidatesCode()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
 
         var acc = await svc.CreateAsync(Tenant, "1121", "VCB — TK chính", "Vietcombank", "00112233");
 
@@ -60,7 +60,7 @@ public class BankAccountServiceTests
     public async Task Deactivate_111_Throws_BankAccountDeactivates()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
         var accounts = await svc.ListAsync(Tenant);
         var cash = accounts.Single(a => a.AccountCode == "111");
 
@@ -84,7 +84,7 @@ public class BankAccountServiceTests
     public async Task Resolve_CashLike_Always111(string? method, string expected)
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
         await svc.CreateAsync(Tenant, "1121", "VCB");
 
         Assert.Equal(expected, await svc.ResolveCashAccountCodeAsync(Tenant, method));
@@ -98,7 +98,7 @@ public class BankAccountServiceTests
     public async Task Resolve_BankLike_PicksFirstActive112x_OrGeneric112(string method)
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
 
         // Chưa có TK 112x → fallback "112" generic.
         Assert.Equal("112", await svc.ResolveCashAccountCodeAsync(Tenant, method));
@@ -118,7 +118,7 @@ public class BankAccountServiceTests
     public async Task TenantIsolation_AccountsScopedPerTenant()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
         var other = new TenantId(Guid.NewGuid());
 
         // TK của tenant khác tồn tại trong cùng context → ListAsync(Tenant) KHÔNG được lọt.

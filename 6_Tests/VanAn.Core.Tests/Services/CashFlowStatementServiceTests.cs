@@ -22,10 +22,10 @@ public class CashFlowStatementServiceTests
         VanAnDbContext db = scope.Context;
         _ = await AccountChartSeeder.SeedAsync(db, NullLogger.Instance);
         _ = await VasSampleDataSeeder.SeedAsync(db);
-        var chartSvc = new AccountChartService(db, NullLogger<AccountChartService>.Instance);
-        var bsSvc = new BalanceSheetService(db, chartSvc, NullLogger<BalanceSheetService>.Instance);
-        var isSvc = new IncomeStatementService(db, chartSvc, NullLogger<IncomeStatementService>.Instance);
-        var svc = new CashFlowStatementService(db, chartSvc, NullLogger<CashFlowStatementService>.Instance, bsSvc, isSvc);
+        var chartSvc = new AccountChartService(scope.AccountingContext!, NullLogger<AccountChartService>.Instance);
+        var bsSvc = new BalanceSheetService(scope.AccountingContext!, chartSvc, NullLogger<BalanceSheetService>.Instance);
+        var isSvc = new IncomeStatementService(scope.AccountingContext!, chartSvc, NullLogger<IncomeStatementService>.Instance);
+        var svc = new CashFlowStatementService(scope.AccountingContext!, chartSvc, NullLogger<CashFlowStatementService>.Instance, bsSvc, isSvc);
         return (db, svc);
     }
 

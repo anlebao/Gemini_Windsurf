@@ -39,7 +39,7 @@ public class InternalTransferServiceTests
     public async Task CreateImmediate_PostsJe_ToDebitFromCredit_AndReceived()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
 
         var t = await svc.CreateAsync(Tenant, "111", "1121", 500_000m, description: "Nộp quỹ vào NH");
 
@@ -55,7 +55,7 @@ public class InternalTransferServiceTests
     public async Task InTransit_Uses113_ThenReceivePostsInJe()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
 
         var t = await svc.CreateAsync(Tenant, "1121", "111", 200_000m, inTransit: true);
         Assert.Equal(InternalTransferStatus.InTransit, t.Status);
@@ -73,7 +73,7 @@ public class InternalTransferServiceTests
     public async Task Fee_PostsSeparateJe_642()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
 
         await svc.CreateAsync(Tenant, "1121", "111", 100_000m, feeAmount: 5_000m);
 
@@ -88,7 +88,7 @@ public class InternalTransferServiceTests
     public async Task FrTrf005_TotalCashInvariant_ExceptFee()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
 
         await svc.CreateAsync(Tenant, "111", "1121", 100_000m, feeAmount: 3_000m);
 
@@ -102,7 +102,7 @@ public class InternalTransferServiceTests
     public async Task Reverse_Received_CreatesCounterTransfer()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
         var t = await svc.CreateAsync(Tenant, "111", "1121", 50_000m);
 
         var rev = await svc.ReverseAsync(t.Id);
@@ -117,7 +117,7 @@ public class InternalTransferServiceTests
     public async Task CancelInTransit_PostsReversalJe()
     {
         using var scope = NewScope();
-        var svc = BuildService(scope.Context);
+        var svc = BuildService(scope.AccountingContext!);
         var t = await svc.CreateAsync(Tenant, "1121", "111", 80_000m, inTransit: true);
 
         await svc.CancelInTransitAsync(t.Id);

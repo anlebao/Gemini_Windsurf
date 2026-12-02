@@ -23,7 +23,7 @@ namespace VanAn.Core.Tests.Infrastructure.Repositories
             _contextScope = VanAnDbContextTestFactory.Create();
             _context = _contextScope.Context;
             _logger = new TestLogger<AccountingEntryRepository>();
-            _repository = new AccountingEntryRepository(_context, _logger);
+            _repository = new AccountingEntryRepository(_contextScope.AccountingContext!, _logger);
         }
 
         [Fact]

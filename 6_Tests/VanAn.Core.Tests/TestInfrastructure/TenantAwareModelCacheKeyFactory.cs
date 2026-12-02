@@ -27,6 +27,13 @@ namespace VanAn.CoreHub.Tests.TestInfrastructure
                 return (context.GetType(), vanAn.CurrentTenantId, designTime);
             }
 
+            // T3: AccountingDbContext applies the same tenant-captured query filters —
+            // must key by tenant for the same correctness reason as VanAnDbContext.
+            if (context is AccountingDbContext accounting)
+            {
+                return (context.GetType(), accounting.CurrentTenantId, designTime);
+            }
+
             return (context.GetType(), designTime);
         }
     }

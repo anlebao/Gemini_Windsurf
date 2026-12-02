@@ -23,7 +23,7 @@ public class AccountChartServiceTests
         TestContextScope scope = VanAnDbContextTestFactory.Create();
         VanAnDbContext db = scope.Context;
         _ = await AccountChartSeeder.SeedAsync(db, NullLogger.Instance);
-        var svc = new AccountChartService(db, NullLogger<AccountChartService>.Instance);
+        var svc = new AccountChartService(scope.AccountingContext!, NullLogger<AccountChartService>.Instance);
         return (db, svc);
     }
 

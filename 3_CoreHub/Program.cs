@@ -344,7 +344,11 @@ namespace VanAn.CoreHub
                     // _ = services.AddScoped<ICheckoutCompletionService, CheckoutCompletionService>();
                     _ = services.AddScoped<IVanAnDbContext>(sp => sp.GetRequiredService<VanAnDbContext>());
                     // SRS Phase A: forward IAccountingDbContext (cần cho JournalPostingRetryWorker + accounting repos ở host này)
-                    _ = services.AddScoped<VanAn.CoreHub.Infrastructure.IAccountingDbContext>(sp => sp.GetRequiredService<VanAnDbContext>());
+                    // T3 (Option C): dedicated AccountingDbContext — fallback to DefaultConnection in mono state.
+                    string accountingConnectionString = context.Configuration.GetSection("ConnectionStrings")["AccountingConnection"] ?? connectionString;
+                    _ = services.AddDbContext<VanAn.CoreHub.Infrastructure.AccountingDbContext>(options =>
+                        options.UseNpgsql(accountingConnectionString));
+                    _ = services.AddScoped<VanAn.CoreHub.Infrastructure.IAccountingDbContext>(sp => sp.GetRequiredService<VanAn.CoreHub.Infrastructure.AccountingDbContext>());
                     // _ = services.AddHttpClient<IMstLookupService, MstLookupService>("VietQR", client =>
                     // {
                     //     client.BaseAddress = new Uri("https://api.vietqr.io/v2/");

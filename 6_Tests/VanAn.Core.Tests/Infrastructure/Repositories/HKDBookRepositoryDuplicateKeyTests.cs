@@ -37,7 +37,7 @@ namespace VanAn.Core.Tests.Infrastructure.Repositories
             // query filter (e => e.TenantId == CurrentTenantIdValue). If the test entities use a
             // different TenantId, CountAsync/FirstOrDefaultAsync return 0/null (filter excludes them).
             _testTenantId = new TenantId(_contextScope.TenantProvider!.TenantId);
-            _repository = new HKDBookRepository(_context, NullLogger<HKDBookRepository>.Instance);
+            _repository = new HKDBookRepository(_contextScope.AccountingContext!, NullLogger<HKDBookRepository>.Instance);
         }
 
         public void Dispose() => _contextScope.Dispose();

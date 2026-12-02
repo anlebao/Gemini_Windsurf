@@ -36,7 +36,7 @@ public class ClosingReconcileW5Tests
             new Mock<IAccountingEntryRepository>().Object,
             new Mock<IReversalService>().Object,
             new Mock<IAuditTrailService>().Object,
-            scope.Context,
+            scope.AccountingContext!,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<PeriodClosingService>.Instance,
             hkdBookRepository: hkd.Object,
             vasFeatureFlagService: flags.Object);
@@ -112,7 +112,7 @@ public class ClosingReconcileW5Tests
     public async Task Items_EmitDedup_AutoResolve()
     {
         using var scope = NewScope();
-        var svc = new ReconciliationItemService(scope.Context,
+        var svc = new ReconciliationItemService(scope.AccountingContext!,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<ReconciliationItemService>.Instance);
         var warn = new ReconcileResult("2026-10", Tenant.Value, "t", DateTime.UtcNow,
             new ReconcileSummary(1, 0, 1, 0, 2),

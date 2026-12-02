@@ -29,7 +29,7 @@
 - Prerequisite cho báo cáo thuế đa-tỉnh §16.4
 - Task card: `docs/AI/tasks/accounting_isolation/task_t2_outlet_entity.md`
 
-### T3 — Accounting DB split Mức-1 (📋 DETAILED PLAN 2026-12-02 — chờ approve implement)
+### T3 — Accounting DB split Mức-1 (🔨 IN PROGRESS — Option C approved + Phase 2/3 code done 2026-12-02, chưa deploy)
 - T1 verdict GREEN → nhánh direct, không cần query-decoupling
 - Quyết định kiến trúc đề xuất: **Option C additive `AccountingDbContext`** (F3 — 60-70% effort) + placement 1a/1b theo cost-check
 - 7 phases chi tiết: provision → context skeleton → DI switch → F1/F2 hardening → data copy → repoint+dual-run → cutoff

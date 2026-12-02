@@ -21,8 +21,8 @@ public class IncomeStatementServiceTests
         VanAnDbContext db = scope.Context;
         _ = await AccountChartSeeder.SeedAsync(db, NullLogger.Instance);
         _ = await VasSampleDataSeeder.SeedAsync(db);
-        var chartSvc = new AccountChartService(db, NullLogger<AccountChartService>.Instance);
-        var svc = new IncomeStatementService(db, chartSvc, NullLogger<IncomeStatementService>.Instance);
+        var chartSvc = new AccountChartService(scope.AccountingContext!, NullLogger<AccountChartService>.Instance);
+        var svc = new IncomeStatementService(scope.AccountingContext!, chartSvc, NullLogger<IncomeStatementService>.Instance);
         return (db, svc);
     }
 
@@ -239,8 +239,8 @@ public class IncomeStatementServiceTests
         VanAnDbContext db = scope.Context;
         _ = await AccountChartSeeder.SeedAsync(db, NullLogger.Instance);
         await Tt71SampleDataSeeder.SeedAsync(db);
-        var chartSvc = new AccountChartService(db, NullLogger<AccountChartService>.Instance);
-        var svc = new IncomeStatementService(db, chartSvc, NullLogger<IncomeStatementService>.Instance);
+        var chartSvc = new AccountChartService(scope.AccountingContext!, NullLogger<AccountChartService>.Instance);
+        var svc = new IncomeStatementService(scope.AccountingContext!, chartSvc, NullLogger<IncomeStatementService>.Instance);
         return (db, svc);
     }
 

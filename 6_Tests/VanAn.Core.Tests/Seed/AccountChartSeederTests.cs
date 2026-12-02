@@ -29,7 +29,7 @@ public class AccountChartSeederTests
         using TestContextScope scope = VanAnDbContextTestFactory.Create();
         VanAnDbContext db = scope.Context;
 
-        int total = await AccountChartSeeder.SeedAsync(db, NullLogger.Instance);
+        int total = await AccountChartSeeder.SeedAsync(scope.AccountingContext!, NullLogger.Instance);
 
         int tt133 = await db.AccountCharts.CountAsync(e => e.Standard == AccountingStandard.TT133_2016);
         int tt99 = await db.AccountCharts.CountAsync(e => e.Standard == AccountingStandard.TT99_2025);
@@ -50,7 +50,7 @@ public class AccountChartSeederTests
         using TestContextScope scope = VanAnDbContextTestFactory.Create();
         VanAnDbContext db = scope.Context;
 
-        _ = await AccountChartSeeder.SeedAsync(db, NullLogger.Instance);
+        _ = await AccountChartSeeder.SeedAsync(scope.AccountingContext!, NullLogger.Instance);
 
         async Task<AccountChartEntity> Acct(string code)
             => await db.AccountCharts.SingleAsync(e => e.Standard == AccountingStandard.TT71_2024 && e.AccountCode == code);
@@ -97,9 +97,9 @@ public class AccountChartSeederTests
         using TestContextScope scope = VanAnDbContextTestFactory.Create();
         VanAnDbContext db = scope.Context;
 
-        int first = await AccountChartSeeder.SeedAsync(db, NullLogger.Instance);
+        int first = await AccountChartSeeder.SeedAsync(scope.AccountingContext!, NullLogger.Instance);
         await AccountChartSeeder.CleanupAsync(db);
-        int second = await AccountChartSeeder.SeedAsync(db, NullLogger.Instance);
+        int second = await AccountChartSeeder.SeedAsync(scope.AccountingContext!, NullLogger.Instance);
 
         Assert.Equal(first, second);
         Assert.Equal(221, second);
@@ -112,7 +112,7 @@ public class AccountChartSeederTests
         using TestContextScope scope = VanAnDbContextTestFactory.Create();
         VanAnDbContext db = scope.Context;
 
-        _ = await AccountChartSeeder.SeedAsync(db, NullLogger.Instance);
+        _ = await AccountChartSeeder.SeedAsync(scope.AccountingContext!, NullLogger.Instance);
 
         // First row by CreatedAt should be TT 133 (seeded before TT 99)
         var firstRow = await db.AccountCharts
@@ -128,7 +128,7 @@ public class AccountChartSeederTests
         using TestContextScope scope = VanAnDbContextTestFactory.Create();
         VanAnDbContext db = scope.Context;
 
-        _ = await AccountChartSeeder.SeedAsync(db, NullLogger.Instance);
+        _ = await AccountChartSeeder.SeedAsync(scope.AccountingContext!, NullLogger.Instance);
 
         // Materialize then group client-side (SQLite LINQ translation limitation)
         var all = await db.AccountCharts.ToListAsync();
