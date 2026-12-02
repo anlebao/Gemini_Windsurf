@@ -17,22 +17,23 @@
 
 ## GIAI ĐOẠN
 
-### T1 — Cross-context join & formula audit (ANALYSIS-ONLY)
+### T1 — Cross-context join & formula audit (✅ DONE 2026-12-02 — verdict GREEN)
 - Inventory mọi LINQ query trộn accounting entities với business entities trong CÙNG 1 query — cùng EF model nên không báo compile, gãy runtime khi tách DB
 - Inventory formula `SUM_ACCOUNT`/DataProvider trộn nguồn vận hành + kế toán
 - Deliverable: audit report + verdict GREEN/YELLOW/RED → quyết định nhánh T3
 - Task card: `docs/AI/tasks/accounting_isolation/task_t1_join_formula_audit.md`
 - Risk: ZERO production change — pure analysis
 
-### T2 — Outlet entity (Gate 5 — độc lập T1, song song được)
+### T2 — Outlet entity (✅ CODE DONE 2026-12-02 — `a7c64a9c`, chờ deploy)
 - `Outlet` entity + `Order.OutletId` nullable theo minimal spec §16.10 — KHÔNG UI chọn outlet, KHÔNG multi-outlet inventory/POS/quyền (deferred)
 - Prerequisite cho báo cáo thuế đa-tỉnh §16.4
 - Task card: `docs/AI/tasks/accounting_isolation/task_t2_outlet_entity.md`
 
-### T3 — Accounting DB split Mức-1 (🦴 SKELETON — chi tiết hóa sau T1 verdict)
-- Conditional branches: GREEN → direct · YELLOW → tách query trước · RED → STOP/re-decision
-- Provision VPS (ưu tiên VN — cost-check §16.7) → schema subset → data copy + verify → same-tx boundary → repoint rolling → dual-run → cutoff
-- Task card: `docs/AI/tasks/accounting_isolation/task_t3_accounting_db_split_skeleton.md`
+### T3 — Accounting DB split Mức-1 (📋 DETAILED PLAN 2026-12-02 — chờ approve implement)
+- T1 verdict GREEN → nhánh direct, không cần query-decoupling
+- Quyết định kiến trúc đề xuất: **Option C additive `AccountingDbContext`** (F3 — 60-70% effort) + placement 1a/1b theo cost-check
+- 7 phases chi tiết: provision → context skeleton → DI switch → F1/F2 hardening → data copy → repoint+dual-run → cutoff
+- Task card: `docs/AI/tasks/accounting_isolation/task_t3_accounting_db_split.md`
 
 ### DEFER (ghi nhận, không làm)
 - Mức-2 service extraction (accounting service riêng kiểu Metering) · multi-outlet inventory/catalog/POS/quyền · UI chọn outlet · multi-cell P0–P4 · NATS security/federation

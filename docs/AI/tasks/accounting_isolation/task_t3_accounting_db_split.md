@@ -1,0 +1,123 @@
+# TASK T3 — ACCOUNTING DB SPLIT MỨC-1 (DETAILED PLAN — sau T1 verdict GREEN)
+
+> **Status:** 📋 DETAILED PLAN — chưa approve implement · T1 verdict GREEN 2026-12-02 (`t1_audit_report.md`)
+> Master plan: `docs/AI/plans/track-a-accounting-isolation-master-plan.md` · Spec: `docs/design/cell-based-regional-scale.md` v1.8 §16.9
+> Phụ thuộc: T1 ✅ GREEN (nhánh direct, không cần query-decoupling) · T2 ✅ code done (không block)
+
+## MỤC TIÊU
+Tách 18-tables accounting cluster khỏi `VanAnCoreHub` PG → database riêng, repoint `IAccountingDbContext` — app code gần như không đổi. Giá trị: blast radius accounting · backup/retention riêng (≥10 năm sổ sách) · tùy chọn placement VN (residency §16.7) · đơn giản hóa thiết kế cell sau này (MST single-writer tự nhiên).
+
+## PRODUCTION TOPOLOGY HIỆN TẠI (verified 2026-12-02)
+
+- 1 postgres container trên Gateway VPS · 1 database `VanAnCoreHub` chứa TẤT CẢ (business + accounting)
+- Gateway: `ConnectionStrings__AccountingConnection` → cùng `VanAnCoreHub` (compose line ~152)
+- ShopERP: `ConnectionStrings__AccountingConnection=Host=${GATEWAY_REMOTE_HOST};Database=VanAnCoreHub` — cùng DB qua VPC (compose line ~46)
+- DI Gateway: `IAccountingDbContext` → resolve cùng instance `VanAnDbContext` (`Program.cs` L805-813)
+- DI ShopERP: `VanAnDbContext` PG riêng registration + `IAccountingDbContext` → instance đó (`Program.cs` L158-166)
+- Migrations auto-apply lúc startup: `vanAnDb.Database.MigrateAsync()` cả 2 apps
+- Accounting cluster 18 DbSets (interface `IAccountingDbContext`): AccountingEntries · JournalEntries · AuditLogs · PendingInvoiceQueues(dead) · AccountCharts · PeriodClosingStatuses · EntryPostingStatuses · TenantAccountCharts · AccountMappingRules · VoucherSequences · Attachments · BankAccounts · InternalTransfers · OrderPayments · ReconciliationItems · BankStatementLines · PurchaseReceipts · PurchaseReceiptLines
+
+## F3 — QUYẾT ĐỊNH KIẾN TRÚC CONTEXT (60-70% effort — chốt trước khi implement)
+
+### Option A — Split hoàn toàn ngay: slim `VanAnDbContext` + `AccountingDbContext` mới
+- VanAnDbContext gỡ 18 accounting DbSets khỏi model; AccountingDbContext mới implement `IAccountingDbContext`
+- ❌ **Vấn đề chí mạng:** gỡ DbSets khỏi model → migration kế sinh `DropTable` cho 18 bảng trong business DB — NGAY LẬP TỨC, trước cả khi data copy verify xong. Phải chặn tay migration đó = migration surgery nguy hiểm trên production chain đang chạy
+- ❌ 141 test files touch VanAnDbContext — accounting tests vỡ hàng loạt, phải migrate test harness cùng lúc
+
+### Option B — Giữ nguyên 1 class, schema subset bằng tay
+- Repoint conn string, tạo schema accounting bằng pg_dump selective, tắt auto-migrate phía accounting
+- ❌ Schema drift theo thời gian — mọi migration kế của accounting entities không tự chạy; tắt MigrateAsync = mất safety net; để nguyên = tạo đủ 100 bảng rỗng trong DB mới + 2 DB phải migrate đồng bộ vĩnh viễn
+
+### ✅ Option C — ADDITIVE `AccountingDbContext` (RECOMMENDED)
+- **Thêm** class `AccountingDbContext` mới: implement `IAccountingDbContext`, model CHỈ 18 accounting entities, migration set riêng (initial = current schema)
+- `VanAnDbContext` **không động vào** — vẫn chứa accounting tables trong model (legacy, sẽ cleanup ở task riêng sau ≥1 quý chạy ổn — theo Q2 skeleton)
+- DI: `IAccountingDbContext` → `AccountingDbContext` (cả Gateway + ShopERP); `VanAnDbContext` vẫn phục vụ business
+- Tiền lệ trong codebase: đã vận hành multi-context với migration sets riêng (`ShopERPDbContext` + `VanAnDbContext`) — pattern proven
+- ✅ Zero migration surgery business side · rollback = repoint + revert DI · accounting DB schema sạch ngay từ đầu · hai contexts map cùng entity types nhưng khác DB — EF cho phép (model per context)
+- ⚠️ Cost chấp nhận được: (1) trong thời gian chuyển tiếp, thay đổi schema accounting entities cần migration ở AccountingDbContext (và bỏ qua phía VanAnDbContext — vì model cũ không còn ai dùng, chỉ cần giữ nguyên trạng); (2) accounting tests cần construct `AccountingDbContext` thay `VanAnDbContext` — scoped vài chục files, không phải 141 (141 là tổng touch VanAnDbContext nói chung, phần lớn business tests không đổi)
+
+**DECISION NEEDED (user approve):** Option C. Nếu approve thì implement theo phases dưới.
+
+## PLACEMENT — 2 mức, quyết ở phase 1
+
+| Mức | Topo | Khi nào |
+|---|---|---|
+| **1a — separate DB, same postgres server** | Database `vanan_accounting` mới trên postgres container hiện tại (gateway VPS) | Bước trung gian rẻ: backup/retention riêng được (pg_dump per-DB), migration path sang VPS sau trivial. KHÔNG đạt blast-radius server-level, KHÔNG đạt residency VN |
+| **1b — separate VPS** | PG trên VPS riêng — ưu tiên VN nếu cost hợp lý (residency §16.7), không thì GCP Singapore cùng VPC | Mục tiêu cuối của §16.9. Blast radius + residency đầy đủ |
+
+**Khuyến nghị:** đi thẳng 1b nếu cost-check VN pass (1a chỉ làm nếu cần giảm rủi ro tạm thời hoặc VN quá đắt — khi đó cân nhắc 1a trước rồi nâng cấp sau; nhưng mỗi lần repoint là 1 lần ops, tránh 2 lần nếu không cần).
+
+## PHASES CHI TIẾT
+
+### Phase 1 — Cost-check + provision (ops, không code)
+- [ ] Cost-check VPS VN (VD: Viettel IDC/VNG/Hostinger VN…) vs GCP Singapore — ghi số liệu vào card; quyết 1a/1b + placement
+- [ ] Provision: PG version khớp production (check `docker-compose.yml` postgres image tag) · backup job + retention ≥10 năm · network internal-only (VPC firewall — pattern metering: chỉ gateway/shop VPS reach được) · monitoring cơ bản
+- [ ] Secrets/CD vars mới: `ACCOUNTING_PG_HOST` `ACCOUNTING_PG_PASSWORD` (+ `POSTGRES_ACCOUNTING_DB` nếu khác tên) — thêm vào deploy env generation (cd-multivps.yml env blocks: gateway ~L491, shop ~L919)
+
+### Phase 2 — `AccountingDbContext` skeleton (code, chưa repoint)
+- [ ] Tạo `AccountingDbContext` trong `3_CoreHub/Infrastructure`: implement `IAccountingDbContext`, model chỉ 18 entities (reuse configs sẵn có — `ApplyConfigurationsFromAssembly` với filter hoặc explicit), `ConfigureConventions` TenantIdConverter giống VanAnDbContext, DesignTime factory riêng (SQLite support cho tests)
+- [ ] Migration `InitialAccounting` cho AccountingDbContext — verify scaffold chỉ chứa 18 tables
+- [ ] DI chưa đổi (vẫn VanAnDbContext phục vụ) — phase này chỉ thêm class, đăng ký song song, chưa ai dùng
+- [ ] Test harness: accounting service tests chuyển construct `AccountingDbContext` (SQLite in-memory pattern hiện có) — scope thực tế đo trong lúc làm, ước ~20-40 files
+- [ ] Verify: build 0 err + full Core.Tests pass trước khi sang phase 3
+
+### Phase 3 — DI switch dev/test (code, chưa production)
+- [ ] Gateway `Program.cs` L805-813: đăng ký `AccountingDbContext` (conn string `AccountingConnection`) + `IAccountingDbContext` → nó (thay vì cast VanAnDbContext)
+- [ ] ShopERP `Program.cs` L158-166: tương tự
+- [ ] **F1 fix:** `GeneralLedgerService` bỏ cast `as VanAnDbContext` — inject thêm `IVanAnDbContext` cho tenant lookup
+- [ ] Audit escape hatches còn lại: `CustomerMergeService` cast (business-side — không đổi), mọi nơi resolve `IAccountingDbContext` expect `VanAnDbContext` concrete (grep `as VanAnDbContext` + `GetRequiredService<VanAnDbContext>` trong accounting paths)
+- [ ] Startup migrate: AccountingDbContext.MigrateAsync() cho accounting conn; VanAnDbContext migrate vẫn cho business DB như cũ
+- [ ] Verify local: chạy dev với 2 sqlite/pg local — order→payment→entry flow end-to-end, reports render (BalanceSheet/TrialBalance/HKD books), voucher numbering
+
+### Phase 4 — Same-tx boundary + F2 hardening (code + verify)
+- [ ] **F2 shared-change-tracker:** test matrix các write paths — payment ghi OrderPayment + entries; purchase receipt; internal transfer; journal posting retry worker; manual voucher — xác nhận mỗi write persist đúng DB sau split. Static audit đã sạch nhưng runtime là ground truth
+- [ ] Degrade test: accounting conn down (chaos nhỏ — sai port) → order creation vẫn OK (entries fail riêng, EntryPostingStatus retry), invoice issuance không crash, reports degrade rõ
+- [ ] Update: entry posting lag monitoring hook (nếu chưa có — check EntryPostingStatuses dashboard/log)
+
+### Phase 5 — Schema + data copy production (ops)
+- [ ] Apply `InitialAccounting` migration lên accounting DB mới (clone/staging trước)
+- [ ] Data copy trong low-traffic window: `pg_dump --data-only --table=<18 tables>` từ `VanAnCoreHub` → restore vào DB mới. Thứ tự không quan trọng (zero cross-FK — T1 verified)
+- [ ] **Verify bắt buộc:** row counts per table · checksums (md5 aggregate hoặc count+sum(amount) per table) · **VoucherSequence continuity per (Tenant,Type,Year)** — max sequence khớp, gap-free không đứt (TT152 legal) · EntryPostingStatus pending counts khớp
+- [ ] Giữ DB cũ nguyên — chưa đụng gì
+
+### Phase 6 — Repoint production (rolling) + dual-run
+- [ ] Deploy release có phase 2-4 code; set env `AccountingConnection` → DB mới cho ShopERP trước (read-mostly), smoke → rồi Gateway
+- [ ] **F2 runtime verification (5-layer RV):** payment flow · voucher creation · period close status · reports parity BalanceSheet/TrialBalance/HKD books so với số liệu trước repoint · invoice issuance HKD
+- [ ] Dual-run observe ≥1 tuần: entry posting lag · failed postings · session lỗi conn
+- [ ] Rollback window: giữ DB cũ read-write-capable ≥2 tuần — rollback = revert env + redeploy (data gap trong window phải có runbook merge-back nếu rollback sau khi đã ghi mới — chi tiết viết trong runbook phase này)
+
+### Phase 7 — Cutoff + cleanup
+- [ ] Freeze accounting tables trong `VanAnCoreHub` (revoke write hoặc để nguyên — read-only bằng convention)
+- [ ] Rollback drill ĐÃ chạy 1 lần trên staging trước cutoff (bắt buộc)
+- [ ] Runbook cập nhật: backup mới · restore procedure · alerting accounting DB down = invoice/voucher degrade (POS không ảnh hưởng)
+- [ ] Đánh dấu task follow-up riêng (không làm trong T3): sau ≥1 quý — slim VanAnDbContext model + drop 18 legacy tables + drop dead `PendingInvoiceQueue`
+
+## RỦI RO & KIỂM SOÁT (cập nhật từ audit)
+
+| Rủi ro | Giảm thiểu |
+|---|---|
+| Data copy lệch trong lúc traffic chạy | Low-traffic window + checksums + write-lock ngắn nếu cần; volume accounting nhỏ (entries append-only) |
+| VoucherSequence gap-free vỡ (TT152 legal) | Verify continuity explicitly phase 5 — block cutover nếu lệch |
+| F2 silent data loss (write qua sai context) | Phase 4 test matrix + phase 6 RV 5-layer — đây là lý do không repoint vội |
+| 2 instances cùng map entity → nhầm DB | Option C: accounting services chỉ inject `IAccountingDbContext` — compile-time; thêm architecture test assert `AccountingDbContext` model chỉ 18 entities |
+| Accounting schema future changes double-maintenance trong transition | Chấp nhận có thời hạn — cleanup task sau ≥1 quý (đã tách thành follow-up riêng) |
+| Rollback sau khi đã ghi data mới vào DB mới | Runbook merge-back (copy-forward delta) — viết trong phase 6, drill trong phase 7 |
+| VPS VN latency sang GCP Singapore (ShopERP/Gateway gọi accounting qua WAN) | Đo latency trong cost-check phase 1; nếu >50ms ảnh hưởng payment flow → cân nhắc lại placement (đây là trade-off residency vs latency — escalate user nếu xảy ra) |
+
+## ACCEPTANCE
+
+- [ ] Option C approved + ghi vào card
+- [ ] AccountingDbContext build + tests pass (phase 2 gate)
+- [ ] Data copy verification: counts+checksums+sequence continuity PASS
+- [ ] RV 5-layer sau repoint production PASS
+- [ ] Dual-run 1 tuần không anomaly · rollback drill pass
+- [ ] Runbook ops hoàn chỉnh
+
+## QUYẾT ĐỊNH
+| Q | Vấn đề | Quyết định |
+|---|---|---|
+| Q1 | Có migrate ShopERP-side accounting không? | ❌ Không — ShopERP đã trỏ accounting riêng qua conn string sẵn; scope này là tách DB vật lý + repoint cả 2 apps |
+| Q2 | DB cũ xóa khi nào? | Không xóa trong task này — freeze, quyết định xóa là follow-up sau ≥1 quý (kèm slim VanAnDbContext + drop dead PendingInvoiceQueue) |
+| Q3 | Kiến trúc context? | ✅ Option C additive — chờ user approve (ghi trong F3) |
+| Q4 | 1a hay 1b? | Quyết ở phase 1 sau cost-check — khuyến nghị thẳng 1b nếu cost VN hợp lý |
+| Q5 | Postgres version DB mới? | Khớp image tag production hiện tại — verify trong phase 1, không nâng version trong cùng task |
