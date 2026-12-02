@@ -473,3 +473,131 @@ public class GeneralLedgerServiceTests : IClassFixture<TestDatabaseFixture>
         Assert.Equal(0m, report.ClosingBalance);
     }
 }
+/// <summary>
+/// Hotfix so-cai-sign-aware: IsNormalCredit resolution trên LedgerReportDto
+/// (chart lookup → fallback prefix) + HasAbnormalClosingBalance theo chiều bình thường của TK.
+/// False positive gốc: TK 511 (dư Có bình thường) bị cảnh báo "ÂM SỐ DƯ" trên mọi kỳ.
+/// </summary>
+public class GeneralLedgerSignAwareTests : IClassFixture<TestDatabaseFixture>
+{
+    private readonly TestDatabaseFixture _fixture;
+
+    public GeneralLedgerSignAwareTests(TestDatabaseFixture fixture) => _fixture = fixture;
+
+    private static GeneralLedgerService CreateService(IAccountingDbContext db) =>
+        new(db, NullLogger<GeneralLedgerService>.Instance);
+
+    private static JournalEntry CreateEntry(
+        TenantId tenantId,
+        DateTime date,
+        string description,
+        params (string Account, decimal Debit, decimal Credit)[] lines)
+    {
+        JournalEntry entry = new(tenantId, date, description);
+        foreach ((string account, decimal debit, decimal credit) in lines)
+        {
+            entry.AddLine(account, debit, credit);
+        }
+        return entry;
+    }
+
+    private static void SeedChart(VanAnDbContext db, string code, string name, AccountType type, bool isNormalCredit)
+    {
+        // Idempotent — fixture DB shared giữa các tests trong class; unique (Standard, AccountCode).
+        if (db.AccountCharts.Any(a => a.AccountCode == code && a.Standard == AccountingStandard.TT133_2016))
+        {
+            return;
+        }
+        db.AccountCharts.Add(new VanAn.CoreHub.Infrastructure.Entities.AccountChartEntity(
+            code, name, type, AccountingStandard.TT133_2016, isNormalCredit));
+    }
+
+    [Fact]
+    public async Task GetLedgerAsync_Revenue511_IsNormalCredit_NegativeClosingNotAbnormal()
+    {
+        // Arrange — TK 511 credit-normal trong chart; doanh thu ghi Có → dư âm là BÌNH THƯỜNG
+        TenantId tenantId = new(Guid.NewGuid());
+        _fixture.SetCurrentTenant(tenantId);
+        VanAnDbContext db = _fixture.CreateFreshDbContext();
+        SeedChart(db, "511", "Doanh thu bán hàng", AccountType.Revenue, isNormalCredit: true);
+        db.JournalEntries.Add(CreateEntry(tenantId, new DateTime(2026, 7, 5), "Bán hàng",
+            ("111", 1_000_000, 0), ("511", 0, 1_000_000)));
+        _ = await db.SaveChangesAsync();
+
+        // Act
+        GeneralLedgerService service = CreateService(db);
+        LedgerReportDto report = await service.GetLedgerAsync(tenantId, 2026, 7, "511");
+
+        // Assert — dư cuối âm (dư Có) nhưng KHÔNG bất thường vì 511 là TK credit-normal
+        Assert.True(report.IsNormalCredit);
+        Assert.True(report.ClosingBalance < 0);
+        Assert.False(report.HasAbnormalClosingBalance);
+    }
+
+    [Fact]
+    public async Task GetLedgerAsync_Cash111_DebitNormal_NegativeClosingIsAbnormal()
+    {
+        // Arrange — TK 111 debit-normal; chi vượt thu → âm quỹ là BẤT THƯỜNG (đúng intent W4)
+        TenantId tenantId = new(Guid.NewGuid());
+        _fixture.SetCurrentTenant(tenantId);
+        VanAnDbContext db = _fixture.CreateFreshDbContext();
+        SeedChart(db, "111", "Tiền mặt", AccountType.Asset, isNormalCredit: false);
+        db.JournalEntries.Add(CreateEntry(tenantId, new DateTime(2026, 7, 5), "Chi vượt quỹ",
+            ("642", 2_000_000, 0), ("111", 0, 2_000_000)));
+        _ = await db.SaveChangesAsync();
+
+        // Act
+        GeneralLedgerService service = CreateService(db);
+        LedgerReportDto report = await service.GetLedgerAsync(tenantId, 2026, 7, "111");
+
+        // Assert — âm quỹ phải được đánh dấu bất thường
+        Assert.False(report.IsNormalCredit);
+        Assert.True(report.ClosingBalance < 0);
+        Assert.True(report.HasAbnormalClosingBalance);
+    }
+
+    [Fact]
+    public async Task GetLedgerAsync_Revenue511_DebitBalanceIsAbnormal()
+    {
+        // Arrange — 511 credit-normal nhưng dư NỢ (giảm trừ vượt doanh thu) → bất thường theo chiều ngược
+        TenantId tenantId = new(Guid.NewGuid());
+        _fixture.SetCurrentTenant(tenantId);
+        VanAnDbContext db = _fixture.CreateFreshDbContext();
+        SeedChart(db, "511", "Doanh thu bán hàng", AccountType.Revenue, isNormalCredit: true);
+        db.JournalEntries.Add(CreateEntry(tenantId, new DateTime(2026, 7, 5), "Hàng trả lại vượt doanh thu",
+            ("511", 500_000, 0), ("111", 0, 500_000)));
+        _ = await db.SaveChangesAsync();
+
+        // Act
+        GeneralLedgerService service = CreateService(db);
+        LedgerReportDto report = await service.GetLedgerAsync(tenantId, 2026, 7, "511");
+
+        // Assert
+        Assert.True(report.IsNormalCredit);
+        Assert.True(report.ClosingBalance > 0);
+        Assert.True(report.HasAbnormalClosingBalance);
+    }
+
+    [Fact]
+    public async Task GetLedgerAsync_FallbackPrefix_WhenAccountNotInChart()
+    {
+        // Arrange — không seed chart: fallback theo prefix (5xx → credit-normal, 1xx → debit-normal)
+        TenantId tenantId = new(Guid.NewGuid());
+        _fixture.SetCurrentTenant(tenantId);
+        VanAnDbContext db = _fixture.CreateFreshDbContext();
+        db.JournalEntries.Add(CreateEntry(tenantId, new DateTime(2026, 7, 5), "Bán hàng",
+            ("111", 1_000_000, 0), ("511", 0, 1_000_000)));
+        _ = await db.SaveChangesAsync();
+
+        // Act
+        GeneralLedgerService service = CreateService(db);
+        LedgerReportDto revenue = await service.GetLedgerAsync(tenantId, 2026, 7, "511");
+        LedgerReportDto cash = await service.GetLedgerAsync(tenantId, 2026, 7, "111");
+
+        // Assert
+        Assert.True(revenue.IsNormalCredit);   // prefix 5 → credit-normal
+        Assert.False(revenue.HasAbnormalClosingBalance);
+        Assert.False(cash.IsNormalCredit);     // prefix 1 → debit-normal
+        Assert.False(cash.HasAbnormalClosingBalance); // dư Nợ dương — bình thường
+    }
+}

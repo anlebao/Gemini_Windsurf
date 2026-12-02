@@ -65,19 +65,22 @@
     }
     else if (report != null)
     {
-        @* W4 (P1.3 — TT 152/2025): chỉ thị đỏ khi số dư cuối kỳ ÂM (âm quỹ/âm kho sổ sách). *@
-        @if (report.ClosingBalance < 0)
+        @* W4 (P1.3 — TT 152/2025) + hotfix sign-aware: cảnh báo khi dư cuối nằm SAI bên bình
+           thường của TK — debit-normal âm (âm quỹ/âm kho) hoặc credit-normal dương (dư Nợ
+           bất thường). Trước fix: cảnh báo âm áp cho MỌI TK → false positive vĩnh viễn trên
+           TK doanh thu/nguồn vốn vốn dĩ dư Có. *@
+        @if (report.HasAbnormalClosingBalance)
         {
             <VanAAlert Variant="error"
-                       Message="@($"⚠ ÂM SỐ DƯ: TK {report.AccountCode} dư cuối kỳ {report.ClosingBalance:N0} đ — kiểm tra lại phát sinh trong kỳ (âm quỹ/âm kho vi phạm nguyên tắc kế toán).")"
+                       Message="@AbnormalBalanceMessage"
                        Dismissible="false" />
         }
         <VanACard Header="@LedgerHeader">
             <div class="totals-row">
-                <strong>Dư đầu kỳ:</strong> <span>@report.OpeningBalance.ToString("N0", CultureInfo.GetCultureInfo("vi-VN"))</span>
+                <strong>Dư đầu kỳ:</strong> <span>@FormatBalance(report.OpeningBalance)</span>
                 <strong>PS Nợ:</strong> <span>@report.PeriodDebitTotal.ToString("N0", CultureInfo.GetCultureInfo("vi-VN"))</span>
                 <strong>PS Có:</strong> <span>@report.PeriodCreditTotal.ToString("N0", CultureInfo.GetCultureInfo("vi-VN"))</span>
-                <strong>Dư cuối kỳ:</strong> <span class="@(report.ClosingBalance < 0 ? "text-danger fw-bold" : "")">@report.ClosingBalance.ToString("N0", CultureInfo.GetCultureInfo("vi-VN"))</span>
+                <strong>Dư cuối kỳ:</strong> <span class="@(report.HasAbnormalClosingBalance ? "text-danger fw-bold" : "")">@FormatBalance(report.ClosingBalance)</span>
             </div>
             <VanAnDataGrid TItem="LedgerRowDto" Items="@report.Rows" EmptyMessage="Không có phát sinh trong kỳ">
                 <Columns>
@@ -106,10 +109,16 @@
                             <span>@r.Credit.ToString("N0", CultureInfo.GetCultureInfo("vi-VN"))</span>
                         </Template>
                     </VanAnColumn>
-                    <VanAnColumn TItem="LedgerRowDto" Title="Số dư" Width="2">
+                    @* Hotfix sign-aware: tách Dư Nợ/Dư Có theo đúng pattern SubLedger + mẫu
+                       S02c1-DN — TK dư Có hiển thị số dương ở cột Có, không còn âm đỏ false positive. *@
+                    <VanAnColumn TItem="LedgerRowDto" Title="Dư Nợ" Width="1">
                         <Template Context="r">
-                            @* W4 (P1.3): số dư âm → đỏ *@
-                            <span class="@(r.RunningBalance < 0 ? "text-danger fw-bold" : "")">@r.RunningBalance.ToString("N0", CultureInfo.GetCultureInfo("vi-VN"))</span>
+                            <span>@(r.RunningBalance > 0 ? r.RunningBalance.ToString("N0", CultureInfo.GetCultureInfo("vi-VN")) : "")</span>
+                        </Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="LedgerRowDto" Title="Dư Có" Width="1">
+                        <Template Context="r">
+                            <span>@(r.RunningBalance < 0 ? (-r.RunningBalance).ToString("N0", CultureInfo.GetCultureInfo("vi-VN")) : "")</span>
                         </Template>
                     </VanAnColumn>
                 </Columns>
@@ -126,6 +135,20 @@
 
     private string LedgerHeader =>
         report == null ? "Sổ Cái" : $"Sổ cái tài khoản {report.AccountCode} {report.AccountName ?? ""}";
+
+    // Hotfix sign-aware: hiển thị số dư theo giá trị tuyệt đối + nhãn bên dư — đúng tập quán
+    // kế toán VN (dư Nợ/dư Có), thay vì số âm gây hiểu nhầm "vi phạm" trên TK dư Có.
+    private static string FormatBalance(decimal balance) =>
+        balance == 0
+            ? "0"
+            : $"{Math.Abs(balance).ToString("N0", CultureInfo.GetCultureInfo("vi-VN"))} {(balance > 0 ? "(dư Nợ)" : "(dư Có)")}";
+
+    private string AbnormalBalanceMessage =>
+        report == null
+            ? string.Empty
+            : report.IsNormalCredit
+                ? $"⚠ DƯ NỢ BẤT THƯỜNG: TK {report.AccountCode} là TK dư Có nhưng dư cuối kỳ dương {report.ClosingBalance:N0} đ — kiểm tra phát sinh ngược bên hoặc giảm trừ vượt phát sinh thuận."
+                : $"⚠ ÂM SỐ DƯ: TK {report.AccountCode} dư cuối kỳ {report.ClosingBalance:N0} đ — kiểm tra lại phát sinh trong kỳ (âm quỹ/âm kho vi phạm nguyên tắc kế toán).";
 
     private int selectedYear = DateTime.UtcNow.Year;
     private int selectedMonth = DateTime.UtcNow.Month;

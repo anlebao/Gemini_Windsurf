@@ -106,7 +106,11 @@ public sealed record LedgerRowDto(
     decimal RunningBalance,
     string? CounterpartAccount = null);
 
-/// <summary>Sổ Cái của 1 TK trong kỳ.</summary>
+/// <summary>
+/// Sổ Cái của 1 TK trong kỳ.
+/// IsNormalCredit: chiều dư bình thường của TK (chart lookup → fallback prefix). Công ước dấu
+/// số dư là Nợ−Có: TK debit-normal dương = bình thường; TK credit-normal âm = bình thường.
+/// </summary>
 public sealed record LedgerReportDto(
     string AccountCode,
     string? AccountName,
@@ -114,7 +118,16 @@ public sealed record LedgerReportDto(
     decimal PeriodDebitTotal,
     decimal PeriodCreditTotal,
     decimal ClosingBalance,
-    IReadOnlyList<LedgerRowDto> Rows);
+    IReadOnlyList<LedgerRowDto> Rows,
+    bool IsNormalCredit = false)
+{
+    /// <summary>
+    /// Hotfix so-cai-sign-aware: dư cuối nằm sai bên bình thường của TK.
+    /// Debit-normal (111/152/156…): âm = âm quỹ/âm kho — bất thường (intent W4 P1.3 TT152).
+    /// Credit-normal (511/331/411…): dương = dư Nợ trên TK nguồn — bất thường theo chiều ngược.
+    /// </summary>
+    public bool HasAbnormalClosingBalance => IsNormalCredit ? ClosingBalance > 0 : ClosingBalance < 0;
+}
 
 /// <summary>Số dư 1 TK: đầu kỳ · phát sinh · cuối kỳ.</summary>
 public sealed record AccountBalanceDto(
