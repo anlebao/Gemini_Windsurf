@@ -192,3 +192,19 @@ Sweep của toàn bộ concrete-`VanAnDbContext` consumers + SQLite sync topolog
 - **FR-2 DONE (code):** `ConnectionStringTarget` helper + boot log `ACCOUNTING TARGET = <host>` ở cả Gateway + ShopERP; ERROR-level khi accounting resolves về cùng business/mono DB post-cutoff. 5 unit tests. Acceptance "visible in logs after next deploy" — chờ deploy kế tiếp qua CD.
 - **FR-4 DONE (artifacts):** `scripts/reconcile-accounting-split.sql` (sections A-D: per-day compare, EntryPostingStatus backlog, mono frozen-table alarm) + runbook `docs/guides/accounting-reconciliation.md` (incl. idempotent re-post procedure). Chưa chạy thử trên prod — cần SSH window.
 - **F2 degrade test:** chưa chạy — production-touching, cần maintenance window + user approval.
+
+## F2 DEGREE TEST RESULTS — 2026-12-02 (partial scope, user-approved live run)
+
+**Window:** accounting PG `vanan-accounting-postgres` STOPPED 08:17:44 UTC → RESTARTED 08:19:04 UTC (~80s, production).
+
+**Verified:**
+- Services survive accounting outage: `vanan-shoperp-1` stayed `Up (healthy)` — no crash loop, business SQLite workloads (outbox polling, kitchen queries) continued normally throughout the window.
+- Gateway showed no accounting-related error storm in sampled logs.
+- Post-restore recovery immediate: accounting DB reachable again, `AccountingEntries` count unchanged at 587 (no data loss; no payment occurred during the short window — lucky but inconclusive for the posting path).
+
+**NOT covered (open for a longer maintenance-window run):**
+- No payment was created during the window → posting-pipeline retry behavior (JournalPostingRetryWorker self-heal) remains UNVERIFIED end-to-end.
+- **Q2 answer from code evidence (important):** `EntryPostingStatus` rows live IN the accounting DB itself. During a TOTAL outage the status row cannot persist either — so payments confirmed during total outage leave NO durable retry marker. Recovery path for that case = FR-4 reconciliation script (per-day diff detection) + manual re-post (runbook section). This makes weekly reconciliation runs NON-OPTIONAL until a durable outbox marker on the business side exists (candidate improvement for cleanup task 2026-03-02).
+- Which host runs `JournalPostingRetryWorker` in prod — verify in next window.
+
+**Recommendation:** repeat with a 10-min window + synthetic payment during low-traffic hours before the 2026-03-02 cleanup.
