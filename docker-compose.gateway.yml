@@ -91,6 +91,10 @@ services:
       - ASPNETCORE_ENVIRONMENT=Production
       - ASPNETCORE_URLS=http://+:80
       - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=${POSTGRES_DB:-VanAnCoreHub};Username=${POSTGRES_USER:-vanan_admin};Password=${POSTGRES_PASSWORD}
+      # T3 (Option C): accounting DB split. ACCOUNTING_REMOTE_HOST empty/unset -> host=postgres
+      # -> conn string byte-identical to DefaultConnection -> startup skips accounting migrate (mono).
+      # Post-cutover ACCOUNTING_REMOTE_HOST=10.148.0.11 -> split active, InitialAccounting no-op.
+      - ConnectionStrings__AccountingConnection=Host=${ACCOUNTING_REMOTE_HOST:-postgres};Port=5432;Database=${POSTGRES_DB:-VanAnCoreHub};Username=${POSTGRES_USER:-vanan_admin};Password=${POSTGRES_PASSWORD}
       - ConnectionStrings__Nats=nats://nats:4222
       - Nats__Url=nats://nats:4222
       - NATS__Url=nats://nats:4222

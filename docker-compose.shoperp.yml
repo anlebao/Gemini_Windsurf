@@ -43,7 +43,11 @@ services:
       # SQLite DB persistent volume (per-tenant data survives container recreate/deploys)
       - ConnectionStrings__DefaultConnection=Data Source=/app/keys/vanan_shoperp.db
       # Accounting connection — points to Gateway VPS PostgreSQL via VPC internal IP
-      - ConnectionStrings__AccountingConnection=Host=${GATEWAY_REMOTE_HOST};Port=5432;Database=${POSTGRES_DB:-VanAnCoreHub};Username=${POSTGRES_USER:-vanan_admin};Password=${POSTGRES_PASSWORD}
+      - ConnectionStrings__AccountingConnection=Host=${ACCOUNTING_REMOTE_HOST:-${GATEWAY_REMOTE_HOST}};Port=5432;Database=${POSTGRES_DB:-VanAnCoreHub};Username=${POSTGRES_USER:-vanan_admin};Password=${POSTGRES_PASSWORD}
+      # T3 (Option C): business database — ALWAYS the gateway postgres. Never follows the
+      # accounting repoint (without this, post-split the business fallback would point at the
+      # accounting DB and VanAnDbContext migrate would fail on existing tables / pollute it).
+      - ConnectionStrings__BusinessConnection=Host=${GATEWAY_REMOTE_HOST};Port=5432;Database=${POSTGRES_DB:-VanAnCoreHub};Username=${POSTGRES_USER:-vanan_admin};Password=${POSTGRES_PASSWORD}
       # Auth — JWT shared with Gateway
       - Jwt__Secret=${JWT_SECRET_KEY}
       - Authentication__Authority=https://api2.${VANAN_DOMAIN}
