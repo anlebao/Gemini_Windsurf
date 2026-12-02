@@ -1,0 +1,67 @@
+import { test, expect } from '@playwright/test';
+
+/**
+ * Customer Context CC-W1/W2 — RV production (SRS_Customer_Context_Greeting_v1.0).
+ * Gate 4: UI change → E2E test.
+ *
+ * Phạm vi:
+ *  - Trang /counter/customer-context render được với user đã đăng nhập (Staff/Owner).
+ *  - Có đủ 2 lối vào: tìm tên + tra biển số.
+ *  - Tìm tên không crash (có kết quả hoặc thông báo rỗng, không alert lỗi).
+ *  - Tra biển số chưa có lần đến → không render card giả.
+ *  - Link vào trang tồn tại trên Sitemap (đủ link cho user thường).
+ *
+ * Chạy: npx playwright test e2e-tests/customer-context.spec.ts --config playwright-rv-customer-context.config.ts
+ */
+
+const PAGE = '/counter/customer-context';
+
+async function openPage(page: import('@playwright/test').Page) {
+  const resp = await page.goto(PAGE, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  expect(resp?.status() ?? 0).toBeLessThan(400);
+  await expect(page.locator('[data-testid="customer-context-page"]')).toBeVisible({ timeout: 45000 });
+}
+
+test.describe('Customer Context CC-W2 (RV prod)', () => {
+  test('trang render + đủ 2 lối vào (tên / biển số) + card', async ({ page }) => {
+    await openPage(page);
+
+    await expect(page.locator('[data-testid="customer-context-search-input"]')).toBeVisible();
+    await expect(page.locator('[data-testid="customer-context-search-btn"]')).toBeVisible();
+    await expect(page.locator('[data-testid="customer-context-plate-input"]')).toBeVisible();
+    await expect(page.locator('[data-testid="customer-context-plate-btn"]')).toBeVisible();
+    await expect(page.locator('[data-testid="customer-context-card"]')).toBeVisible();
+  });
+
+  test('tìm theo tên: có kết quả hoặc thông báo rỗng, không alert lỗi', async ({ page }) => {
+    await openPage(page);
+
+    await page.fill('[data-testid="customer-context-search-input"]', 'Hùng');
+    await page.click('[data-testid="customer-context-search-btn"]');
+
+    const outcome = page.locator(
+      '[data-testid="customer-context-results"], [data-testid="customer-context-no-results"]');
+    await expect(outcome.first()).toBeVisible({ timeout: 30000 });
+
+    await expect(page.locator('.alert-danger')).toHaveCount(0);
+  });
+
+  test('tra biển số chưa có lần đến → không render card giả', async ({ page }) => {
+    await openPage(page);
+
+    await page.fill('[data-testid="customer-context-plate-input"]', '99ZZ-00000');
+    await page.click('[data-testid="customer-context-plate-btn"]');
+
+    await expect(page.getByText('Không có lần đến nào cho biển số này trong shop.'))
+      .toBeVisible({ timeout: 30000 });
+    await expect(page.locator('[data-testid="customer-context-empty"]')).toBeVisible();
+    await expect(page.locator('.alert-danger')).toHaveCount(0);
+  });
+
+  test('Sitemap có link "Khách tại quầy" (đủ link cho user thường)', async ({ page }) => {
+    const resp = await page.goto('/sitemap', { waitUntil: 'domcontentloaded', timeout: 60000 });
+    expect(resp?.status() ?? 0).toBeLessThan(400);
+
+    await expect(page.locator('[data-testid="link-customer-context"]')).toBeVisible({ timeout: 30000 });
+  });
+});
