@@ -208,3 +208,16 @@ Sweep của toàn bộ concrete-`VanAnDbContext` consumers + SQLite sync topolog
 - Which host runs `JournalPostingRetryWorker` in prod — verify in next window.
 
 **Recommendation:** repeat with a 10-min window + synthetic payment during low-traffic hours before the 2026-03-02 cleanup.
+
+## ✅ FR-2 ACCEPTANCE VERIFIED IN PROD — 2026-12-02 09:21 UTC (commit `91f4e536`)
+
+**Critical RV lesson:** static Serilog `Log.Logger` is NEVER bootstrap-initialized in Gateway/ShopERP (host-wired `UseSerilog` only) — any `Log.Information` at service-registration time vanishes into the null logger. First deploy `d351ed1b` was silently missing the line; fix = capture at registration, emit via `app.Logger` immediately after `builder.Build()`.
+
+**Prod boot logs (verified in docker logs after CD `91f4e536`):**
+- Gateway: `ACCOUNTING TARGET = 10.148.0.11:5432/VanAnCoreHub (business target postgres:5432/VanAnCoreHub)` — correct split, no misconfig ERROR
+- ShopERP: `ACCOUNTING TARGET = 10.148.0.11:5432/VanAnCoreHub (business target 10.148.0.2:5432/VanAnCoreHub)` — correct split, no misconfig ERROR
+- No secrets in either line (host:port/db only) ✅
+
+**Post-deploy RV (tenant Vạn An Cafe / shopId `cafe-abc`):** timlathay.com 200 · api2 health 200 · `/api/catalog/recommended?shopId=cafe-abc` 200 · diemthuong2 200 · mono frozen 584 entries / ZERO post-cutoff writes (no regression) · both containers healthy on image `91f4e536`.
+
+**SRS v1.1 status: FR-1 ✅ FR-2 ✅ FR-3 ✅ FR-4 ✅ (validated prod read-only) · F2 partial ✅ (services survive outage; retry self-heal end-to-end + synthetic payment vẫn open cho maintenance window dài hơn trước cleanup 2026-03-02).**
