@@ -14,9 +14,12 @@ const APP2 = 'https://app2.khachvip.online';
 const TENANT_ID = process.argv[2] || '6aaf19e4-8b55-48cd-94d7-b61c96a2d66d'; // Test HKD
 const OUT = process.argv[3] || 'auth/rv-customer-context.json';
 
+const USERNAME = process.env.RV_ADMIN_USERNAME || env.ADMIN_USERNAME;
+const PASSWORD = process.env.RV_ADMIN_PASSWORD || env.ADMIN_PASSWORD;
+
 (async () => {
-  if (!env.ADMIN_USERNAME || !env.ADMIN_PASSWORD) {
-    console.error('Thiếu ADMIN_USERNAME/ADMIN_PASSWORD trong .env.test.prod');
+  if (!USERNAME || !PASSWORD) {
+    console.error('Thiếu credentials (RV_ADMIN_* hoặc ADMIN_* trong .env.test.prod)');
     process.exit(1);
   }
 
@@ -31,7 +34,7 @@ const OUT = process.argv[3] || 'auth/rv-customer-context.json';
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
 
   const login = await context.request.post(`${APP2}/api/platform/login`, {
-    data: { Username: env.ADMIN_USERNAME, Password: env.ADMIN_PASSWORD },
+    data: { Username: USERNAME, Password: PASSWORD },
     headers: { 'Content-Type': 'application/json' },
   });
   if (!login.ok()) {

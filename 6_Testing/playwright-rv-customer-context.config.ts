@@ -14,7 +14,7 @@ export default defineConfig({
   expect: { timeout: 20000 },
   use: {
     baseURL: 'https://app2.khachvip.online',
-    storageState: 'auth/rv-booking.json',
+    storageState: 'auth/rv-customer-context.json',
     ignoreHTTPSErrors: true,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',

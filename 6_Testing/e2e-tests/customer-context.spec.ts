@@ -20,6 +20,8 @@ async function openPage(page: import('@playwright/test').Page) {
   const resp = await page.goto(PAGE, { waitUntil: 'domcontentloaded', timeout: 60000 });
   expect(resp?.status() ?? 0).toBeLessThan(400);
   await expect(page.locator('[data-testid="customer-context-page"]')).toBeVisible({ timeout: 45000 });
+  // Blazor Server: chờ circuit connect (SSR → interactive) — pattern accounting-import.spec.ts:90
+  await page.waitForTimeout(3000);
 }
 
 test.describe('Customer Context CC-W2 (RV prod)', () => {
