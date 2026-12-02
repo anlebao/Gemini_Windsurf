@@ -151,7 +151,7 @@ test.describe('RV sign-aware — discovery scan các surface khác', () => {
     await page.waitForLoadState('networkidle');
 
     await expect(
-      page.locator('th:has-text("Phát Sinh Thuần"), text=Phát Sinh Thuần').first(),
+      page.getByText('Phát Sinh Thuần').first(),
       '/accounting/balance: cột chi tiết phải gọi đúng "Phát Sinh Thuần" — đây không phải số dư',
     ).toBeVisible({ timeout: 20000 });
   });
