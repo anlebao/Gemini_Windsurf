@@ -36,7 +36,10 @@ Tách 18-tables accounting cluster khỏi `VanAnCoreHub` PG → database riêng,
 - ✅ Zero migration surgery business side · rollback = repoint + revert DI · accounting DB schema sạch ngay từ đầu · hai contexts map cùng entity types nhưng khác DB — EF cho phép (model per context)
 - ⚠️ Cost chấp nhận được: (1) trong thời gian chuyển tiếp, thay đổi schema accounting entities cần migration ở AccountingDbContext (và bỏ qua phía VanAnDbContext — vì model cũ không còn ai dùng, chỉ cần giữ nguyên trạng); (2) accounting tests cần construct `AccountingDbContext` thay `VanAnDbContext` — scoped vài chục files, không phải 141 (141 là tổng touch VanAnDbContext nói chung, phần lớn business tests không đổi)
 
-**DECISION NEEDED (user approve):** Option C. Nếu approve thì implement theo phases dưới.
+**DECISION: Option C — APPROVED 2026-12-02 (user)**, kèm 2 kỷ luật bắt buộc để "giải pháp chuyển tiếp" không biến thành "nợ kỹ thuật vĩnh viễn":
+
+1. **Architecture unit test ngay từ Phase 2** (không hoãn): assert tự động rằng (a) `AccountingDbContext` model chứa **đúng 18 entities** — không thiếu không thừa; (b) không service nào inject **concrete** `AccountingDbContext` — mọi consumer bắt buộc đi qua `IAccountingDbContext` (compile-time seam, giữ đúng lý do chọn Option C).
+2. **Cleanup có lịch cứng + schema freeze trong chuyển tiếp:** sau **1 quý chạy ổn định** kể từ cutoff production, thực hiện follow-up task riêng — slim `VanAnDbContext` (gỡ 18 entities khỏi model) + drop 18 bảng legacy + drop dead `PendingInvoiceQueue`. **Trong quý chuyển tiếp đó: nghiêm cấm thay đổi schema của 18 bảng kế toán trừ khi thật sự khẩn cấp** — vì mỗi thay đổi = maintain migration kép (AccountingDbContext live + nhiễu scaffold phía VanAnDbContext legacy). Nếu khẩn cấp thật: migration viết ở `AccountingDbContext`, chấp nhận noise `AddColumn` trên bảng chết, ghi chú vào cleanup task.
 
 ## PLACEMENT — 2 mức, quyết ở phase 1
 
@@ -58,6 +61,9 @@ Tách 18-tables accounting cluster khỏi `VanAnCoreHub` PG → database riêng,
 - [ ] Tạo `AccountingDbContext` trong `3_CoreHub/Infrastructure`: implement `IAccountingDbContext`, model chỉ 18 entities (reuse configs sẵn có — `ApplyConfigurationsFromAssembly` với filter hoặc explicit), `ConfigureConventions` TenantIdConverter giống VanAnDbContext, DesignTime factory riêng (SQLite support cho tests)
 - [ ] Migration `InitialAccounting` cho AccountingDbContext — verify scaffold chỉ chứa 18 tables
 - [ ] DI chưa đổi (vẫn VanAnDbContext phục vụ) — phase này chỉ thêm class, đăng ký song song, chưa ai dùng
+- [ ] **Architecture tests (KỶ LUẬT 1 — bắt buộc, không hoãn):**
+  - [ ] Test assert `AccountingDbContext` model chứa **đúng 18 accounting entities** — enumerable whitelist hardcoded trong test, fail nếu thiếu/thừa bất kỳ entity nào
+  - [ ] Test assert **không class nào inject concrete `AccountingDbContext`** trong constructor — scan toàn bộ production assemblies (reflection over constructors), mọi accounting consumer phải qua `IAccountingDbContext`
 - [ ] Test harness: accounting service tests chuyển construct `AccountingDbContext` (SQLite in-memory pattern hiện có) — scope thực tế đo trong lúc làm, ước ~20-40 files
 - [ ] Verify: build 0 err + full Core.Tests pass trước khi sang phase 3
 
@@ -90,7 +96,8 @@ Tách 18-tables accounting cluster khỏi `VanAnCoreHub` PG → database riêng,
 - [ ] Freeze accounting tables trong `VanAnCoreHub` (revoke write hoặc để nguyên — read-only bằng convention)
 - [ ] Rollback drill ĐÃ chạy 1 lần trên staging trước cutoff (bắt buộc)
 - [ ] Runbook cập nhật: backup mới · restore procedure · alerting accounting DB down = invoice/voucher degrade (POS không ảnh hưởng)
-- [ ] Đánh dấu task follow-up riêng (không làm trong T3): sau ≥1 quý — slim VanAnDbContext model + drop 18 legacy tables + drop dead `PendingInvoiceQueue`
+- [ ] **Đặt lịch cứng cleanup task (KỶ LUẬT 2):** ngay tại cutoff, tạo follow-up task card riêng với **deadline = cutoff + 1 quý** — slim `VanAnDbContext` model (gỡ 18 entities, lúc này DropTable migration là đúng và mong muốn) + drop 18 legacy tables + drop dead `PendingInvoiceQueue`. Ghi deadline vào `project_state.md` Next Actions để không trôi
+- [ ] **Ghi nhận schema freeze bắt đầu có hiệu lực** từ cutoff → cleanup: cấm thay đổi schema 18 bảng kế toán trừ khẩn cấp (chi tiết ở Option C decision, Kỷ luật 2)
 
 ## RỦI RO & KIỂM SOÁT (cập nhật từ audit)
 
@@ -117,7 +124,9 @@ Tách 18-tables accounting cluster khỏi `VanAnCoreHub` PG → database riêng,
 | Q | Vấn đề | Quyết định |
 |---|---|---|
 | Q1 | Có migrate ShopERP-side accounting không? | ❌ Không — ShopERP đã trỏ accounting riêng qua conn string sẵn; scope này là tách DB vật lý + repoint cả 2 apps |
-| Q2 | DB cũ xóa khi nào? | Không xóa trong task này — freeze, quyết định xóa là follow-up sau ≥1 quý (kèm slim VanAnDbContext + drop dead PendingInvoiceQueue) |
+| Q2 | DB cũ xóa khi nào? | Không xóa trong task này — freeze; cleanup có **lịch cứng = cutoff + 1 quý** (Kỷ luật 2, Option C) |
+| Q3 | Kiến trúc context? | ✅ **Option C APPROVED 2026-12-02** — additive `AccountingDbContext`, kèm 2 kỷ luật: architecture tests từ Phase 2 + cleanup lịch cứng/schema freeze chuyển tiếp |
+| Q4 | Placement 1a/1b + region? | ⏳ OPEN — quyết ở phase 1 sau cost-check + latency test. Lưu ý WAN-split risk: app tier ở GCP SG mà DB ở VN → latency amplification, VoucherSequence lock-hold tăng, security surface exposure, payment-path availability coupling (phân tích chi tiết đã trình bày; khuyến nghị cân nhắc split trước ở SG rồi migrate sang VN sau vì F3 work placement-independent) |
 | Q3 | Kiến trúc context? | ✅ Option C additive — chờ user approve (ghi trong F3) |
 | Q4 | 1a hay 1b? | Quyết ở phase 1 sau cost-check — khuyến nghị thẳng 1b nếu cost VN hợp lý |
 | Q5 | Postgres version DB mới? | Khớp image tag production hiện tại — verify trong phase 1, không nâng version trong cùng task |

@@ -1,6 +1,6 @@
 # Cell-Based Regional Scale — Kiến trúc scale-out 4M tenants / 40 tỉnh-thành
 
-> **Trạng thái:** PROPOSAL v1.8 SPEC FREEZE (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15); v1.4 Compliance (§16); v1.5 errata phản biện v1.4; v1.6 Accounting DB isolation (§16.9); v1.7 errata đối chiếu codebase; v1.8 spec freeze (unify reserve→measuredInFlight toàn doc, residency DECIDED, NATS security §5.1, Outlet minimal spec §16.10, naming cleanup)
+> **Trạng thái:** PROPOSAL v1.8 SPEC FREEZE (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15); v1.4 Compliance (§16); v1.5 errata phản biện v1.4; v1.6 Accounting DB isolation (§16.9); v1.7 errata đối chiếu codebase; v1.8 spec freeze (unify reserve→measuredInFlight toàn doc, residency DECIDED, NATS security §5.1, Outlet minimal spec §16.10, naming cleanup); v1.9 addendum §16.9 (vì sao không shard accounting theo cell — rationale only, spec không đổi)
 > **Bối cảnh:** 1 tỉnh/thành ≈ 100K tenants, 1–2M buyers → mục tiêu 40 tỉnh/thành ≈ 4M tenants, 40–80M buyers
 > **Nguồn:** `docs/knowledge-base/03-architecture/SystemOverview.md` + `DataFlow.md` (cập nhật 2026-12-01) · Option C master plan · `.devin/rules/metering.md`
 > **Policy:** LOCAL-ONLY doc (Doc Commit Policy 2026-12-01) — commit local, không push
@@ -622,6 +622,20 @@ Cells ×N ──ETL nightly──▶ Warehouse (**net-new 100%** — v1.7 đính
 - Accounting thành 1 DB duy nhất → `VoucherSequence` per MST single-writer tự nhiên (§16.2), block-allocation fallback thừa, consolidation §16.5 nhẹ đi.
 
 **Scope guard:** độc lập hoàn toàn cell timeline — làm được ngay cả khi không bao giờ có cell-2; nên làm TRƯỚC cell-2 nếu đi. KHÔNG tính vào cell rollout.
+
+**Vì sao KHÔNG shard accounting theo cell** (v1.9 addendum — accounting là control-plane, không phải data-plane):
+
+Sharding tồn tại để giải throughput cao + latency-sensitive + partition-tolerant. Accounting ngược hết: append-only immutable, volume nhỏ (throughput theo orders không theo tenants), correctness legal-critical (TT152: gap-free, giữ 10 năm), truy vấn cross-cutting (consolidated reporting, audit export). Ba lý do concrete:
+
+1. **Dependency inversion:** cells chưa tồn tại (P1 trigger = tỉnh thứ 2 ký thật). Shard accounting vào cell = biến track độc lập làm-ngay-được thành hostage của toàn bộ cell program.
+2. **Tenant migration thành accounting migration:** split-cell/reassign vốn đã là thao tác nguy hiểm nhất của cell design — nếu accounting nằm trong cell, mỗi migration phải lôi 10 năm sổ sách immutable/gap-free qua DB khác giữa lúc cutover. Centralized thì tenant migration không đụng accounting — data compliance-nặng nhất nằm yên ngoài mọi cutover.
+3. **Giao dịch xuyên tenant:** HTX internal transactions (512/612 nội bộ) ghi entries trên sổ 2 tenants cho 1 giao dịch kinh tế; member tenants không cùng cell → sharded = distributed transaction cho bút toán legally coupled. Centralized = 1 consistency domain.
+
+Thêm: cells dự kiến ở GCP Singapore — shard theo cell **không đạt residency VN**; ops nhân ×40 (migrations, backup retention 10 năm bắt buộc luật, monitoring).
+
+**Trade-off thừa nhận:** centralized accounting là SPOF mới (sập thì mọi cell không ghi entries/payments). Chấp nhận vì: `EntryPostingStatus` retry machinery + invoice queue degrade có sẵn — accounting-down làm chậm ghi nhận tài chính chứ không dừng bán hàng; và 1 PG vận hành tốt với team nhỏ đáng tin hơn 40 PG rải rác (reliability đến từ chất lượng vận hành, không phải số bản copy).
+
+**Optionality bảo toàn:** nếu 4M tenants thật và 1 accounting PG thật sự nghẹt — tenancy là shard key tự nhiên, shard lúc đó vẫn được (và cells có thể đã tồn tại). Chiều ngược — gom 40 accounting DBs về 1 — gần như không thể. Centralize-first = reversible; shard-first = irreversible.
 
 ### 16.10 Outlet entity — minimal spec (v1.8, prerequisite Gate 5)
 
