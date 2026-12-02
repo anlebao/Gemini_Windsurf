@@ -4,16 +4,30 @@
 @using Microsoft.AspNetCore.Authorization
 @using System.Security.Claims
 @using VanAn.ShopERP.Modules.CustomerContext
+@using VanAn.Shared.Domain
 @using VanAn.Shared.Domain.Common
 @inject ICustomerContextService ContextService
+@inject IShopFeatureSettingsService FeatureSettings
 @inject ITenantProvider TenantProvider
 @inject AuthenticationStateProvider AuthStateProvider
 @inject ILogger<CustomerContextPage> Logger
 
 @* Customer Context CC-W1/W2 — tra cứu khách tại quầy (SRS §6.1–6.3).
-   Dữ liệu local ShopERP SQLite; không gọi Gateway/AI (D14/D15/D16). *@
+   Dữ liệu local ShopERP SQLite; không gọi Gateway/AI (D14/D15/D16).
+   Deep-link: /counter/customer-context?plate=59X1-12345 (từ Guard session detail). *@
 
 <PageTitle>Ngữ cảnh khách — ShopERP</PageTitle>
+
+@if (_disabled)
+{
+    @* Kill-switch (SRS D18): SystemSetting "ShopFeature:{tenant}:CustomerContext_Disabled".
+       Thiếu row = ON (không ẩn tính năng đang chạy). *@
+    <VanAAlert Variant="warning" Dismissible="false"
+               Message="Tính năng Ngữ cảnh khách đang tắt cho shop này (Cấu hình tính năng Shop)."
+               data-testid="customer-context-disabled" />
+}
+else
+{
 
 <div data-testid="customer-context-page">
     <h1 class="h4 mb-3">Tra cứu khách tại quầy</h1>
@@ -70,6 +84,9 @@
     <CustomerContextCard Context="_context"
                          OnEditName="BeginEditName"
                          OnAssignCustomer="BeginAssign"
+                         OnRecordIncident="BeginIncident"
+                         OnConfirmLabel="ConfirmLabelAsync"
+                         OnRejectLabel="RejectLabelAsync"
                          OnReject="ClearContext" />
 
     @if (_editing && _context?.CustomerId is not null)
@@ -105,13 +122,63 @@
         </VanACard>
     }
 
+    @if (_incidentOpen && _context?.CustomerId is not null)
+    {
+        <VanACard Header="Ghi nhận sự cố (nội bộ)" data-testid="customer-context-incident-form">
+            <div class="row g-2 align-items-end">
+                <div class="col-auto">
+                    <label class="form-label small mb-1" for="cc-incident-cat">Loại</label>
+                    <select id="cc-incident-cat" class="form-select" @bind="_incidentCategory">
+                        <option value="WaitTime">Chờ lâu</option>
+                        <option value="Quality">Chất lượng</option>
+                        <option value="WrongItem">Sai món</option>
+                        <option value="Billing">Thanh toán</option>
+                        <option value="Staff">Nhân viên</option>
+                        <option value="Other">Khác</option>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <label class="form-label small mb-1" for="cc-incident-sev">Mức</label>
+                    <select id="cc-incident-sev" class="form-select" @bind="_incidentSeverity">
+                        <option value="Low">Nhẹ</option>
+                        <option value="Medium">Trung bình</option>
+                        <option value="High">Nghiêm trọng</option>
+                    </select>
+                </div>
+                <div class="col">
+                    <label class="form-label small mb-1" for="cc-incident-desc">Mô tả</label>
+                    <input id="cc-incident-desc" class="form-control" maxlength="500"
+                           data-testid="customer-context-incident-desc" @bind="_incidentDescription" />
+                </div>
+                <div class="col-auto">
+                    <VanAButton Variant="primary" OnClick="SaveIncidentAsync" Disabled="_saving"
+                                data-testid="customer-context-incident-save">Lưu</VanAButton>
+                </div>
+                <div class="col-auto">
+                    <VanAButton Variant="outline" OnClick="CancelIncident">Huỷ</VanAButton>
+                </div>
+            </div>
+            <p class="small text-muted mt-2 mb-0">
+                Sự cố chỉ hiển thị nội bộ cho nhân viên — không công khai cho khách.
+            </p>
+        </VanACard>
+    }
+
     @if (!string.IsNullOrEmpty(_error))
     {
         <VanAAlert Variant="danger" Dismissible="false" Message="@_error" />
     }
 </div>
+}
 
 @code {
+    /// <summary>Deep-link từ Guard session detail — tra ngay biển số.</summary>
+    [SupplyParameterFromQuery(Name = "plate")]
+    public string? PlateQuery { get; set; }
+
+    private bool _queryApplied;
+    private bool _disabled;
+
     private string _query = string.Empty;
     private string _plate = string.Empty;
     private List<CustomerSearchResultDto> _results = new();
@@ -121,11 +188,39 @@
     private bool _editing;
     private bool _saving;
     private bool _assigning;
+    private bool _incidentOpen;
+    private string _incidentCategory = "WaitTime";
+    private string _incidentSeverity = "Low";
+    private string _incidentDescription = string.Empty;
     private string? _preferredName;
     private string _salutation = string.Empty;
     private string? _error;
 
     private Guid TenantId => TenantProvider.TenantId;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (TenantId != Guid.Empty)
+        {
+            try
+            {
+                _disabled = await FeatureSettings.IsEnabledAsync(TenantId, "CustomerContext_Disabled");
+            }
+            catch (Exception ex)
+            {
+                // Fail-open: lỗi đọc flag không được chặn tính năng.
+                Logger.LogWarning(ex, "CustomerContext: flag read failed (fail-open)");
+                _disabled = false;
+            }
+        }
+
+        if (_disabled || _queryApplied || string.IsNullOrWhiteSpace(PlateQuery))
+            return;
+
+        _queryApplied = true;
+        _plate = PlateQuery;
+        await SearchByPlateAsync();
+    }
 
     private async Task SearchAsync()
     {
@@ -165,7 +260,15 @@
         {
             _context = await ContextService.GetContextAsync(TenantId, null, null, _plate);
             if (_context is null)
+            {
                 _error = "Không có lần đến nào cho biển số này trong shop.";
+            }
+            else if (_context.CustomerId is Guid plateCustomerId)
+            {
+                var proposed = await ContextService.ProposeLabelsAsync(TenantId, plateCustomerId);
+                if (proposed > 0)
+                    _context = await ContextService.GetContextAsync(TenantId, null, null, _plate);
+            }
         }
         catch (Exception ex)
         {
@@ -197,6 +300,11 @@
         try
         {
             _context = await ContextService.GetContextAsync(TenantId, customerId, null);
+
+            // CC-W3 (tầng T2): rule đề xuất nhãn gu — chỉ tạo Proposed, nhân viên duyệt.
+            var proposed = await ContextService.ProposeLabelsAsync(TenantId, customerId);
+            if (proposed > 0)
+                _context = await ContextService.GetContextAsync(TenantId, customerId, null);
         }
         catch (Exception ex)
         {
@@ -287,6 +395,78 @@
         finally
         {
             _saving = false;
+        }
+    }
+
+    // === CC-W3 ===
+
+    private void BeginIncident()
+    {
+        _incidentOpen = true;
+        _editing = false;
+        _assigning = false;
+        _incidentDescription = string.Empty;
+    }
+
+    private void CancelIncident() => _incidentOpen = false;
+
+    private async Task SaveIncidentAsync()
+    {
+        if (_context?.CustomerId is not Guid customerId || string.IsNullOrWhiteSpace(_incidentDescription))
+            return;
+
+        _saving = true;
+        _error = null;
+        try
+        {
+            var ok = await ContextService.RecordIncidentAsync(
+                TenantId, customerId,
+                Enum.Parse<IncidentCategory>(_incidentCategory),
+                Enum.Parse<IncidentSeverity>(_incidentSeverity),
+                _incidentDescription);
+
+            if (!ok)
+            {
+                _error = "Không lưu được sự cố.";
+                return;
+            }
+
+            _incidentOpen = false;
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "CustomerContext: incident save failed customer={CustomerId}", customerId);
+            _error = "Không lưu được sự cố.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ConfirmLabelAsync(Guid labelId)
+    {
+        var staffId = await GetCurrentUserIdAsync();
+        await ContextService.ConfirmLabelAsync(TenantId, labelId, staffId);
+        await ReloadAsync();
+    }
+
+    private async Task RejectLabelAsync(Guid labelId)
+    {
+        var staffId = await GetCurrentUserIdAsync();
+        await ContextService.RejectLabelAsync(TenantId, labelId, staffId);
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (_context?.CustomerId is Guid customerId)
+            await SelectAsync(customerId);
+        else if (!string.IsNullOrWhiteSpace(_context?.PlateNormalized))
+        {
+            _plate = _context!.PlateNormalized!;
+            await SearchByPlateAsync();
         }
     }
 

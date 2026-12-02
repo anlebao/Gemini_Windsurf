@@ -3,6 +3,18 @@
 - **SRS:** `docs/specs/SRS_Customer_Context_Greeting_v1.0.md` §6.4–6.6, §7.4–7.6, §9.3–9.4
 - **Wave:** W3 / 3 · **Mode:** ANALYZE → IMPLEMENT · **Gate 5:** CÓ (2 bảng)
 - **Phụ thuộc:** W1, W2 · **AI:** tuỳ chọn (D15) — v1 dùng rule deterministic
+- **Trạng thái:** ✅ CODE DONE 2026-12-02 — build 0 error · tests **31/31** (CustomerContext suite) · migration verify (2 CREATE TABLE + 2 index, 0 DROP)
+
+## 0. Kết quả implement (2026-12-02)
+
+| Hạng mục | Kết quả |
+|---|---|
+| Domain | `PreferenceKind/Status/ProposedBy`, `CustomerPreferenceLabel` (+Confirm/Reject/Expire); `IncidentCategory/Severity`, `CustomerIncident` (+Resolve/Reopen) |
+| Infra | `ShopERPDbContext` map 2 bảng + `VanAnDbContext.Ignore<>`; migration `20261202180000` |
+| App | `PreferenceRuleEngine` (≥3 lần cùng pattern → Proposed) · `PreferenceLabelService` (propose/confirm/reject, reject cooldown 6 tháng) · `IncidentService` (nội bộ) · `RecommendationService` (repeat + Confirmed-only + reason) |
+| UI | Card: Constraint đỏ đầu → Đã xác nhận → Đề xuất (Đúng/Sai) → Gợi ý (kèm lý do) → Đơn → Sự cố; form ghi nhận sự cố |
+| Flag | Kill-switch `CustomerContext_Disabled` (thiếu row = BẬT) + toggle trong `/settings/shop-features` + gate trang |
+| Backfill | `IVisitRecorder.BackfillAsync` + `POST /api/customer-context/backfill` (Owner/SystemAdmin, ≤5000, idempotent) |
 
 ---
 

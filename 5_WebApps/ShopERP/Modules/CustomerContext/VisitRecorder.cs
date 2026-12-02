@@ -5,6 +5,13 @@ using VanAn.ShopERP.Infrastructure;
 
 namespace VanAn.ShopERP.Modules.CustomerContext;
 
+/// <summary>CC-W2 backfill: một phiên giữ xe cũ (từ Gateway PG) để nhập vào visit log local.</summary>
+public sealed record VehicleVisitSeed(
+    string? Plate,
+    DateTime IssuedAtUtc,
+    Guid? CustomerId = null,
+    Guid? VehicleSessionId = null);
+
 public interface IVisitRecorder
 {
     /// <summary>
@@ -21,6 +28,12 @@ public interface IVisitRecorder
         string? plate = null,
         DateTime? occurredAtUtc = null,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Backfill lịch sử giữ xe (một lần, ops). Dedupe 4h vẫn áp dụng → idempotent.
+    /// Trả số visit mới tạo.
+    /// </summary>
+    Task<int> BackfillAsync(Guid tenantId, IEnumerable<VehicleVisitSeed> seeds, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -80,5 +93,30 @@ public class VisitRecorder(ShopERPDbContext db) : IVisitRecorder
             db.ChangeTracker.Clear();
             return false;
         }
+    }
+
+    public async Task<int> BackfillAsync(
+        Guid tenantId, IEnumerable<VehicleVisitSeed> seeds, CancellationToken ct = default)
+    {
+        var created = 0;
+        foreach (var seed in seeds)
+        {
+            var confidence = seed.CustomerId is not null
+                ? VisitConfidence.Confirmed
+                : VisitConfidence.Pseudonymous;
+
+            var ok = await RecordAsync(
+                tenantId, VisitSource.Plate, confidence,
+                customerId: seed.CustomerId,
+                vehicleSessionId: seed.VehicleSessionId,
+                plate: seed.Plate,
+                occurredAtUtc: seed.IssuedAtUtc,
+                ct: ct);
+
+            if (ok)
+                created++;
+        }
+
+        return created;
     }
 }

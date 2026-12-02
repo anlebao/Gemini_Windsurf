@@ -585,6 +585,23 @@
                     </div>
                 </VanACard>
 
+                @* CC-W3 (2026-12-02): kill-switch Ngữ cảnh khách tại quầy (ops flag, không nằm trong DTO).
+                   Thiếu row = BẬT (không ẩn tính năng đang chạy) → checkbox này là "TẮT". *@
+                <VanACard Header="🙋 Khách tại quầy — ngữ cảnh khách" CssClass="mt-4" data-testid="customer-context-card">
+                    <div class="features-form">
+                        <div class="feature-row" data-testid="toggle-customer-context-disabled">
+                            <div class="feature-info">
+                                <strong>Tắt tính năng "Khách tại quầy"</strong>
+                                <p class="text-muted small">Ẩn trang ngữ cảnh khách + nút "Xem ngữ cảnh khách" ở Guard. Mặc định BẬT; bật checkbox này để tắt cho shop.</p>
+                            </div>
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch"
+                                       id="customer-context-disabled" @bind="_customerContextDisabled" />
+                            </div>
+                        </div>
+                    </div>
+                </VanACard>
+
                 @* G5/G2: ops-managed Smart Entry flags — SystemSetting "ShopFeature:{tenant}:{flag}" (không nằm trong DTO) *@
                 <VanACard Header="🧾 Kế toán — Smart Entry (nhập liệu bằng mô tả)" CssClass="mt-4" data-testid="smart-entry-card">
                     <div class="features-form">
@@ -653,6 +670,7 @@
     private LoyaltyTenantCapsDto? _budgetCaps;
     // G5/G2: ops-managed flags (SystemSetting rows, không nằm trong DTO)
     private bool _smartEntryEnabled;
+    private bool _customerContextDisabled;
     private bool _smartEntryLlmEnabled;
     // task_ai_p5: TenantAiEnabled — ops flag gate knowledge sync sang vanan-ai
     private bool _tenantAiEnabled;
@@ -707,6 +725,7 @@
             _savedSnapshot = settings with { };
 
             // G5/G2: ops-managed flags — SystemSetting "ShopFeature:{tenant}:{flag}"
+            _customerContextDisabled = await SettingsService.IsEnabledAsync(tenantId, "CustomerContext_Disabled");
             _smartEntryEnabled = await SettingsService.IsEnabledAsync(tenantId, "SmartEntryEnabled");
             _smartEntryLlmEnabled = await SettingsService.IsEnabledAsync(tenantId, "SmartEntryLlmEnabled");
             _tenantAiEnabled = await SettingsService.IsEnabledAsync(tenantId, "TenantAiEnabled");
@@ -749,6 +768,7 @@
 
             settings = await SettingsService.UpdateSettingsAsync(tenantId, settings);
             // G5/G2: ghi ops-managed flags (SystemSetting rows — giống flag bật bằng SQL trước đây)
+            await SettingsService.SetToggleAsync(tenantId, "CustomerContext_Disabled", _customerContextDisabled);
             await SettingsService.SetToggleAsync(tenantId, "SmartEntryEnabled", _smartEntryEnabled);
             await SettingsService.SetToggleAsync(tenantId, "SmartEntryLlmEnabled", _smartEntryLlmEnabled);
             await SettingsService.SetToggleAsync(tenantId, "TenantAiEnabled", _tenantAiEnabled);

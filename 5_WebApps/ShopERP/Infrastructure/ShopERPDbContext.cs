@@ -206,6 +206,10 @@ namespace VanAn.ShopERP.Infrastructure
         // Không sync sang PG; "lần thứ N" đếm tại chỗ.
         public DbSet<StoreVisitEvent> StoreVisitEvents { get; set; }
 
+        // Customer Context CC-W3 (2026-12-02): nhãn gu + sự cố (nội bộ) — SQLite-only.
+        public DbSet<CustomerPreferenceLabel> CustomerPreferenceLabels { get; set; }
+        public DbSet<CustomerIncident> CustomerIncidents { get; set; }
+
         // KhachLink Multi-Profile R1: PG-only (Gateway), ignored in ShopERP SQLite
         public DbSet<VanAn.Shared.Domain.Aggregates.KhachLinkAggregate.KhachLinkInstance> KhachLinkInstances { get; set; }
 
@@ -334,6 +338,33 @@ namespace VanAn.ShopERP.Infrastructure
                 _ = b.HasIndex(e => new { e.TenantId, e.PlateNormalized, e.OccurredAt });
                 _ = b.HasQueryFilter(e => !e.IsDeleted);
                 _ = b.ToTable("StoreVisitEvents");
+            });
+
+            // Customer Context CC-W3 (2026-12-02): nhãn gu + sự cố — SQLite-only.
+            _ = modelBuilder.Entity<CustomerPreferenceLabel>(b =>
+            {
+                _ = b.HasKey(e => e.Id);
+                _ = b.Property(e => e.Kind).HasConversion<string>().HasMaxLength(20);
+                _ = b.Property(e => e.Status).HasConversion<string>().HasMaxLength(20);
+                _ = b.Property(e => e.ProposedBy).HasConversion<string>().HasMaxLength(20);
+                _ = b.Property(e => e.Label).HasMaxLength(100).IsRequired();
+                _ = b.Property(e => e.Value).HasMaxLength(200);
+                _ = b.Property(e => e.Evidence).HasMaxLength(300).IsRequired();
+                _ = b.HasIndex(e => new { e.TenantId, e.CustomerId, e.Status });
+                _ = b.HasQueryFilter(e => !e.IsDeleted);
+                _ = b.ToTable("CustomerPreferenceLabels");
+            });
+
+            _ = modelBuilder.Entity<CustomerIncident>(b =>
+            {
+                _ = b.HasKey(e => e.Id);
+                _ = b.Property(e => e.Category).HasConversion<string>().HasMaxLength(20);
+                _ = b.Property(e => e.Severity).HasConversion<string>().HasMaxLength(20);
+                _ = b.Property(e => e.Description).HasMaxLength(500).IsRequired();
+                _ = b.Property(e => e.ResolutionNote).HasMaxLength(500);
+                _ = b.HasIndex(e => new { e.TenantId, e.CustomerId, e.OpenedAt });
+                _ = b.HasQueryFilter(e => !e.IsDeleted);
+                _ = b.ToTable("CustomerIncidents");
             });
 
             // Community Commerce Sprint 0 (F8 fix 2026-07-26): 11 community entities are PG-only (v1.3).

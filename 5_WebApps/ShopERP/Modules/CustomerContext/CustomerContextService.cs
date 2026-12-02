@@ -11,7 +11,12 @@ namespace VanAn.ShopERP.Modules.CustomerContext;
 /// aggregate dữ liệu LOCAL của ShopERP SQLite (Customer stub + Orders + ItemNoteText + preference).
 /// Không gọi Gateway, không gọi AI (D14/D15). Mọi query filter TenantId tường minh (INV-02).
 /// </summary>
-public class CustomerContextService(ShopERPDbContext db, CustomerPreferenceService preferences)
+public class CustomerContextService(
+    ShopERPDbContext db,
+    CustomerPreferenceService preferences,
+    IPreferenceLabelService labelService,
+    IIncidentService incidentService,
+    RecommendationService recommendationService)
     : ICustomerContextService
 {
     public async Task<CustomerContextDto?> GetContextAsync(
@@ -122,6 +127,17 @@ public class CustomerContextService(ShopERPDbContext db, CustomerPreferenceServi
         if (customer is null && visitCount == 0 && orderCount == 0)
             return null;
 
+        // CC-W3: nhãn gu + sự cố + gợi ý (chỉ khi đã xác định khách).
+        var labels = customer is not null
+            ? await labelService.GetAsync(tenantId, customer.Id, ct)
+            : new List<CustomerContextLabelDto>();
+
+        var incidents = customer is not null
+            ? await incidentService.GetAsync(tenantId, customer.Id, 24, ct)
+            : new List<CustomerContextIncidentDto>();
+
+        var recommendations = recommendationService.Build(recentOrders.FirstOrDefault(), labels);
+
         return new CustomerContextDto
         {
             CustomerId = customer?.Id,
@@ -141,6 +157,9 @@ public class CustomerContextService(ShopERPDbContext db, CustomerPreferenceServi
                 ? "confirmed"
                 : (plateNormalized is not null ? "pseudonymous" : "none"),
             RecentOrders = recentOrders,
+            Labels = labels,
+            Incidents = incidents,
+            Recommendations = recommendations,
             Preferences = prefs.Select(p => new CustomerContextPreferenceDto
             {
                 ProductName = p.ProductName,
@@ -227,6 +246,22 @@ public class CustomerContextService(ShopERPDbContext db, CustomerPreferenceServi
             })
             .ToListAsync(ct);
     }
+
+    // === CC-W3 delegates (một cửa vào duy nhất — D14) ===
+
+    public Task<int> ProposeLabelsAsync(Guid tenantId, Guid customerId, CancellationToken ct = default)
+        => labelService.ProposeFromOrdersAsync(tenantId, customerId, ct);
+
+    public Task<bool> ConfirmLabelAsync(Guid tenantId, Guid labelId, Guid? staffId, CancellationToken ct = default)
+        => labelService.ConfirmAsync(tenantId, labelId, staffId, ct);
+
+    public Task<bool> RejectLabelAsync(Guid tenantId, Guid labelId, Guid? staffId, CancellationToken ct = default)
+        => labelService.RejectAsync(tenantId, labelId, staffId, ct);
+
+    public Task<bool> RecordIncidentAsync(
+        Guid tenantId, Guid? customerId, IncidentCategory category,
+        IncidentSeverity severity, string description, CancellationToken ct = default)
+        => incidentService.RecordAsync(tenantId, customerId, category, severity, description, null, ct);
 
     /// <summary>INV-01 + FR-NM-2: tên chỉ hiện khi nguồn hợp lệ; không suy giới tính từ tên.</summary>
     internal static string BuildDisplayName(Customer? customer)

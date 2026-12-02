@@ -1,3 +1,5 @@
+using VanAn.Shared.Domain;
+
 namespace VanAn.ShopERP.Modules.CustomerContext;
 
 /// <summary>
@@ -28,4 +30,16 @@ public interface ICustomerContextService
     /// <summary>Tìm khách trong tenant theo tên (W1: tên; W2 bổ sung 4 số cuối SĐT).</summary>
     Task<List<CustomerSearchResultDto>> SearchAsync(
         Guid tenantId, string query, int take = 10, CancellationToken ct = default);
+
+    // === CC-W3 (nhãn gu + sự cố) ===
+
+    /// <summary>Sinh đề xuất nhãn (Proposed) từ rule; trả số nhãn mới.</summary>
+    Task<int> ProposeLabelsAsync(Guid tenantId, Guid customerId, CancellationToken ct = default);
+
+    Task<bool> ConfirmLabelAsync(Guid tenantId, Guid labelId, Guid? staffId, CancellationToken ct = default);
+    Task<bool> RejectLabelAsync(Guid tenantId, Guid labelId, Guid? staffId, CancellationToken ct = default);
+
+    Task<bool> RecordIncidentAsync(
+        Guid tenantId, Guid? customerId, IncidentCategory category,
+        IncidentSeverity severity, string description, CancellationToken ct = default);
 }

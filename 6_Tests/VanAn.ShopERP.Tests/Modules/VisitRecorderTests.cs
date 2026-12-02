@@ -38,6 +38,9 @@ public class VisitRecorderTests : IDisposable
         services.AddSingleton<ITenantProvider>(new TestTenantProvider());
         services.AddDbContext<ShopERPDbContext>(o => o.UseInternalServiceProvider(ef).UseSqlite(_connection));
         services.AddScoped<CustomerPreferenceService>();
+        services.AddScoped<IPreferenceLabelService, PreferenceLabelService>();
+        services.AddScoped<IIncidentService, IncidentService>();
+        services.AddScoped<RecommendationService>();
         services.AddScoped<ICustomerContextService, CustomerContextService>();
         services.AddScoped<IVisitRecorder, VisitRecorder>();
         _sp = services.BuildServiceProvider();

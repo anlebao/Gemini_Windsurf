@@ -694,6 +694,14 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<
                 VanAn.ShopERP.Modules.CustomerContext.IVisitRecorder,
                 VanAn.ShopERP.Modules.CustomerContext.VisitRecorder>();
+            // CC-W3 (2026-12-02): nhãn gu (rule → người duyệt) + sự cố nội bộ + gợi ý
+            _ = builder.Services.AddScoped<
+                VanAn.ShopERP.Modules.CustomerContext.IPreferenceLabelService,
+                VanAn.ShopERP.Modules.CustomerContext.PreferenceLabelService>();
+            _ = builder.Services.AddScoped<
+                VanAn.ShopERP.Modules.CustomerContext.IIncidentService,
+                VanAn.ShopERP.Modules.CustomerContext.IncidentService>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.CustomerContext.RecommendationService>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.ICustomerTokenService, VanAn.ShopERP.Services.CustomerTokenService>();
 
             // MFA-1 (2026-11-10, user duyệt): Admin MFA — TOTP + trusted device + email fallback

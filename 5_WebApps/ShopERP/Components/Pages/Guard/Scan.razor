@@ -274,6 +274,13 @@
                     <img src="@sessionDetail.CustomerPhotoUrl" alt="Khách" class="guard-photo-preview" />
                 </div>
             </div>
+            @if (!string.IsNullOrWhiteSpace(sessionDetail.PlateNumber))
+            {
+                @* CC-W2 wire: Guard → Customer Context (deep-link biển số, cùng tenant) *@
+                <VanAButton Variant="primary" Text="Xem ngữ cảnh khách"
+                            OnClick="OpenCustomerContext"
+                            data-testid="guard-open-customer-context" />
+            }
         </div>
     </VanAModal>
 }

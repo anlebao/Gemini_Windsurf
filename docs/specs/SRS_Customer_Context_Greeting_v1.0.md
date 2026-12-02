@@ -452,6 +452,8 @@ RV 5 lớp theo `.devin/rules/runtime-verification.md`: API/service → static a
 | **D16** | **Visit biển số ghi local lúc issue; không cần API tra biển số ở Gateway** | ✅ chốt 2026-12-02 |
 | **D17** | **Tách service riêng chỉ khi có consumer thứ hai** | ✅ chốt 2026-12-02 |
 | **D18** | **Rule chống phình Gateway** (edge + cross-tenant PG + realtime hubs; seller feature → ShopERP module trước) | ✅ chốt 2026-12-02 |
+| **D19** | **Feature flag = kill-switch `CustomerContext_Disabled`** (SystemSetting `ShopFeature:{tenant}:CustomerContext_Disabled`, thiếu row = BẬT). Lý do: không đổi default của tenant đang chạy + không cần migration | ✅ chốt 2026-12-02 |
+| **D20** | **Backfill = endpoint một lần** `POST /api/customer-context/backfill` (Owner/SystemAdmin, ≤5000 dòng, idempotent nhờ dedupe 4h). Không phải API thường trực | ✅ chốt 2026-12-02 |
 
 ---
 
@@ -460,4 +462,4 @@ RV 5 lớp theo `.devin/rules/runtime-verification.md`: API/service → static a
 > D10 (24 tháng) và D12 (nội bộ) đã chốt 2026-12-02.
 
 1. Có export dữ liệu khách cho chủ quán không? (đề xuất: không ở v1 — T-04).
-2. Ngưỡng OCR tối thiểu để bật W2 (đề xuất ≥90% trên biển xe máy thật).
+2. Ngưỡng OCR để bật "lần thứ N" theo biển số (đề xuất ≥90%). **Đo prod 2026-12-02:** 42 phiên giữ xe · 40 có biển (95%) · **26/40 (65%) đúng format VN** sau chuẩn hoá · 0 phiên có `CustomerId` (chưa ai claim). → Chưa đạt ngưỡng; cần cải thiện OCR trước khi quảng bá "xe quen".

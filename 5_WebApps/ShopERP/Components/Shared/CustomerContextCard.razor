@@ -1,9 +1,10 @@
 @using VanAn.ShopERP.Modules.CustomerContext
 
-@* Customer Context CC-W1/W2 (SRS_Customer_Context_Greeting_v1.0 §7.2–7.3):
-   Card ngữ cảnh cho nhân viên quầy. Read-only + hành động: sửa danh xưng / gán khách / từ chối.
-   INV-01: tên chỉ hiển thị khi Context.NameConfirmed = true — DisplayName đã được service áp rule.
-   INV-06: biển số chỉ hiện dạng "XE QUEN", không dùng để suy ra tên. *@
+@* Customer Context CC-W1/W2/W3 (SRS_Customer_Context_Greeting_v1.0 §7.2–7.6):
+   - INV-01: tên chỉ hiển thị khi Context.NameConfirmed
+   - INV-03: Constraint hiển thị ĐẦU, chữ đỏ, không collapse
+   - INV-04: mọi gợi ý phải có Reason
+   - INV-06: biển số chỉ là "XE QUEN", không suy ra tên *@
 
 <VanACard Header="@HeaderText" data-testid="customer-context-card">
     @if (Context is null)
@@ -14,6 +15,10 @@
     }
     else
     {
+        var constraints = Context.Labels.Where(l => l.Kind == "Constraint").ToList();
+        var confirmedLikes = Context.Labels.Where(l => l.Kind != "Constraint" && l.Status == "Confirmed").ToList();
+        var proposed = Context.Labels.Where(l => l.Status == "Proposed").ToList();
+
         @if (!string.IsNullOrWhiteSpace(Context.PlateNormalized))
         {
             <div class="small text-uppercase text-muted mb-1" data-testid="customer-context-plate">
@@ -50,6 +55,59 @@
             }
         </div>
 
+        @* INV-03: ràng buộc an toàn — luôn đầu, đỏ, không collapse *@
+        @if (constraints.Count > 0)
+        {
+            <div class="alert alert-danger py-2 mb-2" data-testid="customer-context-constraints">
+                <strong>KHÔNG DÙNG:</strong>
+                @string.Join(" · ", constraints.Select(c => c.Label))
+            </div>
+        }
+
+        @if (confirmedLikes.Count > 0)
+        {
+            <div class="mb-2" data-testid="customer-context-confirmed-labels">
+                <h6 class="mb-1">Đã xác nhận</h6>
+                <ul class="list-unstyled small mb-0">
+                    @foreach (var label in confirmedLikes)
+                    {
+                        <li>✓ @label.Label <span class="text-muted">(@label.Evidence)</span></li>
+                    }
+                </ul>
+            </div>
+        }
+
+        @if (proposed.Count > 0)
+        {
+            <div class="mb-2" data-testid="customer-context-proposed-labels">
+                <h6 class="mb-1">Đề xuất gu <span class="text-muted small">(cần xác nhận)</span></h6>
+                @foreach (var label in proposed)
+                {
+                    <div class="d-flex align-items-center gap-2 mb-1 small">
+                        <span>@label.Label <span class="text-muted">— @label.Evidence</span></span>
+                        <VanAButton Variant="success" OnClick="@(() => OnConfirmLabel.InvokeAsync(label.Id))">Đúng</VanAButton>
+                        <VanAButton Variant="outline" OnClick="@(() => OnRejectLabel.InvokeAsync(label.Id))">Sai</VanAButton>
+                    </div>
+                }
+            </div>
+        }
+
+        @if (Context.Recommendations.Count > 0)
+        {
+            <div class="mb-2" data-testid="customer-context-recommendations">
+                <h6 class="mb-1">Gợi ý</h6>
+                <ul class="list-unstyled small mb-0">
+                    @foreach (var rec in Context.Recommendations)
+                    {
+                        <li class="mb-1">
+                            <strong>@rec.Text</strong>
+                            <span class="text-muted"> — @rec.Reason</span>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+
         @if (Context.RecentOrders.Count > 0)
         {
             <h6 class="mt-3 mb-1">Đơn gần nhất</h6>
@@ -76,11 +134,36 @@
             </ul>
         }
 
+        @if (Context.Incidents.Count > 0)
+        {
+            <h6 class="mt-3 mb-1">Sự cố (nội bộ)</h6>
+            <ul class="list-unstyled small mb-2" data-testid="customer-context-incidents">
+                @foreach (var incident in Context.Incidents)
+                {
+                    <li class="mb-1">
+                        <span class="text-muted">@incident.OpenedAt.ToString("dd/MM/yyyy")</span>
+                        — @incident.Category · @incident.Description
+                        @if (incident.ResolvedAt is not null)
+                        {
+                            <span class="text-success">(đã xử lý @((incident.ResolvedAt.Value - incident.OpenedAt).TotalDays.ToString("0.0")) ngày)</span>
+                        }
+                        else
+                        {
+                            <span class="text-danger">(chưa xử lý)</span>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+
         <div class="d-flex flex-wrap gap-2 mt-3">
             @if (Context.CustomerId is not null)
             {
                 <VanAButton Variant="primary" OnClick="OnEditName" data-testid="customer-context-edit-name">
                     Sửa cách gọi
+                </VanAButton>
+                <VanAButton Variant="outline" OnClick="OnRecordIncident" data-testid="customer-context-add-incident">
+                    Ghi nhận sự cố
                 </VanAButton>
             }
             @if (Context.Confidence != "confirmed" && !string.IsNullOrWhiteSpace(Context.PlateNormalized))
@@ -101,6 +184,9 @@
     [Parameter] public EventCallback OnEditName { get; set; }
     [Parameter] public EventCallback OnAssignCustomer { get; set; }
     [Parameter] public EventCallback OnReject { get; set; }
+    [Parameter] public EventCallback OnRecordIncident { get; set; }
+    [Parameter] public EventCallback<Guid> OnConfirmLabel { get; set; }
+    [Parameter] public EventCallback<Guid> OnRejectLabel { get; set; }
 
     private string HeaderText => string.IsNullOrWhiteSpace(Context?.PlateNormalized)
         ? "Ngữ cảnh khách"

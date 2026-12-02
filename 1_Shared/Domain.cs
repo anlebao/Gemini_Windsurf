@@ -6336,6 +6336,185 @@ namespace VanAn.Shared.Domain
     }
 
     /// <summary>
+    /// CC-W3 (SRS §7.4): loại nhãn gu. <see cref="Constraint"/> = ràng buộc an toàn
+    /// (dị ứng, kiêng đường) — luôn hiển thị đầu và không được collapse (INV-03).
+    /// </summary>
+    public enum PreferenceKind
+    {
+        Like = 0,
+        Dislike = 1,
+        Constraint = 2
+    }
+
+    /// <summary>CC-W3: vòng đời nhãn — AI/rule chỉ tạo Proposed; người duyệt mới Confirmed (INV-09).</summary>
+    public enum PreferenceLabelStatus
+    {
+        Proposed = 0,
+        Confirmed = 1,
+        Rejected = 2,
+        Expired = 3
+    }
+
+    public enum PreferenceProposedBy
+    {
+        Rule = 0,
+        Ai = 1,
+        Staff = 2
+    }
+
+    /// <summary>
+    /// CC-W3: nhãn gu của khách (SQLite ShopERP). Không bao giờ là nguồn sự thật của
+    /// danh tính; chỉ là suy luận có người duyệt. Hết hạn 6 tháng nếu không xác nhận lại (INV-10).
+    /// </summary>
+    public class CustomerPreferenceLabel : BaseEntity, IMustHaveTenant
+    {
+        public Guid CustomerId { get; protected set; }
+        public PreferenceKind Kind { get; protected set; }
+        public string Label { get; protected set; } = string.Empty;
+        public string? Value { get; protected set; }
+        public string Evidence { get; protected set; } = string.Empty;
+        public PreferenceLabelStatus Status { get; protected set; }
+        public PreferenceProposedBy ProposedBy { get; protected set; }
+        public Guid? ConfirmedBy { get; protected set; }
+        public DateTime? ConfirmedAt { get; protected set; }
+        public DateTime? ExpiresAt { get; protected set; }
+
+        protected CustomerPreferenceLabel() { }
+
+        public CustomerPreferenceLabel(
+            TenantId tenantId,
+            Guid customerId,
+            PreferenceKind kind,
+            string label,
+            string evidence,
+            PreferenceProposedBy proposedBy)
+            : base(tenantId)
+        {
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            if (string.IsNullOrWhiteSpace(label))
+                throw new ArgumentException("Label cannot be empty.", nameof(label));
+            if (string.IsNullOrWhiteSpace(evidence))
+                throw new ArgumentException("Evidence is required.", nameof(evidence));
+
+            Id = Guid.NewGuid();
+            CustomerId = customerId;
+            Kind = kind;
+            Label = label.Trim();
+            Evidence = evidence.Trim();
+            ProposedBy = proposedBy;
+            Status = PreferenceLabelStatus.Proposed;
+        }
+
+        /// <summary>INV-09: chỉ người duyệt mới chuyển Confirmed. Hết hạn sau 6 tháng (INV-10).</summary>
+        public void Confirm(Guid confirmedBy, DateTime? expiresAt = null)
+        {
+            if (Status is PreferenceLabelStatus.Rejected or PreferenceLabelStatus.Expired)
+                throw new InvalidOperationException($"Cannot confirm label in status {Status}.");
+
+            Status = PreferenceLabelStatus.Confirmed;
+            ConfirmedBy = confirmedBy;
+            ConfirmedAt = DateTime.UtcNow;
+            ExpiresAt = expiresAt ?? DateTime.UtcNow.AddMonths(6);
+            UpdateAudit();
+        }
+
+        public void Reject(Guid rejectedBy)
+        {
+            Status = PreferenceLabelStatus.Rejected;
+            ConfirmedBy = rejectedBy;
+            ConfirmedAt = DateTime.UtcNow;
+            UpdateAudit();
+        }
+
+        public void Expire()
+        {
+            if (Status != PreferenceLabelStatus.Confirmed)
+                return;
+
+            Status = PreferenceLabelStatus.Expired;
+            UpdateAudit();
+        }
+    }
+
+    /// <summary>
+    /// CC-W3 (SRS §7.6): sự cố/phàn nàn — CHỈ NỘI BỘ (D12), không có bề mặt công khai.
+    /// </summary>
+    public enum IncidentCategory
+    {
+        WaitTime = 0,
+        Quality = 1,
+        WrongItem = 2,
+        Billing = 3,
+        Staff = 4,
+        Other = 5
+    }
+
+    public enum IncidentSeverity
+    {
+        Low = 0,
+        Medium = 1,
+        High = 2
+    }
+
+    public class CustomerIncident : BaseEntity, IMustHaveTenant
+    {
+        public Guid? CustomerId { get; protected set; }
+        public Guid? OrderId { get; protected set; }
+        public IncidentCategory Category { get; protected set; }
+        public IncidentSeverity Severity { get; protected set; }
+        public string Description { get; protected set; } = string.Empty;
+        public DateTime OpenedAt { get; protected set; }
+        public DateTime? ResolvedAt { get; protected set; }
+        public string? ResolutionNote { get; protected set; }
+        public Guid? ResolvedBy { get; protected set; }
+        public int ReopenCount { get; protected set; }
+
+        protected CustomerIncident() { }
+
+        public CustomerIncident(
+            TenantId tenantId,
+            IncidentCategory category,
+            IncidentSeverity severity,
+            string description,
+            Guid? customerId = null,
+            Guid? orderId = null)
+            : base(tenantId)
+        {
+            if (string.IsNullOrWhiteSpace(description))
+                throw new ArgumentException("Description is required.", nameof(description));
+
+            Id = Guid.NewGuid();
+            Category = category;
+            Severity = severity;
+            Description = description.Trim();
+            CustomerId = customerId;
+            OrderId = orderId;
+            OpenedAt = DateTime.UtcNow;
+        }
+
+        public void Resolve(string resolutionNote, Guid resolvedBy)
+        {
+            if (string.IsNullOrWhiteSpace(resolutionNote))
+                throw new ArgumentException("Resolution note is required.", nameof(resolutionNote));
+
+            ResolutionNote = resolutionNote.Trim();
+            ResolvedBy = resolvedBy;
+            ResolvedAt = DateTime.UtcNow;
+            UpdateAudit();
+        }
+
+        public void Reopen()
+        {
+            ReopenCount++;
+            ResolvedAt = null;
+            ResolutionNote = null;
+            ResolvedBy = null;
+            UpdateAudit();
+        }
+    }
+
+    /// <summary>
     /// Guard scan log — records each verification attempt.
     /// </summary>
     public class GuardScanLog : BaseEntity

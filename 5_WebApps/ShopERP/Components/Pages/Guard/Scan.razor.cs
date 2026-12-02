@@ -297,6 +297,16 @@ namespace VanAn.ShopERP.Components.Pages.Guard
             }
         }
 
+        /// <summary>CC-W2 wire (2026-12-02): Guard session → Customer Context, deep-link biển số.</summary>
+        private void OpenCustomerContext()
+        {
+            if (string.IsNullOrWhiteSpace(sessionDetail?.PlateNumber))
+                return;
+
+            NavigationManager.NavigateTo(
+                $"/counter/customer-context?plate={Uri.EscapeDataString(sessionDetail.PlateNumber)}");
+        }
+
         private void ResetIssue()
         {
             issueStep = 1;

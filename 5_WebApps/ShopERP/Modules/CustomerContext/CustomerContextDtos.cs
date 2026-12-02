@@ -34,6 +34,15 @@ public class CustomerContextDto
     public List<CustomerContextOrderDto> RecentOrders { get; set; } = new();
     public List<CustomerContextPreferenceDto> Preferences { get; set; } = new();
 
+    /// <summary>CC-W3: nhãn gu (Constraint luôn đứng đầu — INV-03).</summary>
+    public List<CustomerContextLabelDto> Labels { get; set; } = new();
+
+    /// <summary>CC-W3: sự cố nội bộ 24 tháng (D12).</summary>
+    public List<CustomerContextIncidentDto> Incidents { get; set; } = new();
+
+    /// <summary>CC-W3: gợi ý có lý do (INV-04).</summary>
+    public List<CustomerContextRecommendationDto> Recommendations { get; set; } = new();
+
     /// <summary>confirmed | pseudonymous | none — mức tin cậy của việc resolve (SRS §4.2).</summary>
     public string Confidence { get; set; } = "none";
 }
@@ -53,6 +62,37 @@ public class CustomerContextPreferenceDto
     public string LatestNote { get; set; } = string.Empty;
     public int OrderCount { get; set; }
     public string Confidence { get; set; } = "high";
+}
+
+public class CustomerContextLabelDto
+{
+    public Guid Id { get; set; }
+    public string Kind { get; set; } = string.Empty;
+    public string Label { get; set; } = string.Empty;
+    public string? Value { get; set; }
+    public string Evidence { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public string ProposedBy { get; set; } = string.Empty;
+    public DateTime? ConfirmedAt { get; set; }
+    public DateTime? ExpiresAt { get; set; }
+}
+
+public class CustomerContextIncidentDto
+{
+    public Guid Id { get; set; }
+    public string Category { get; set; } = string.Empty;
+    public string Severity { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public DateTime OpenedAt { get; set; }
+    public DateTime? ResolvedAt { get; set; }
+    public int ReopenCount { get; set; }
+}
+
+public class CustomerContextRecommendationDto
+{
+    public string Type { get; set; } = string.Empty;
+    public string Text { get; set; } = string.Empty;
+    public string Reason { get; set; } = string.Empty;
 }
 
 public class CustomerSearchResultDto
