@@ -246,6 +246,7 @@ public class GeneralLedgerService(IAccountingDbContext db, ILogger<GeneralLedger
             : await LoadJournalSubLedgerAsync(tenantId, year, month, accountCode, doiTuong, cancellationToken);
 
         string? accountName = await GetAccountNameAsync(accountCode, cancellationToken);
+        bool isNormalCredit = await GetIsNormalCreditAsync(accountCode, cancellationToken);
         return new SubLedgerReportDto(
             accountCode,
             accountName,
@@ -254,7 +255,8 @@ public class GeneralLedgerService(IAccountingDbContext db, ILogger<GeneralLedger
             data.Rows.Sum(r => r.Debit),
             data.Rows.Sum(r => r.Credit),
             data.ClosingBalance,
-            data.Rows);
+            data.Rows,
+            isNormalCredit);
     }
 
     public async Task<IReadOnlyList<string>> GetSubLedgerDoiTuongAsync(

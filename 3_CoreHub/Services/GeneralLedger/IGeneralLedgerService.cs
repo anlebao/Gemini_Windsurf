@@ -178,4 +178,10 @@ public sealed record SubLedgerReportDto(
     decimal PeriodDebitTotal,
     decimal PeriodCreditTotal,
     decimal ClosingBalance,
-    IReadOnlyList<SubLedgerRowDto> Rows);
+    IReadOnlyList<SubLedgerRowDto> Rows,
+    bool IsNormalCredit = false)
+{
+    /// <summary>Dư cuối kỳ ngược chiều bình thường của TK — dấu hiệu bất thường cần cảnh báo
+    /// (cùng quy tắc LedgerReportDto: TK dư Có mà dương / TK dư Nợ mà âm).</summary>
+    public bool HasAbnormalClosingBalance => IsNormalCredit ? ClosingBalance > 0 : ClosingBalance < 0;
+}

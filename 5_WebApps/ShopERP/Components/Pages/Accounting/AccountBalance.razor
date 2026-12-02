@@ -1,4 +1,4 @@
-﻿@page "/accounting/balance"
+@page "/accounting/balance"
 @rendermode InteractiveServer
 @layout AccountingLayout
 @attribute [Authorize(Policy = "AccountingAccess")]
@@ -80,7 +80,7 @@
                         @item.AccountType
                     </Template>
                 </VanAnColumn>
-                <VanAnColumn TItem="AccountBalanceRow" Title="Số Dư" Width="3">
+                <VanAnColumn TItem="AccountBalanceRow" Title="Phát Sinh Thuần" Width="3">
                     <Template Context="item">
                         @item.Balance.ToString("N0", CultureInfo.GetCultureInfo("vi-VN")) ₫
                     </Template>
@@ -92,7 +92,7 @@
     <!-- Negative Balance Alert -->
     @if (hasNegativeBalance)
     {
-        <VanAAlert Type="error" Message="Có tài khoản số dư âm - cần kiểm tra lại!" Dismissible="true" />
+        <VanAAlert Type="error" Message="Có tài khoản phát sinh thuần âm trong tháng (giảm trừ/đảo bút toán vượt phát sinh thuận) — cần kiểm tra lại!" Dismissible="true" />
     }
 </div>
 

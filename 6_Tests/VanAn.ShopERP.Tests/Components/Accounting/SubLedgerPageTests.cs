@@ -105,4 +105,90 @@ public class SubLedgerPageTests : ComponentTestBase
         args[1].Should().Be("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         args[2].ToString()!.Should().EndWith(".xlsx");
     }
+    // ========== Sign-aware balance fix (2026-12-02 — cùng bug class Ledger hotfix) ==========
+
+    private void RegisterSubLedgerService511(bool isNormalCredit, decimal opening, decimal closing)
+    {
+        var mock = new Mock<IGeneralLedgerService>();
+        mock.Setup(s => s.GetAccountsAsync(It.IsAny<TenantId>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<AccountActivityDto>
+            {
+                new("511", "Doanh thu", 0, 3_000_000)
+            });
+        mock.Setup(s => s.GetSubLedgerDoiTuongAsync(It.IsAny<TenantId>(), It.IsAny<int>(), It.IsAny<int>(), "511", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<string>());
+        mock.Setup(s => s.GetSubLedgerAsync(It.IsAny<TenantId>(), It.IsAny<int>(), It.IsAny<int>(), "511", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SubLedgerReportDto(
+                "511",
+                "Doanh thu",
+                null,
+                opening,
+                0,
+                3_000_000,
+                closing,
+                new List<SubLedgerRowDto>
+                {
+                    new(new DateTime(2026, 10, 5), "J20261005-ABC", "Ban hang", null, null, 0, 3_000_000, closing)
+                },
+                isNormalCredit));
+        Services.AddSingleton(mock.Object);
+    }
+
+    [Fact]
+    public void SubLedger_NoRawNegative_ForCreditNormal511_WithCreditBalance()
+    {
+        // Arrange — TK 511 credit-normal dư Có (âm raw) — production RV evidence "-3.977.000"
+        RegisterSubLedgerService511(isNormalCredit: true, opening: -3_977_000, closing: -5_000_000);
+
+        // Act
+        var cut = RenderComponent<ShopERP.Components.Pages.Accounting.SubLedger>();
+
+        // Assert — summary hiển thị magnitude + bên dư, KHÔNG số âm raw
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Doanh thu"));
+        cut.Markup.Should().NotContain("-3.977.000");
+        cut.Markup.Should().NotContain("-5.000.000");
+        cut.Markup.Should().Contain("(dư Có)");
+        // không alert false-positive âm quỹ trên TK dư Có
+        cut.Markup.Should().NotContain("ÂM SỐ DƯ");
+    }
+
+    [Fact]
+    public void SubLedger_ShowsAbnormalAlert_ForCreditNormal511_WithDebitBalance()
+    {
+        // Arrange — TK 511 credit-normal nhưng dư cuối DƯƠNG = bất thường chiều ngược
+        RegisterSubLedgerService511(isNormalCredit: true, opening: 0, closing: 500_000);
+
+        // Act
+        var cut = RenderComponent<ShopERP.Components.Pages.Accounting.SubLedger>();
+
+        // Assert
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("DƯ NỢ BẤT THƯỜNG"));
+    }
+
+    [Fact]
+    public void SubLedger_ShowsAmQuyAlert_ForDebitNormal131_WithNegativeBalance()
+    {
+        // Arrange — TK 131 debit-normal âm = bất thường thật (khách trả vượt nợ)
+        var mock = new Mock<IGeneralLedgerService>();
+        mock.Setup(s => s.GetAccountsAsync(It.IsAny<TenantId>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<AccountActivityDto> { new("131", "Phải thu KH", 0, 2_000_000) });
+        mock.Setup(s => s.GetSubLedgerDoiTuongAsync(It.IsAny<TenantId>(), It.IsAny<int>(), It.IsAny<int>(), "131", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<string>());
+        mock.Setup(s => s.GetSubLedgerAsync(It.IsAny<TenantId>(), It.IsAny<int>(), It.IsAny<int>(), "131", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SubLedgerReportDto(
+                "131", "Phải thu KH", null, 0, 0, 2_000_000, -2_000_000,
+                new List<SubLedgerRowDto>
+                {
+                    new(new DateTime(2026, 10, 5), "PT-001", "Thu vượt nợ", null, "Khách A", 0, 2_000_000, -2_000_000)
+                },
+                IsNormalCredit: false));
+        Services.AddSingleton(mock.Object);
+
+        // Act
+        var cut = RenderComponent<ShopERP.Components.Pages.Accounting.SubLedger>();
+
+        // Assert — âm vẫn cảnh báo trên TK debit-normal (intent W4 gốc)
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("ÂM SỐ DƯ"));
+    }
 }
+
