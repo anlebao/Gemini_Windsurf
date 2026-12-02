@@ -85,10 +85,13 @@
 - **Identity L0-L3:** ID-P1 → MFA-1 → P4 email-first → AF1 → ID-P2 — cards approved, implement tuần tự (§4).
 - **ATRS:** ✅ **WAVE 4 CLOSED** + **W5a..W5d CLOSED** (ATRS-10 full + ATRS-13, RV PASS từng slice) + **W6a hardening/docs DONE** (tests 156/156, backup/restore verified, security report + runbook + data model + DoD review) — **chờ PO sign-off** (retention Q7, legal, WebAuthn L5 manual). + **ATRS-21 customer passkey login DONE + DEPLOYED + RV prod 13/13 PASS** (guest→passkey→customer_token→voice-eligible, 0đ không Google/FB/SMS — `9794d5f8`..`8caf6652`).
 - **Metering GĐ-1:** P0-P7 DONE + deployed + RV pass (`9e70ac9a`).
+- **Track A T3 accounting DB split: ✅ CUTOVER DONE 2026-12-02 05:19 UTC** (`0a47dcaa`+`b7ca9805`+`de52b8ca`) — accounting 19 tables live trên PG riêng `vanan-accounting` VM (`10.148.0.11`, tạm SG — move VN sau theo user) · write-freeze ~7 phút · counts 6/6 core tables đồng nhất src/dst · connections từ gateway+shop-a confirmed · health 200×3 · GH secret `ACCOUNTING_REMOTE_HOST` permanence · **schema freeze đến 2026-03-02** (nghiêm cấm sửa 18 bảng kế toán trừ khẩn cấp).
 - **Accounting engine SRS v1.2:** W1-W5 DONE + deployed + RV pass; còn W6/E purchase+inventory.
 - **Onboarding/TT71/compliance/PWA/booking/loyalty:** các session DONE gần nhất — chi tiết từng session đã archive (xem mục "Archived 2026-11-12" trong project_state_archive.md).
 
 ## 4. Next Actions
+
+**⏰ CLEANUP DEADLINE 2026-03-02 (cutoff T3 + 1 quý — kỷ luật cứng):** task riêng slim `VanAnDbContext` + drop 18 bảng accounting legacy + drop `PendingInvoiceQueue` chết khỏi mono DB. Trước đó: F2 degrade test (kill accounting PG → orders vẫn tạo) + move VPS SG→VN nếu quyết.
 
 **▶ CAFE TAKE-AWAY PILOT — ✅ W0–W5 CODE DONE (2026-12-01 khép sprint gap-fix) · SRS + MASTER PLAN APPROVED 2026-11-29 · pilot tenant: Vạn An Cafe (HKD Group 1) · Full SRS scope (A) chốt:**
 - SRS `docs/specs/SRS_Cafe_Takeaway_Layout_v1.0.md` (D1–D11 chốt — subdomain KHÔNG làm bây giờ D11, revisit theo reorder-rate ≥25%/30 ngày) · master plan `docs/AI/plans/cafe-takeaway-master-plan.md` (W0–W6, ~8–10 tuần, status APPROVED) · task cards `docs/AI/tasks/cafe_takeaway/` (W1 full executable; W2–W5 skeleton refine khi mở wave).

@@ -151,3 +151,22 @@ Tách 18-tables accounting cluster khỏi `VanAnCoreHub` PG → database riêng,
 | Q3 | Kiến trúc context? | ✅ Option C additive — chờ user approve (ghi trong F3) |
 | Q4 | 1a hay 1b? | Quyết ở phase 1 sau cost-check — khuyến nghị thẳng 1b nếu cost VN hợp lý |
 | Q5 | Postgres version DB mới? | Khớp image tag production hiện tại — verify trong phase 1, không nâng version trong cùng task |
+
+
+## ✅ CUTOVER COMPLETED — 2026-12-02 05:19 UTC
+
+**CUTOFF TIMESTAMP: 2026-12-02 05:19 UTC (12:19 ICT)**
+**CLEANUP DEADLINE (kỷ luật cứng): 2026-03-02 (cutoff + 1 quý)** — task riêng: slim `VanAnDbContext` + drop 18 bảng legacy + drop `PendingInvoiceQueue` chết. Trong quý chuyển tiếp: **nghiêm cấm** thay đổi schema 18 bảng kế toán trừ khẩn cấp (tránh maintain migration kép).
+
+Đã hoàn thành:
+- **Phase 1 (ops):** GCP VM `vanan-accounting` (asia-southeast1-a, internal `10.148.0.11` — tạm SG, move VN sau theo quyết định user 2026-12-02) — postgres:15-alpine `vanan-accounting-postgres`, **no external IP** (IAP tunnel + squid egress qua gateway VM)
+- **Phase 5 (copy):** 19 tables qua `pg_dump --column-inserts` — critical learning: `--inserts` positional GÃY vì column-order drift giữa EF `InitialAccounting` migration vs production migration chain; `--column-inserts` (explicit column names) là bắt buộc. TRUNCATE+CASCADE + full reload trong write-freeze window
+- **Phase 6 (cutover):** write-freeze ~05:12→05:19 UTC (~7 phút); flip `ACCOUNTING_REMOTE_HOST=10.148.0.11` vào `.env.gateway` + `.env.shoperp`; GH secret `ACCOUNTING_REMOTE_HOST` set cho CD permanence; containers healthy; startup `MigrateAsync` no-op (history row có sẵn)
+- **Verification:** counts 6/6 core tables đồng nhất src/dst (AccountingEntries 584, JournalEntries 395, JournalEntryLine 816, AuditLogs 874, EntryPostingStatuses 580, OrderPayments 122); `pg_stat_activity` confirm connections từ gateway (`10.148.0.2`) + shop-a (`10.148.0.3`) vào accounting VM; health 200/200/200 (api2/www2/diemthuong2); zero migration/EF errors trong startup logs
+
+Còn lại / follow-up:
+- Schema freeze có hiệu lực NGAY đến 2026-03-02
+- Rollback chỉ an toàn nếu chưa có writes mới vào accounting DB; sau đó cần backfill/merge plan
+- Move VPS SG → VN: follow-up task riêng (user quyết, không blocking)
+- F2 runtime degrade test (kill accounting PG → orders vẫn tạo) — chưa chạy, nên làm trước cleanup
+- Tạo cleanup task card + đặt lịch 2026-03-02 vào Next Actions ngay bây giờ (kỷ luật 2)
