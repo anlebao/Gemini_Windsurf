@@ -4,7 +4,7 @@
 - **Plan:** `guard-offline-first-master-plan.md` §3.1
 - **Mode:** IMPLEMENT (TDD) · **Gate 5:** APPROVED 2026-12-03
 - **Phụ thuộc:** không · **Chặn:** F2, F3, F4
-- **Trạng thái:** ✅ DONE 2026-12-03 (domain + EF + migration + 18/18 tests)
+- **Trạng thái:** ✅ DONE 2026-12-03 (domain + EF + migration + 18/18 tests) — merged main `976f0d1e` + deployed (migration auto-apply qua CD; chưa verify psql trên prod)
 
 ---
 

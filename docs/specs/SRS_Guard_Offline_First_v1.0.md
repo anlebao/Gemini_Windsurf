@@ -1,7 +1,7 @@
 # SRS — Guard Offline-First (3 tầng camera)
 
 - **Mã:** SRS_Guard_Offline_First_v1.0
-- **Trạng thái:** APPROVED 2026-12-03 — Gate 5 duyệt (`GuardDevice`, `GuardToken`) · ưu tiên Tier 2
+- **Trạng thái:** APPROVED · F1–F4 IMPLEMENTED + DEPLOYED 2026-12-03 (PR #201 `976f0d1e` · CD `47045340619` · `/guard/` live) · ⚠ RV CHƯA HOÀN THÀNH (L3-1/L3-3 FAIL `/pair` render timeout; L0–L2 chờ creds) · next: T2 BrowserDirect
 - **Nguồn:** directive user 2026-12-03 — *"chọn offline-first PWA… làm đủ 3 tầng, ưu tiên tầng 2"*
 - **Liên quan:** `SRS_Parking_Camera_Provider_v1.0.md` (Tier 3) · `guard-offline-first-master-plan.md`
 - **Phạm vi:** `1_Shared` (Gate 5) · `3_CoreHub` · `2_Gateway` · `5_WebApps/GuardApp` (WASM PWA mới) · `6_Tests` · `6_Testing/rv-scripts`
@@ -391,3 +391,4 @@ GuardToken : BaseEntity, IMustHaveTenant
 | D4 | Credential T2 local-only | APPROVED |
 | D5 | Batch = nhóm token cùng `BatchId` | APPROVED |
 | D6 | Reserve 500 token/ngày/device | APPROVED |
+| D7 | GuardApp trong KhachLink image, serve `/guard/` — không deployable mới | DEPLOYED |

@@ -2,7 +2,7 @@
 
 - **SRS:** §3, §5.1 · **Phụ thuộc:** F2 · **Chặn:** F4
 - **Mode:** IMPLEMENT · **Gate 5:** không · **csproj mới:** CÓ (đã nằm trong plan APPROVED)
-- **Trạng thái:** ✅ DONE 2026-12-03 (WASM shell + PWA + pairing + 8/8 tests)
+- **Trạng thái:** ✅ DONE 2026-12-03 (WASM shell + PWA + pairing + 8/8 tests) — merged + deployed; GuardApp live `https://timlathay.com/guard/` (200, SW registered) ⚠ Blazor WASM không mount trên prod (RV L3-1/L3-3 FAIL; selector/base-href/blazor.js đều OK — open issue, cần capture console)
 
 ---
 

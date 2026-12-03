@@ -2,7 +2,7 @@
 
 - **SRS:** §4.3–4.4, §5.1 · **Phụ thuộc:** F3 · **Chặn:** T1/T2
 - **Mode:** IMPLEMENT (TDD) · **Gate 5:** không
-- **Trạng thái:** ✅ DONE 2026-12-03 (offline services + JS DB/QR/print + 4 pages + 22/22 tests)
+- **Trạng thái:** ✅ DONE 2026-12-03 (offline services + JS DB/QR/print + 4 pages + 22/22 tests) — merged + deployed; RV sync flow CHƯA chạy (chờ `RV_OWNER_TOKEN` + device creds)
 
 ---
 

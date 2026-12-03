@@ -14,8 +14,8 @@
 
 | Release | Phase | Nội dung | Trạng thái |
 |---|---|---|---|
-| **R-F** | F1–F4 | Foundation: device/token + sync API + GuardApp PWA + offline flow | 🚧 IN PROGRESS |
-| **R-T2** | T2 | BrowserDirect capture + verified list | 📝 PLANNED (ưu tiên sau F4) |
+| **R-F** | F1–F4 | Foundation: device/token + sync API + GuardApp PWA + offline flow | ✅ CODE DONE + DEPLOYED 2026-12-03 (PR #201 `976f0d1e` · CD `47045340619` success · `/guard/` live 200) — ⚠ RV chưa hoàn thành |
+| **R-T2** | T2 | BrowserDirect capture + verified list | 📝 PLANNED (next — ưu tiên) |
 | **R-T1** | T1 | Kiosk + device camera | 📝 PLANNED |
 | **R-T3** | T3 | Box + edge agent (A0–A6 + B1) | 📝 BACKLOG |
 
@@ -46,7 +46,7 @@ Chi tiết: SRS §3.
 
 ## 3. Scope
 
-### 3.1 F1 — Domain + EF (đang làm)
+### 3.1 F1 — Domain + EF (✅ DONE)
 
 - `GuardDevice` + `GuardToken` + VO + enum.
 - EF config + DbSet + migration `AddGuardDeviceAndTokens`.
@@ -132,7 +132,9 @@ F1 (domain/EF)
 
 ## 6. RV Plan — sweep-first
 
-Script: `6_Testing/rv-scripts/guard-offline-rv-sweep.mjs` (~50 checks, SRS §12).
+Script: `6_Testing/rv-scripts/guard-offline-rv-sweep.mjs` (51 checks, SRS §12).
+
+**Trạng thái run 2026-12-03 (chưa đạt acceptance):** prod `https://timlathay.com/guard` partial — L3-2/L3-4 PASS (SW + offline shell) · L3-1/L3-3 FAIL (Blazor WASM không mount ~65s; selector/base-href/`blazor.webassembly.js` 200 đều OK — cần capture console/pageerror) · L0–L2 SKIP (chờ `RV_OWNER_TOKEN` + device creds) · L4 SKIP (T2/T1 chưa implement).
 
 - L0 API device/token (12)
 - L1 sync (14)
@@ -182,6 +184,7 @@ Script: `6_Testing/rv-scripts/guard-offline-rv-sweep.mjs` (~50 checks, SRS §12)
 | D5 | Batch = nhóm token cùng `BatchId` |
 | D6 | Reserve 500 token/ngày/device |
 | D7 | Làm trên worktree riêng `feature/guard-offline-first` |
+| D8 | GuardApp serve trong KhachLink image tại `/guard/` — không deployable mới (Dockerfile publish + nginx `location /guard/` + `deployment-impact.yml` `guardapp`) |
 
 ---
 

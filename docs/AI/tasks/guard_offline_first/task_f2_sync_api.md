@@ -3,7 +3,7 @@
 - **SRS:** §4.1–4.4, §8
 - **Phụ thuộc:** F1 · **Chặn:** F3
 - **Mode:** IMPLEMENT (TDD) · **Gate 5:** không (chỉ service/controller)
-- **Trạng thái:** ✅ DONE 2026-12-03 (services + repos + controllers + 26/26 tests)
+- **Trạng thái:** ✅ DONE 2026-12-03 (services + repos + controllers + 26/26 tests) — merged main `976f0d1e` (PR #201) + deployed CD `47045340619`; flag `Guard:OfflineFirstEnabled` default OFF → API 503
 
 ---
 

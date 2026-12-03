@@ -1,9 +1,13 @@
 # Task Card — RV: sweep-first (guard offline)
 
 - **SRS:** §12 · **Rule:** `.devin/rules/runtime-verification.md`
-- **Trạng thái:** ✅ SCRIPT DONE 2026-12-03 — `6_Testing/rv-scripts/guard-offline-rv-sweep.mjs` (51 checks, PASS/FAIL/SKIP + report JSON)
+- **Trạng thái:** 🚧 INCOMPLETE 2026-12-03 — script xong (`6_Testing/rv-scripts/guard-offline-rv-sweep.mjs`, 51 checks), **run chưa hoàn thành**
 
-**Đã chạy smoke API-only:** 1 PASS · 0 FAIL · 45 SKIP (chưa set `RV_OWNER_TOKEN`/`GUARDAPP_URL`). Khi có env, L0/L1/L2/L3 chạy thật; L4 skip vì T2/T1 chưa implement.
+**Đã chạy:**
+- Smoke local API-only: 1 PASS · 0 FAIL · 45 SKIP.
+- Prod `GUARDAPP_URL=https://timlathay.com/guard` (run bị dừng giữa chừng): **L3-2 PASS** (SW registered) · **L3-4 PASS** (offline boot) · **L3-1 FAIL** (`.vanan-card` timeout 30s) · **L3-3 FAIL** (`#deviceId` timeout) · L0–L2 SKIP (thiếu `RV_OWNER_TOKEN` + device creds) · L4 SKIP (T2/T1 chưa implement).
+
+**Open issue (đã thu hẹp):** `/pair` không render Blazor trong ~65s. Đã loại trừ: selector đúng (`vanan-card`/`#deviceId` khớp markup), `base href="/guard/"` đúng, `blazor.webassembly.js` 200, SW registered. → **Blazor WASM không mount** — khả nghi `_framework/*` resource lỗi hoặc JS interop fail hoặc WASM load quá chậm. Next: re-run capture `pageerror`/browser console.
 
 ---
 
