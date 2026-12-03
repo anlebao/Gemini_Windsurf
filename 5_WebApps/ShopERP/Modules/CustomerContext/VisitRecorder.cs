@@ -40,7 +40,7 @@ public interface IVisitRecorder
 /// CC-W2 (SRS FR-VS-1..6, D16): ghi visit LOCAL trong ShopERP — không gọi Gateway.
 /// Nguồn chính: guard issue (biển số), POS/đơn, QR claim, pickup.
 /// </summary>
-public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier, IMeteringClient? metering = null) : IVisitRecorder
+public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier, IMeteringClient? metering = null, VanAn.Shared.Services.IShopFeatureSettingsService? featureSettings = null) : IVisitRecorder
 {
     /// <summary>INV-05: một lần đến / identity / 4 giờ.</summary>
     public static readonly TimeSpan DedupeWindow = TimeSpan.FromHours(4);
@@ -74,11 +74,29 @@ public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier, IMeteri
         var bucket = occurredAt.Ticks / DedupeWindow.Ticks;
         var dedupeKey = $"visit:{tenantId:N}:{identity}:{bucket}";
 
-        var exists = await db.StoreVisitEvents
-            .IgnoreQueryFilters()
-            .AnyAsync(v => v.DedupeKey == dedupeKey, ct);
-        if (exists)
-            return false;
+        // CC-W4-V6-F8: quy tắc gộp visit 4h theo flag tenant "Greeting_VisitDedupe_Enabled"
+        // (default OFF — mỗi lần phát hiện = 1 visit + 1 báo về quầy).
+        // featureSettings null (tests/DI-bypass) → giữ dedupe cũ (INV-05 tests).
+        var dedupeOn = featureSettings is null
+            || await featureSettings.IsEnabledAsync(tenantId, "Greeting_VisitDedupe_Enabled", ct);
+
+        if (dedupeOn)
+        {
+            var dup = await db.StoreVisitEvents
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(v => v.DedupeKey == dedupeKey, ct);
+            if (dup is not null)
+            {
+                // Option A: gộp đếm NHƯNG vẫn broadcast arrival — quầy cần biết mỗi lần khách tới.
+                if (occurredAtUtc is null)
+                {
+                    await notifier.NotifyArrivedAsync(new CustomerArrivedDto(
+                        dup.Id, dup.CustomerId, dup.PlateNormalized,
+                        dup.Source.ToString(), dup.Confidence.ToString(), occurredAt), ct);
+                }
+                return false;
+            }
+        }
 
         var visit = new StoreVisitEvent(
             new TenantId(tenantId), source, confidence, dedupeKey, occurredAt,

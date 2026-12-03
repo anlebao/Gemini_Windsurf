@@ -34,6 +34,7 @@ namespace VanAn.ShopERP.Components.Pages.Guard
 
         // CC-W4-V6-F1: per-field required flags — SystemSetting "ShopFeature:{tenant}:Greeting_Require*", thiếu row = optional.
         private bool _reqPlateText, _reqPlatePhoto, _reqCustomerPhoto, _reqPhone, _reqName;
+        private bool _ocrEnabled;
         private bool issuing = false;
         private string qrImageBase64 = string.Empty;
  
@@ -98,7 +99,7 @@ namespace VanAn.ShopERP.Components.Pages.Guard
 
                 // OCR Hub S2: Preload OCR engine via hub (configurable — Tesseract or PaddleOCR).
                 // #130-fix: Eliminates ~3s delay on first plate recognition. Fire-and-forget — don't block UI.
-                _ = JS.InvokeVoidAsync("vananOcrHub.preload");
+                /* OCR preload gated below (CC-W4-V6-F8) */
 
                 // CC-W4-V6-F1: load required/optional flags (greeting config từ sysadmin).
                 try
@@ -109,6 +110,11 @@ namespace VanAn.ShopERP.Components.Pages.Guard
                     _reqCustomerPhoto = await FeatureSettings.IsEnabledAsync(tId, "Greeting_RequireCustomerPhoto");
                     _reqPhone = await FeatureSettings.IsEnabledAsync(tId, "Greeting_RequirePhone");
                     _reqName = await FeatureSettings.IsEnabledAsync(tId, "Greeting_RequireName");
+                    // CC-W4-V6-F8: OCR default OFF — chỉ preload engine + bật scanner khi flag bật.
+                    _ocrEnabled = await FeatureSettings.IsEnabledAsync(tId, "Greeting_PlateOcr_Enabled");
+                    await JS.InvokeVoidAsync("vananGuardCamera.setPlateOcrEnabled", _ocrEnabled);
+                    if (_ocrEnabled)
+                        _ = JS.InvokeVoidAsync("vananOcrHub.preload");
                     StateHasChanged();
                 }
                 catch (Exception ex) { Logger.LogDebug(ex, "Greeting flags load failed — all optional"); }

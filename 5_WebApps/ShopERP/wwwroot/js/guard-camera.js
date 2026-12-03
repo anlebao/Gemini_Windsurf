@@ -20,6 +20,7 @@ const _photoConfig = { maxDimension: 1024, jpegQuality: 0.7, maxSizeKB: 100 };
 let _scanLoopActive = false;
 let _scanRafId = null;       // requestAnimationFrame ID for camera sampling (30 FPS)
 let _ocrBusy = false;        // Is OCR worker currently processing a frame?
+let _plateOcrEnabled = false; // CC-W4-V6-F8: OCR mặc định TẮT — Blazor bật qua setPlateOcrEnabled (flag Greeting_PlateOcr_Enabled)
 let _ocrLastTime = 0;        // Timestamp of last OCR submission
 let _camResLogged = false;   // R-TELEMETRY: Log actual camera resolution once
 let _scanStartTime = 0;
@@ -230,11 +231,17 @@ window.vananGuardCamera = {
     // Camera + capture + preview + OCR all happen in JS without involving Blazor.
     // Blazor only reads the captured photo via getCapturedPhoto() when user clicks "Tạo QR".
 
+    /** CC-W4-V6-F8: Blazor gọi sau khi load flag Greeting_PlateOcr_Enabled (default OFF). */
+    setPlateOcrEnabled(enabled) {
+        _plateOcrEnabled = !!enabled;
+    },
+
     /** Open camera for a slot ('plate' or 'customer'). Pure JS — no Blazor call.
      *  R-SCANNER: For 'plate' slot, starts live scanning (guide box + continuous OCR).
      *  For 'customer' slot, simple camera preview for photo capture. */
     async openCamera(slot) {
-        if (slot === 'plate') {
+        // CC-W4-V6-F8: OCR tắt → plate slot = camera chụp ảnh thường (1 màn hình camera).
+        if (slot === 'plate' && _plateOcrEnabled) {
             // Plate slot → start live scanner (camera + guide box + continuous OCR)
             return this.startLiveScan();
         }
