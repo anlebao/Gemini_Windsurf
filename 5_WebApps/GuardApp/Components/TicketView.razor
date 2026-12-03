@@ -1,0 +1,17 @@
+@using VanAn.GuardApp.Services.Offline
+
+<div class="guard-ticket" data-testid="guard-ticket">
+    <div class="ticket-title">VÉ GIỮ XE</div>
+    <div class="ticket-plate" data-testid="ticket-plate">@(Session.PlateNumber ?? "—")</div>
+    <div class="ticket-code" data-testid="ticket-code">@Session.ShortCode</div>
+    <div class="ticket-time" data-testid="ticket-time">
+        @Session.IssuedAtLocal.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+    </div>
+    <div id="ticketQr" class="ticket-qr" data-testid="ticket-qr"></div>
+    <div class="ticket-foot">Đưa vé cho bảo vệ khi lấy xe</div>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public LocalSession Session { get; set; } = new();
+}

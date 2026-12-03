@@ -1,0 +1,87 @@
+@page "/verify"
+@using VanAn.GuardApp.Services.Offline
+@inject DeviceSession Device
+@inject VerifyService VerifySvc
+@inject CheckoutService Checkout
+@inject NavigationManager Nav
+
+<PageTitle>Xác minh — Guard</PageTitle>
+
+@if (!Device.IsUnlocked)
+{
+    <VanAAlert Variant="warning" Message="Thiết bị chưa mở khoá." />
+}
+else
+{
+    <VanACard Header="Xác minh vé">
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <VanAAlert Variant="error" Message="@error" />
+        }
+        @if (!string.IsNullOrEmpty(message))
+        {
+            <VanAAlert Variant="success" Message="@message" />
+        }
+
+        <div class="guard-form">
+            <VanAInput Id="verifyInput"
+                       Label="QR payload hoặc mã ngắn"
+                       Value="@input"
+                       ValueChanged="@(v => input = v)"
+                       Placeholder="Dán QR payload hoặc nhập 6 số" />
+
+            <VanAButton Variant="primary" Text="Tìm vé" OnClick="FindAsync" />
+        </div>
+
+        @if (session is not null)
+        {
+            <div class="guard-session" data-testid="verify-session">
+                <p><strong>Biển số:</strong> @(session.PlateNumber ?? "—")</p>
+                <p><strong>Mã:</strong> @session.ShortCode</p>
+                <p><strong>Vào lúc:</strong> @session.IssuedAtLocal.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</p>
+                <p><strong>Trạng thái:</strong> @session.Status</p>
+                <p><strong>Sync:</strong> @session.SyncStatus</p>
+
+                <div class="guard-actions">
+                    <VanAButton Variant="success"
+                                Text="Cho xe ra"
+                                OnClick="CheckoutAsync"
+                                Disabled="@(session.Status == LocalSessionStatus.CheckedOut)" />
+                </div>
+            </div>
+        }
+    </VanACard>
+}
+
+@code {
+    private string input = string.Empty;
+    private string? error;
+    private string? message;
+    private LocalSession? session;
+
+    protected override void OnInitialized()
+    {
+        if (!Device.IsUnlocked)
+            Nav.NavigateTo("/unlock");
+    }
+
+    private async Task FindAsync()
+    {
+        error = null;
+        message = null;
+        session = await VerifySvc.FindAsync(input);
+
+        if (session is null)
+            error = "Không tìm thấy vé trong máy.";
+    }
+
+    private async Task CheckoutAsync()
+    {
+        if (session is null) return;
+
+        var ok = await Checkout.CheckoutAsync(session.ClientSessionId);
+        message = ok ? "Đã cho xe ra (chờ đồng bộ)." : "Vé đã checkout trước đó.";
+
+        session = await VerifySvc.FindAsync(session.ClientSessionId.ToString());
+    }
+}

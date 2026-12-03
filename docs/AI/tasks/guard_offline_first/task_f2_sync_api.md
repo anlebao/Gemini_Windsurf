@@ -3,7 +3,25 @@
 - **SRS:** §4.1–4.4, §8
 - **Phụ thuộc:** F1 · **Chặn:** F3
 - **Mode:** IMPLEMENT (TDD) · **Gate 5:** không (chỉ service/controller)
-- **Trạng thái:** 📝 PLANNED
+- **Trạng thái:** ✅ DONE 2026-12-03 (services + repos + controllers + 26/26 tests)
+
+---
+
+## 0. Kết quả implement
+
+| Hạng mục | Kết quả |
+|---|---|
+| Repos | `IGuardDeviceRepository`/`GuardDeviceRepository` · `IGuardTokenRepository`/`GuardTokenRepository` (tenant-scoped) |
+| Services | `GuardDeviceService` (create/pair/revoke/heartbeat) · `GuardTokenService` (reserve/remaining/consume) · `GuardSyncService` (batch ≤50, idempotent theo token) |
+| Crypto | `GuardCrypto` (key 256-bit base64url, SHA256 hash, constant-time compare) |
+| JWT | `IJwtTokenService` thêm `lifetime` optional; device token role `GuardDevice`, 30 ngày, claim `device_id` |
+| Controllers | `GuardDeviceController` (owner CRUD + pair anonymous + heartbeat) · `GuardTokenController` (reserve/remaining) · `GuardSyncController` (sync) |
+| Auth | Policy `GuardDevice` (role + tenant_id) trong Gateway |
+| DI | Gateway `Program.cs` — repos + 3 services |
+| Tests | Device 8/8 · Token 8/8 · Sync 10/10 = **26/26 PASS** |
+| Build | Gateway + CoreHub + ShopERP: **0 error** |
+
+**Ghi chú thiết kế:** idempotency neo theo `GuardToken` (mỗi phiên offline tiêu thụ đúng 1 token) — duplicate sync cùng token trả `Duplicate` + `sessionId` cũ. `clientSessionId` chỉ là correlation ID. Ảnh sync upload qua `IR2StorageService`; không có ảnh dùng sentinel `offline/no-photo` (sẽ bỏ khi F4 nới Domain cho phép ảnh rỗng).
 
 ---
 

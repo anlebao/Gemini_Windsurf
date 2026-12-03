@@ -25,7 +25,8 @@ public interface IJwtTokenService
         UserRole role,
         Guid tenantId,
         IEnumerable<Claim>? additionalClaims = null,
-        int? tokenVersion = null);
+        int? tokenVersion = null,
+        TimeSpan? lifetime = null);
 
     /// <summary>
     /// Generates a JWT access token with string role (for platform-level roles like SystemAdmin).
@@ -38,7 +39,8 @@ public interface IJwtTokenService
         string role,
         Guid tenantId,
         IEnumerable<Claim>? additionalClaims = null,
-        int? tokenVersion = null);
+        int? tokenVersion = null,
+        TimeSpan? lifetime = null);
 
     /// <summary>
     /// Validates a JWT token and returns the ClaimsPrincipal if valid.

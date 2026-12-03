@@ -2,7 +2,23 @@
 
 - **SRS:** §3, §5.1 · **Phụ thuộc:** F2 · **Chặn:** F4
 - **Mode:** IMPLEMENT · **Gate 5:** không · **csproj mới:** CÓ (đã nằm trong plan APPROVED)
-- **Trạng thái:** 📝 PLANNED
+- **Trạng thái:** ✅ DONE 2026-12-03 (WASM shell + PWA + pairing + 8/8 tests)
+
+---
+
+## 0. Kết quả implement
+
+| Hạng mục | Kết quả |
+|---|---|
+| Project | `5_WebApps/GuardApp/VanAn.GuardApp.csproj` (Blazor WASM net8.0, ref `1_Shared` + `UI.Platform`) |
+| Shell | `App.razor`, `MainLayout.razor`, `index.html`, `manifest.json`, `icon.svg`, `css/app.css` |
+| PWA | `service-worker.js` (cache app shell + `_framework`, versioned, offline boot) |
+| Auth | `IGuardAuthService`/`GuardAuthService` + `guard-auth.js` (AES-GCM + PBKDF2 từ PIN) |
+| Pages | `/pair` (validation + pair + navigate), `/` (token gate + logout) |
+| Config | `wwwroot/appsettings.json` — `Gateway:BaseUrl` |
+| Solution | Đã thêm GuardApp + test project vào `VanAn.sln` |
+| Tests | `VanAn.GuardApp.Tests` 8/8 PASS (Pair 5 + Home 3) |
+| Build | `dotnet build VanAn.sln` → **Build succeeded** |
 
 ---
 

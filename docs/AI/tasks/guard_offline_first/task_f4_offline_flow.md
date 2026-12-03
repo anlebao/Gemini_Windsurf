@@ -2,7 +2,25 @@
 
 - **SRS:** §4.3–4.4, §5.1 · **Phụ thuộc:** F3 · **Chặn:** T1/T2
 - **Mode:** IMPLEMENT (TDD) · **Gate 5:** không
-- **Trạng thái:** 📝 PLANNED
+- **Trạng thái:** ✅ DONE 2026-12-03 (offline services + JS DB/QR/print + 4 pages + 22/22 tests)
+
+---
+
+## 0. Kết quả implement
+
+| Hạng mục | Kết quả |
+|---|---|
+| Models | `LocalSession`, `LocalToken`, `LocalPhoto`, `LocalSyncStatus`, `SyncReport` |
+| Services | `IssueService` (consume token / vé tạm) · `VerifyService` · `CheckoutService` · `SyncEngine` (batch 50, partial, retry delay) · `GuardClock` · `QrPayloadBuilder` |
+| Stores | `IndexedDbSessionStore` + `IndexedDbTokenBatchStore` (JS `guard-db.js`, JSON string) |
+| Transport | `HttpOfflineSyncTransport` (device token Bearer) · `TokenReservationService` |
+| Device | `DeviceSession` + `JwtPayloadReader` + `UnlockService` |
+| Pages | `/unlock` · `/issue` (QR + in vé + remaining) · `/verify` (tìm + checkout) · `/today` (sync + nạp token + danh sách) |
+| JS | `guard-db.js` · `guard-qr.js` (+ `qrcode.js`) · `guard-print.js` |
+| Tests | 22/22 F4 (Store 8, Sync 10, QR/print 4) · tổng GuardApp.Tests **30/30** |
+| Build | `dotnet build VanAn.sln` → **Build succeeded** |
+
+**Ghi chú:** token QR lưu plaintext trong IndexedDB (cần cho sync); device token vẫn mã hoá bằng PIN. Ảnh sync upload qua Gateway; vé không ảnh dùng sentinel `offline/no-photo` (sẽ bỏ khi Domain cho phép ảnh rỗng ở T1/T2).
 
 ---
 

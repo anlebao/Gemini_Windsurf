@@ -1,7 +1,9 @@
 # Task Card — RV: sweep-first (guard offline)
 
 - **SRS:** §12 · **Rule:** `.devin/rules/runtime-verification.md`
-- **Phụ thuộc:** F4 (tối thiểu) · **Trạng thái:** 📝 PLANNED
+- **Trạng thái:** ✅ SCRIPT DONE 2026-12-03 — `6_Testing/rv-scripts/guard-offline-rv-sweep.mjs` (51 checks, PASS/FAIL/SKIP + report JSON)
+
+**Đã chạy smoke API-only:** 1 PASS · 0 FAIL · 45 SKIP (chưa set `RV_OWNER_TOKEN`/`GUARDAPP_URL`). Khi có env, L0/L1/L2/L3 chạy thật; L4 skip vì T2/T1 chưa implement.
 
 ---
 

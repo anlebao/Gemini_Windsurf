@@ -1,0 +1,19 @@
+@page "/"
+@inject IGuardAuthService Auth
+@inject DeviceSession Device
+@inject NavigationManager Nav
+
+<PageTitle>Guard — Vạn An</PageTitle>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Auth.HasTokenAsync())
+        {
+            Nav.NavigateTo("/pair");
+            return;
+        }
+
+        Nav.NavigateTo(Device.IsUnlocked ? "/issue" : "/unlock");
+    }
+}
