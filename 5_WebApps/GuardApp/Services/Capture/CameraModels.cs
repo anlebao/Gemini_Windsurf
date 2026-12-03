@@ -56,7 +56,8 @@ public sealed record CameraProbeResult(CameraProbeCode Code, long? LatencyMs, st
     public bool IsOk => Code == CameraProbeCode.Ok;
 }
 
-public sealed record CaptureResult(bool Ok, byte[]? Jpeg, CameraProbeCode? Error, string? Detail);
+/// <summary>Ok+Jpeg: nguồn trả ảnh trực tiếp (T1/T2). Ok+PhotoKey: nguồn server-side trả R2 key (T3 box) — Jpeg null.</summary>
+public sealed record CaptureResult(bool Ok, byte[]? Jpeg, CameraProbeCode? Error, string? Detail, string? PhotoKey = null);
 
 public sealed record CameraCredentials(string User, string Password);
 
