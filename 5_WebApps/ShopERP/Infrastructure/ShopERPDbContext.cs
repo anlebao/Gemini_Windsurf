@@ -202,6 +202,10 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<VehicleSession> VehicleSessions { get; set; }
         public DbSet<GuardScanLog> GuardScanLogs { get; set; }
 
+        // Guard Offline-First (2026-12-03): PG-only (Gateway), ignored in ShopERP SQLite
+        public DbSet<GuardDevice> GuardDevices { get; set; }
+        public DbSet<GuardToken> GuardTokens { get; set; }
+
         // Customer Context CC-W2 (2026-12-02): visit log — LOCAL ShopERP SQLite (D9).
         // Không sync sang PG; "lần thứ N" đếm tại chỗ.
         public DbSet<StoreVisitEvent> StoreVisitEvents { get; set; }
@@ -411,6 +415,8 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<KhachLinkHomeSettings>(); // #100: PG-only global config
             _ = modelBuilder.Ignore<VehicleSession>(); // #126: PG-only Guard QR Verify
             _ = modelBuilder.Ignore<GuardScanLog>(); // #126: PG-only Guard QR Verify
+            _ = modelBuilder.Ignore<GuardDevice>(); // Guard Offline-First: PG-only
+            _ = modelBuilder.Ignore<GuardToken>(); // Guard Offline-First: PG-only
             _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.KhachLinkAggregate.KhachLinkInstance>(); // R1: PG-only KhachLink instances
             // VA-FI-MVP2 (2026-08-21): BusinessProfile is PG-only — Gateway source of truth for accounting config.
             // ShopERP SQLite ignores this entity (accessed via HTTP proxy to FinancialIntelligenceController).

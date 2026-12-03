@@ -6241,6 +6241,137 @@ namespace VanAn.Shared.Domain
     public record VehicleSessionId(Guid Value);
 
     /// <summary>
+    /// Guard Offline-First (SRS_Guard_Offline_First_v1.0 §7.1): thiết bị guard đã pairing.
+    /// Server chỉ lưu hash của pairing key — plaintext trả 1 lần khi tạo.
+    /// Single-Identity Pattern: Id (PK) = GuardDeviceId.Value.
+    /// </summary>
+    public class GuardDevice : BaseEntity, IMustHaveTenant
+    {
+        public GuardDeviceId GuardDeviceId { get; protected set; } = null!;
+        public string Name { get; protected set; } = string.Empty;
+        public string KeyHash { get; protected set; } = string.Empty;
+        public bool IsEnabled { get; protected set; }
+        public DateTime PairedAt { get; protected set; }
+        public DateTime? LastSeenAt { get; protected set; }
+        public DateTime? LastSyncAt { get; protected set; }
+
+        protected GuardDevice() { }
+
+        public GuardDevice(TenantId tenantId, string name, string keyHash) : base(tenantId)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("Device name is required.", nameof(name));
+            if (string.IsNullOrWhiteSpace(keyHash))
+                throw new ArgumentException("Pairing key hash is required.", nameof(keyHash));
+
+            GuardDeviceId = new GuardDeviceId(Guid.NewGuid());
+            Id = GuardDeviceId.Value;
+            Name = name.Trim();
+            KeyHash = keyHash;
+            IsEnabled = true;
+            PairedAt = DateTime.UtcNow;
+        }
+
+        public void Touch(DateTime at) => LastSeenAt = at;
+
+        public void MarkSynced(DateTime at) => LastSyncAt = at;
+
+        public void Disable() => IsEnabled = false;
+
+        public void Enable() => IsEnabled = true;
+    }
+
+    public record GuardDeviceId(Guid Value);
+
+    /// <summary>
+    /// Guard Offline-First (SRS §7.2): token QR phát trước (reserved) cho thiết bị.
+    /// Batch = nhóm token cùng BatchId. Reserved → Consumed | Expired | Revoked.
+    /// Single-Identity Pattern: Id (PK) = GuardTokenId.Value.
+    /// </summary>
+    public enum GuardTokenStatus
+    {
+        Reserved = 0,
+        Consumed = 1,
+        Expired = 2,
+        Revoked = 3
+    }
+
+    public class GuardToken : BaseEntity, IMustHaveTenant
+    {
+        public GuardTokenId GuardTokenId { get; protected set; } = null!;
+        public Guid BatchId { get; protected set; }
+        public Guid DeviceId { get; protected set; }
+        public string TokenHash { get; protected set; } = string.Empty;
+        public string ShortCode { get; protected set; } = string.Empty;
+        public DateTime ForDate { get; protected set; }
+        public GuardTokenStatus Status { get; protected set; }
+        public Guid? SessionId { get; protected set; }
+        public DateTime? ConsumedAt { get; protected set; }
+        public DateTime ExpiresAt { get; protected set; }
+
+        protected GuardToken() { }
+
+        public GuardToken(
+            TenantId tenantId,
+            Guid batchId,
+            Guid deviceId,
+            string tokenHash,
+            string shortCode,
+            DateTime forDate,
+            DateTime expiresAt) : base(tenantId)
+        {
+            if (string.IsNullOrWhiteSpace(tokenHash))
+                throw new ArgumentException("Token hash is required.", nameof(tokenHash));
+            if (string.IsNullOrWhiteSpace(shortCode))
+                throw new ArgumentException("Short code is required.", nameof(shortCode));
+            if (expiresAt <= forDate)
+                throw new ArgumentException("ExpiresAt must be after ForDate.", nameof(expiresAt));
+
+            GuardTokenId = new GuardTokenId(Guid.NewGuid());
+            Id = GuardTokenId.Value;
+            BatchId = batchId;
+            DeviceId = deviceId;
+            TokenHash = tokenHash;
+            ShortCode = shortCode.Trim();
+            ForDate = forDate.Date;
+            ExpiresAt = expiresAt;
+            Status = GuardTokenStatus.Reserved;
+        }
+
+        /// <summary>Consume một lần khi cấp vé offline/sync.</summary>
+        public void Consume(Guid sessionId, DateTime at)
+        {
+            if (Status != GuardTokenStatus.Reserved)
+                throw new InvalidOperationException($"Cannot consume token in status {Status}. Expected Reserved.");
+            if (at > ExpiresAt)
+                throw new InvalidOperationException("Token has expired.");
+
+            Status = GuardTokenStatus.Consumed;
+            SessionId = sessionId;
+            ConsumedAt = at;
+            UpdateAudit();
+        }
+
+        public void Expire()
+        {
+            if (Status != GuardTokenStatus.Reserved)
+                throw new InvalidOperationException($"Cannot expire token in status {Status}.");
+            Status = GuardTokenStatus.Expired;
+            UpdateAudit();
+        }
+
+        public void Revoke()
+        {
+            if (Status == GuardTokenStatus.Consumed)
+                throw new InvalidOperationException("Cannot revoke a consumed token.");
+            Status = GuardTokenStatus.Revoked;
+            UpdateAudit();
+        }
+    }
+
+    public record GuardTokenId(Guid Value);
+
+    /// <summary>
     /// Customer Context CC-W2 (2026-12-02, SRS_Customer_Context_Greeting_v1.0 §7.3): nguồn ghi nhận
     /// một lần khách đến shop. Append-only — không có update/delete nghiệp vụ.
     /// </summary>
