@@ -926,6 +926,8 @@ namespace VanAn.Gateway
 
             _ = builder.Services.AddSingleton<CoreHub.Services.Providers.Camera.Onvif.OnvifCameraProvider>();
 
+            _ = builder.Services.AddSingleton<CoreHub.Services.Providers.Camera.HttpSnapshot.HttpSnapshotCameraProvider>();
+
 
 
             _ = builder.Services.AddAuthentication(options =>

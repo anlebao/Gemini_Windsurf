@@ -4,7 +4,7 @@
 - **Master plan:** `docs/AI/plans/parking-camera-provider-master-plan.md` §4
 - **Wave:** A3 / 6 · **Mode:** IMPLEMENT (TDD) · **Gate 5:** KHÔNG
 - **Phụ thuộc:** A1
-- **Trạng thái:** 📝 PLANNED
+- **Trạng thái:** ✅ DONE (2025-12) — 16/16 test xanh · build 0 error
 
 ---
 
