@@ -1,5 +1,7 @@
 using System;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using VanAn.ShopERP.Infrastructure;
 
 #nullable disable
 
@@ -9,6 +11,8 @@ namespace VanAn.ShopERP.Migrations
     /// CC-W4-V6-3 (2026-12-04): personel profil bilgisi — doğum yılı + ghi chü.
     /// Additive — 1 tablo + 1 unique index, başka tabloya dokunmaz. SQLite-only.
     /// </summary>
+    [DbContext(typeof(ShopERPDbContext))]
+    [Migration("20261204120000_AddCustomerStaffProfile")]
     public partial class AddCustomerStaffProfile : Migration
     {
         /// <inheritdoc />
