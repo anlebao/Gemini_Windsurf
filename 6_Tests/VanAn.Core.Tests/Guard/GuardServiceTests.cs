@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using VanAn.CoreHub.Infrastructure.Messaging;
 using VanAn.CoreHub.Repositories;
 using VanAn.CoreHub.Services;
 using VanAn.Shared.Domain;
@@ -95,6 +96,46 @@ public class GuardServiceTests
             .ReturnsAsync(session);
 
         var result = await _service.ClaimAsync(TenantGuid, CustomerGuid, new ClaimRequest(null, Code));
+
+        Assert.Equal(VehicleSessionStatus.Claimed, result.Status);
+    }
+
+    [Fact]
+    public async Task ClaimAsync_PublishesVehicleClaimedEvent()
+    {
+        // CC-claim (2026-12-03): claim thành công → publish vanan.cloud.vehicle.claimed.{tenantId}
+        var publisher = new Mock<INatsEventPublisher>();
+        var service = new GuardService(_sessionRepo.Object, _scanLogRepo.Object, _r2Storage.Object,
+            NullLogger<GuardService>.Instance, publisher.Object);
+
+        var session = CreateSession("testhash");
+        _sessionRepo.Setup(r => r.GetByQrTokenHashAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+
+        var result = await service.ClaimAsync(TenantGuid, CustomerGuid, new ClaimRequest("payload", null));
+
+        Assert.Equal(VehicleSessionStatus.Claimed, result.Status);
+        publisher.Verify(p => p.PublishAsync(
+            $"vanan.cloud.vehicle.claimed.{TenantGuid}",
+            It.Is<byte[]>(b => System.Text.Encoding.UTF8.GetString(b).Contains(session.Id.ToString())
+                && System.Text.Encoding.UTF8.GetString(b).Contains(CustomerGuid.ToString())),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ClaimAsync_PublishFails_ClaimStillSucceeds()
+    {
+        var publisher = new Mock<INatsEventPublisher>();
+        publisher.Setup(p => p.PublishAsync(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("NATS down"));
+        var service = new GuardService(_sessionRepo.Object, _scanLogRepo.Object, _r2Storage.Object,
+            NullLogger<GuardService>.Instance, publisher.Object);
+
+        var session = CreateSession("testhash");
+        _sessionRepo.Setup(r => r.GetByQrTokenHashAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+
+        var result = await service.ClaimAsync(TenantGuid, CustomerGuid, new ClaimRequest("payload", null));
 
         Assert.Equal(VehicleSessionStatus.Claimed, result.Status);
     }
