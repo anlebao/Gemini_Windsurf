@@ -165,7 +165,8 @@ namespace VanAn.Gateway.Controllers
             if (guardId == Guid.Empty) return Unauthorized(new { error = "User ID not found in token." });
 
             // PHASE-1: PlateNumber optional — photo is primary verifier, plate is optional metadata for stats
-            if (string.IsNullOrWhiteSpace(request.PlatePhotoKey))
+            // G5-3/A4: cho phép thiếu photo khi yêu cầu camera capture (camera lỗi → EvidenceMissing, vẫn issue)
+            if (string.IsNullOrWhiteSpace(request.PlatePhotoKey) && request.CameraId is null)
                 return BadRequest(new { error = "Plate photo key is required." });
             // #130: Ảnh khách là TÙY CHỌN — không còn required. Client có thể gửi null.
 

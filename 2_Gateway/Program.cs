@@ -920,13 +920,21 @@ namespace VanAn.Gateway
 
             _ = builder.Services.AddSingleton<CoreHub.Services.Providers.Camera.ICameraProviderFactory, CoreHub.Services.Providers.Camera.CameraProviderFactory>();
 
-            _ = builder.Services.AddSingleton<CoreHub.Services.Providers.Camera.ICameraEndpointValidator, CoreHub.Services.Providers.Camera.CameraEndpointValidator>();
+            _ = builder.Services.AddSingleton<CoreHub.Services.Providers.Camera.ICameraEndpointValidator>(sp =>
+                new CoreHub.Services.Providers.Camera.CameraEndpointValidator(
+                    builder.Configuration.GetSection("Parking:AllowedPrivateCidrs").Get<string[]>()));
 
             builder.Services.AddMemoryCache();
 
             _ = builder.Services.AddSingleton<CoreHub.Services.Providers.Camera.Onvif.OnvifCameraProvider>();
 
             _ = builder.Services.AddSingleton<CoreHub.Services.Providers.Camera.HttpSnapshot.HttpSnapshotCameraProvider>();
+
+            // A4: parking camera config + capture service
+            _ = builder.Services.AddSingleton<CoreHub.Services.Resilience.ICircuitBreakerService, CoreHub.Services.Resilience.CircuitBreakerService>();
+            _ = builder.Services.AddSingleton<CoreHub.Services.Camera.ICameraCredentialProtector, CoreHub.Services.Camera.CameraCredentialProtector>();
+            _ = builder.Services.AddScoped<CoreHub.Repositories.IParkingCameraRepository, CoreHub.Repositories.ParkingCameraRepository>();
+            _ = builder.Services.AddScoped<CoreHub.Services.Camera.ICameraCaptureService, CoreHub.Services.Camera.CameraCaptureService>();
 
 
 

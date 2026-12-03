@@ -54,12 +54,17 @@ public class HttpSnapshotCameraProvider : ICameraProvider
         var sw = Stopwatch.StartNew();
         try
         {
-            string? reason = null;
-            if (!Uri.TryCreate(target.Endpoint, UriKind.Absolute, out var endpoint)
-                || !_endpointValidator.IsAllowed(endpoint, out reason))
+            if (!Uri.TryCreate(target.Endpoint, UriKind.Absolute, out var endpoint))
             {
                 return Fail(target, sw, CameraErrorCodes.SsrfBlocked,
-                    $"Endpoint rejected: {reason ?? "invalid URI"}");
+                    "Endpoint rejected: invalid URI");
+            }
+
+            var endpointCheck = await _endpointValidator.ValidateAsync(endpoint, ct);
+            if (!endpointCheck.IsValid)
+            {
+                return Fail(target, sw, CameraErrorCodes.SsrfBlocked,
+                    $"Endpoint rejected: {endpointCheck.Reason}");
             }
 
             Uri snapUri;
@@ -73,10 +78,11 @@ public class HttpSnapshotCameraProvider : ICameraProvider
                 return Fail(target, sw, CameraErrorCodes.SsrfBlocked, ex.Message);
             }
 
-            if (!_endpointValidator.IsAllowed(snapUri, out var snapReason))
+            var snapCheck = await _endpointValidator.ValidateAsync(snapUri, ct);
+            if (!snapCheck.IsValid)
             {
                 return Fail(target, sw, CameraErrorCodes.SsrfBlocked,
-                    $"Snapshot URL rejected: {snapReason}");
+                    $"Snapshot URL rejected: {snapCheck.Reason}");
             }
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);

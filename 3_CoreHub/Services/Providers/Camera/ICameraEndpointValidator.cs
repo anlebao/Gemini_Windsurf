@@ -1,11 +1,16 @@
 namespace VanAn.CoreHub.Services.Providers.Camera;
 
+public sealed record CameraEndpointValidation(bool IsValid, string? ErrorCode, string? Reason)
+{
+    public static readonly CameraEndpointValidation Valid = new(true, null, null);
+}
+
 /// <summary>
-/// SSRF guard — validate mọi URI mà Gateway/agent sắp gọi (endpoint do tenant
-/// nhập + snapshot URI do camera trả). A2 dùng trước; A4 tái dùng cho entity.
+/// SSRF guard (A4 §6) — validate mọi URI mà Gateway/agent sắp gọi:
+/// endpoint do tenant nhập + snapshot URI do camera trả.
 /// </summary>
 public interface ICameraEndpointValidator
 {
-    /// <summary>true nếu URI được phép gọi. reason mô tả khi bị chặn.</summary>
-    bool IsAllowed(Uri uri, out string? reason);
+    /// <summary>Async: IP literal check trực tiếp, hostname → DNS resolve rồi check tất cả IP.</summary>
+    Task<CameraEndpointValidation> ValidateAsync(Uri uri, CancellationToken ct = default);
 }

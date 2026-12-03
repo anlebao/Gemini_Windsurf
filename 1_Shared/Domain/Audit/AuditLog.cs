@@ -47,7 +47,8 @@ public enum AuditableEntityType
     WalletTransaction = 14,  // Settlement Batch-4 (TC-10 S7) — wallet ledger movement audit
     ElectronicInvoice = 15,   // W3 (P0.3) — hóa đơn điện tử điều chỉnh/thay thế (Điều 10 TT 91/2026)
     TenantAccountChart = 16,  // SRS v1.2 W2 (FR-COA-006) — COA per-tenant thêm/sửa/deactivate
-    AccountMappingRule = 17   // SRS v1.2 W2 (FR-RULE-007 nền) — rule map sự kiện→TK
+    AccountMappingRule = 17,  // SRS v1.2 W2 (FR-RULE-007 nền) — rule map sự kiện→TK
+    ParkingCamera = 18        // A4 — camera config audit (create/update/delete)
 }
 
 /// <summary>

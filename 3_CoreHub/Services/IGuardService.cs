@@ -66,7 +66,8 @@ namespace VanAn.CoreHub.Services
 
     public record PresignUploadResult(string PlatePhotoKey, string PlatePhotoUploadUrl, string CustomerPhotoKey, string CustomerPhotoUploadUrl);
 
-    public record IssueResult(Guid SessionId, string QrPayload, string ShortCode);
+    /// <summary>A4: EvidenceMissing = camera capture failed, PlatePhotoKey empty (G5-3 — issue vẫn thành công).</summary>
+    public record IssueResult(Guid SessionId, string QrPayload, string ShortCode, bool EvidenceMissing = false, string? CaptureErrorCode = null);
 
     public record ClaimResult(Guid SessionId, string? PlateNumber, string ShortCode, string PlatePhotoUrl, string? CustomerPhotoUrl, DateTime IssuedAt, VehicleSessionStatus Status);
 
@@ -89,7 +90,8 @@ namespace VanAn.CoreHub.Services
 
     // === Request DTOs ===
 
-    public record IssueRequest(string? PlateNumber, string PlatePhotoKey, string? CustomerPhotoKey, string? CustomerPhone);
+    /// <summary>A4: CameraId → server chụp ảnh camera khi cấp vé (gương lỗi vẫn issue, EvidenceMissing).</summary>
+    public record IssueRequest(string? PlateNumber, string? PlatePhotoKey, string? CustomerPhotoKey, string? CustomerPhone, Guid? CameraId = null);
 
     public record ClaimRequest(string? QrPayload, string? ShortCode);
 }

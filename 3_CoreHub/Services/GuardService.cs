@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Infrastructure.Messaging;
 using VanAn.CoreHub.Repositories;
@@ -21,6 +22,8 @@ namespace VanAn.CoreHub.Services
         private readonly IR2StorageService _r2Storage;
         private readonly ILogger<GuardService> _logger;
         private readonly INatsEventPublisher? _natsEventPublisher;
+        private readonly Camera.ICameraCaptureService? _cameraCapture;
+        private readonly bool _cameraCaptureEnabled;
         private static readonly Random _random = new();
 
         public GuardService(
@@ -28,13 +31,17 @@ namespace VanAn.CoreHub.Services
             IGuardScanLogRepository scanLogRepo,
             IR2StorageService r2Storage,
             ILogger<GuardService> logger,
-            INatsEventPublisher? natsEventPublisher = null)
+            INatsEventPublisher? natsEventPublisher = null,
+            Camera.ICameraCaptureService? cameraCapture = null,
+            Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
         {
             _sessionRepo = sessionRepo;
             _scanLogRepo = scanLogRepo;
             _r2Storage = r2Storage;
             _logger = logger;
             _natsEventPublisher = natsEventPublisher;
+            _cameraCapture = cameraCapture;
+            _cameraCaptureEnabled = configuration?.GetValue<bool>("Parking:CameraCaptureEnabled") == true;
         }
 
         public async Task<PresignUploadResult> PresignUploadAsync(Guid tenantId, string contentType)
@@ -81,11 +88,32 @@ namespace VanAn.CoreHub.Services
             // 3. Generate unique short code (6-digit, unique per tenant per day)
             var shortCode = await GenerateUniqueShortCodeAsync(tenantId);
 
+            // 3b. A4: camera capture-on-issue — lỗi camera KHÔNG chặn cấp vé (G5-3),
+            //     PlatePhotoKey rỗng = evidenceMissing.
+            var platePhotoKey = req.PlatePhotoKey;
+            var evidenceMissing = false;
+            string? captureErrorCode = null;
+            if (req.CameraId.HasValue && _cameraCaptureEnabled && _cameraCapture is not null)
+            {
+                var capture = await _cameraCapture.CaptureAsync(tenantId, req.CameraId.Value);
+                if (capture.Success)
+                {
+                    platePhotoKey = capture.PhotoKey;
+                }
+                else
+                {
+                    evidenceMissing = string.IsNullOrEmpty(platePhotoKey);
+                    captureErrorCode = capture.ErrorCode;
+                    _logger.LogWarning("Camera capture failed cameraId={CameraId} code={ErrorCode} — issue proceeds without photo",
+                        req.CameraId, capture.ErrorCode);
+                }
+            }
+
             // 4. Create VehicleSession
             var session = new VehicleSession(
                 new TenantId(tenantId),
                 req.PlateNumber,
-                req.PlatePhotoKey,
+                platePhotoKey,
                 req.CustomerPhotoKey,
                 guardId,
                 qrTokenHash,
@@ -98,7 +126,7 @@ namespace VanAn.CoreHub.Services
             _logger.LogInformation("Guard {GuardId} issued QR session {SessionId} for plate {PlateNumber} (tenant {TenantId})",
                 guardId, session.Id, req.PlateNumber, tenantId);
 
-            return new IssueResult(session.Id, payload, shortCode);
+            return new IssueResult(session.Id, payload, shortCode, evidenceMissing, captureErrorCode);
         }
 
         public async Task<ClaimResult> ClaimAsync(Guid tenantId, Guid customerId, ClaimRequest req)

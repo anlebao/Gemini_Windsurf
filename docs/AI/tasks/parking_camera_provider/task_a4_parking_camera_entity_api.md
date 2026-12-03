@@ -5,7 +5,7 @@
 - **Wave:** A4 / 6 · **Mode:** IMPLEMENT (TDD) · **Gate 5:** **CÓ** (bắt buộc duyệt)
 - **Phụ thuộc:** A1 (contract)
 - **Chặn:** A5, A6
-- **Trạng thái:** 📝 PLANNED — chờ duyệt Gate 5
+- **Trạng thái:** ✅ DONE — Gate 5 đã duyệt (2026-12-03, user). **44/44 test xanh · full suite 3441/0 fail · build 0 error.** Endpoint validator nâng async + DNS + userinfo; `ParkingCameraController` (providers/cameras CRUD/test/capture); capture-on-issue qua `IssueRequest.CameraId` + `Parking:CameraCaptureEnabled` (default OFF); `Parking:CameraEnabled` gate toàn bộ endpoint.
 
 ---
 

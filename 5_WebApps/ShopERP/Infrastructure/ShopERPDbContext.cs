@@ -205,6 +205,7 @@ namespace VanAn.ShopERP.Infrastructure
         // Guard Offline-First (2026-12-03): PG-only (Gateway), ignored in ShopERP SQLite
         public DbSet<GuardDevice> GuardDevices { get; set; }
         public DbSet<GuardToken> GuardTokens { get; set; }
+        public DbSet<ParkingCamera> ParkingCameras { get; set; }
 
         // Customer Context CC-W2 (2026-12-02): visit log — LOCAL ShopERP SQLite (D9).
         // Không sync sang PG; "lần thứ N" đếm tại chỗ.

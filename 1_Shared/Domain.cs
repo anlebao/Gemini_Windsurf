@@ -6150,8 +6150,8 @@ namespace VanAn.Shared.Domain
             : base(tenantId)
         {
             // PHASE-1: plateNumber optional — photo + QR token are primary verifiers
-            if (string.IsNullOrWhiteSpace(platePhotoKey))
-                throw new ArgumentException("Plate photo key is required.", nameof(platePhotoKey));
+            // A4/G5-3: platePhotoKey optional — INV-CAM-05: camera lỗi không được chặn cấp vé.
+            // null/empty lưu empty string (DB column NOT NULL, no migration).
             // #130: Ảnh khách là TÙY CHỌN — không còn required (business rule change approved in #130).
             // Constructor accepts null/empty customerPhotoKey — stored as empty string in DB (no migration needed).
             if (string.IsNullOrWhiteSpace(qrTokenHash))
@@ -6162,7 +6162,7 @@ namespace VanAn.Shared.Domain
             VehicleSessionId = new VehicleSessionId(Guid.NewGuid());
             Id = VehicleSessionId.Value;  // Single-Identity Pattern sync
             PlateNumber = string.IsNullOrWhiteSpace(plateNumber) ? null : plateNumber;
-            PlatePhotoKey = platePhotoKey;
+            PlatePhotoKey = platePhotoKey ?? string.Empty;  // A4/G5-3: null → empty (NOT NULL column)
             CustomerPhotoKey = customerPhotoKey ?? string.Empty;  // #130: null → empty string (DB column NOT NULL, no migration)
             IssuedBy = issuedBy;
             QrTokenHash = qrTokenHash;
@@ -6282,6 +6282,114 @@ namespace VanAn.Shared.Domain
     }
 
     public record GuardDeviceId(Guid Value);
+
+    /// <summary>
+    /// Parking Camera (SRS_Parking_Camera_Provider_v1.0 §9.1, Gate 5 approved):
+    /// cấu hình camera IP theo tenant cho capture-on-issue.
+    /// Single-Identity Pattern: Id (PK) = ParkingCameraId.Value.
+    /// INV-CAM-07: ProviderId không đổi được sau tạo.
+    /// INV-CAM-03: không có method trả credential plaintext.
+    /// </summary>
+    public class ParkingCamera : BaseEntity, IMustHaveTenant
+    {
+        public ParkingCameraId ParkingCameraId { get; protected set; } = null!;
+        /// <summary>"IN-1" | "OUT-1" — unique per tenant.</summary>
+        public string GateCode { get; protected set; } = string.Empty;
+        public string DisplayName { get; protected set; } = string.Empty;
+        public string ProviderId { get; protected set; } = string.Empty;
+        public CameraTransport Transport { get; protected set; }
+        public string Endpoint { get; protected set; } = string.Empty;
+        public string? SnapshotUrlTemplate { get; protected set; }
+        public int? ChannelId { get; protected set; }
+        /// <summary>DataProtection ciphertext — không plaintext ở bất kỳ cột nào.</summary>
+        public string? UsernameCipher { get; protected set; }
+        public string? PasswordCipher { get; protected set; }
+        public bool IsEnabled { get; protected set; }
+        public DateTime? LastHealthAt { get; protected set; }
+        public bool? LastHealthOk { get; protected set; }
+        public string? LastErrorCode { get; protected set; }
+        public string? CapabilitiesJson { get; protected set; }
+
+        protected ParkingCamera() { }
+
+        public ParkingCamera(
+            TenantId tenantId,
+            string gateCode,
+            string displayName,
+            string providerId,
+            CameraTransport transport,
+            string endpoint,
+            string? snapshotUrlTemplate = null,
+            int? channelId = null,
+            string? usernameCipher = null,
+            string? passwordCipher = null)
+            : base(tenantId)
+        {
+            if (string.IsNullOrWhiteSpace(gateCode))
+                throw new ArgumentException("Gate code is required.", nameof(gateCode));
+            if (string.IsNullOrWhiteSpace(providerId))
+                throw new ArgumentException("Provider id is required.", nameof(providerId));
+            if (string.IsNullOrWhiteSpace(endpoint))
+                throw new ArgumentException("Endpoint is required.", nameof(endpoint));
+
+            ParkingCameraId = new ParkingCameraId(Guid.NewGuid());
+            Id = ParkingCameraId.Value;
+            GateCode = gateCode.Trim();
+            DisplayName = displayName?.Trim() ?? string.Empty;
+            ProviderId = providerId.Trim();
+            Transport = transport;
+            Endpoint = endpoint.Trim();
+            SnapshotUrlTemplate = snapshotUrlTemplate;
+            ChannelId = channelId;
+            UsernameCipher = usernameCipher;
+            PasswordCipher = passwordCipher;
+            IsEnabled = true;
+        }
+
+        /// <summary>Đổi thông tin kết nối — ProviderId KHÔNG đổi (INV-CAM-07).</summary>
+        public void UpdateConnection(
+            string displayName,
+            string endpoint,
+            string? snapshotUrlTemplate,
+            int? channelId,
+            string? usernameCipher,
+            string? passwordCipher)
+        {
+            if (string.IsNullOrWhiteSpace(endpoint))
+                throw new ArgumentException("Endpoint is required.", nameof(endpoint));
+            DisplayName = displayName?.Trim() ?? string.Empty;
+            Endpoint = endpoint.Trim();
+            SnapshotUrlTemplate = snapshotUrlTemplate;
+            ChannelId = channelId;
+            UsernameCipher = usernameCipher;
+            PasswordCipher = passwordCipher;
+            UpdateAudit();
+        }
+
+        /// <summary>INV-CAM-11: disable giữ record, không xoá.</summary>
+        public void Disable()
+        {
+            IsEnabled = false;
+            UpdateAudit();
+        }
+
+        public void Enable()
+        {
+            IsEnabled = true;
+            UpdateAudit();
+        }
+
+        /// <summary>FR-CAM-17: cập nhật health sau test/capture — không throw.</summary>
+        public void MarkHealth(bool ok, string? errorCode, DateTime at)
+        {
+            LastHealthAt = at;
+            LastHealthOk = ok;
+            LastErrorCode = errorCode;
+            UpdateAudit();
+        }
+    }
+
+    public record ParkingCameraId(Guid Value);
 
     /// <summary>
     /// Parking Camera (SRS_Parking_Camera_Provider_v1.0 §9.2, Gate 5 duyệt cùng A4):

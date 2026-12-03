@@ -83,17 +83,20 @@ public class VehicleSessionPlateOptionalTests
     }
 
     [Fact]
-    public void Constructor_WithNullPlatePhotoKey_Throws()
+    public void Constructor_WithEmptyPlatePhotoKey_Succeeds_AsEvidenceMissing()
     {
-        // Act + Assert — photo remains required (PHASE-1: only plate became optional)
-        Assert.Throws<ArgumentException>(() => new VehicleSession(
+        // G5-3 (A4): camera failure KHÔNG được chặn cấp vé — "" = evidenceMissing
+        var session = new VehicleSession(
             new TenantId(TenantGuid),
             plateNumber: null,
             platePhotoKey: "",
             customerPhotoKey: null,
             issuedBy: Guid.NewGuid(),
             qrTokenHash: "hash-" + Guid.NewGuid(),
-            shortCode: "123456"));
+            shortCode: "123456");
+
+        Assert.Equal("", session.PlatePhotoKey);
+        Assert.Equal(VehicleSessionStatus.Issued, session.Status);
     }
 
     [Fact]
