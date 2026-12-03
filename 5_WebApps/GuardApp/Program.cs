@@ -34,4 +34,10 @@ builder.Services.AddScoped<VanAn.GuardApp.Services.Capture.ICredentialVault,
 builder.Services.AddScoped<VanAn.GuardApp.Services.Capture.ICameraConfigStore,
     VanAn.GuardApp.Services.Capture.JsCameraConfigStore>();
 
+// T1 kiosk + device camera
+builder.Services.AddScoped<VanAn.GuardApp.Services.Capture.IDeviceCamera,
+    VanAn.GuardApp.Services.Capture.JsDeviceCamera>();
+builder.Services.AddScoped<VanAn.GuardApp.Services.Capture.IKioskBridge,
+    VanAn.GuardApp.Services.Capture.JsKioskBridge>();
+
 await builder.Build().RunAsync();

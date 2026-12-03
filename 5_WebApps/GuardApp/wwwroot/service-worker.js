@@ -4,7 +4,8 @@ const CACHE = 'vanan-guard-v1';
 // Relative paths — SW scope là /guard/ khi deploy (hoặc / khi chạy local).
 const PRECACHE = ['./', './index.html', './manifest.json', './icon.svg', './css/app.css',
     './js/guard-auth.js', './js/guard-db.js', './js/guard-qr.js', './js/guard-print.js',
-    './js/guard-camera-net.js', './js/qrcode.js', './data/verified-cameras.json'];
+    './js/guard-camera-net.js', './js/guard-device-camera.js', './js/qrcode.js',
+    './data/verified-cameras.json', './guides/kiosk-mounting.md'];
 
 self.addEventListener('install', event => {
     event.waitUntil(

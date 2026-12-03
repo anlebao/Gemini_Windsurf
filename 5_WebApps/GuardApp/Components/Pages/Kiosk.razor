@@ -1,0 +1,129 @@
+@page "/kiosk"
+@layout KioskLayout
+@inject IDeviceCamera Cam
+@inject IKioskBridge KioskBridge
+@inject IOfflineSessionStore SessionStore
+
+<PageTitle>Kiosk — Guard</PageTitle>
+
+<div class="guard-kiosk">
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <VanAAlert Variant="error" Message="@error" />
+    }
+
+    @if (!kioskActive)
+    {
+        <VanACard Header="Chế độ kiosk">
+            <p class="guard-hint">
+                Full-screen + giữ màn hình luôn sáng. Đặt thiết bị cố định ở cổng —
+                xem hướng dẫn gắn tại <code>/guides/kiosk-mounting.md</code>.
+            </p>
+            <VanAButton Variant="primary" Text="Vào chế độ kiosk" OnClick="EnterKioskAsync" />
+        </VanACard>
+    }
+    else
+    {
+        <div class="guard-kiosk-view">
+            <video id="kioskVideo" class="guard-kiosk-video" muted playsinline></video>
+
+            <div class="guard-kiosk-actions">
+                <VanAButton Variant="secondary" Text="Bật camera" OnClick="StartCameraAsync"
+                            Disabled="@(cameraOn || busy)" Loading="@(busy && !cameraOn)" />
+                <VanAButton Variant="primary" Text="Chụp" OnClick="CaptureAsync"
+                            Disabled="@(!cameraOn || busy)" Loading="@(busy && cameraOn)" />
+            </div>
+
+            @if (lastCapture is not null)
+            {
+                <div class="guard-kiosk-preview">
+                    <img src="data:image/jpeg;base64,@lastCapture" alt="Ảnh vừa chụp" />
+                    <p class="guard-hint">Đã lưu vào hàng đợi offline (@pendingCount chờ sync).</p>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool kioskActive;
+    private bool cameraOn;
+    private bool busy;
+    private string? error;
+    private string? lastCapture;
+    private int pendingCount;
+    private DeviceCameraSource? _source;
+
+    private async Task EnterKioskAsync()
+    {
+        error = null;
+        try
+        {
+            await new KioskMode(KioskBridge).EnterAsync();
+            kioskActive = true;
+        }
+        catch (Exception ex)
+        {
+            error = $"Không vào được kiosk mode: {ex.Message}";
+        }
+    }
+
+    private async Task StartCameraAsync()
+    {
+        error = null;
+        busy = true;
+        try
+        {
+            _source = new DeviceCameraSource(Cam, "kioskVideo");
+            // Warm start qua 1 capture mồi là lỗi — start trực tiếp qua Cam.
+            if (!await Cam.IsSupportedAsync())
+            {
+                error = "Thiết bị không hỗ trợ camera.";
+                return;
+            }
+            await Cam.StartAsync("kioskVideo", new CameraConstraints("environment", 1920, 1080));
+            cameraOn = true;
+        }
+        catch (Exception ex)
+        {
+            error = $"Không mở được camera: {ex.Message}";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task CaptureAsync()
+    {
+        error = null;
+        busy = true;
+        try
+        {
+            _source ??= new DeviceCameraSource(Cam, "kioskVideo");
+            var result = await _source.CaptureAsync();
+            if (!result.Ok)
+            {
+                error = $"Chụp thất bại: {result.Error} {result.Detail}";
+                return;
+            }
+
+            lastCapture = Convert.ToBase64String(result.Jpeg!);
+
+            // Lưu vào hàng đợi offline (LocalSession draft — Issue flow gắn sau).
+            var session = new LocalSession
+            {
+                ClientSessionId = Guid.NewGuid(),
+                IssuedAtLocal = DateTime.UtcNow,
+                SyncStatus = LocalSyncStatus.Pending
+            };
+            session.Photos.Add(new LocalPhoto { Slot = "plate", Base64Data = lastCapture });
+            await SessionStore.SaveAsync(session);
+            pendingCount = await SessionStore.CountPendingAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
