@@ -72,13 +72,18 @@ public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier, IMeteri
             return false;
 
         var bucket = occurredAt.Ticks / DedupeWindow.Ticks;
-        var dedupeKey = $"visit:{tenantId:N}:{identity}:{bucket}";
 
         // CC-W4-V6-F8: quy tắc gộp visit 4h theo flag tenant "Greeting_VisitDedupe_Enabled"
         // (default OFF — mỗi lần phát hiện = 1 visit + 1 báo về quầy).
         // featureSettings null (tests/DI-bypass) → giữ dedupe cũ (INV-05 tests).
         var dedupeOn = featureSettings is null
             || await featureSettings.IsEnabledAsync(tenantId, "Greeting_VisitDedupe_Enabled", ct);
+
+        // Dedupe OFF → key phải unique mỗi call, nếu không unique index DedupeKey
+        // vẫn chặn insert (prod log: SQLite Error 19 DedupeKey).
+        var dedupeKey = dedupeOn
+            ? $"visit:{tenantId:N}:{identity}:{bucket}"
+            : $"visit:{tenantId:N}:{identity}:{bucket}:{Guid.NewGuid():N}";
 
         if (dedupeOn)
         {
