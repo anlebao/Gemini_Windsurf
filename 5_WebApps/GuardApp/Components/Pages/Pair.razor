@@ -1,0 +1,89 @@
+@page "/pair"
+@inject IGuardAuthService Auth
+@inject NavigationManager Nav
+
+<PageTitle>Kết nối thiết bị — Guard</PageTitle>
+
+<VanACard Header="Kết nối thiết bị guard">
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <VanAAlert Variant="error" Message="@error" />
+    }
+
+    <div class="guard-form">
+        <VanAInput Id="deviceId"
+                   Label="Device ID"
+                   Value="@deviceId"
+                   ValueChanged="@(v => deviceId = v)"
+                   Placeholder="GUID thiết bị do chủ shop cấp"
+                   Required="true" />
+
+        <VanAInput Id="pairingKey"
+                   Label="Pairing key"
+                   Type="password"
+                   Value="@pairingKey"
+                   ValueChanged="@(v => pairingKey = v)"
+                   Placeholder="Key hiện 1 lần khi tạo thiết bị"
+                   Required="true" />
+
+        <VanAInput Id="pin"
+                   Label="PIN thiết bị (≥ 4 số)"
+                   Type="password"
+                   Value="@pin"
+                   ValueChanged="@(v => pin = v)"
+                   Placeholder="Dùng để mã hoá token trên máy"
+                   Required="true" />
+
+        <VanAButton Variant="primary"
+                    Text="Kết nối"
+                    OnClick="PairAsync"
+                    Disabled="@busy"
+                    Loading="@busy" />
+    </div>
+</VanACard>
+
+@code {
+    private string deviceId = string.Empty;
+    private string pairingKey = string.Empty;
+    private string pin = string.Empty;
+    private string? error;
+    private bool busy;
+
+    private async Task PairAsync()
+    {
+        error = null;
+
+        if (!Guid.TryParse(deviceId, out var parsedDeviceId))
+        {
+            error = "Device ID không hợp lệ.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(pairingKey))
+        {
+            error = "Vui lòng nhập pairing key.";
+            return;
+        }
+
+        if (pin.Length < 4)
+        {
+            error = "PIN phải có ít nhất 4 ký tự.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            await Auth.PairAsync(parsedDeviceId, pairingKey.Trim(), pin);
+            Nav.NavigateTo("/");
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

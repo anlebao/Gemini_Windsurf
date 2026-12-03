@@ -218,6 +218,10 @@ namespace VanAn.CoreHub.Infrastructure
         public DbSet<VehicleSession> VehicleSessions { get; set; }
         public DbSet<GuardScanLog> GuardScanLogs { get; set; }
 
+        // Guard Offline-First (2026-12-03): device pairing + reserved QR tokens (PG-only, tenant-scoped)
+        public DbSet<GuardDevice> GuardDevices { get; set; }
+        public DbSet<GuardToken> GuardTokens { get; set; }
+
         // KhachLink Multi-Profile R1: KhachLink instances (platform-level, NOT tenant-scoped — TenantId = Guid.Empty sentinel)
         public DbSet<KhachLinkInstance> KhachLinkInstances { get; set; }
 

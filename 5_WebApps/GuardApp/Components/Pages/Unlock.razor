@@ -1,0 +1,65 @@
+@page "/unlock"
+@inject UnlockService UnlockSvc
+@inject IGuardAuthService Auth
+@inject NavigationManager Nav
+
+<PageTitle>Mở khoá — Guard</PageTitle>
+
+<VanACard Header="Mở khoá thiết bị">
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <VanAAlert Variant="error" Message="@error" />
+    }
+
+    <div class="guard-form">
+        <VanAInput Id="unlockPin"
+                   Label="PIN thiết bị"
+                   Type="password"
+                   Value="@pin"
+                   ValueChanged="@(v => pin = v)"
+                   Placeholder="PIN đã đặt khi pairing"
+                   Required="true" />
+
+        <VanAButton Variant="primary"
+                    Text="Mở khoá"
+                    OnClick="UnlockAsync"
+                    Disabled="@busy"
+                    Loading="@busy" />
+    </div>
+</VanACard>
+
+@code {
+    private string pin = string.Empty;
+    private string? error;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Auth.HasTokenAsync())
+            Nav.NavigateTo("/pair");
+    }
+
+    private async Task UnlockAsync()
+    {
+        error = null;
+
+        if (pin.Length < 4)
+        {
+            error = "PIN phải có ít nhất 4 ký tự.";
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            if (await UnlockSvc.UnlockAsync(pin))
+                Nav.NavigateTo("/issue");
+            else
+                error = "PIN sai hoặc token không hợp lệ.";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

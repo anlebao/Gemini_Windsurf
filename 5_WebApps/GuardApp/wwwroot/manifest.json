@@ -1,0 +1,20 @@
+{
+  "name": "Vạn An Guard",
+  "short_name": "Guard",
+  "description": "Ứng dụng giữ xe offline-first cho bảo vệ",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

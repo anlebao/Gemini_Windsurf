@@ -1,0 +1,117 @@
+@page "/issue"
+@using VanAn.GuardApp.Services.Offline
+@inject DeviceSession Device
+@inject IssueService IssueSvc
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+<PageTitle>Cấp vé — Guard</PageTitle>
+
+@if (!Device.IsUnlocked)
+{
+    <VanAAlert Variant="warning" Message="Thiết bị chưa mở khoá." />
+}
+else
+{
+    <VanACard Header="Cấp vé gửi xe">
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <VanAAlert Variant="error" Message="@error" />
+        }
+
+        @if (outcome is not null)
+        {
+            @if (outcome.Temporary)
+            {
+                <VanAAlert Variant="warning"
+                           Message="Đã hết token dự phòng — vé tạm, cần đối soát khi đồng bộ." />
+            }
+
+            <div class="guard-issue-result" data-testid="issue-result">
+                <div class="guard-shortcode" data-testid="issue-shortcode">@outcome.Session.ShortCode</div>
+                <div class="guard-remaining" data-testid="issue-remaining">
+                    Còn @outcome.Remaining token
+                </div>
+                <div id="issueQr" class="guard-qr" data-testid="issue-qr"></div>
+
+                <TicketView Session="@outcome.Session" />
+
+                <div class="guard-actions">
+                    <VanAButton Variant="secondary" Text="In vé" OnClick="PrintAsync" />
+                    <VanAButton Variant="primary" Text="Vé tiếp theo" OnClick="ResetAsync" />
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="guard-form">
+                <VanAInput Id="issuePlate"
+                           Label="Biển số (tùy chọn)"
+                           Value="@plate"
+                           ValueChanged="@(v => plate = v)"
+                           Placeholder="51F-12345" />
+
+                <VanAButton Variant="primary"
+                            Text="Cấp vé"
+                            OnClick="IssueAsync"
+                            Disabled="@busy"
+                            Loading="@busy" />
+            </div>
+        }
+    </VanACard>
+}
+
+@code {
+    private string plate = string.Empty;
+    private string? error;
+    private bool busy;
+    private IssueOutcome? outcome;
+    private Guid? qrRenderedFor;
+
+    protected override void OnInitialized()
+    {
+        if (!Device.IsUnlocked)
+            Nav.NavigateTo("/unlock");
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (outcome is null || string.IsNullOrEmpty(outcome.Session.QrPayload))
+            return;
+
+        if (qrRenderedFor == outcome.Session.ClientSessionId)
+            return;
+
+        qrRenderedFor = outcome.Session.ClientSessionId;
+        await JS.InvokeVoidAsync("vananGuardQr.render", "issueQr", outcome.Session.QrPayload, 220);
+    }
+
+    private async Task IssueAsync()
+    {
+        error = null;
+        busy = true;
+        try
+        {
+            outcome = await IssueSvc.IssueAsync(plate, Device.TenantId);
+            qrRenderedFor = null;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private Task PrintAsync() => JS.InvokeVoidAsync("vananGuardPrint.print").AsTask();
+
+    private Task ResetAsync()
+    {
+        outcome = null;
+        plate = string.Empty;
+        qrRenderedFor = null;
+        return Task.CompletedTask;
+    }
+}
