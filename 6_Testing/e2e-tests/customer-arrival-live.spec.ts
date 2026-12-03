@@ -13,7 +13,7 @@ test.describe('CC-W4 realtime', () => {
     const plate = '59P1' + String(Date.now()).slice(-5);
     execSync(
       `node rv-vehicle-claim-pub.cjs --tenant 6aaf19e4-8b55-48cd-94d7-b61c96a2d66d ` +
-      `--session ${crypto.randomUUID()} --customer 8b8b8b8b-0000-0000-0000-000000000001 --plate ${plate} --issued-min-ago 2`,
+      `--session ${crypto.randomUUID()} --customer ${crypto.randomUUID()} --plate ${plate} --issued-min-ago 2`,
       { cwd: __dirname + '/..' }
     );
 
@@ -21,5 +21,11 @@ test.describe('CC-W4 realtime', () => {
     const row = page.locator('[data-testid="recent-arrivals"] ul li', { hasText: plate });
     await expect(row).toBeVisible({ timeout: 15000 });
     expect(await page.locator('[data-testid="recent-arrivals"] ul li').count()).toBeGreaterThan(before);
+
+    // V5b: Confirmed claim → popup card tự bật (arrival-popups), 15s sau tự thu nhỏ
+    const popup = page.locator('[data-testid="arrival-popup"]', { hasText: plate });
+    await expect(popup).toBeVisible({ timeout: 5000 });
+    await popup.getByRole('button', { name: 'Xem chi tiết' }).click();
+    await page.waitForTimeout(1500);
   });
 });
