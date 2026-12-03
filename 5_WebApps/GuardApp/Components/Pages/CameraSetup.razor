@@ -1,0 +1,248 @@
+@page "/cameras"
+@inject ICameraNet CamNet
+@inject ICameraConfigStore ConfigStore
+@inject ICredentialVault Vault
+@inject HttpClient Http
+@inject NavigationManager Nav
+
+<PageTitle>Camera — Guard</PageTitle>
+
+<VanACard Header="Camera Tầng 2 — BrowserDirect">
+    @if (isIos)
+    {
+        <VanAAlert Variant="warning"
+                   Message="Tầng 2 không hỗ trợ trên iOS (Safari chặn camera LAN). Hãy dùng Tầng 1 (kiosk) hoặc Tầng 3 (box)." />
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <VanAAlert Variant="error" Message="@error" />
+        }
+        @if (!string.IsNullOrEmpty(info))
+        {
+            <VanAAlert Variant="info" Message="@info" />
+        }
+
+        <div class="guard-form">
+            <VanAInput Id="camName" Label="Tên camera" Value="@camName"
+                       ValueChanged="@(v => camName = v)" Placeholder="Camera cổng vào" />
+
+            <div class="guard-field">
+                <label for="camPreset">Mẫu camera</label>
+                <select id="camPreset" class="guard-input" @bind="preset">
+                    <option value="generic">Generic snapshot</option>
+                    <option value="hikvision">Hikvision (ISAPI)</option>
+                    <option value="dahua">Dahua (snapshot.cgi)</option>
+                    <option value="custom">Template tuỳ biến</option>
+                </select>
+            </div>
+
+            @if (preset == "custom")
+            {
+                <VanAInput Id="camTemplate" Label="URL template" Value="@camTemplate"
+                           ValueChanged="@(v => camTemplate = v)"
+                           Placeholder="http://{host}:{port}/snap?ch={channel}" />
+            }
+
+            <div class="guard-row">
+                <VanAInput Id="camHost" Label="Host / IP" Value="@camHost"
+                           ValueChanged="@(v => camHost = v)" Placeholder="192.168.1.64" />
+                <VanAInput Id="camPort" Label="Port" Value="@camPort"
+                           ValueChanged="@(v => camPort = v)" Placeholder="80" />
+                <VanAInput Id="camChannel" Label="Channel" Value="@camChannel"
+                           ValueChanged="@(v => camChannel = v)" Placeholder="1" />
+            </div>
+
+            <div class="guard-field">
+                <label for="camAuth">Xác thực</label>
+                <select id="camAuth" class="guard-input" @bind="authMode">
+                    <option value="anonymous">Không auth</option>
+                    <option value="queryToken">Query token (?user=&amp;password=)</option>
+                </select>
+            </div>
+
+            @if (authMode == "queryToken")
+            {
+                <div class="guard-row">
+                    <VanAInput Id="camUser" Label="User camera" Value="@camUser"
+                               ValueChanged="@(v => camUser = v)" />
+                    <VanAInput Id="camPassword" Label="Password camera" Type="password"
+                               Value="@camPassword" ValueChanged="@(v => camPassword = v)" />
+                </div>
+                <VanAInput Id="camPin" Label="PIN thiết bị (để mã hoá credential)" Type="password"
+                           Value="@camPin" ValueChanged="@(v => camPin = v)"
+                           Placeholder="PIN đã đặt khi pairing" />
+                <p class="guard-hint">Credential camera chỉ lưu mã hoá trên thiết bị — không gửi server.</p>
+            }
+
+            <div class="guard-row">
+                <VanAButton Variant="secondary" Text="Test kết nối" OnClick="TestAsync"
+                            Disabled="@busy" Loading="@(busy && testing)" />
+                <VanAButton Variant="primary" Text="Lưu camera" OnClick="SaveAsync"
+                            Disabled="@busy" Loading="@(busy && !testing)" />
+            </div>
+        </div>
+    }
+</VanACard>
+
+@if (!isIos && cameras.Count > 0)
+{
+    <VanACard Header="Camera đã cấu hình">
+        <ul class="guard-cam-list">
+            @foreach (var cam in cameras)
+            {
+                <li>
+                    <span>@cam.Name — @cam.Endpoint.Host:@cam.Endpoint.Port (ch @cam.Endpoint.Channel)</span>
+                    <VanAButton Variant="secondary" Text="Test"
+                                OnClick="@(() => TestExistingAsync(cam))" Disabled="@busy" />
+                </li>
+            }
+        </ul>
+    </VanACard>
+}
+
+@if (!isIos && verified.Count > 0)
+{
+    <VanACard Header="Model đã verify">
+        <p class="guard-hint">Chỉ các model trong danh sách này hoạt động với Tầng 2.</p>
+        <ul class="guard-cam-list">
+            @foreach (var v in verified)
+            {
+                <li>@v.Model — auth: @v.AuthMode — Android ✓ / iOS ✗</li>
+            }
+        </ul>
+    </VanACard>
+}
+
+@code {
+    private sealed record VerifiedCamera(string Model, string Vendor, string Preset, string AuthMode);
+    private sealed record VerifiedList(List<VerifiedCamera> Cameras);
+
+    private List<CameraConfig> cameras = [];
+    private List<VerifiedCamera> verified = [];
+    private bool isIos;
+    private bool busy;
+    private bool testing;
+    private string? error;
+    private string? info;
+
+    private string camName = string.Empty;
+    private string preset = "generic";
+    private string camTemplate = string.Empty;
+    private string camHost = string.Empty;
+    private string camPort = "80";
+    private string camChannel = "1";
+    private string authMode = "anonymous";
+    private string camUser = string.Empty;
+    private string camPassword = string.Empty;
+    private string camPin = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var support = await CamNet.GetSupportAsync();
+        isIos = support.IsIos;
+        if (isIos) return;
+
+        cameras = (await ConfigStore.ListAsync()).ToList();
+
+        var url = new Uri(new Uri(Nav.BaseUri), "data/verified-cameras.json");
+        var list = await Http.GetFromJsonAsync<VerifiedList>(url);
+        verified = list?.Cameras ?? [];
+    }
+
+    private CameraEndpoint BuildEndpoint()
+    {
+        var template = preset == "custom"
+            ? camTemplate
+            : SnapshotUrlBuilder.Presets[preset];
+        var port = int.TryParse(camPort, out var p) ? p : 80;
+        var auth = authMode == "queryToken" ? CameraAuthMode.QueryToken : CameraAuthMode.Anonymous;
+        return new CameraEndpoint(camHost.Trim(), port, camChannel.Trim(), auth, template);
+    }
+
+    private string? Validate(out CameraEndpoint? ep)
+    {
+        ep = null;
+        if (string.IsNullOrWhiteSpace(camName)) return "Vui lòng nhập tên camera.";
+        if (string.IsNullOrWhiteSpace(camHost)) return "Vui lòng nhập host/IP camera.";
+        if (preset == "custom" && string.IsNullOrWhiteSpace(camTemplate))
+            return "Vui lòng nhập URL template.";
+        if (authMode == "queryToken" && camPin.Length < 4)
+            return "Nhập PIN thiết bị (≥ 4 ký tự) để mã hoá credential.";
+        try
+        {
+            ep = BuildEndpoint();
+            _ = SnapshotUrlBuilder.Build(ep.Template, ep);
+            return null;
+        }
+        catch (ArgumentException ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    private async Task TestAsync()
+    {
+        error = info = null;
+        if (Validate(out var ep) is { } msg) { error = msg; return; }
+
+        busy = testing = true;
+        try
+        {
+            await ProbeAndReportAsync(ep!);
+        }
+        finally
+        {
+            busy = testing = false;
+        }
+    }
+
+    private async Task TestExistingAsync(CameraConfig cam)
+    {
+        error = info = null;
+        busy = testing = true;
+        try
+        {
+            await ProbeAndReportAsync(cam.Endpoint);
+        }
+        finally
+        {
+            busy = testing = false;
+        }
+    }
+
+    private async Task ProbeAndReportAsync(CameraEndpoint ep)
+    {
+        var url = SnapshotUrlBuilder.ApplyAuth(
+            SnapshotUrlBuilder.Build(ep.Template, ep), ep, camUser, camPassword);
+        var result = await new CameraProbe(CamNet).ProbeAsync(url);
+        if (result.IsOk)
+            info = $"Kết nối OK ({result.LatencyMs} ms).";
+        else
+            error = $"{result.Code}: {result.Detail}";
+    }
+
+    private async Task SaveAsync()
+    {
+        error = info = null;
+        if (Validate(out var ep) is { } msg) { error = msg; return; }
+
+        busy = true;
+        try
+        {
+            var id = Guid.NewGuid().ToString("N");
+            if (ep!.Auth == CameraAuthMode.QueryToken)
+                await Vault.SaveAsync(id, camUser, camPassword, camPin);
+
+            cameras.Add(new CameraConfig(id, camName.Trim(), ep));
+            await ConfigStore.SaveAsync(cameras);
+            info = $"Đã lưu '{camName.Trim()}'.";
+            camName = camHost = camUser = camPassword = camPin = string.Empty;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

@@ -23,4 +23,15 @@ builder.Services.AddScoped<SyncEngine>();
 builder.Services.AddScoped<UnlockService>();
 builder.Services.AddScoped<TokenReservationService>();
 
+// T2 BrowserDirect capture
+builder.Services.AddScoped<VanAn.GuardApp.Services.Capture.ICameraNet,
+    VanAn.GuardApp.Services.Capture.JsCameraNet>();
+builder.Services.AddScoped<VanAn.GuardApp.Services.Capture.CameraProbe>();
+builder.Services.AddScoped<VanAn.GuardApp.Services.Capture.ICameraCredentialStore,
+    VanAn.GuardApp.Services.Capture.JsCameraCredentialStore>();
+builder.Services.AddScoped<VanAn.GuardApp.Services.Capture.ICredentialVault,
+    VanAn.GuardApp.Services.Capture.CredentialVault>();
+builder.Services.AddScoped<VanAn.GuardApp.Services.Capture.ICameraConfigStore,
+    VanAn.GuardApp.Services.Capture.JsCameraConfigStore>();
+
 await builder.Build().RunAsync();

@@ -2,7 +2,9 @@
 // Versioned cache; activate xoá cache cũ. Không cache request không-GET.
 const CACHE = 'vanan-guard-v1';
 // Relative paths — SW scope là /guard/ khi deploy (hoặc / khi chạy local).
-const PRECACHE = ['./', './index.html', './manifest.json', './icon.svg', './css/app.css', './js/guard-auth.js'];
+const PRECACHE = ['./', './index.html', './manifest.json', './icon.svg', './css/app.css',
+    './js/guard-auth.js', './js/guard-db.js', './js/guard-qr.js', './js/guard-print.js',
+    './js/guard-camera-net.js', './js/qrcode.js', './data/verified-cameras.json'];
 
 self.addEventListener('install', event => {
     event.waitUntil(

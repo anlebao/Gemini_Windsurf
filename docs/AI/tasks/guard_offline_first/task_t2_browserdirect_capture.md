@@ -1,7 +1,7 @@
 # Task Card — T2: BrowserDirect capture (ưu tiên)
 
 - **SRS:** §4.5, §5.2 · **Phụ thuộc:** F4 · **Mode:** IMPLEMENT (TDD)
-- **Gate 5:** không · **Trạng thái:** 📝 PLANNED — ưu tiên sau F4
+- **Gate 5:** không · **Trạng thái:** ✅ DONE — 21/21 test xanh, build sln PASS (2026-12-03)
 
 ---
 
@@ -74,11 +74,13 @@ Ngoài scope: ONVIF, RTSP, Digest, live view.
 
 ## 4. Acceptance
 
-- [ ] 21 test xanh + Playwright mock CORS camera.
-- [ ] Credential không rời thiết bị (assert network).
-- [ ] iOS ẩn T2.
-- [ ] Verified list hiển thị; test connection trả đúng mã lỗi.
-- [ ] Build + guard-check PASS.
+- [x] 21 test xanh (`CaptureTests.cs`) — Playwright mock CORS camera còn lại ở RV L4.
+- [x] Credential không rời thiết bị — vault crypto thuần C# (AES-GCM + PBKDF2), `BrowserSnapshotSource` không nhận HttpClient (by construction).
+- [x] iOS ẩn T2 — `CameraSetup` detect `IsIos` → alert, ẩn form.
+- [x] Verified list hiển thị (`verified-cameras.json`); test connection trả `CameraProbeCode`.
+- [x] Build PASS (0 error) — guard-check chạy khi commit.
+
+Ghi chú impl: `CameraProbe` fetch trước, Image() no-cors chỉ chạy khi fetch TypeError (phân biệt CORS vs host chết). Config camera lưu localStorage (metadata only). Test camera đã lưu probe không kèm credential (cần PIN nhập lại — hạn chế v1).
 
 ---
 

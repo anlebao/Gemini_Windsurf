@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "updated": "2026-12-03",
+  "note": "Chỉ các model trong danh sách này hoạt động với Tầng 2 (BrowserDirect). Mỗi entry được verify trên thiết bị thật.",
+  "cameras": [
+    {
+      "model": "Hikvision DS-2CD1xxx/2xxx (firmware ≥ 5.7.x)",
+      "vendor": "hikvision",
+      "preset": "hikvision",
+      "authMode": "queryToken",
+      "https": false,
+      "cors": "cần bật 'Allow cross-domain' trong config hoặc firmware mới",
+      "android": true,
+      "ios": false,
+      "note": "ISAPI snapshot /ISAPI/Streaming/channels/{channel}01/picture — digest mặc định sẽ fail, cần basic-off/query"
+    },
+    {
+      "model": "Dahua IPC-HFW/HDBW (firmware ≥ 2.8)",
+      "vendor": "dahua",
+      "preset": "dahua",
+      "authMode": "queryToken",
+      "https": false,
+      "cors": "cgi-bin/snapshot.cgi thường thiếu CORS — check bằng nút Test",
+      "android": true,
+      "ios": false,
+      "note": "/cgi-bin/snapshot.cgi?channel={channel}"
+    },
+    {
+      "model": "Generic ONVIF snapshot",
+      "vendor": "generic",
+      "preset": "generic",
+      "authMode": "anonymous",
+      "https": false,
+      "cors": "phụ thuộc firmware — phải Test trước khi dùng",
+      "android": true,
+      "ios": false,
+      "note": "Template tuỳ biến; chỉ dùng khi camera expose JPEG snapshot không auth"
+    }
+  ]
+}
