@@ -1055,6 +1055,15 @@ namespace VanAn.Gateway
 
                            .RequireRole("Owner"))
 
+                // Guard Offline-First (F2): device-bound token (role GuardDevice + tenant_id)
+                .AddPolicy("GuardDevice", policy =>
+
+                    policy.RequireAuthenticatedUser()
+
+                           .RequireClaim("tenant_id")
+
+                           .RequireRole("GuardDevice"))
+
                 .AddPolicy("RequireStoreKeeperRole", policy =>
 
                     policy.RequireAuthenticatedUser()
@@ -1614,6 +1623,13 @@ namespace VanAn.Gateway
             });
 
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IGuardService, VanAn.CoreHub.Services.GuardService>();
+
+            // Guard Offline-First F2 (2026-12-03): device pairing + token batch + batch sync
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Repositories.IGuardDeviceRepository, VanAn.CoreHub.Repositories.GuardDeviceRepository>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Repositories.IGuardTokenRepository, VanAn.CoreHub.Repositories.GuardTokenRepository>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Guard.IGuardDeviceService, VanAn.CoreHub.Services.Guard.GuardDeviceService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Guard.IGuardTokenService, VanAn.CoreHub.Services.Guard.GuardTokenService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Guard.IGuardSyncService, VanAn.CoreHub.Services.Guard.GuardSyncService>();
 
             // R2 Cleanup: photo cleanup service + background hosted service
 

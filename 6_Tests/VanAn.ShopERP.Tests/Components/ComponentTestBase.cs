@@ -34,6 +34,9 @@ public class ComponentTestBase : TestContext
         
         // Register Logging
         Services.AddSingleton(typeof(ILogger<>), typeof(Logger<>));
+
+        // Pre-existing gap (2026-12-03): VoicePresenceHost [Inject] IConfiguration.
+        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         
         // Register Core Services (mock by default, tests can override)
         Services.AddSingleton<IAccountingService>(sp => new Mock<IAccountingService>().Object);
@@ -101,6 +104,36 @@ public class ComponentTestBase : TestContext
             Mock.Of<IJwtTokenService>(),
             new TestAuthenticationStateProvider(),
             NullLogger<NotificationApiClient>.Instance));
+
+        // 2026-12-03: pre-existing bUnit gaps từ main (không do Guard Offline-First):
+        // - ShopInboxApiClient: UserHeader [Inject] (AccountingLayout render)
+        // - IOcrMenuKnowledgeService: TenantManagement/Wizard/signup [Inject]
+        // - LivestreamHttpService: KhachLink Store.razor [Inject]
+        Services.AddSingleton(new ShopInboxApiClient(
+            notifFactory.Object,
+            new ConfigurationBuilder().Build(),
+            Mock.Of<IJwtTokenService>(),
+            new TestAuthenticationStateProvider(),
+            NullLogger<ShopInboxApiClient>.Instance));
+
+        Services.AddSingleton<IOcrMenuKnowledgeService>(_ => new Mock<IOcrMenuKnowledgeService>().Object);
+
+        // Pre-existing gaps (2026-12-03): OcrOnboardingWizard injects MembershipAdminApiClient;
+        // AccountingLayout renders VoicePresenceHost which injects VoiceCallCoordinator.
+        Services.AddSingleton(new MembershipAdminApiClient(
+            notifFactory.Object,
+            new ConfigurationBuilder().Build(),
+            Mock.Of<IJwtTokenService>(),
+            new TestAuthenticationStateProvider(),
+            NullLogger<MembershipAdminApiClient>.Instance));
+        Services.AddSingleton<VanAn.UI.Platform.Components.Realtime.VoiceCallCoordinator>();
+
+        var liveHttpClient = new HttpClient(new StubHttpHandler()) { BaseAddress = new Uri("http://localhost") };
+        var liveFactory = new Mock<IHttpClientFactory>();
+        liveFactory.Setup(f => f.CreateClient("gateway")).Returns(liveHttpClient);
+        Services.AddSingleton(new VanAn.KhachLink.Services.Http.LivestreamHttpService(
+            liveFactory.Object,
+            NullLogger<VanAn.KhachLink.Services.Http.LivestreamHttpService>.Instance));
 
         // THU CHI & CÔNG NỢ MVP (P2, 2026-10-07): ICongNoService + IReversalService — mock by default
         Services.AddSingleton<ICongNoService>(_ => new Mock<ICongNoService>().Object);

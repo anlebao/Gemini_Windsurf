@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Vạn An Guard">
+  <rect width="512" height="512" rx="96" fill="#0f172a" />
+  <path d="M256 96l128 48v112c0 84-54 140-128 168-74-28-128-84-128-168V144l128-48z" fill="#22c55e" />
+  <path d="M196 256l44 44 80-88" fill="none" stroke="#0f172a" stroke-width="28" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

@@ -38,7 +38,8 @@ public class JwtTokenService : IJwtTokenService
         UserRole role,
         Guid tenantId,
         IEnumerable<Claim>? additionalClaims = null,
-        int? tokenVersion = null)
+        int? tokenVersion = null,
+        TimeSpan? lifetime = null)
     {
         var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_secret));
         var credentials = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
@@ -67,7 +68,7 @@ public class JwtTokenService : IJwtTokenService
             audience: _audience,
             claims: claims,
             notBefore: DateTime.UtcNow,
-            expires: DateTime.UtcNow.Add(_tokenExpiry),
+            expires: DateTime.UtcNow.Add(lifetime ?? _tokenExpiry),
             signingCredentials: credentials);
 
         return new JwtSecurityTokenHandler().WriteToken(token);
@@ -83,7 +84,8 @@ public class JwtTokenService : IJwtTokenService
         string role,
         Guid tenantId,
         IEnumerable<Claim>? additionalClaims = null,
-        int? tokenVersion = null)
+        int? tokenVersion = null,
+        TimeSpan? lifetime = null)
     {
         var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_secret));
         var credentials = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
@@ -111,7 +113,7 @@ public class JwtTokenService : IJwtTokenService
             audience: _audience,
             claims: claims,
             notBefore: DateTime.UtcNow,
-            expires: DateTime.UtcNow.Add(_tokenExpiry),
+            expires: DateTime.UtcNow.Add(lifetime ?? _tokenExpiry),
             signingCredentials: credentials);
 
         return new JwtSecurityTokenHandler().WriteToken(token);

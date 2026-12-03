@@ -25,7 +25,9 @@ COPY ["VanAn.Accounting/VanAn.Accounting.csproj", "VanAn.Accounting/"]
 COPY ["VanAn.Accounting/VanAn.Accounting.Analyzers/VanAn.Accounting.Analyzers.csproj", "VanAn.Accounting/VanAn.Accounting.Analyzers/"]
 COPY ["5_WebApps/ShopERP/VanAn.ShopERP.csproj", "5_WebApps/ShopERP/"]
 COPY ["5_WebApps/KhachLink/VanAn.KhachLink.csproj", "5_WebApps/KhachLink/"]
+COPY ["5_WebApps/GuardApp/VanAn.GuardApp.csproj", "5_WebApps/GuardApp/"]
 RUN dotnet restore "5_WebApps/KhachLink/VanAn.KhachLink.csproj"
+RUN dotnet restore "5_WebApps/GuardApp/VanAn.GuardApp.csproj"
 
 # wasm-tools: DisableWasmEH=true (tắt WASM exception handling — hỗ trợ browser
 # cũ / Zalo WebView) đòi re-link runtime pack → cần workload này.
@@ -39,6 +41,10 @@ COPY . .
 WORKDIR "/src/5_WebApps/KhachLink"
 RUN dotnet publish "VanAn.KhachLink.csproj" -c Release -o /app/publish -p:DisableWasmEH=true
 
+# GuardApp (Guard Offline-First PWA) — served under /guard/ by the same nginx.
+WORKDIR "/src/5_WebApps/GuardApp"
+RUN dotnet publish "VanAn.GuardApp.csproj" -c Release -o /app/guard-publish
+
 # Runtime stage — nginx serving static files
 FROM nginx:alpine AS final
 WORKDIR /usr/share/nginx/html
@@ -48,6 +54,11 @@ RUN rm -rf ./*
 
 # Copy published Blazor WASM static files
 COPY --from=build /app/publish/wwwroot ./
+
+# GuardApp PWA under /guard/ — rewrite base href + manifest scope.
+COPY --from=build /app/guard-publish/wwwroot /usr/share/nginx/html/guard
+RUN sed -i 's|<base href="/" />|<base href="/guard/" />|' /usr/share/nginx/html/guard/index.html \
+    && sed -i 's|"start_url": "/"|"start_url": "/guard/"|; s|"scope": "/"|"scope": "/guard/"|' /usr/share/nginx/html/guard/manifest.json
 
 # Copy custom nginx config for Blazor WASM SPA routing
 COPY 5_WebApps/KhachLink/nginx.conf /etc/nginx/conf.d/default.conf

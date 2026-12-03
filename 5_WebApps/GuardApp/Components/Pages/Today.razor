@@ -1,0 +1,132 @@
+@page "/today"
+@using VanAn.GuardApp.Services.Offline
+@inject DeviceSession Device
+@inject IOfflineSessionStore Sessions
+@inject ITokenBatchStore Tokens
+@inject SyncEngine Sync
+@inject TokenReservationService Reservation
+@inject NavigationManager Nav
+
+<PageTitle>Hôm nay — Guard</PageTitle>
+
+@if (!Device.IsUnlocked)
+{
+    <VanAAlert Variant="warning" Message="Thiết bị chưa mở khoá." />
+}
+else
+{
+    <VanACard Header="Hôm nay">
+        @if (!string.IsNullOrEmpty(error))
+        {
+            <VanAAlert Variant="error" Message="@error" />
+        }
+        @if (!string.IsNullOrEmpty(message))
+        {
+            <VanAAlert Variant="success" Message="@message" />
+        }
+
+        <div class="guard-stats" data-testid="today-stats">
+            <span>Chưa đồng bộ: <strong data-testid="today-pending">@pending</strong></span>
+            <span>Token còn: <strong data-testid="today-remaining">@remaining</strong></span>
+        </div>
+
+        <div class="guard-actions">
+            <VanAButton Variant="primary" Text="Đồng bộ" OnClick="SyncAsync" Disabled="@busy" Loading="@busy" />
+            <VanAButton Variant="secondary" Text="Nạp 500 token" OnClick="ReserveAsync" Disabled="@busy" Loading="@busy" />
+            <VanAButton Variant="outline" Text="Tải lại" OnClick="ReloadAsync" />
+        </div>
+
+        <table class="guard-table" data-testid="today-table">
+            <thead>
+                <tr>
+                    <th>Mã</th>
+                    <th>Biển</th>
+                    <th>Vào</th>
+                    <th>Trạng thái</th>
+                    <th>Sync</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var session in items.OrderByDescending(s => s.IssuedAtLocal))
+                {
+                    <tr>
+                        <td>@session.ShortCode</td>
+                        <td>@(session.PlateNumber ?? "—")</td>
+                        <td>@session.IssuedAtLocal.ToLocalTime().ToString("HH:mm")</td>
+                        <td>@session.Status</td>
+                        <td>@session.SyncStatus</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </VanACard>
+}
+
+@code {
+    private List<LocalSession> items = new();
+    private int pending;
+    private int remaining;
+    private string? error;
+    private string? message;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Device.IsUnlocked)
+        {
+            Nav.NavigateTo("/unlock");
+            return;
+        }
+
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        items = await Sessions.ListAsync();
+        pending = await Sessions.CountPendingAsync();
+        remaining = await Tokens.RemainingAsync();
+    }
+
+    private async Task SyncAsync()
+    {
+        error = null;
+        message = null;
+        busy = true;
+        try
+        {
+            var report = await Sync.SyncAsync();
+            message = $"Đã sync {report.Synced}/{report.Attempted} · lỗi {report.Conflicts + report.Failed}";
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task ReserveAsync()
+    {
+        error = null;
+        message = null;
+        busy = true;
+        try
+        {
+            var count = await Reservation.ReserveAsync();
+            message = $"Đã nạp {count} token.";
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

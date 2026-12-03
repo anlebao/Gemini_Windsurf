@@ -49,6 +49,7 @@ public class StorePageTakeawayRenderTests : TestContext
         Services.AddSingleton(sp => new BookingPublicHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<BookingPublicHttpService>>()));
         Services.AddSingleton(sp => new MeteringCheckHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<MeteringCheckHttpService>>()));
         Services.AddSingleton(sp => new PublicTopupHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<PublicTopupHttpService>>()));
+        Services.AddSingleton(sp => new LivestreamHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<LivestreamHttpService>>()));
         Services.AddSingleton(sp => new SecurityHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<SecurityHttpService>>()));
         Services.AddSingleton(sp => new KhachLinkInstanceHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IJSRuntime>(), sp.GetRequiredService<ILogger<KhachLinkInstanceHttpService>>()));
         Services.AddSingleton(sp => new LastInteractionService(sp.GetRequiredService<IJSRuntime>()));
