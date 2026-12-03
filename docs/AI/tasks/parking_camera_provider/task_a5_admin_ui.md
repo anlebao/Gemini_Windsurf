@@ -5,7 +5,7 @@
 - **Wave:** A5 / 6 · **Mode:** IMPLEMENT (TDD + bUnit) · **Gate 5:** KHÔNG
 - **Phụ thuộc:** A1, A4
 - **Chặn:** A6
-- **Trạng thái:** 📝 PLANNED
+- **Trạng thái:** ✅ DONE — **12/12 bUnit xanh** · suite 458/459 (1 fail flaky `UserManagementPageTests` WaitFor timeout — pass khi chạy riêng, không liên quan). `IParkingCameraApiClient` + `/parking/cameras` + `/parking/cameras/{new|id}` + `CameraCapabilityMatrix` + link Sitemap/menu (Owner only).
 
 ---
 

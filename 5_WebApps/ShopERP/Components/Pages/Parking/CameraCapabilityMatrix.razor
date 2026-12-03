@@ -1,0 +1,19 @@
+@using VanAn.ShopERP.Services
+
+@* A5: capability matrix của 1 provider — Snapshot/ONVIF/RTSP/PTZ/Cloud ✓/✗ *@
+@if (Capabilities is not null)
+{
+    <div class="camera-capability-matrix" data-testid="capability-matrix">
+        <span data-testid="cap-snapshot">Snapshot @(Mark(Capabilities.SupportsSnapshot))</span>
+        <span data-testid="cap-onvif">ONVIF @(Mark(Capabilities.SupportsOnvif))</span>
+        <span data-testid="cap-rtsp">RTSP @(Mark(Capabilities.SupportsRtsp))</span>
+        <span data-testid="cap-ptz">PTZ @(Mark(Capabilities.SupportsPtz))</span>
+        <span data-testid="cap-cloud">Cloud @(Mark(Capabilities.RequiresCloudAccount))</span>
+    </div>
+}
+
+@code {
+    [Parameter] public CameraCapabilitiesDto? Capabilities { get; set; }
+
+    private static string Mark(bool ok) => ok ? "✓" : "✗";
+}

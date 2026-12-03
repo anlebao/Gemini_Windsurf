@@ -1,0 +1,125 @@
+@page "/parking/cameras/new"
+@page "/parking/cameras/{Id:guid}"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "OwnerOnly")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Models
+@using VanAn.ShopERP.Services
+@inject IParkingCameraApiClient Api
+@inject NavigationManager NavigationManager
+@inject ILogger<CameraEdit> Logger
+
+<div class="parking-camera-edit" data-testid="parking-camera-edit">
+    <header class="page-header">
+        <h1>@(IsEdit ? "Sửa camera" : "Thêm camera")</h1>
+    </header>
+
+    @if (isLoading)
+    {
+        <p>Đang tải...</p>
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <VanAAlert Variant="error" Message="@errorMessage" data-testid="camera-edit-error" />
+        }
+        @if (!string.IsNullOrEmpty(successMessage))
+        {
+            <VanAAlert Variant="success" Message="@successMessage" data-testid="camera-edit-success" />
+        }
+
+        <VanACard Header="Thông tin camera">
+            <VanAInput Label="Mã cổng (GateCode)" Value="@form.GateCode" Required="true"
+                Placeholder="VD: IN-1, OUT-1" Disabled="@IsEdit"
+                ValueChanged="v => form.GateCode = v" data-testid="input-gatecode" />
+            <VanAInput Label="Tên hiển thị" Value="@form.DisplayName" Required="true"
+                Placeholder="VD: Cổng vào"
+                ValueChanged="v => form.DisplayName = v" data-testid="input-displayname" />
+
+            <VanASelect Value="@form.ProviderId" Options="@providerOptions"
+                Disabled="@IsEdit" AriaLabel="Provider"
+                ValueChanged="OnProviderChanged" data-testid="select-provider" />
+            @if (IsEdit)
+            {
+                <p class="text-muted" data-testid="provider-readonly-note">Provider không đổi được sau khi tạo.</p>
+            }
+
+            <VanAInput Label="Endpoint" Value="@form.Endpoint" Required="true"
+                Placeholder="http://192.168.1.50"
+                ValueChanged="v => form.Endpoint = v" data-testid="input-endpoint" />
+            <p class="text-muted">@ProviderHint</p>
+
+            @if (form.ProviderId == "http-snapshot")
+            {
+                <VanAInput Label="Snapshot URL template" Value="@(form.SnapshotUrlTemplate ?? "")"
+                    Placeholder="/ISAPI/Streaming/channels/{channel}01/picture"
+                    ValueChanged="v => form.SnapshotUrlTemplate = v" data-testid="input-template" />
+            }
+
+            <VanAInput Label="Channel" Type="number" Value="@(form.ChannelId?.ToString() ?? "")"
+                Placeholder="1"
+                ValueChanged="v => form.ChannelId = int.TryParse(v, out var c) ? c : null" data-testid="input-channel" />
+
+            <VanAInput Label="Username (camera)" Value="@(form.Username ?? "")"
+                ValueChanged="v => form.Username = v" data-testid="input-username" />
+            <VanAInput Label="Password (camera)" Type="password" Value=""
+                Placeholder="@(IsEdit ? "Để trống = giữ nguyên" : "")"
+                ValueChanged="v => form.Password = string.IsNullOrEmpty(v) ? null : v" data-testid="input-password" />
+
+            @if (!string.IsNullOrEmpty(validationMessage))
+            {
+                <VanAAlert Variant="warning" Message="@validationMessage" data-testid="camera-validation" />
+            }
+
+            <div class="form-actions">
+                <VanAButton Variant="primary" OnClick="SaveAsync" Loading="@isSaving" data-testid="btn-save">
+                    Lưu
+                </VanAButton>
+                @if (IsEdit)
+                {
+                    <VanAButton Variant="secondary" OnClick="TestAsync" Loading="@isTesting" data-testid="btn-test">
+                        Test kết nối
+                    </VanAButton>
+                    @if (!confirmDisable)
+                    {
+                        <VanAButton Variant="outline" OnClick="() => confirmDisable = true" data-testid="btn-disable">
+                            Tắt camera
+                        </VanAButton>
+                    }
+                    else
+                    {
+                        <VanAButton Variant="error" OnClick="DisableAsync" data-testid="btn-confirm-disable">
+                            Xác nhận tắt camera?
+                        </VanAButton>
+                    }
+                }
+                <VanAButton Variant="ghost" OnClick="GoBack" data-testid="btn-back">
+                    Quay lại
+                </VanAButton>
+            </div>
+        </VanACard>
+
+        @if (testResult is not null)
+        {
+            <VanACard Header="Kết quả test">
+                @if (testResult.SnapshotOk)
+                {
+                    <VanAAlert Variant="success" data-testid="test-success"
+                        Message="@($"Kết nối OK — {(testResult.LatencyMs / 1000.0):0.0}s")" />
+                    @if (!string.IsNullOrEmpty(testResult.PreviewUrl))
+                    {
+                        <img src="@testResult.PreviewUrl" alt="Preview" data-testid="test-preview" style="max-width:320px" />
+                        <p class="text-muted">Ảnh xem trước hết hạn sau 5 phút.</p>
+                    }
+                }
+                else
+                {
+                    <VanAAlert Variant="error" data-testid="test-error"
+                        Message="@($"Thất bại — {testResult.ErrorCode ?? "UNKNOWN"}")" />
+                }
+            </VanACard>
+        }
+    }
+</div>

@@ -411,6 +411,8 @@ public sealed class ShopErpMenuService : IShopErpMenuService
                 new() { Title = "Trợ lý AI (Tenant AI)", Icon = "robot", Url = "/admin/tenant-ai" },
                 // UNIVERSAL AI ASSISTANT W1: link/QR phân phối trợ lý ra kênh ngoài.
                 new() { Title = "AI Link & QR", Icon = "qr-code", Url = "/settings/ai-assistant" },
+                // A5: quản lý camera giữ xe (Owner — trang policy OwnerOnly).
+                new() { Title = "Camera giữ xe", Icon = "camera-video", Url = "/parking/cameras" },
             };
             if (isSystemAdmin)
             {
