@@ -25,4 +25,7 @@ public interface ICameraCaptureService
 
     /// <summary>Test kết nối — capture + upload preview (`parking-preview/` key, TTL 5' ở controller).</summary>
     Task<CameraServiceResult> TestAsync(Guid tenantId, Guid cameraId, CancellationToken ct = default);
+
+    /// <summary>D1-D2: capture + upload với key prefix tuỳ ý (`delivery-evidence/`...).</summary>
+    Task<CameraServiceResult> CaptureForAsync(Guid tenantId, Guid cameraId, string keyPrefix, CancellationToken ct = default);
 }

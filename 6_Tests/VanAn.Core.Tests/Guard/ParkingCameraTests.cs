@@ -342,6 +342,8 @@ public class GuardServiceCameraCaptureTests
         }
         public Task<CameraServiceResult> TestAsync(Guid tenantId, Guid cameraId, CancellationToken ct = default)
             => Task.FromResult(Next);
+        public Task<CameraServiceResult> CaptureForAsync(Guid tenantId, Guid cameraId, string keyPrefix, CancellationToken ct = default)
+            => Task.FromResult(Next);
     }
 
     private static async Task<(GuardService svc, StubCapture cap, VehicleSessionRepository sessions, Guid tenant)> Setup(bool flagOn)

@@ -384,6 +384,8 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<CommunityRole>();
             _ = modelBuilder.Ignore<DeliveryTask>();
             _ = modelBuilder.Ignore<DeliveryTracking>();
+            _ = modelBuilder.Ignore<DeliveryEvidence>(); // D1 — PG-only (Gateway)
+            _ = modelBuilder.Ignore<ParkingEdgeAgent>(); // B1 — PG-only (Gateway edge LAN agents)
             _ = modelBuilder.Ignore<Conversation>();
             _ = modelBuilder.Ignore<ConversationParticipant>();
             _ = modelBuilder.Ignore<ConversationActionLink>(); // I4 — PG-only (Gateway)

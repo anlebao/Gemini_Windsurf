@@ -1,0 +1,141 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using VanAn.CoreHub.Infrastructure;
+using VanAn.CoreHub.Repositories;
+using VanAn.CoreHub.Services.Camera;
+using VanAn.Shared.Domain;
+
+namespace VanAn.CoreHub.Services;
+
+/// <summary>
+/// D1 (slice 2): delivery evidence write-path — shipper upload + packing camera capture.
+/// Ràng buộc cứng §9: evidence KHÔNG bao giờ block flow — mọi lỗi camera/upload
+/// trả Missing/failure result, không throw.
+/// </summary>
+public class DeliveryEvidenceService(
+    IVanAnDbContext dbContext,
+    IDeliveryEvidenceRepository evidences,
+    IParkingCameraRepository cameras,
+    ICameraCaptureService captureService,
+    IR2StorageService r2,
+    ILogger<DeliveryEvidenceService> logger) : IDeliveryEvidenceService
+{
+    public const string R2KeyPrefix = "delivery-evidence";
+    private const long MaxBytes = 10 * 1024 * 1024; // card §7.2 T7: >10MB → 400
+
+    private static readonly HashSet<string> AllowedExtensions =
+        new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp" };
+
+    public async Task<DeliveryEvidenceUploadResult> UploadShipperEvidenceAsync(
+        Guid orderId,
+        Guid shipperId,
+        DeliveryEvidenceStage stage,
+        byte[] data,
+        string fileName,
+        CancellationToken ct = default)
+    {
+        // Shipper chỉ chụp 2 chặng giao — Packing là camera shop (tránh shipper tự gán packing evidence).
+        if (stage is not (DeliveryEvidenceStage.ShopHandover or DeliveryEvidenceStage.Delivered))
+            return new(DeliveryEvidenceUploadStatus.InvalidStage, null);
+
+        if (data.Length == 0 || data.Length > MaxBytes)
+            return new(DeliveryEvidenceUploadStatus.InvalidFile, null);
+
+        var ext = Path.GetExtension(fileName ?? "")?.ToLowerInvariant() ?? "";
+        if (!AllowedExtensions.Contains(ext))
+            return new(DeliveryEvidenceUploadStatus.InvalidFile, null);
+
+        // Latest non-cancelled task cho order — shipper phải là chủ task (T8: sai shipper → 403).
+        var task = await dbContext.DeliveryTasks
+            .IgnoreQueryFilters()
+            .Where(t => t.OrderId == orderId && t.Status != DeliveryTaskStatus.Cancelled)
+            .OrderByDescending(t => t.AssignedAt)
+            .FirstOrDefaultAsync(ct);
+        if (task is null)
+            return new(DeliveryEvidenceUploadStatus.OrderNotFound, null);
+        if (task.ShipperId != shipperId)
+            return new(DeliveryEvidenceUploadStatus.NotShipper, null);
+
+        var tenantId = task.TenantId.Value;
+        var key = $"{R2KeyPrefix}/{tenantId}/{orderId}/{Guid.NewGuid():N}{ext}";
+        var mediaType = ext switch
+        {
+            ".png" => "image/png",
+            ".webp" => "image/webp",
+            _ => "image/jpeg"
+        };
+
+        if (!await r2.UploadObjectAsync(key, Convert.ToBase64String(data), mediaType))
+            return new(DeliveryEvidenceUploadStatus.UploadFailed, null);
+
+        var evidence = new DeliveryEvidence(
+            task.TenantId, orderId, task.Id, stage,
+            DeliveryEvidenceSource.ShipperPhone, key, mediaType, shipperId);
+        await evidences.AddAsync(evidence, ct);
+        await evidences.SaveChangesAsync(ct);
+
+        logger.LogInformation("DeliveryEvidence uploaded: Order {OrderId} stage {Stage} by shipper {ShipperId} → {Key}",
+            orderId, stage, shipperId, key);
+        return new(DeliveryEvidenceUploadStatus.Ok, evidence);
+    }
+
+    public async Task<DeliveryEvidenceCaptureResult> CapturePackingEvidenceAsync(
+        Guid tenantId,
+        Guid orderId,
+        Guid? cameraId,
+        DeliveryEvidenceStage stage = DeliveryEvidenceStage.Packing,
+        CancellationToken ct = default)
+    {
+        // Order phải thuộc tenant caller — anti-enum (sai tenant = không tìm thấy).
+        var orderExists = await dbContext.Orders
+            .IgnoreQueryFilters()
+            .AnyAsync(o => o.Id == orderId && o.TenantId == new TenantId(tenantId), ct);
+        if (!orderExists)
+            return new(DeliveryEvidenceCaptureStatus.OrderNotFound, null, null);
+
+        ParkingCamera? camera;
+        if (cameraId.HasValue)
+        {
+            var cam = await cameras.GetByIdAsync(cameraId.Value, tenantId, ct);
+            camera = cam is { Purpose: CameraPurpose.Packing, IsEnabled: true } ? cam : null;
+        }
+        else
+        {
+            camera = (await cameras.ListAsync(tenantId, ct))
+                .FirstOrDefault(c => c.Purpose == CameraPurpose.Packing && c.IsEnabled);
+        }
+
+        if (camera is null)
+        {
+            logger.LogWarning("DeliveryEvidence capture: no packing camera for tenant {TenantId} (order {OrderId})",
+                tenantId, orderId);
+            return new(DeliveryEvidenceCaptureStatus.Missing, null, "CAM_NO_PACKING_CAMERA");
+        }
+
+        // D1-D2: reuse capture pipeline với key prefix riêng.
+        var result = await captureService.CaptureForAsync(tenantId, camera.Id, R2KeyPrefix, ct);
+        if (!result.Success || result.PhotoKey is null)
+        {
+            logger.LogWarning("DeliveryEvidence capture failed: camera {CameraId} order {OrderId} code {Code}",
+                camera.Id, orderId, result.ErrorCode);
+            return new(DeliveryEvidenceCaptureStatus.Missing, null, result.ErrorCode);
+        }
+
+        // Gắn task hiện tại nếu đã có (packing có thể trước khi shipper accept).
+        var task = await dbContext.DeliveryTasks
+            .IgnoreQueryFilters()
+            .Where(t => t.OrderId == orderId && t.Status != DeliveryTaskStatus.Cancelled)
+            .OrderByDescending(t => t.AssignedAt)
+            .FirstOrDefaultAsync(ct);
+
+        var evidence = new DeliveryEvidence(
+            camera.TenantId, orderId, task?.Id, stage,
+            DeliveryEvidenceSource.ShopCamera, result.PhotoKey, "image/jpeg", camera.Id);
+        await evidences.AddAsync(evidence, ct);
+        await evidences.SaveChangesAsync(ct);
+
+        logger.LogInformation("DeliveryEvidence captured: Order {OrderId} stage {Stage} camera {CameraId} → {Key}",
+            orderId, stage, camera.Id, result.PhotoKey);
+        return new(DeliveryEvidenceCaptureStatus.Ok, evidence, null);
+    }
+}

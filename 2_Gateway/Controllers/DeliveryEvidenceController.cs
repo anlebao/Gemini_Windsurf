@@ -1,0 +1,245 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using VanAn.CoreHub.Infrastructure;
+using VanAn.CoreHub.Repositories;
+using VanAn.CoreHub.Services;
+using VanAn.Gateway.Services;
+using VanAn.Shared.Domain;
+
+namespace VanAn.Gateway.Controllers
+{
+    /// <summary>
+    /// D1 slice 2: delivery evidence — 3 chặng bàn giao (Packing/ShopHandover/Delivered).
+    /// Flag: Delivery:EvidenceEnabled (default OFF → 503). Evidence không block transition (D1-D6).
+    ///
+    /// Auth lai như CommunityController: shipper/customer dùng X-Customer-Token /
+    /// X-Customer-Device-Id; staff/owner dùng JWT bearer (tenant_id claim).
+    /// </summary>
+    [ApiController]
+    [Route("api/delivery")]
+    public class DeliveryEvidenceController(
+        IVanAnDbContext dbContext,
+        IDeliveryEvidenceService evidenceService,
+        IDeliveryEvidenceRepository evidenceRepo,
+        IR2StorageService r2Storage,
+        IHttpClientFactory httpClientFactory,
+        IConfiguration configuration,
+        ILogger<DeliveryEvidenceController> logger) : ControllerBase
+    {
+        private bool IsEnabled => configuration.GetValue<bool>("Delivery:EvidenceEnabled");
+        private IActionResult Disabled() => StatusCode(503, new { error = "Delivery evidence is disabled." });
+        private string EvidenceSecret =>
+            configuration["Delivery:EvidenceTokenSecret"] ?? configuration["Jwt:Secret"] ?? "";
+        private const int PresignedTtlMinutes = 15;
+        private const int QrRedirectTtlMinutes = 15;
+
+        /// <summary>Shipper upload ảnh — X-Customer-Token + CommunityRole Shipper + task owner.</summary>
+        [HttpPost("orders/{orderId:guid}/evidence")]
+        [AllowAnonymous]
+        public async Task<IActionResult> UploadEvidence(
+            Guid orderId, IFormFile file, [FromForm] string stage, CancellationToken ct)
+        {
+            if (!IsEnabled) return Disabled();
+
+            var (customerId, error) = await ValidateTokenAndGetCustomerIdAsync(ct);
+            if (customerId == null) return error!;
+
+            var roleCheck = await CheckShipperRoleAsync(customerId.Value, ct);
+            if (!roleCheck.IsValid) return roleCheck.Error!;
+
+            if (file is null || file.Length == 0)
+                return BadRequest(new { error = "EVID_FILE_REQUIRED" });
+            if (!Enum.TryParse<DeliveryEvidenceStage>(stage, true, out var parsedStage))
+                return BadRequest(new { error = "EVID_STAGE_INVALID" });
+
+            await using var stream = file.OpenReadStream();
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms, ct);
+
+            var result = await evidenceService.UploadShipperEvidenceAsync(
+                orderId, customerId.Value, parsedStage, ms.ToArray(), file.FileName, ct);
+
+            return result.Status switch
+            {
+                DeliveryEvidenceUploadStatus.Ok => Created(
+                    $"/api/delivery/orders/{orderId}/evidence/{result.Evidence!.Id}",
+                    new { evidenceId = result.Evidence.Id, mediaKey = result.Evidence.MediaKey }),
+                DeliveryEvidenceUploadStatus.OrderNotFound => NotFound(new { error = "Không tìm thấy đơn giao." }),
+                DeliveryEvidenceUploadStatus.NotShipper => StatusCode(403, new { error = "EVID_NOT_SHIPPER" }),
+                DeliveryEvidenceUploadStatus.UploadFailed =>
+                    StatusCode(503, new { error = "EVID_UPLOAD_FAILED" }),
+                _ => BadRequest(new { error = $"EVID_{result.Status.ToString().ToUpperInvariant()}" })
+            };
+        }
+
+        /// <summary>Staff trigger camera bàn đóng gói — JWT tenant staff. Camera lỗi → missing:true (không block).</summary>
+        [HttpPost("orders/{orderId:guid}/evidence/capture")]
+        [Authorize(Policy = "RequireTenantAccess")]
+        public async Task<IActionResult> CaptureEvidence(
+            Guid orderId, [FromBody] CaptureEvidenceRequest req, CancellationToken ct)
+        {
+            if (!IsEnabled) return Disabled();
+
+            var tenantId = GetTenantId();
+            if (tenantId == Guid.Empty) return Unauthorized(new { error = "Tenant ID not found in token." });
+
+            var stage = DeliveryEvidenceStage.Packing;
+            if (req.Stage is not null)
+            {
+                if (!Enum.TryParse<DeliveryEvidenceStage>(req.Stage, true, out stage))
+                    return BadRequest(new { error = "EVID_STAGE_INVALID" });
+            }
+
+            var result = await evidenceService.CapturePackingEvidenceAsync(
+                tenantId, orderId, req.CameraId, stage, ct);
+
+            return result.Status switch
+            {
+                DeliveryEvidenceCaptureStatus.Ok => Created(
+                    $"/api/delivery/orders/{orderId}/evidence/{result.Evidence!.Id}",
+                    new { evidenceId = result.Evidence.Id, mediaKey = result.Evidence.MediaKey }),
+                DeliveryEvidenceCaptureStatus.OrderNotFound => NotFound(new { error = "Không tìm thấy đơn hàng." }),
+                // D1-D6: camera lỗi/không có → missing:true, KHÔNG throw, KHÔNG block.
+                _ => Ok(new { evidenceId = (Guid?)null, missing = true, errorCode = result.ErrorCode })
+            };
+        }
+
+        /// <summary>Owner/staff (JWT tenant) | shipper-of-task | customer-of-order → list + presigned.</summary>
+        [HttpGet("orders/{orderId:guid}/evidence")]
+        [AllowAnonymous]
+        public async Task<IActionResult> ListEvidence(Guid orderId, CancellationToken ct)
+        {
+            if (!IsEnabled) return Disabled();
+
+            var order = await dbContext.Orders
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(o => o.Id == orderId, ct);
+            if (order is null) return NotFound(new { error = "Không tìm thấy đơn hàng." });
+
+            var authorized = await IsEvidenceReaderAsync(order, ct);
+            if (!authorized) return StatusCode(403, new { error = "Bạn không có quyền xem đơn hàng này." });
+
+            var list = await evidenceRepo.ListByOrderAsync(orderId, order.TenantId.Value, ct: ct);
+            var items = list.Select(e => new
+            {
+                evidenceId = e.Id,
+                stage = e.Stage.ToString(),
+                source = e.Source.ToString(),
+                mediaType = e.MediaType,
+                mediaKey = e.MediaKey,
+                capturedAt = e.CapturedAt,
+                url = r2Storage.GetPresignedDownloadUrl(e.MediaKey, PresignedTtlMinutes),
+                qrUrl = $"/d/{DeliveryEvidenceTokenSigner.CreateToken(orderId, e.Id, EvidenceSecret, QrRedirectTtlMinutes)}"
+            });
+            return Ok(items);
+        }
+
+        /// <summary>QR public-light: /d/{hmac-token} → 302 presigned. Sai/hết hạn → 404.</summary>
+        [HttpGet("/d/{token}")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetByQrToken(string token, CancellationToken ct)
+        {
+            if (!IsEnabled) return NotFound();
+
+            var payload = DeliveryEvidenceTokenSigner.Validate(token, EvidenceSecret);
+            if (payload is null) return NotFound();
+
+            var evidence = await dbContext.DeliveryEvidences
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(e => e.Id == payload.EvidenceId && e.OrderId == payload.OrderId, ct);
+            if (evidence is null) return NotFound();
+
+            return Redirect(r2Storage.GetPresignedDownloadUrl(evidence.MediaKey, QrRedirectTtlMinutes));
+        }
+
+        // ── Auth helpers (mirror CommunityController) ──────────
+
+        private Guid GetTenantId()
+        {
+            var claim = User.FindFirst("tenant_id")?.Value ?? User.FindFirst("TenantId")?.Value;
+            return Guid.TryParse(claim, out var id) ? id : Guid.Empty;
+        }
+
+        /// <summary>Reader = tenant staff (JWT) | shipper của task | customer của order (token/device).</summary>
+        private async Task<bool> IsEvidenceReaderAsync(Order order, CancellationToken ct)
+        {
+            var tenantId = GetTenantId();
+            if (tenantId != Guid.Empty)
+                return order.TenantId.Value == tenantId;
+
+            var (identity, _, error) = await ValidateCustomerOrDeviceAsync(ct);
+            if (identity == null || error != null) return false;
+
+            if (order.CustomerId == identity.Value) return true;
+
+            Guid? callerDeviceId = Request.Headers.TryGetValue("X-Customer-Device-Id", out var deviceHeader)
+                && Guid.TryParse(deviceHeader.ToString(), out var parsedDevice) && parsedDevice != Guid.Empty
+                ? parsedDevice : null;
+            if (Guid.TryParse(order.CustomerDeviceId, out var orderDeviceId)
+                && (orderDeviceId == identity.Value
+                    || (callerDeviceId.HasValue && orderDeviceId == callerDeviceId.Value)))
+                return true;
+
+            var task = await dbContext.DeliveryTasks
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(t => t.OrderId == order.Id && t.Status != DeliveryTaskStatus.Cancelled)
+                .OrderByDescending(t => t.AssignedAt)
+                .FirstOrDefaultAsync(ct);
+            return task != null && task.ShipperId == identity.Value;
+        }
+
+        private async Task<(Guid? CustomerId, IActionResult? Error)> ValidateTokenAndGetCustomerIdAsync(CancellationToken ct)
+        {
+            if (!Request.Headers.TryGetValue("X-Customer-Token", out var token) || string.IsNullOrEmpty(token))
+                return (null, Unauthorized(new { error = "X-Customer-Token header is required." }));
+
+            var (status, customerId) = await CustomerTokenValidationHelper.ValidateAsync(
+                httpClientFactory, token.ToString(), ct);
+
+            return status switch
+            {
+                CustomerTokenValidationStatus.Valid => (customerId, null),
+                CustomerTokenValidationStatus.InvalidToken =>
+                    (null, Unauthorized(new { error = "Token không hợp lệ hoặc đã hết hạn." })),
+                _ => (null, StatusCode(503, new { error = "Dịch vụ đang bảo trì, vui lòng thử lại sau." }))
+            };
+        }
+
+        private async Task<(Guid? Identity, bool IsGuest, IActionResult? Error)> ValidateCustomerOrDeviceAsync(CancellationToken ct)
+        {
+            bool hasToken = Request.Headers.TryGetValue("X-Customer-Token", out var token)
+                && !string.IsNullOrEmpty(token.ToString());
+            if (hasToken)
+            {
+                var (customerId, error) = await ValidateTokenAndGetCustomerIdAsync(ct);
+                return customerId == null ? (null, false, error) : (customerId, false, null);
+            }
+            if (Request.Headers.TryGetValue("X-Customer-Device-Id", out var deviceHeader)
+                && Guid.TryParse(deviceHeader.ToString(), out var deviceId)
+                && deviceId != Guid.Empty)
+            {
+                return (deviceId, true, null);
+            }
+            return (null, false, Unauthorized(new { error = "Cần X-Customer-Token hoặc X-Customer-Device-Id." }));
+        }
+
+        private async Task<(bool IsValid, IActionResult? Error)> CheckShipperRoleAsync(Guid customerId, CancellationToken ct)
+        {
+            var shipperRole = await dbContext.CommunityRoles
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(r => r.CustomerId == customerId
+                    && r.RoleType == CommunityRoleType.Shipper
+                    && r.IsActive, ct);
+            return shipperRole == null
+                ? (false, StatusCode(403, new { error = "Bạn không có quyền Shipper." }))
+                : (true, null);
+        }
+    }
+
+    public sealed record CaptureEvidenceRequest(Guid? CameraId, string? Stage = null);
+}

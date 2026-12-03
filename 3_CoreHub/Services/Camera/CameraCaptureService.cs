@@ -41,6 +41,11 @@ public class CameraCaptureService : ICameraCaptureService
     public Task<CameraServiceResult> TestAsync(Guid tenantId, Guid cameraId, CancellationToken ct = default)
         => ExecuteAsync(tenantId, cameraId, "parking-preview", ct);
 
+    /// <summary>D1-D2: delivery packing evidence — cùng pipeline, key prefix tuỳ ý.</summary>
+    public Task<CameraServiceResult> CaptureForAsync(
+        Guid tenantId, Guid cameraId, string keyPrefix, CancellationToken ct = default)
+        => ExecuteAsync(tenantId, cameraId, keyPrefix, ct);
+
     private async Task<CameraServiceResult> ExecuteAsync(
         Guid tenantId, Guid cameraId, string keyPrefix, CancellationToken ct)
     {

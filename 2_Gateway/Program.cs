@@ -936,6 +936,10 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<CoreHub.Repositories.IParkingCameraRepository, CoreHub.Repositories.ParkingCameraRepository>();
             _ = builder.Services.AddScoped<CoreHub.Services.Camera.ICameraCaptureService, CoreHub.Services.Camera.CameraCaptureService>();
 
+            // D1: delivery evidence (ảnh 3 chặng bàn giao) — flag Delivery:EvidenceEnabled default OFF
+            _ = builder.Services.AddScoped<CoreHub.Repositories.IDeliveryEvidenceRepository, CoreHub.Repositories.DeliveryEvidenceRepository>();
+            _ = builder.Services.AddScoped<CoreHub.Services.IDeliveryEvidenceService, CoreHub.Services.DeliveryEvidenceService>();
+
             // B1: edge agent — dispatcher singleton (correlation → TCS) + agent repo
             _ = builder.Services.AddSingleton<CoreHub.Services.Camera.IEdgeCaptureDispatcher, VanAn.Gateway.Services.Camera.EdgeCaptureDispatcher>();
             _ = builder.Services.AddScoped<CoreHub.Repositories.IParkingEdgeAgentRepository, CoreHub.Repositories.ParkingEdgeAgentRepository>();

@@ -101,6 +101,8 @@ public class ParkingCameraControllerTests
             => Task.FromResult(CameraServiceResult.Ok("parking/t/c/k.jpg", 12));
         public Task<CameraServiceResult> TestAsync(Guid tenantId, Guid cameraId, CancellationToken ct = default)
             => Task.FromResult(CameraServiceResult.Ok("parking-preview/t/c/k.jpg", 12));
+        public Task<CameraServiceResult> CaptureForAsync(Guid tenantId, Guid cameraId, string keyPrefix, CancellationToken ct = default)
+            => Task.FromResult(CameraServiceResult.Ok($"{keyPrefix}/t/c/k.jpg", 12));
     }
 
     private sealed class StubR2 : IR2StorageService

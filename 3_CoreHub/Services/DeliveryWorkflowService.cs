@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.Shared.Domain;
@@ -19,12 +20,14 @@ public class DeliveryWorkflowService(
     IVanAnDbContext dbContext,
     IOrderWorkflowService orderWorkflowService,
     ITenantProvider tenantProvider,
-    ILogger<DeliveryWorkflowService> logger) : IDeliveryWorkflowService
+    ILogger<DeliveryWorkflowService> logger,
+    IConfiguration? configuration = null) : IDeliveryWorkflowService
 {
     private readonly IVanAnDbContext _dbContext = dbContext;
     private readonly IOrderWorkflowService _orderWorkflowService = orderWorkflowService;
     private readonly ITenantProvider _tenantProvider = tenantProvider;
     private readonly ILogger<DeliveryWorkflowService> _logger = logger;
+    private readonly IConfiguration? _configuration = configuration;
 
     public async Task<DeliveryTask?> TransitionStatusAsync(Guid orderId, DeliveryTaskStatus newStatus, string? failureReason = null)
     {
@@ -63,6 +66,9 @@ public class DeliveryWorkflowService(
         // Persist DeliveryTask status change first (PickedUp/OutForDelivery/Delivered/Failed).
         await _dbContext.SaveChangesAsync();
 
+        // D1 (slice 2): kiểm evidence theo stage — WARN ONLY, không throw, không block (D1-D6).
+        await WarnIfEvidenceMissingAsync(orderId, task, newStatus);
+
         // If Delivered → delegate Order status transition to OrderWorkflowService for unified flow:
         //   - State-machine validation (delivering → completed is valid)
         //   - ProcessLoyaltyPointsAsync (award loyalty points to customer)
@@ -97,6 +103,34 @@ public class DeliveryWorkflowService(
             task.Id, newStatus, orderId);
 
         return task;
+    }
+
+    /// <summary>
+    /// D1-D6: sau MarkPickedUp/MarkDelivered kiểm evidence của stage tương ứng.
+    /// Flag Delivery:EvidenceEnabled OFF → skip (không warn spam). Thiếu evidence → LogWarning, tiếp tục.
+    /// </summary>
+    private async Task WarnIfEvidenceMissingAsync(Guid orderId, DeliveryTask task, DeliveryTaskStatus newStatus)
+    {
+        if (_configuration?.GetValue<bool>("Delivery:EvidenceEnabled") != true)
+            return;
+
+        var stage = newStatus switch
+        {
+            DeliveryTaskStatus.PickedUp => DeliveryEvidenceStage.ShopHandover,
+            DeliveryTaskStatus.Delivered => DeliveryEvidenceStage.Delivered,
+            _ => (DeliveryEvidenceStage?)null
+        };
+        if (stage is null) return;
+
+        var exists = await _dbContext.DeliveryEvidences
+            .IgnoreQueryFilters()
+            .AnyAsync(e => e.OrderId == orderId && e.Stage == stage.Value && e.TenantId == task.TenantId);
+        if (!exists)
+        {
+            _logger.LogWarning(
+                "DeliveryEvidence missing: Order {OrderId} stage {Stage} (DeliveryTask {TaskId}) — transition not blocked",
+                orderId, stage, task.Id);
+        }
     }
 
     public async Task RecordLocationAsync(Guid deliveryTaskId, double lat, double lng)
