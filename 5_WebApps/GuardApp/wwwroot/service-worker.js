@@ -1,7 +1,8 @@
 // F3: GuardApp service worker — cache app shell + _framework để boot offline.
 // Versioned cache; activate xoá cache cũ. Không cache request không-GET.
 const CACHE = 'vanan-guard-v1';
-const PRECACHE = ['/', '/index.html', '/manifest.json', '/icon.svg', '/css/app.css', '/js/guard-auth.js'];
+// Relative paths — SW scope là /guard/ khi deploy (hoặc / khi chạy local).
+const PRECACHE = ['./', './index.html', './manifest.json', './icon.svg', './css/app.css', './js/guard-auth.js'];
 
 self.addEventListener('install', event => {
     event.waitUntil(
@@ -34,7 +35,7 @@ self.addEventListener('fetch', event => {
                 return response;
             }).catch(() => {
                 if (event.request.mode === 'navigate') {
-                    return caches.match('/index.html');
+                    return caches.match('./index.html');
                 }
                 return Response.error();
             });

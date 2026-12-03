@@ -32,6 +32,7 @@ apps:
     image: ghcr.io/anlebao/vanan-khachlink
     paths:
       - 5_WebApps/KhachLink/**
+      - 5_WebApps/GuardApp/**
   shoperp:
     image: ghcr.io/anlebao/vanan-shoperp
     paths:
