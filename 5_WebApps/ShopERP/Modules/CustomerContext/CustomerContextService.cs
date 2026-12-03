@@ -17,7 +17,8 @@ public class CustomerContextService(
     IPreferenceLabelService labelService,
     IIncidentService incidentService,
     RecommendationService recommendationService,
-    IMeteringClient? metering = null)
+    IMeteringClient? metering = null,
+    IVisitNotifier? notifier = null)
     : ICustomerContextService
 {
     public async Task<CustomerContextDto?> GetContextAsync(
@@ -282,6 +283,13 @@ public class CustomerContextService(
 
         visit.SetArrivalNote(arrivalNoteJson);
         await db.SaveChangesAsync(ct);
+
+        // CC-W4-V6-F4b: note đến SAU broadcast cấp QR — re-broadcast để quầy thấy note
+        // realtime (panel refresh + popup re-fire + TTS đọc note ưu tiên 1).
+        if (notifier is not null)
+            await notifier.NotifyArrivedAsync(new CustomerArrivedDto(
+                visit.Id, visit.CustomerId, visit.PlateNormalized,
+                visit.Source.ToString(), visit.Confidence.ToString(), visit.OccurredAt), ct);
         return visit;
     }
 
