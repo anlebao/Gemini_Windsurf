@@ -29,7 +29,11 @@ namespace VanAn.CoreHub.Repositories
         {
             try
             {
-                return await _context.GuardDevices.FirstOrDefaultAsync(d => d.Id == id, ct);
+                // Pairing path is AllowAnonymous — pairing key is the credential.
+                // Global tenant filter would hide the device (ambient TenantId = Empty).
+                return await _context.GuardDevices
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(d => d.Id == id, ct);
             }
             catch (Exception ex)
             {

@@ -144,6 +144,9 @@ services:
       # #126 Guard QR Verify — R1 complete, feature flag ON for production test.
       # Default true (R1 deployed). Override via .env.gateway GUARD_QR_VERIFY_ENABLED=false to disable.
       - Guard__QrVerifyEnabled=${GUARD_QR_VERIFY_ENABLED:-true}
+      # Guard Offline-First (SRS_Guard_Offline_First_v1.0): OFF by default —
+      # pair/reserve/sync endpoints return 503 until ops enables after RV.
+      - Guard__OfflineFirstEnabled=${GUARD_OFFLINE_FIRST_ENABLED:-false}
       # #130: Photo compression config (SystemAdmin adjustable via env vars)
       - Guard__PhotoMaxDimension=${GUARD_PHOTO_MAX_DIMENSION:-1024}
       - Guard__PhotoJpegQuality=${GUARD_PHOTO_JPEG_QUALITY:-0.7}
