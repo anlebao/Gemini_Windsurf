@@ -6309,6 +6309,8 @@ namespace VanAn.Shared.Domain
         public bool? LastHealthOk { get; protected set; }
         public string? LastErrorCode { get; protected set; }
         public string? CapabilitiesJson { get; protected set; }
+        /// <summary>D1: Parking (default — camera hiện có không đổi) | Packing (bàn đóng gói).</summary>
+        public CameraPurpose Purpose { get; protected set; }
 
         protected ParkingCamera() { }
 
@@ -6322,7 +6324,8 @@ namespace VanAn.Shared.Domain
             string? snapshotUrlTemplate = null,
             int? channelId = null,
             string? usernameCipher = null,
-            string? passwordCipher = null)
+            string? passwordCipher = null,
+            CameraPurpose purpose = CameraPurpose.Parking)
             : base(tenantId)
         {
             if (string.IsNullOrWhiteSpace(gateCode))
@@ -6338,6 +6341,7 @@ namespace VanAn.Shared.Domain
             DisplayName = displayName?.Trim() ?? string.Empty;
             ProviderId = providerId.Trim();
             Transport = transport;
+            Purpose = purpose;
             Endpoint = endpoint.Trim();
             SnapshotUrlTemplate = snapshotUrlTemplate;
             ChannelId = channelId;
@@ -6457,6 +6461,85 @@ namespace VanAn.Shared.Domain
     }
 
     public record ParkingEdgeAgentId(Guid Value);
+
+    /// <summary>
+    /// D1 (Gate 5 đã duyệt): mục đích của fixed camera — bãi xe (Parking, default
+    /// để không đổi hành vi camera hiện có) hay bàn đóng gói (Packing).
+    /// </summary>
+    public enum CameraPurpose
+    {
+        Parking = 0,
+        Packing = 1
+    }
+
+    /// <summary>
+    /// D1 (Gate 5 đã duyệt): bằng chứng bàn giao — ảnh (v1) / video (D2+) gắn
+    /// theo chặng của đơn giao hàng. MediaKey là R2 object key; không lưu URL.
+    /// Evidence lỗi/missing KHÔNG được block transition (D1-D6, pattern G5-3).
+    /// </summary>
+    public class DeliveryEvidence : BaseEntity, IMustHaveTenant
+    {
+        public DeliveryEvidenceId DeliveryEvidenceId { get; protected set; } = null!;
+        public Guid OrderId { get; protected set; }
+        public Guid? DeliveryTaskId { get; protected set; }
+        public DeliveryEvidenceStage Stage { get; protected set; }
+        public DeliveryEvidenceSource Source { get; protected set; }
+        public string MediaKey { get; protected set; } = "";
+        public string MediaType { get; protected set; } = "image/jpeg";
+        public Guid CapturedBy { get; protected set; }
+        public DateTime CapturedAt { get; protected set; }
+
+        private DeliveryEvidence() : base() { }
+
+        public DeliveryEvidence(
+            TenantId tenantId,
+            Guid orderId,
+            Guid? deliveryTaskId,
+            DeliveryEvidenceStage stage,
+            DeliveryEvidenceSource source,
+            string mediaKey,
+            string mediaType,
+            Guid capturedBy)
+            : base(tenantId)
+        {
+            if (orderId == Guid.Empty) throw new ArgumentException("OrderId required", nameof(orderId));
+            if (string.IsNullOrWhiteSpace(mediaKey)) throw new ArgumentException("MediaKey required", nameof(mediaKey));
+            if (string.IsNullOrWhiteSpace(mediaType)) throw new ArgumentException("MediaType required", nameof(mediaType));
+            DeliveryEvidenceId = new DeliveryEvidenceId(Guid.NewGuid());
+            Id = DeliveryEvidenceId.Value;
+            OrderId = orderId;
+            DeliveryTaskId = deliveryTaskId;
+            Stage = stage;
+            Source = source;
+            MediaKey = mediaKey;
+            MediaType = mediaType;
+            CapturedBy = capturedBy;
+            CapturedAt = DateTime.UtcNow;
+        }
+    }
+
+    public record DeliveryEvidenceId(Guid Value);
+
+    public enum DeliveryEvidenceStage
+    {
+        /// <summary>Shop chụp/quay tại bàn đóng gói khi "Đóng gói xong".</summary>
+        Packing = 0,
+
+        /// <summary>Shipper chụp khi nhận hàng (MarkPickedUp).</summary>
+        ShopHandover = 1,
+
+        /// <summary>Shipper chụp khi giao xong (MarkDelivered).</summary>
+        Delivered = 2
+    }
+
+    public enum DeliveryEvidenceSource
+    {
+        ShopCamera = 0,
+        ShipperPhone = 1,
+
+        /// <summary>Reserved — bodycam sync, ngoài scope v1.</summary>
+        Bodycam = 2
+    }
 
     /// <summary>
     /// Guard Offline-First (SRS §7.2): token QR phát trước (reserved) cho thiết bị.

@@ -223,6 +223,7 @@ namespace VanAn.CoreHub.Infrastructure
         public DbSet<GuardToken> GuardTokens { get; set; }
         public DbSet<ParkingCamera> ParkingCameras { get; set; }
         public DbSet<ParkingEdgeAgent> ParkingEdgeAgents { get; set; }
+        public DbSet<DeliveryEvidence> DeliveryEvidences { get; set; }
 
         // KhachLink Multi-Profile R1: KhachLink instances (platform-level, NOT tenant-scoped — TenantId = Guid.Empty sentinel)
         public DbSet<KhachLinkInstance> KhachLinkInstances { get; set; }

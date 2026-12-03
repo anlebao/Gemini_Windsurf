@@ -31,6 +31,11 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.LastHealthOk);
             _ = builder.Property(e => e.LastErrorCode).HasMaxLength(64);
             _ = builder.Property(e => e.CapabilitiesJson).HasMaxLength(2048);
+            // D1: default Parking — camera hiện có không đổi hành vi (không impact ngược)
+            _ = builder.Property(e => e.Purpose)
+                .HasConversion<string>()
+                .HasMaxLength(16)
+                .HasDefaultValue(CameraPurpose.Parking);
 
             _ = builder.HasIndex(e => new { e.TenantId, e.GateCode }).IsUnique();
 
