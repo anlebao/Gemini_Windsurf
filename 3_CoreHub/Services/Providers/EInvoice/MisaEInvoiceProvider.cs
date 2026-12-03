@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using System.Net.Http.Json;
 using System.Text.Json;
-using VanAn.CoreHub.Services.Providers.POS;
+using VanAn.CoreHub.Services.Providers;
 using VanAn.Shared.Domain;
 
 namespace VanAn.CoreHub.Services.Providers.EInvoice;

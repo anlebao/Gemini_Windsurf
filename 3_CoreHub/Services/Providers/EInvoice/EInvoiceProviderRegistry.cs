@@ -1,5 +1,5 @@
 using System.Reflection;
-using VanAn.CoreHub.Services.Providers.POS;
+using VanAn.CoreHub.Services.Providers;
 
 namespace VanAn.CoreHub.Services.Providers.EInvoice;
 

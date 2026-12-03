@@ -4,7 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Web;
-using VanAn.CoreHub.Services.Providers.POS;
+using VanAn.CoreHub.Services.Providers;
 using VanAn.Shared.Domain;
 
 namespace VanAn.CoreHub.Services.Providers.EInvoice;
