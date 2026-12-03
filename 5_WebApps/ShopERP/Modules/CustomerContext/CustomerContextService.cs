@@ -347,6 +347,7 @@ public class CustomerContextService(
                 CustomerId = v.CustomerId,
                 DisplayName = customer is { CanDisplayPreferredName: true } ? BuildDisplayName(customer) : null,
                 PlateNormalized = v.PlateNormalized,
+                VehicleSessionId = v.VehicleSessionId,
                 Source = v.Source.ToString(),
                 Confidence = v.Confidence.ToString(),
                 OccurredAtUtc = v.OccurredAt,

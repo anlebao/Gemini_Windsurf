@@ -112,6 +112,8 @@ public class RecentArrivalDto
     /// <summary>Tên hiển thị — chỉ khi khách xác định &amp; tên đã confirmed; null = bí danh.</summary>
     public string? DisplayName { get; set; }
     public string? PlateNormalized { get; set; }
+    /// <summary>Phiên QR giữ xe — dùng lấy ảnh chụp khách/xe cho board.</summary>
+    public Guid? VehicleSessionId { get; set; }
     public string Source { get; set; } = string.Empty;
     public string Confidence { get; set; } = string.Empty;
     public DateTime OccurredAtUtc { get; set; }

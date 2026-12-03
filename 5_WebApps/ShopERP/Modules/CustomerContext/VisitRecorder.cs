@@ -62,6 +62,9 @@ public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier, IMeteri
         var occurredAt = (occurredAtUtc ?? DateTime.UtcNow).ToUniversalTime();
         var plateNormalized = PlateNormalizer.Normalize(plate);
 
+        // CC-W4-V6-2b: issue API trả SessionId rỗng (Guid.Empty) khi walk-in → coi như không có.
+        if (vehicleSessionId == Guid.Empty) vehicleSessionId = null;
+
         var identity = customerId?.ToString("N")
             ?? (string.IsNullOrWhiteSpace(deviceId) ? null : deviceId.Trim().ToLowerInvariant())
             ?? plateNormalized

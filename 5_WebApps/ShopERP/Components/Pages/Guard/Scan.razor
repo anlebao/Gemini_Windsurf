@@ -46,7 +46,7 @@
                 <div class="guard-issue-form">
                     <p class="guard-consent-note">📋 Ảnh và thông tin chỉ dùng cho mục đích giữ xe và đón khách tại cửa hàng.</p>
                     @* PRIMARY: Plate/vehicle photo capture — full width, prominent *@
-                    <label class="guard-field-label">Ảnh biển số/xe <span class="guard-optional-tag @(_reqPlatePhoto ? "required" : "")">@(_reqPlatePhoto ? "(bắt buộc)" : "(tùy chọn)")</span></label>
+                    <label class="guard-field-label">Ảnh chụp khách / xe <span class="guard-optional-tag @(_reqPlatePhoto ? "required" : "")">@(_reqPlatePhoto ? "(bắt buộc)" : "(tùy chọn)")</span></label>
                     <div class="guard-photo-box guard-scanner-box guard-primary-photo" data-photo-slot="plate">
                         <div class="guard-photo-actions guard-photo-actions--top">
                             <button id="plateOpenBtn" type="button" class="vanan-button vanan-button--primary" onclick="vananGuardCamera.openCamera('plate')">📷 Mở camera</button>
@@ -54,11 +54,16 @@
                             <button id="plateCancelBtn" type="button" class="vanan-button vanan-button--outline" onclick="vananGuardCamera.cancelCamera('plate')" style="display:none">⏹ Dừng</button>
                             <button id="plateOkBtn" type="button" class="vanan-button vanan-button--success" onclick="vananGuardCamera.confirmPlate()" style="display:none">✓ Xác nhận</button>
                             <button id="plateRetakeBtn" type="button" class="vanan-button vanan-button--secondary" onclick="vananGuardCamera.retakePhoto('plate')" style="display:none">🔄 Chụp lại</button>
+                            @if (_ocrEnabled)
+                            {
                             <button id="plateManualBtn" type="button" class="vanan-button vanan-button--outline" onclick="document.getElementById('plateInput').focus()" style="display:none">✍️ Nhập biển</button>
                             <button id="plateOrientationBtn" type="button" class="vanan-button vanan-button--outline" onclick="vananGuardCamera.toggleGuideOrientation()">📐 Dọc/Ngang</button>
+                            }
                         </div>
                         <div class="guard-scanner-container">
                             <video id="plateVideo" class="guard-camera-video guard-scanner-video" muted></video>
+                            @if (_ocrEnabled)
+                            {
                             <div id="plateGuideBox" class="guard-guide-box guard-guide-box--portrait" style="display:none">
                                 <div class="guard-guide-corner guard-guide-corner--tl"></div>
                                 <div class="guard-guide-corner guard-guide-corner--tr"></div>
@@ -66,6 +71,7 @@
                                 <div class="guard-guide-corner guard-guide-corner--br"></div>
                             </div>
                             <div id="plateScanStatus" class="guard-scan-status" style="display:none"></div>
+                            }
                         </div>
                         @* OCR status/hint hidden — OCR deprioritized, photo is primary verifier *@
                         <span id="ocrStatus" class="guard-ocr-status" style="display:none"></span>
@@ -91,7 +97,9 @@
                         </div>
                     </div>
 
-                    @* OPTIONAL: Customer photo — collapsible, smaller *@
+                    @* OPTIONAL: Customer photo — chỉ hiện khi admin bật flag yêu cầu ảnh khách (1 màn hình camera mặc định). *@
+                    @if (_reqCustomerPhoto)
+                    {
                     <details class="guard-customer-photo-details">
                         <summary>Ảnh khách <span class="guard-optional-tag @(_reqCustomerPhoto ? "required" : "")">@(_reqCustomerPhoto ? "(bắt buộc)" : "(tùy chọn)")</span></summary>
                         <div class="guard-photo-box guard-customer-photo" data-photo-slot="customer">
@@ -104,6 +112,7 @@
                             </div>
                         </div>
                     </details>
+                    }
 
                     <VanAButton Variant="success" Text="Tạo QR" Disabled="@issuing" Loading="@issuing" OnClick="IssueQrAsync" />
                 </div>

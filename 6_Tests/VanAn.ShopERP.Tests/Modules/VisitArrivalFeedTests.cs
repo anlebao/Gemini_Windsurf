@@ -96,8 +96,8 @@ public class VisitArrivalFeedTests : IDisposable
         Assert.NotEqual(Guid.Empty, msg.VisitId);
     }
 
-    [Fact(DisplayName = "CC-W4: dedupe hit → KHÔNG broadcast")]
-    public async Task Record_DedupeHit_NoBroadcast()
+    [Fact(DisplayName = "CC-W4-F8: dedupe hit → KHÔNG tạo visit mới NHƯNG vẫn broadcast lại")]
+    public async Task Record_DedupeHit_StillBroadcasts()
     {
         await Recorder().RecordAsync(TenantA, VisitSource.Plate, VisitConfidence.Pseudonymous, plate: "59X122222");
         _notifier.Sent.Clear();
@@ -105,7 +105,8 @@ public class VisitArrivalFeedTests : IDisposable
         var dup = await Recorder().RecordAsync(TenantA, VisitSource.Plate, VisitConfidence.Pseudonymous, plate: "59X1-22222");
 
         Assert.False(dup);
-        Assert.Empty(_notifier.Sent);
+        var msg = Assert.Single(_notifier.Sent);
+        Assert.Equal("59X122222", msg.PlateNormalized);
     }
 
     [Fact(DisplayName = "CC-W4: backfill (occurredAtUtc quá khứ) → KHÔNG broadcast")]

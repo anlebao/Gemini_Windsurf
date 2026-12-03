@@ -15,6 +15,7 @@
 @inject ILogger<CustomerContextPage> Logger
 @inject IJSRuntime JS
 @inject NavigationManager Nav
+@inject VanAn.ShopERP.Services.GuardApiClient GuardApi
 @implements IAsyncDisposable
 
 @* Customer Context CC-W1/W2 — tra cứu khách tại quầy (SRS §6.1–6.3).
@@ -35,7 +36,7 @@ else
 {
 
 <div data-testid="customer-context-page">
-    <h1 class="h4 mb-3">Tra cứu khách tại quầy</h1>
+    <h1 class="h4 mb-3">Bảng đón khách</h1>
 
     @* CC-W4-V5: auto-popup card khi khách vừa ghé (Confirmed/Pseudonymous) — tự thu nhỏ sau 15s. *@
     @if (_popupArrivals.Count > 0)
@@ -43,28 +44,35 @@ else
         <div class="d-flex flex-column gap-2 mb-3" style="max-width:560px" data-testid="arrival-popups">
             @foreach (var a in _popupArrivals)
             {
-                <div class="border rounded p-2 bg-light d-flex justify-content-between align-items-start"
-                     data-testid="arrival-popup">
-                    <div>
-                        <strong>@(a.DisplayName ?? a.PlateNormalized ?? "Khách")</strong>
-                        @if (a.DisplayName is not null && a.PlateNormalized is not null)
+                <div class="greet-popup" data-testid="arrival-popup">
+                    <div class="greet-avatar greet-avatar--lg">
+                        @if (ArrivalPhotoUrl(a) is { } popupPhoto)
                         {
-                            <span class="text-muted"> · @a.PlateNormalized</span>
+                            <img src="@popupPhoto" alt="" />
                         }
-                        @if (a.VisitCount > 1)
+                        else
                         {
-                            <span class="badge text-bg-secondary ms-1">lần thứ @a.VisitCount</span>
+                            @AvatarInitial(a)
                         }
-                        @if (a.Confidence == "Inferred")
-                        {
-                            <span class="badge text-bg-light text-muted ms-1">có thể</span>
-                        }
+                    </div>
+                    <div class="greet-popup-body">
+                        <div class="greet-name">@ArrivalDisplayName(a) <span class="greet-flash">vừa tới</span></div>
+                        <div>
+                            @if (a.VisitCount > 1)
+                            {
+                                <span class="greet-badge">lần thứ @a.VisitCount</span>
+                            }
+                            @if (a.Confidence == "Inferred")
+                            {
+                                <span class="greet-badge greet-badge--muted">có thể</span>
+                            }
+                        </div>
                         @if (FormatArrivalNote(a.ArrivalNote) is { } noteLine)
                         {
-                            <div class="small text-muted mt-1">@noteLine</div>
+                            <div class="greet-sub mt-1">@noteLine</div>
                         }
-                        <div class="mt-1">
-                            <button class="btn btn-link btn-sm p-0" @onclick="() => OpenArrivalContextAsync(a)">Xem chi tiết</button>
+                        <div class="mt-2">
+                            <button class="btn btn-sm btn-primary rounded-pill px-3" @onclick="() => OpenArrivalContextAsync(a)">Xem chi tiết</button>
                         </div>
                     </div>
                     <button type="button" class="btn-close btn-sm" aria-label="Đóng"
@@ -86,48 +94,59 @@ else
         }
         else
         {
-            <ul class="list-group list-group-flush border rounded">
+            <div class="greet-board">
                 @foreach (var a in _arrivals)
                 {
-                    <li class="list-group-item py-1 px-2 d-flex justify-content-between align-items-center" style="cursor:pointer" @onclick="() => OpenArrivalContextAsync(a)">
-                        <span>
-                            <strong>@(a.DisplayName ?? a.PlateNormalized ?? "Khách")</strong>
-                            @if (a.DisplayName is not null && a.PlateNormalized is not null)
+                    <div class="greet-row" @onclick="() => OpenArrivalContextAsync(a)">
+                        <div class="greet-avatar">
+                            @if (ArrivalPhotoUrl(a) is { } rowPhoto)
                             {
-                                <span class="text-muted"> · @a.PlateNormalized</span>
+                                <img src="@rowPhoto" alt="" />
                             }
+                            else
+                            {
+                                @AvatarInitial(a)
+                            }
+                        </div>
+                        <div class="greet-row-main">
+                            <span class="greet-name">@ArrivalDisplayName(a)</span>
                             @if (a.VisitCount > 1)
                             {
-                                <span class="badge text-bg-secondary ms-1">lần thứ @a.VisitCount</span>
+                                <span class="greet-badge">lần thứ @a.VisitCount</span>
                             }
                             @if (a.Confidence == "Inferred")
                             {
-                                <span class="badge text-bg-light text-muted ms-1">có thể</span>
+                                <span class="greet-badge greet-badge--muted">có thể</span>
                             }
                             @if (FormatArrivalNote(a.ArrivalNote) is { } rowNote)
                             {
-                                <span class="small text-muted d-block">@rowNote</span>
+                                <span class="greet-sub d-block">@rowNote</span>
                             }
-                        </span>
-                        <span class="small text-muted">@a.OccurredAtUtc.ToLocalTime().ToString("HH:mm")</span>
-                    </li>
+                        </div>
+                        <span class="greet-time">@a.OccurredAtUtc.ToLocalTime().ToString("HH:mm")</span>
+                    </div>
                 }
-            </ul>
+            </div>
         }
     </div>
 
     <div class="d-flex flex-wrap gap-2 mb-3">
-        <input class="form-control" style="max-width:280px"
-               placeholder="Tên khách…"
-               data-testid="customer-context-search-input"
-               @bind="_query" @bind:event="oninput" />
-        <VanAButton Variant="primary" OnClick="SearchAsync" data-testid="customer-context-search-btn">Tìm tên</VanAButton>
-
-        <input class="form-control" style="max-width:200px"
-               placeholder="Biển số (59X1-12345)"
-               data-testid="customer-context-plate-input"
-               @bind="_plate" @bind:event="oninput" />
-        <VanAButton Variant="secondary" OnClick="SearchByPlateAsync" data-testid="customer-context-plate-btn">Tra biển số</VanAButton>
+        <div class="greet-search">
+            <svg class="greet-search-icon" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M14 14l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <input placeholder="Tìm khách theo tên…"
+                   data-testid="customer-context-search-input"
+                   @bind="_query" @bind:event="oninput" />
+            <button class="greet-search-btn" @onclick="SearchAsync" data-testid="customer-context-search-btn">Tìm</button>
+        </div>
+        <div class="greet-search greet-search--plate">
+            <input placeholder="Tra biển số"
+                   data-testid="customer-context-plate-input"
+                   @bind="_plate" @bind:event="oninput" />
+            <button class="greet-search-btn greet-search-btn--alt" @onclick="SearchByPlateAsync" data-testid="customer-context-plate-btn">Tra</button>
+        </div>
     </div>
 
     @if (_assigning)
@@ -585,6 +604,7 @@ else
         {
             _arrivals = await ContextService.GetRecentArrivalsAsync(
                 TenantId, TimeSpan.FromMinutes(30));
+            await LoadArrivalPhotosAsync();
         }
         catch (Exception ex)
         {
@@ -744,6 +764,48 @@ else
         _popupArrivals.RemoveAll(x => x.VisitId == a.VisitId);
     }
 
+    /// <summary>CC-W4-V6-3: ảnh chụp từ phiên QR (cache theo visitId) — null = avatar chữ cái.</summary>
+    private readonly Dictionary<Guid, string?> _photoCache = new();
+
+    private string? ArrivalPhotoUrl(RecentArrivalDto a)
+        => _photoCache.TryGetValue(a.VisitId, out var url) ? url : null;
+
+    /// <summary>Lấy presigned URL ảnh (khách ưu tiên, fallback xe) từ session detail — best-effort.</summary>
+    private async Task LoadArrivalPhotosAsync()
+    {
+        foreach (var a in _arrivals)
+        {
+            if (a.VehicleSessionId is not { } sid || _photoCache.ContainsKey(a.VisitId)) continue;
+            try
+            {
+                var s = await GuardApi.GetSessionAsync(sid);
+                var url = !string.IsNullOrWhiteSpace(s.CustomerPhotoUrl) ? s.CustomerPhotoUrl
+                        : !string.IsNullOrWhiteSpace(s.PlatePhotoUrl) ? s.PlatePhotoUrl : null;
+                _photoCache[a.VisitId] = url;
+            }
+            catch { _photoCache[a.VisitId] = null; }
+        }
+    }
+
+    /// <summary>Tên hiển thị trên board: tên confirmed → tên guard nhập → "Khách". Không show biển số.</summary>
+    private static string ArrivalDisplayName(RecentArrivalDto a)
+        => a.DisplayName ?? ArrivalNoteName(a.ArrivalNote) ?? "Khách";
+
+    private static string AvatarInitial(RecentArrivalDto a)
+        => ArrivalDisplayName(a).Trim()[0].ToString().ToUpperInvariant();
+
+    /// <summary>Trích trường "name" (tên khách guard nhập) trong ArrivalNote JSON.</summary>
+    private static string? ArrivalNoteName(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            return doc.RootElement.TryGetProperty("name", out var nm) && nm.GetString() is { Length: > 0 } v ? v : null;
+        }
+        catch { return null; }
+    }
+
     /// <summary>CC-W4-V6: parse ArrivalNote JSON → 'Ô tô · 2 người · áo sơ mi'.</summary>
     private static string? FormatArrivalNote(string? json)
     {
@@ -752,8 +814,6 @@ else
         {
             using var doc = System.Text.Json.JsonDocument.Parse(json);
             var parts = new List<string>();
-            if (doc.RootElement.TryGetProperty("name", out var nm) && nm.GetString() is { Length: > 0 } nameV)
-                parts.Add(nameV);
             if (doc.RootElement.TryGetProperty("vehicleType", out var vt))
             {
                 var label = vt.GetString() switch

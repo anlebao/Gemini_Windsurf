@@ -6444,8 +6444,10 @@ namespace VanAn.Shared.Domain
         {
             if (string.IsNullOrWhiteSpace(dedupeKey))
                 throw new ArgumentException("DedupeKey is required.", nameof(dedupeKey));
-            if (customerId is null && string.IsNullOrWhiteSpace(deviceId) && string.IsNullOrWhiteSpace(plateNormalized))
-                throw new ArgumentException("A visit needs at least one identity (customer, device or plate).");
+            // CC-W4-V6-2b: session QR là identity hợp lệ — khách đi bộ/taxi cấp QR vẫn ghi visit được.
+            if (customerId is null && string.IsNullOrWhiteSpace(deviceId) && string.IsNullOrWhiteSpace(plateNormalized)
+                && (vehicleSessionId is null || vehicleSessionId == Guid.Empty))
+                throw new ArgumentException("A visit needs at least one identity (customer, device, plate or session).");
 
             Id = Guid.NewGuid();
             Source = source;
