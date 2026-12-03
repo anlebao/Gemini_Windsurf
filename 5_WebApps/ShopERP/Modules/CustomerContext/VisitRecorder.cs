@@ -40,7 +40,7 @@ public interface IVisitRecorder
 /// CC-W2 (SRS FR-VS-1..6, D16): ghi visit LOCAL trong ShopERP — không gọi Gateway.
 /// Nguồn chính: guard issue (biển số), POS/đơn, QR claim, pickup.
 /// </summary>
-public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier) : IVisitRecorder
+public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier, IMeteringClient? metering = null) : IVisitRecorder
 {
     /// <summary>INV-05: một lần đến / identity / 4 giờ.</summary>
     public static readonly TimeSpan DedupeWindow = TimeSpan.FromHours(4);
@@ -64,7 +64,9 @@ public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier) : IVisi
 
         var identity = customerId?.ToString("N")
             ?? (string.IsNullOrWhiteSpace(deviceId) ? null : deviceId.Trim().ToLowerInvariant())
-            ?? plateNormalized;
+            ?? plateNormalized
+            // CC-W4-V6-2: walk-in (khách đi bộ/taxi, không xe) — session QR là identity hợp lệ.
+            ?? vehicleSessionId?.ToString("N");
 
         if (string.IsNullOrWhiteSpace(identity))
             return false;
@@ -86,6 +88,10 @@ public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier) : IVisi
         try
         {
             await db.SaveChangesAsync(ct);
+            // CC-W4-V6-F7 (SRS §13): KPI metering — fire-and-forget, metadata no-PII.
+            _ = metering?.RecordUsageAsync(new MeteringUsageEvent(
+                tenantId, "visit.recorded", 1, "count", occurredAt, dedupeKey,
+                MetadataJson: $"{{\"source\":\"{source}\",\"confidence\":\"{confidence}\"}}"), null, ct);
             // CC-W4: bao quay realtime — backfill truyen occurredAtUtc nen khong broadcast.
             if (occurredAtUtc is null)
             {

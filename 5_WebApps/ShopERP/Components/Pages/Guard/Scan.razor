@@ -15,6 +15,7 @@
 @inject VanAn.ShopERP.Modules.CustomerContext.ICustomerContextService ContextService
 @inject VanAn.ShopERP.Modules.CustomerContext.IVisitNotifier Notifier
 @inject VanAn.Shared.Domain.Common.ITenantProvider TenantProvider
+@inject VanAn.Shared.Services.IShopFeatureSettingsService FeatureSettings
 
 <PageTitle>Guard Scanner — Shop AI</PageTitle>
 
@@ -43,7 +44,9 @@
             {
                 @* Step 1: Photo-first flow — capture photo (required), plate optional *@
                 <div class="guard-issue-form">
+                    <p class="guard-consent-note">📋 Ảnh và thông tin chỉ dùng cho mục đích giữ xe và đón khách tại cửa hàng.</p>
                     @* PRIMARY: Plate/vehicle photo capture — full width, prominent *@
+                    <label class="guard-field-label">Ảnh biển số/xe <span class="guard-optional-tag @(_reqPlatePhoto ? "required" : "")">@(_reqPlatePhoto ? "(bắt buộc)" : "(tùy chọn)")</span></label>
                     <div class="guard-photo-box guard-scanner-box guard-primary-photo" data-photo-slot="plate">
                         <div class="guard-photo-actions guard-photo-actions--top">
                             <button id="plateOpenBtn" type="button" class="vanan-button vanan-button--primary" onclick="vananGuardCamera.openCamera('plate')">📷 Mở camera</button>
@@ -73,20 +76,24 @@
                     @* SECONDARY: Optional metadata — plate text + customer photo + phone *@
                     <div class="guard-optional-row">
                         <div class="guard-input-row guard-plate-input-row-wrapper">
-                            <label>Biển số <span class="guard-optional-tag">(tùy chọn)</span></label>
+                            <label>Biển số <span class="guard-optional-tag @(_reqPlateText ? "required" : "")">@(_reqPlateText ? "(bắt buộc)" : "(tùy chọn)")</span></label>
                             <div class="guard-plate-input-row">
                                 <input id="plateInput" class="guard-input guard-plate-input" @bind="plateNumber" placeholder="Nhập tay nếu muốn (bỏ trống OK)" maxlength="20" />
                             </div>
                         </div>
                         <div class="guard-input-row">
-                            <label>SĐT khách <span class="guard-optional-tag">(tùy chọn)</span></label>
+                            <label>SĐT khách <span class="guard-optional-tag @(_reqPhone ? "required" : "")">@(_reqPhone ? "(bắt buộc)" : "(tùy chọn)")</span></label>
                             <input id="customerPhoneInput" class="guard-input" @bind="customerPhone" placeholder="0xxx xxx xxx" maxlength="20" />
+                        </div>
+                        <div class="guard-input-row">
+                            <label>Tên khách <span class="guard-optional-tag @(_reqName ? "required" : "")">@(_reqName ? "(bắt buộc)" : "(tùy chọn)")</span></label>
+                            <input id="customerNameInput" class="guard-input" @bind="customerName" placeholder="VD: anh Hùng" maxlength="50" />
                         </div>
                     </div>
 
                     @* OPTIONAL: Customer photo — collapsible, smaller *@
                     <details class="guard-customer-photo-details">
-                        <summary>Ảnh khách (tùy chọn)</summary>
+                        <summary>Ảnh khách <span class="guard-optional-tag @(_reqCustomerPhoto ? "required" : "")">@(_reqCustomerPhoto ? "(bắt buộc)" : "(tùy chọn)")</span></summary>
                         <div class="guard-photo-box guard-customer-photo" data-photo-slot="customer">
                             <video id="customerVideo" class="guard-camera-video guard-customer-video" muted></video>
                             <div class="guard-photo-actions">

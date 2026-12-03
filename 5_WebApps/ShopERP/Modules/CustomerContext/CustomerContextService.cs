@@ -16,7 +16,8 @@ public class CustomerContextService(
     CustomerPreferenceService preferences,
     IPreferenceLabelService labelService,
     IIncidentService incidentService,
-    RecommendationService recommendationService)
+    RecommendationService recommendationService,
+    IMeteringClient? metering = null)
     : ICustomerContextService
 {
     public async Task<CustomerContextDto?> GetContextAsync(
@@ -137,6 +138,14 @@ public class CustomerContextService(
             : new List<CustomerContextIncidentDto>();
 
         var recommendations = recommendationService.Build(recentOrders.FirstOrDefault(), labels);
+
+        // CC-W4-V6-F7 (SRS §13): KPI metering — fire-and-forget, metadata no-PII.
+        var resolveSource = customerId is not null ? "customer" : deviceId is not null ? "device" : "plate";
+        var panelConfidence = customer is not null ? "confirmed" : plateNormalized is not null ? "pseudonymous" : "none";
+        _ = metering?.RecordUsageAsync(new MeteringUsageEvent(
+            tenantId, "context.panel.shown", 1, "count", DateTime.UtcNow,
+            $"ctx:{tenantId:N}:{customerId?.ToString("N") ?? deviceId?.ToString("N") ?? plateNormalized}:{DateTime.UtcNow:yyyyMMddHH}",
+            MetadataJson: $"{{\"resolveSource\":\"{resolveSource}\",\"confidence\":\"{panelConfidence}\"}}"), null, ct);
 
         return new CustomerContextDto
         {

@@ -30,6 +30,10 @@ namespace VanAn.ShopERP.Components.Pages.Guard
         private int issueStep = 1;
         private string? plateNumber;
         private string customerPhone = string.Empty;
+        private string customerName = string.Empty;
+
+        // CC-W4-V6-F1: per-field required flags — SystemSetting "ShopFeature:{tenant}:Greeting_Require*", thiếu row = optional.
+        private bool _reqPlateText, _reqPlatePhoto, _reqCustomerPhoto, _reqPhone, _reqName;
         private bool issuing = false;
         private string qrImageBase64 = string.Empty;
  
@@ -96,6 +100,19 @@ namespace VanAn.ShopERP.Components.Pages.Guard
                 // #130-fix: Eliminates ~3s delay on first plate recognition. Fire-and-forget — don't block UI.
                 _ = JS.InvokeVoidAsync("vananOcrHub.preload");
 
+                // CC-W4-V6-F1: load required/optional flags (greeting config từ sysadmin).
+                try
+                {
+                    var tId = TenantProvider.TenantId;
+                    _reqPlateText = await FeatureSettings.IsEnabledAsync(tId, "Greeting_RequirePlateText");
+                    _reqPlatePhoto = await FeatureSettings.IsEnabledAsync(tId, "Greeting_RequirePlatePhoto");
+                    _reqCustomerPhoto = await FeatureSettings.IsEnabledAsync(tId, "Greeting_RequireCustomerPhoto");
+                    _reqPhone = await FeatureSettings.IsEnabledAsync(tId, "Greeting_RequirePhone");
+                    _reqName = await FeatureSettings.IsEnabledAsync(tId, "Greeting_RequireName");
+                    StateHasChanged();
+                }
+                catch (Exception ex) { Logger.LogDebug(ex, "Greeting flags load failed — all optional"); }
+
                 // #126-fix2: Restore plate number from sessionStorage (photos restored by JS on DOMContentLoaded).
                 var savedPlateNumber = await JS.InvokeAsync<string?>("vananGuardCamera.loadState", "plateNumber");
                 if (!string.IsNullOrEmpty(savedPlateNumber))
@@ -153,6 +170,8 @@ namespace VanAn.ShopERP.Components.Pages.Guard
                 if (!string.IsNullOrWhiteSpace(domPlate)) plateNumber = domPlate;
                 var domPhone = await JS.InvokeAsync<string?>("vananGuardCamera.getInputValue", "customerPhoneInput") ?? string.Empty;
                 if (!string.IsNullOrWhiteSpace(domPhone)) customerPhone = domPhone;
+                var domName = await JS.InvokeAsync<string?>("vananGuardCamera.getInputValue", "customerNameInput") ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(domName)) customerName = domName;
 
                 // PHASE-1: Plate is optional — photo is the primary verifier
                 // (no plate validation block — empty/null plate is OK)
@@ -164,12 +183,32 @@ namespace VanAn.ShopERP.Components.Pages.Guard
                 var hasPlate = await JS.InvokeAsync<bool>("vananGuardCamera.hasCapturedPhoto", "plate");
                 var hasCustomer = await JS.InvokeAsync<bool>("vananGuardCamera.hasCapturedPhoto", "customer");
 
-                if (!hasPlate)
+                // CC-W4-V6-F1: required/optional theo flag sysadmin — mặc định tất cả optional (khách đi bộ vẫn cấp QR được).
+                if (!hasPlate && _reqPlatePhoto)
                 {
                     errorMessage = "Chưa chụp ảnh biển số. Hãy mở camera và chụp trước.";
                     return;
                 }
-                // #130: Ảnh khách là TÙY CHỌN — chỉ biển số mới bắt buộc.
+                if (!hasCustomer && _reqCustomerPhoto)
+                {
+                    errorMessage = "Chưa chụp ảnh khách. Hãy mở camera và chụp trước.";
+                    return;
+                }
+                if (string.IsNullOrWhiteSpace(plateNumber) && _reqPlateText)
+                {
+                    errorMessage = "Thiếu biển số. Nhập biển số trước khi cấp QR.";
+                    return;
+                }
+                if (string.IsNullOrWhiteSpace(customerPhone) && _reqPhone)
+                {
+                    errorMessage = "Thiếu SĐT khách. Nhập SĐT trước khi cấp QR.";
+                    return;
+                }
+                if (string.IsNullOrWhiteSpace(customerName) && _reqName)
+                {
+                    errorMessage = "Thiếu tên khách. Nhập tên trước khi cấp QR.";
+                    return;
+                }
 
                 // 1. Get JWT + Gateway base URL for direct browser→Gateway fetch.
                 // #130: JS sends photo to Gateway /api/guard/upload-photo via HTTP fetch.
@@ -198,12 +237,18 @@ namespace VanAn.ShopERP.Components.Pages.Guard
 
                 // 2. Upload photos via Gateway API (server-side R2 upload, no CORS).
                 // JS returns { success, key } — key is a small string, safe for SignalR.
-                var plateResult = await JS.InvokeAsync<UploadResult>("vananGuardCamera.uploadCapturedPhoto", "plate", jwtToken, gatewayBaseUrl);
-                if (!plateResult.Success)
+                // CC-W4-V6-F1: chỉ upload ảnh biển khi đã chụp (optional khi flag tắt).
+                string? platePhotoKey = null;
+                if (hasPlate)
                 {
-                    Logger.LogWarning("Plate photo upload failed: {Error}", plateResult.Error);
-                    errorMessage = $"Upload ảnh biển số thất bại: {plateResult.Error}";
-                    return;
+                    var plateResult = await JS.InvokeAsync<UploadResult>("vananGuardCamera.uploadCapturedPhoto", "plate", jwtToken, gatewayBaseUrl);
+                    if (!plateResult.Success)
+                    {
+                        Logger.LogWarning("Plate photo upload failed: {Error}", plateResult.Error);
+                        errorMessage = $"Upload ảnh biển số thất bại: {plateResult.Error}";
+                        return;
+                    }
+                    platePhotoKey = plateResult.Key;
                 }
                 // #130: Ảnh khách tùy chọn — chỉ upload nếu đã chụp.
                 string? customerPhotoKey = null;
@@ -226,7 +271,7 @@ namespace VanAn.ShopERP.Components.Pages.Guard
                     result = await GuardApi.IssueAsync(new IssueRequestDto
                     {
                         PlateNumber = string.IsNullOrWhiteSpace(plateNumber) ? null : plateNumber.Trim(),
-                        PlatePhotoKey = plateResult.Key,
+                        PlatePhotoKey = platePhotoKey,
                         CustomerPhotoKey = customerPhotoKey,
                         CustomerPhone = string.IsNullOrWhiteSpace(customerPhone) ? null : customerPhone.Trim()
                     }, cts.Token);
@@ -245,14 +290,20 @@ namespace VanAn.ShopERP.Components.Pages.Guard
                 // Fail-open: lỗi visit không được chặn luồng giữ xe.
                 try
                 {
-                    if (!string.IsNullOrWhiteSpace(plateNumber))
+                    // CC-W4-V6-2: mọi issue QR đều sync về quầy — kể cả khách đi bộ (Source=Qr),
+                    // session làm identity dedupe; không còn phụ thuộc biển số.
+                    var hasPlateText = !string.IsNullOrWhiteSpace(plateNumber);
+                    await VisitRecorder.RecordAsync(
+                        TenantProvider.TenantId,
+                        hasPlateText ? VanAn.Shared.Domain.VisitSource.Plate : VanAn.Shared.Domain.VisitSource.Qr,
+                        VanAn.Shared.Domain.VisitConfidence.Pseudonymous,
+                        vehicleSessionId: result.SessionId,
+                        plate: hasPlateText ? plateNumber : null);
+                    // CC-W4-V6-F1: tên khách → ArrivalNote JSON (hiện trên panel + đọc TTS).
+                    if (!string.IsNullOrWhiteSpace(customerName))
                     {
-                        await VisitRecorder.RecordAsync(
-                            TenantProvider.TenantId,
-                            VanAn.Shared.Domain.VisitSource.Plate,
-                            VanAn.Shared.Domain.VisitConfidence.Pseudonymous,
-                            vehicleSessionId: result.SessionId,
-                            plate: plateNumber);
+                        var nameJson = "{\"name\":" + System.Text.Json.JsonSerializer.Serialize(customerName.Trim()) + "}";
+                        await ContextService.SetArrivalNoteAsync(TenantProvider.TenantId, result.SessionId, nameJson);
                     }
                 }
                 catch (Exception visitEx)
@@ -384,6 +435,8 @@ namespace VanAn.ShopERP.Components.Pages.Guard
             var parts = new List<string>();
             if (_noteVehicleType is not null) parts.Add($"\"vehicleType\":\"{_noteVehicleType}\"");
             if (_notePartySize is not null) parts.Add($"\"partySize\":{_notePartySize}");
+            if (!string.IsNullOrWhiteSpace(customerName))
+                parts.Add($"\"name\":{System.Text.Json.JsonSerializer.Serialize(customerName.Trim())}");
             if (!string.IsNullOrWhiteSpace(_noteText))
             {
                 var escaped = _noteText.Trim().Replace("\\", "\\\\").Replace("\"", "\\\"");

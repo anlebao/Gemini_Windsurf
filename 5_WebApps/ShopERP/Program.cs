@@ -775,6 +775,9 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddHostedService<VanAn.ShopERP.Services.BirthdayBonusJob>();
             // Loyalty-C WS-C: Voucher expiry reminder job — runs daily, sends push notification for vouchers expiring within N days
             _ = builder.Services.AddHostedService<VanAn.ShopERP.Services.VoucherExpiryReminderJob>();
+
+            // CC-W4-V6-F6 (FR-PV-5): purge visits older than 24 months — daily.
+            _ = builder.Services.AddHostedService<VanAn.ShopERP.Services.VisitRetentionPurgeJob>();
             // WS-2: Promo campaign job — polls for pending campaigns and sends bulk push notifications
             _ = builder.Services.AddScoped<VanAn.CoreHub.Domain.Repositories.IPromoCampaignRepository, VanAn.CoreHub.Infrastructure.Repositories.PromoCampaignRepository>();
             _ = builder.Services.AddScoped<VanAn.Shared.Services.IPromoCampaignService, VanAn.CoreHub.Services.PromoCampaignService>();

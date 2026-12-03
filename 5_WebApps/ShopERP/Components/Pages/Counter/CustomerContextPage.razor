@@ -634,20 +634,67 @@ else
         }
     }
 
-    /// <summary>Câu TTS: tên chỉ khi đã xác định (INV-01), không đọc tên suy đoán.</summary>
+    /// <summary>CC-W4-V6-F4: TTS ưu tiên lời nhắn bảo vệ → tên confirmed → biển 4 số cuối đọc tiếng Việt → generic.</summary>
     private string? ArrivalSpeechLine(CustomerArrivedDto payload)
     {
         var match = _arrivals.FirstOrDefault(a => a.VisitId == payload.VisitId);
+
+        // Ưu tiên 1: lời nhắn của bảo vệ (name/note trong ArrivalNote).
+        if (match?.ArrivalNote is { } noteJson && ArrivalNoteSpeechText(noteJson) is { } noteSpeech)
+            return noteSpeech;
+
         var name = match?.DisplayName;
         if (name is not null)
             return payload.Confidence == "Inferred"
                 ? $"{name} có thể vừa tới"
                 : $"{name} vừa tới" + (match!.VisitCount > 1 ? $", lần thứ {match.VisitCount}" : "");
-        if (payload.PlateNormalized is { } plate)
+        if (payload.PlateNormalized is { } plate && Last4DigitsVietnamese(plate) is { } plateVi)
             return payload.Confidence == "Inferred"
-                ? $"Xe {plate} có thể vừa vào"
-                : $"Xe quen {plate} vừa vào";
+                ? $"Xe {plateVi} có thể vừa vào"
+                : $"Xe quen {plateVi} vừa vào";
         return payload.Confidence == "Inferred" ? "Có khách vừa check-in gần cửa hàng" : null;
+    }
+
+    /// <summary>CC-W4-V6-F4: parse ArrivalNote JSON → câu đọc TTS từ lời nhắn bảo vệ.</summary>
+    private static string? ArrivalNoteSpeechText(string json)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var parts = new List<string>();
+            if (doc.RootElement.TryGetProperty("name", out var nm) && nm.GetString() is { Length: > 0 } nameV)
+                parts.Add(nameV);
+            if (doc.RootElement.TryGetProperty("note", out var nt) && nt.GetString() is { Length: > 0 } noteV)
+                parts.Add(noteV);
+            if (doc.RootElement.TryGetProperty("vehicleType", out var vt) && parts.Count == 0)
+            {
+                var label = vt.GetString() switch
+                {
+                    "car" => "xe ô tô", "motorbike" => "xe máy",
+                    "ebike" => "xe điện", "bicycle" => "xe đạp",
+                    var other => other
+                };
+                parts.Add(label!);
+            }
+            if (doc.RootElement.TryGetProperty("partySize", out var ps) && parts.Count == 0 && ps.TryGetInt32(out var n2))
+                parts.Add(n2 == 4 ? "gia đình" : $"{n2} người");
+            return parts.Count > 0 ? string.Join(", ", parts) + " vừa tới" : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>CC-W4-V6-F4: 4 số cuối biển số, đọc từng chữ tiếng Việt ("0863" → "không tám sáu ba").</summary>
+    private static string? Last4DigitsVietnamese(string plate)
+    {
+        var digits = new string(plate.Where(char.IsDigit).ToArray());
+        if (digits.Length == 0) return null;
+        var last4 = digits.Length > 4 ? digits[^4..] : digits;
+        var words = last4.Select(c => c switch
+        {
+            '0' => "không", '1' => "một", '2' => "hai", '3' => "ba", '4' => "bốn",
+            '5' => "năm", '6' => "sáu", '7' => "bảy", '8' => "tám", _ => "chín"
+        });
+        return string.Join(' ', words);
     }
 
     /// <summary>CC-W4-V5: popup card cho Confirmed/Pseudonymous; Inferred chỉ vào list (badge 'có thể').</summary>
@@ -705,6 +752,8 @@ else
         {
             using var doc = System.Text.Json.JsonDocument.Parse(json);
             var parts = new List<string>();
+            if (doc.RootElement.TryGetProperty("name", out var nm) && nm.GetString() is { Length: > 0 } nameV)
+                parts.Add(nameV);
             if (doc.RootElement.TryGetProperty("vehicleType", out var vt))
             {
                 var label = vt.GetString() switch

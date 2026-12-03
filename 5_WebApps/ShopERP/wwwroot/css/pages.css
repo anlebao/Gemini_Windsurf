@@ -281,3 +281,101 @@
         width: 100%;
     }
 }
+
+/* === CC-W4-V6-F3: Guard arrival note panel + big touch targets (FR-ST-2) === */
+.guard-consent-note {
+    font-size: 0.85rem;
+    color: var(--vanan-text-muted, #6b7280);
+    margin-bottom: 0.75rem;
+}
+
+.guard-field-label {
+    display: block;
+    font-weight: 600;
+    font-size: 1rem;
+    margin-bottom: 0.35rem;
+}
+
+.guard-optional-tag {
+    font-size: 0.8rem;
+    font-weight: 400;
+    color: #9ca3af;
+}
+.guard-optional-tag.required {
+    color: #dc2626;
+    font-weight: 600;
+}
+
+.guard-arrival-note {
+    margin-top: 0.75rem;
+    padding: 0.75rem;
+    border: 1px solid #e5e7eb;
+    border-radius: 0.75rem;
+    background: #fafafa;
+}
+
+.guard-note-title {
+    font-weight: 600;
+    font-size: 1rem;
+    margin-bottom: 0.5rem;
+}
+.guard-note-optional {
+    font-size: 0.8rem;
+    font-weight: 400;
+    color: #9ca3af;
+}
+
+.guard-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+/* Chip lớn — touch target ≥48px, chống bấm nhầm khi cầm điện thoại 1 tay */
+.guard-chip {
+    min-height: 48px;
+    min-width: 72px;
+    padding: 0.6rem 1rem;
+    font-size: 1.05rem;
+    font-weight: 500;
+    border: 2px solid #d1d5db;
+    border-radius: 999px;
+    background: #fff;
+    color: #374151;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.guard-chip:active {
+    transform: scale(0.97);
+}
+.guard-chip.active {
+    border-color: #2563eb;
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-weight: 600;
+}
+
+.guard-note-input-row {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-bottom: 0.5rem;
+}
+.guard-note-input-row .form-control {
+    min-height: 48px;
+    font-size: 1.05rem;
+}
+
+.guard-note-actions {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: flex-end;
+}
+.guard-note-actions .vanan-button,
+.guard-issue-actions .vanan-button,
+.guard-verify-actions .vanan-button {
+    min-height: 52px;
+    font-size: 1.1rem;
+    padding: 0.7rem 1.4rem;
+}
