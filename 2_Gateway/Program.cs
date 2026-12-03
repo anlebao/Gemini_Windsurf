@@ -904,6 +904,24 @@ namespace VanAn.Gateway
 
 
 
+            // Camera provider stack (T3/A1) — registry auto-discovery + factory singleton
+
+            _ = builder.Services.AddSingleton<CoreHub.Services.Providers.Camera.ICameraProviderRegistry>(sp =>
+
+            {
+
+                var registry = new CoreHub.Services.Providers.Camera.CameraProviderRegistry();
+
+                registry.AutoRegisterFromAssembly(typeof(CoreHub.Services.Providers.Camera.ICameraProvider).Assembly);
+
+                return registry;
+
+            });
+
+            _ = builder.Services.AddSingleton<CoreHub.Services.Providers.Camera.ICameraProviderFactory, CoreHub.Services.Providers.Camera.CameraProviderFactory>();
+
+
+
             _ = builder.Services.AddAuthentication(options =>
 
             {

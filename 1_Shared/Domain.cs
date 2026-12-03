@@ -6284,6 +6284,22 @@ namespace VanAn.Shared.Domain
     public record GuardDeviceId(Guid Value);
 
     /// <summary>
+    /// Parking Camera (SRS_Parking_Camera_Provider_v1.0 §9.2, Gate 5 duyệt cùng A4):
+    /// đường đi của capture request đến camera.
+    /// </summary>
+    public enum CameraTransport
+    {
+        /// <summary>Agent trong LAN shop (Sprint B) — outbound-only, phủ mọi camera ONVIF/HTTP.</summary>
+        EdgeAgent = 0,
+
+        /// <summary>Vendor cloud (Imou/Ezviz/Tuya) — Sprint C.</summary>
+        VendorCloud = 1,
+
+        /// <summary>Gateway gọi trực tiếp — chỉ lab/RV (SSRF guard bắt buộc).</summary>
+        GatewayDirect = 2
+    }
+
+    /// <summary>
     /// Guard Offline-First (SRS §7.2): token QR phát trước (reserved) cho thiết bị.
     /// Batch = nhóm token cùng BatchId. Reserved → Consumed | Expired | Revoked.
     /// Single-Identity Pattern: Id (PK) = GuardTokenId.Value.

@@ -215,6 +215,15 @@ namespace VanAn.CoreHub
                     });
                     _ = services.AddScoped<IEInvoiceProviderFactory, EInvoiceProviderFactory>();
 
+                    // Camera provider stack (T3/A1) — registry auto-discovery + factory singleton
+                    _ = services.AddSingleton<VanAn.CoreHub.Services.Providers.Camera.ICameraProviderRegistry>(sp =>
+                    {
+                        var registry = new VanAn.CoreHub.Services.Providers.Camera.CameraProviderRegistry();
+                        registry.AutoRegisterFromAssembly(typeof(VanAn.CoreHub.Services.Providers.Camera.ICameraProvider).Assembly);
+                        return registry;
+                    });
+                    _ = services.AddSingleton<VanAn.CoreHub.Services.Providers.Camera.ICameraProviderFactory, VanAn.CoreHub.Services.Providers.Camera.CameraProviderFactory>();
+
                     // RetryPolicyService - Fix TODO(F4): wire submitAction to real provider
                     // Safe: Scoped shares VanAnDbContext lifetime within same request scope
                     _ = services.AddScoped<IRetryPolicyService>(sp =>

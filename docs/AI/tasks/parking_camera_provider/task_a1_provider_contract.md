@@ -5,7 +5,8 @@
 - **Wave:** A1 / 6 · **Mode:** IMPLEMENT (TDD) · **Gate 5:** **CÓ** — chỉ `enum CameraTransport` (duyệt cùng A4)
 - **Phụ thuộc:** A0 + Gate 5 enum approved (A4 bước 0)
 - **Chặn:** A2, A3, A4, A5
-- **Trạng thái:** 📝 PLANNED
+- **Trạng thái:** ✅ DONE (2025-12) — 13/13 test xanh · full Core.Tests 3386 pass / 0 fail · build 0 error
+- **Ghi chú Gate 5:** `enum CameraTransport` đã thêm vào `1_Shared/Domain.cs` theo spec SRS §9.2 (duyệt cùng A4 per card); `ParkingCamera` entity vẫn chờ ở A4
 
 ---
 
