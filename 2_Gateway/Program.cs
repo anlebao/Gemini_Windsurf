@@ -936,6 +936,10 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<CoreHub.Repositories.IParkingCameraRepository, CoreHub.Repositories.ParkingCameraRepository>();
             _ = builder.Services.AddScoped<CoreHub.Services.Camera.ICameraCaptureService, CoreHub.Services.Camera.CameraCaptureService>();
 
+            // B1: edge agent — dispatcher singleton (correlation → TCS) + agent repo
+            _ = builder.Services.AddSingleton<CoreHub.Services.Camera.IEdgeCaptureDispatcher, VanAn.Gateway.Services.Camera.EdgeCaptureDispatcher>();
+            _ = builder.Services.AddScoped<CoreHub.Repositories.IParkingEdgeAgentRepository, CoreHub.Repositories.ParkingEdgeAgentRepository>();
+
 
 
             _ = builder.Services.AddAuthentication(options =>
@@ -2351,6 +2355,9 @@ namespace VanAn.Gateway
 
                 // Notification Hub (2026-10-15): /hubs/notifications — badge realtime owner + khách
                 _ = app.MapHub<VanAn.Gateway.Hubs.NotificationsHub>("/hubs/notifications");
+
+                // B1: edge agent (LAN capture) — outbound-only, per-agent key auth
+                _ = app.MapHub<VanAn.Gateway.Hubs.ParkingEdgeHub>("/hubs/parking-edge");
 
 
 

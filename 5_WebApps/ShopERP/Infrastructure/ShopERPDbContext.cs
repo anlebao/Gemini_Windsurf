@@ -206,6 +206,7 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<GuardDevice> GuardDevices { get; set; }
         public DbSet<GuardToken> GuardTokens { get; set; }
         public DbSet<ParkingCamera> ParkingCameras { get; set; }
+        public DbSet<ParkingEdgeAgent> ParkingEdgeAgents { get; set; }
 
         // Customer Context CC-W2 (2026-12-02): visit log — LOCAL ShopERP SQLite (D9).
         // Không sync sang PG; "lần thứ N" đếm tại chỗ.

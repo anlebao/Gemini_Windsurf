@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Repositories;
 using VanAn.CoreHub.Services.Providers.Camera;
 using VanAn.CoreHub.Services.Resilience;
+using VanAn.Shared.Domain;
 
 namespace VanAn.CoreHub.Services.Camera;
 
@@ -14,6 +15,7 @@ public class CameraCaptureService : ICameraCaptureService
     private readonly ICircuitBreakerService _circuitBreaker;
     private readonly IR2StorageService _r2;
     private readonly ILogger<CameraCaptureService> _logger;
+    private readonly IEdgeCaptureDispatcher? _dispatcher;
 
     public CameraCaptureService(
         IParkingCameraRepository cameras,
@@ -21,7 +23,8 @@ public class CameraCaptureService : ICameraCaptureService
         ICameraCredentialProtector protector,
         ICircuitBreakerService circuitBreaker,
         IR2StorageService r2,
-        ILogger<CameraCaptureService> logger)
+        ILogger<CameraCaptureService> logger,
+        IEdgeCaptureDispatcher? dispatcher = null)
     {
         _cameras = cameras;
         _providerFactory = providerFactory;
@@ -29,6 +32,7 @@ public class CameraCaptureService : ICameraCaptureService
         _circuitBreaker = circuitBreaker;
         _r2 = r2;
         _logger = logger;
+        _dispatcher = dispatcher;
     }
 
     public Task<CameraServiceResult> CaptureAsync(Guid tenantId, Guid cameraId, CancellationToken ct = default)
@@ -49,53 +53,75 @@ public class CameraCaptureService : ICameraCaptureService
         if (!camera.IsEnabled)
             return CameraServiceResult.Fail(CameraErrorCodes.Disabled, "Camera is disabled");
 
-        // FR-CAM-15: circuit breaker per provider — không gọi provider khi open
-        if (_circuitBreaker.IsOpen(camera.ProviderId))
-            return CameraServiceResult.Fail(CameraErrorCodes.Disabled, "Provider circuit is open");
-
-        ICameraProvider provider;
-        try
-        {
-            provider = _providerFactory.CreateProvider(camera.ProviderId);
-        }
-        catch (ArgumentException)
-        {
-            return CameraServiceResult.Fail(CameraErrorCodes.Unsupported,
-                $"Provider '{camera.ProviderId}' is not registered");
-        }
-
-        // Decrypt credential — plaintext chỉ trong bộ nhớ, không log
-        string? username, password;
-        try
-        {
-            username = _protector.Unprotect(camera.UsernameCipher);
-            password = _protector.Unprotect(camera.PasswordCipher);
-        }
-        catch (CameraCredentialException)
-        {
-            return CameraServiceResult.Fail(CameraErrorCodes.Unsupported,
-                "Stored credential cannot be decrypted");
-        }
-
-        var target = new CameraTarget(
-            tenantId, camera.Id, camera.Endpoint,
-            camera.SnapshotUrlTemplate, camera.ChannelId,
-            username, password);
-
         CameraCaptureResult result;
-        try
+
+        // B1: transport EdgeAgent → dispatch qua hub; credential KHÔNG ở cloud —
+        // không decrypt, không gọi provider trực tiếp, không cần circuit breaker.
+        if (camera.Transport == CameraTransport.EdgeAgent && _dispatcher is not null)
         {
-            result = await provider.CaptureAsync(target, ct);
+            try
+            {
+                result = await _dispatcher.RequestCaptureAsync(
+                    tenantId, camera.Id, TimeSpan.FromSeconds(8), ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Edge dispatcher threw cameraId={CameraId}", cameraId);
+                camera.MarkHealth(false, CameraErrorCodes.AgentOffline, DateTime.UtcNow);
+                await _cameras.SaveChangesAsync(ct);
+                return CameraServiceResult.Fail(CameraErrorCodes.AgentOffline,
+                    "Edge dispatcher error", (int)sw.ElapsedMilliseconds);
+            }
         }
-        catch (Exception ex)
+        else
         {
-            // INV-CAM-04: provider throw vẫn được map — không propagate
-            _logger.LogWarning(ex, "Camera provider threw cameraId={CameraId}", cameraId);
-            _circuitBreaker.RecordFailure(camera.ProviderId);
-            camera.MarkHealth(false, CameraErrorCodes.Unreachable, DateTime.UtcNow);
-            await _cameras.SaveChangesAsync(ct);
-            return CameraServiceResult.Fail(CameraErrorCodes.Unreachable,
-                "Provider error", (int)sw.ElapsedMilliseconds);
+            // FR-CAM-15: circuit breaker per provider — không gọi provider khi open
+            if (_circuitBreaker.IsOpen(camera.ProviderId))
+                return CameraServiceResult.Fail(CameraErrorCodes.Disabled, "Provider circuit is open");
+
+            ICameraProvider provider;
+            try
+            {
+                provider = _providerFactory.CreateProvider(camera.ProviderId);
+            }
+            catch (ArgumentException)
+            {
+                return CameraServiceResult.Fail(CameraErrorCodes.Unsupported,
+                    $"Provider '{camera.ProviderId}' is not registered");
+            }
+
+            // Decrypt credential — plaintext chỉ trong bộ nhớ, không log
+            string? username, password;
+            try
+            {
+                username = _protector.Unprotect(camera.UsernameCipher);
+                password = _protector.Unprotect(camera.PasswordCipher);
+            }
+            catch (CameraCredentialException)
+            {
+                return CameraServiceResult.Fail(CameraErrorCodes.Unsupported,
+                    "Stored credential cannot be decrypted");
+            }
+
+            var target = new CameraTarget(
+                tenantId, camera.Id, camera.Endpoint,
+                camera.SnapshotUrlTemplate, camera.ChannelId,
+                username, password);
+
+            try
+            {
+                result = await provider.CaptureAsync(target, ct);
+            }
+            catch (Exception ex)
+            {
+                // INV-CAM-04: provider throw vẫn được map — không propagate
+                _logger.LogWarning(ex, "Camera provider threw cameraId={CameraId}", cameraId);
+                _circuitBreaker.RecordFailure(camera.ProviderId);
+                camera.MarkHealth(false, CameraErrorCodes.Unreachable, DateTime.UtcNow);
+                await _cameras.SaveChangesAsync(ct);
+                return CameraServiceResult.Fail(CameraErrorCodes.Unreachable,
+                    "Provider error", (int)sw.ElapsedMilliseconds);
+            }
         }
 
         if (!result.Success)

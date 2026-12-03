@@ -147,6 +147,7 @@ namespace VanAn.CoreHub.Infrastructure
         DbSet<GuardDevice> GuardDevices { get; }
         DbSet<GuardToken> GuardTokens { get; }
         DbSet<ParkingCamera> ParkingCameras { get; }
+        DbSet<ParkingEdgeAgent> ParkingEdgeAgents { get; }
 
         // KhachLink Multi-Profile R1: KhachLink instances (platform-level, NOT tenant-scoped — TenantId = Guid.Empty sentinel)
         DbSet<VanAn.Shared.Domain.Aggregates.KhachLinkAggregate.KhachLinkInstance> KhachLinkInstances { get; }

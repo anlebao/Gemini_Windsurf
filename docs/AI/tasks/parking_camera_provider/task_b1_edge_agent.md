@@ -4,7 +4,14 @@
 - **Master plan:** `docs/AI/plans/parking-camera-provider-master-plan.md` §2.4, §4
 - **Wave:** B1 (gộp B1–B3: agent + transport + fallback + telemetry) · **Mode:** ANALYZE → IMPLEMENT · **Gate 5:** **CÓ** (`ParkingEdgeAgent`)
 - **Phụ thuộc:** A6 (Sprint A xong, sweep L0–L3 sạch)
-- **Trạng thái:** 📝 PLANNED — **cần duyệt `.csproj` mới** trước khi code
+- **Trạng thái:** ✅ IMPLEMENTED (19/19 test xanh — entity 3, repo 2, dispatcher 8, agent executor 4, capture path 2)
+- Ngày hoàn thành: 2026-12-03 · commit trên `feature/guard-offline-first`
+- Entity `ParkingEdgeAgent` + migration `AddParkingEdgeAgents` (CREATE TABLE + unique (TenantId,Name), 0 drop)
+- `ParkingEdgeHub` `/hubs/parking-edge` (auth `?agentId=&key=` → SHA256 vs KeyHash, Touch LastSeenAt)
+- `EdgeCaptureDispatcher` singleton: correlation→TCS, timeout 8s→CAM_AGENT_TIMEOUT, offline→CAM_AGENT_OFFLINE, >2MB→CAM_TOO_LARGE; request chỉ chứa correlationId+cameraId (KHÔNG password/endpoint)
+- `CameraCaptureService`: transport EdgeAgent → dispatcher, bypass decrypt+provider+circuit breaker; capture fail → evidenceMissing (không block issue)
+- Agent `12_ParkingEdge/vanan-parking-edge` (Worker, net8, ref CoreHub tái dùng providers — B1-D2): CameraMap local config, EdgeCameraExecutor, EdgeWorker (reconnect tự động, heartbeat 30s), Dockerfile + docker-compose (restart unless-stopped, log rotate 10m×3, EDGE__KEY env)
+- Còn lại: sweep L4 với camera thật (RV — cần deploy + box), hub auth unit test trực tiếp (cover gián tiếp qua repo bypass test + SHA256 trong hub chưa có test riêng)
 
 ---
 

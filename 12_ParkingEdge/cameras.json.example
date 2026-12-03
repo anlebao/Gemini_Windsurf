@@ -1,0 +1,21 @@
+{
+  "Cameras": [
+    {
+      "CameraId": "00000000-0000-0000-0000-000000000000",
+      "ProviderId": "onvif",
+      "Endpoint": "http://192.168.1.64",
+      "Username": "admin",
+      "Password": "đổi-mật-khẩu-camera",
+      "ChannelId": 1
+    },
+    {
+      "CameraId": "11111111-1111-1111-1111-111111111111",
+      "ProviderId": "http-snapshot",
+      "Endpoint": "http://192.168.1.108",
+      "SnapshotUrlTemplate": "http://{host}:{port}/ISAPI/Streaming/channels/{channel}01/picture",
+      "Username": "admin",
+      "Password": "đổi-mật-khẩu-camera",
+      "ChannelId": 1
+    }
+  ]
+}

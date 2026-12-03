@@ -6408,6 +6408,57 @@ namespace VanAn.Shared.Domain
     }
 
     /// <summary>
+    /// B1 (Sprint B, Gate 5): edge agent trong LAN shop — thiết bị nhỏ chạy capture
+    /// camera outbound-only. KeyHash = SHA256(agent key); credential camera KHÔNG lưu
+    /// ở cloud — chỉ trong config local của agent. v1: 1 agent/tenant.
+    /// </summary>
+    public class ParkingEdgeAgent : BaseEntity, IMustHaveTenant
+    {
+        public ParkingEdgeAgentId ParkingEdgeAgentId { get; protected set; } = null!;
+        public string Name { get; protected set; } = "";
+        public string KeyHash { get; protected set; } = "";
+        public DateTime? LastSeenAt { get; protected set; }
+        public bool IsEnabled { get; protected set; }
+
+        private ParkingEdgeAgent() : base() { }
+
+        public ParkingEdgeAgent(TenantId tenantId, string name, string keyHash)
+            : base(tenantId)
+        {
+            if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Name required", nameof(name));
+            if (string.IsNullOrWhiteSpace(keyHash)) throw new ArgumentException("KeyHash required", nameof(keyHash));
+            ParkingEdgeAgentId = new ParkingEdgeAgentId(Guid.NewGuid());
+            Id = ParkingEdgeAgentId.Value;
+            Name = name;
+            KeyHash = keyHash;
+            IsEnabled = true;
+        }
+
+        /// <summary>Cập nhật LastSeenAt khi agent connect/heartbeat — không throw.</summary>
+        public void Touch(DateTime at)
+        {
+            LastSeenAt = at;
+            UpdateAudit();
+        }
+
+        /// <summary>Rotate key — agent cũ mất quyền ngay.</summary>
+        public void RotateKey(string newKeyHash)
+        {
+            if (string.IsNullOrWhiteSpace(newKeyHash)) throw new ArgumentException("KeyHash required", nameof(newKeyHash));
+            KeyHash = newKeyHash;
+            UpdateAudit();
+        }
+
+        public void Disable()
+        {
+            IsEnabled = false;
+            UpdateAudit();
+        }
+    }
+
+    public record ParkingEdgeAgentId(Guid Value);
+
+    /// <summary>
     /// Guard Offline-First (SRS §7.2): token QR phát trước (reserved) cho thiết bị.
     /// Batch = nhóm token cùng BatchId. Reserved → Consumed | Expired | Revoked.
     /// Single-Identity Pattern: Id (PK) = GuardTokenId.Value.
