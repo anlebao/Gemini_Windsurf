@@ -94,7 +94,17 @@
 
 ## 4. Next Actions
 
-**▶ GUARD OFFLINE-FIRST — 🚧 DEPLOYED, RV INCOMPLETE (merged main `976f0d1e`, branch `feature/guard-offline-first`):** F1–F4 DONE + live `/guard/`. **Blockers:** (1) L3-1/L3-3 FAIL — `/pair` render timeout prod → điều tra + re-sweep đầy đủ với `RV_OWNER_TOKEN`/device creds; (2) T2 BrowserDirect (ưu tiên) → T1 kiosk → T3 box. Sweep: `guard-offline-rv-sweep.mjs` 51 checks. Flag `Guard:OfflineFirstEnabled` OFF → bật sau RV.
+**▶ DELIVERY EVIDENCE D1 — 🚧 IN PROGRESS (session mới làm tiếp tại đây):**
+- **Worktree:** `C:/VibeCoding/Gemini_Windsurf-guard` · **Branch:** `feature/guard-offline-first` · **KHÔNG merge main** (chờ user review toàn bộ).
+- **Cards:** `docs/AI/tasks/delivery_evidence/` (D1 ảnh · D2 video ffmpeg edge · D3 shipper video). Gate 5 + D1-D1..D6 đã duyệt 2026-12-03. Ràng buộc cứng §9: chỉ additive + flag `Delivery:EvidenceEnabled` default OFF + evidence không block transition + TDD RED→GREEN→REFACTOR.
+- **✅ Slice 1 DONE `ffa9ed17`:** `DeliveryEvidence` entity + `CameraPurpose` enum + `ParkingCamera.Purpose` (default Parking) + migration `AddDeliveryEvidence` (1 CREATE + 2 index + 1 AddColumn default, 0 DROP) + `DeliveryEvidenceRepository` + DbSet 3 context — **7/7 test xanh**.
+- **⏳ Slice 2 NEXT:** `DeliveryEvidenceController` — `POST /api/delivery/orders/{orderId}/evidence` (shipper multipart, Guard/Shipper role) · `POST .../evidence/capture` (staff packing, reuse `ICameraCaptureService` + prefix `delivery-evidence/`) · `GET .../evidence` (owner/shipper/customer-of-order + presigned) · `GET /d/{token}` QR HMAC TTL 15' · wire `DeliveryWorkflowService.TransitionStatusAsync` sau MarkPickedUp/MarkDelivered (kiểm evidence, warn only, không throw) · flag gate + DI `Program.cs`. Test §7.2/7.3 trong card.
+- **⏳ Slice 3:** shipper UI nút chụp theo stage + nút "Chụp đóng gói" packing page + test §7.4 + full regression.
+
+**▶ GUARD OFFLINE-FIRST + PARKING CAMERA T3 — ✅ CODE DONE, CHỜ REVIEW MERGE (branch `feature/guard-offline-first`, KHÔNG merge main):**
+- **14 commits chờ review:** `eb766a33` nginx fix · `ab3d2fd1` pairing `IgnoreQueryFilters` fix + flag wiring · `d35b7407` T2 BrowserDirect · `98a5b647` T1 kiosk · `8ff637e2` BoxCaptureSource · `41efe80f` A0 · `668904ce` A1 · `f8f568df` A2 ONVIF · `717f2970` A3 HTTP snapshot · `07ae66e0` A4 entity+API · `f7923fe5` A5 admin UI · `605a1539` B1 edge agent · + D1 slice 1 + D1–D3 cards.
+- **A6 còn lại:** RV sweep server-side — **cần deploy** (merge main → CD → bật `Parking:CameraEnabled` + `Guard:OfflineFirstEnabled` → re-sweep L0–L4; device RV `56807fa7` đã seed sẵn trên prod, tenant `87ab8074`; nhớ cleanup sau sweep).
+- Prod notes: pairing bug đã fix `ab3d2fd1` (chưa deploy → pair vẫn 404 trên prod); nginx `/guard/_framework/` rate-limit đã hotfix trên host + template commit `eb766a33`.
 
 
 
@@ -303,7 +313,7 @@ Server A (Edge):              Server B (Central):
 
 > Full historical maintenance log (pre-2026-09-17): see `docs/AI/project_state_archive.md`.
 
-> **Last Updated:** 2026-12-03 · **Branch:** `feature/guard-offline-first` (worktree `C:/VibeCoding/Gemini_Windsurf-guard`) — Guard Offline-First F1–F4 merged main `976f0d1e` + deployed (`/guard/` live, CD `47045340619`) · RV chưa hoàn thành (L3-1/L3-3 FAIL `/pair` render; L0–L2 chờ creds) · next T2 BrowserDirect
+> **Last Updated:** 2026-12-03 · **Branch:** `feature/guard-offline-first` (worktree `C:/VibeCoding/Gemini_Windsurf-guard`) — Guard F1–F4 merged+deployed · T3 (A0–A5+B1) + D1 slice 1 code done trên branch, 14 commits chờ review, KHÔNG merge main · next: D1 slice 2 API (xem §4)
 
 
 * **2026-12-02 (CUSTOMER CONTEXT CC-W1 — SRS + CODE DONE).** User directive: nhân viên phải chào được cá nhân hoá (tên/biệt danh) và biết gu để tư vấn; khách phải thấy được chính sách/uy tín shop. **Quyết định kiến trúc (sau 3 vòng phản biện):** KHÔNG đặt ở Gateway (đã quá tải) và KHÔNG đặt ở `vanan-ai` (không có mô hình dự đoán, không reference `1_Shared`, sẽ thành Domain thứ 2 + kéo PII sang AI service) → **module `CustomerContext` trong ShopERP**, dữ liệu local SQLite, 0 hop, 0 deployable mới. **SRS** `docs/specs/SRS_Customer_Context_Greeting_v1.0.md` (D1–D18; D9 chốt SQLite; D10/D12 OPEN). **Cards** `docs/AI/tasks/customer_context/` (W1/W2/W3). **Ship W1:** Domain `Customer` += 6 field danh xưng + `CanDisplayPreferredName` (INV-01: chỉ hiện tên khi `NameSource ∈ {Customer, StaffConfirmed}`; KHÔNG suy giới tính từ tên) · migration additive ×2 (`20261202120000` SQLite / `20261202120100` PG; `dotnet ef migrations script` verify 6 ADD COLUMN, **0 DROP**) · `CustomerContextService` (1 cửa vào, tenant filter tường minh, fail-open) · `CustomerContextCard.razor` + `/counter/customer-context` (UI Platform, không vào NavMenu) · DI 1 registration · tests **14/14** (service 9 + bUnit 5). **Verify:** ShopERP build 0 error · `guard-check.ps1` ALL PASSED. **Còn:** W2 visit/plate + gán khách · W3 nhãn gu/sự cố/gợi ý · flag `CustomerContext_Enabled` (W2) · RV prod.
