@@ -139,7 +139,10 @@ namespace VanAn.CoreHub.Services
             // Fire-and-forget — claim không được fail vì NATS.
             await PublishVehicleClaimedAsync(session, customerId);
 
-            var plateUrl = _r2Storage.GetPresignedDownloadUrl(session.PlatePhotoKey, 60);
+            // CC-W4-V6-3: ảnh tùy chọn — trả rỗng nếu không có (walk-in không chụp).
+            var plateUrl = string.IsNullOrWhiteSpace(session.PlatePhotoKey)
+                ? string.Empty
+                : _r2Storage.GetPresignedDownloadUrl(session.PlatePhotoKey, 60);
             // #130: Ảnh khách tùy chọn — trả null nếu không có (tránh R2Storage throw trên null key)
             var customerUrl = string.IsNullOrWhiteSpace(session.CustomerPhotoKey)
                 ? null
@@ -183,7 +186,10 @@ namespace VanAn.CoreHub.Services
                 new TenantId(tenantId), session.Id, hash, GuardScanResult.Match, guardId));
             await _scanLogRepo.SaveChangesAsync();
 
-            var plateUrl = _r2Storage.GetPresignedDownloadUrl(session.PlatePhotoKey, 60);
+            // CC-W4-V6-3: ảnh tùy chọn — trả rỗng nếu không có (walk-in không chụp).
+            var plateUrl = string.IsNullOrWhiteSpace(session.PlatePhotoKey)
+                ? string.Empty
+                : _r2Storage.GetPresignedDownloadUrl(session.PlatePhotoKey, 60);
             // #130: Ảnh khách tùy chọn — trả null nếu không có
             var customerUrl = string.IsNullOrWhiteSpace(session.CustomerPhotoKey)
                 ? null
@@ -264,7 +270,10 @@ namespace VanAn.CoreHub.Services
             var session = await _sessionRepo.GetByIdAsync(sessionId, tenantId)
                 ?? throw new KeyNotFoundException("QR session not found.");
 
-            var plateUrl = _r2Storage.GetPresignedDownloadUrl(session.PlatePhotoKey, 60);
+            // CC-W4-V6-3: ảnh tùy chọn — trả rỗng nếu không có (walk-in không chụp).
+            var plateUrl = string.IsNullOrWhiteSpace(session.PlatePhotoKey)
+                ? string.Empty
+                : _r2Storage.GetPresignedDownloadUrl(session.PlatePhotoKey, 60);
             // #130: Ảnh khách tùy chọn — trả null nếu không có
             var customerUrl = string.IsNullOrWhiteSpace(session.CustomerPhotoKey)
                 ? null

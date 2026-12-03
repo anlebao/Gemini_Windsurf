@@ -210,6 +210,9 @@ namespace VanAn.ShopERP.Infrastructure
         // Không sync sang PG; "lần thứ N" đếm tại chỗ.
         public DbSet<StoreVisitEvent> StoreVisitEvents { get; set; }
 
+        // CC-W4-V6-3: personel profil bilgisi (doğum yılı + ghi chü) — SQLite-only.
+        public DbSet<CustomerStaffProfile> CustomerStaffProfiles { get; set; }
+
         // Customer Context CC-W3 (2026-12-02): nhãn gu + sự cố (nội bộ) — SQLite-only.
         public DbSet<CustomerPreferenceLabel> CustomerPreferenceLabels { get; set; }
         public DbSet<CustomerIncident> CustomerIncidents { get; set; }
@@ -358,6 +361,16 @@ namespace VanAn.ShopERP.Infrastructure
                 _ = b.HasIndex(e => new { e.TenantId, e.CustomerId, e.Status });
                 _ = b.HasQueryFilter(e => !e.IsDeleted);
                 _ = b.ToTable("CustomerPreferenceLabels");
+            });
+
+            // CC-W4-V6-3: personel profili — müşteri başına tek satır.
+            _ = modelBuilder.Entity<CustomerStaffProfile>(b =>
+            {
+                _ = b.HasKey(e => e.Id);
+                _ = b.Property(e => e.StaffNote).HasMaxLength(500);
+                _ = b.HasIndex(e => new { e.TenantId, e.CustomerId }).IsUnique();
+                _ = b.HasQueryFilter(e => !e.IsDeleted);
+                _ = b.ToTable("CustomerStaffProfiles");
             });
 
             _ = modelBuilder.Entity<CustomerIncident>(b =>

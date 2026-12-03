@@ -27,6 +27,11 @@ public interface ICustomerContextService
         Guid tenantId, Guid customerId, string? preferredName, string? salutation,
         Guid? staffId, CancellationToken ct = default);
 
+    /// <summary>CC-W4-V6-3: personel profil formu — ad, telefon, doğum yılı, ghi chü.</summary>
+    Task<bool> UpdateCustomerProfileAsync(
+        Guid tenantId, Guid customerId, string? fullName, string? phoneNumber,
+        int? birthYear, string? staffNote, CancellationToken ct = default);
+
     /// <summary>Tìm khách trong tenant theo tên (W1: tên; W2 bổ sung 4 số cuối SĐT).</summary>
     Task<List<CustomerSearchResultDto>> SearchAsync(
         Guid tenantId, string query, int take = 10, CancellationToken ct = default);

@@ -148,10 +148,20 @@ public class CustomerContextService(
             $"ctx:{tenantId:N}:{customerId?.ToString("N") ?? deviceId?.ToString("N") ?? plateNormalized}:{DateTime.UtcNow:yyyyMMddHH}",
             MetadataJson: $"{{\"resolveSource\":\"{resolveSource}\",\"confidence\":\"{panelConfidence}\"}}"), null, ct);
 
+        // CC-W4-V6-3: personel profili (doğum yılı + ghi chü) — ShopERP-local.
+        var profile = customer is null ? null : await db.CustomerStaffProfiles
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => !p.IsDeleted && p.TenantId == tenant && p.CustomerId == customer.Id, ct);
+
         return new CustomerContextDto
         {
             CustomerId = customer?.Id,
             PreferredName = customer?.PreferredName,
+            FullName = customer?.FullName,
+            PhoneNumber = customer?.PhoneNumber,
+            BirthYear = profile?.BirthYear,
+            StaffNote = profile?.StaffNote,
             Salutation = customer?.Salutation,
             NameConfirmed = customer?.CanDisplayPreferredName == true,
             DisplayName = BuildDisplayName(customer),
@@ -196,6 +206,39 @@ public class CustomerContextService(
             return false;
 
         customer.SetPreferredName(preferredName, salutation, CustomerNameSource.StaffConfirmed, staffId);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>CC-W4-V6-3: personel profil formu — ad/telefon Customer'a, yaş/not StaffProfile'a.</summary>
+    public async Task<bool> UpdateCustomerProfileAsync(
+        Guid tenantId, Guid customerId, string? fullName, string? phoneNumber,
+        int? birthYear, string? staffNote, CancellationToken ct = default)
+    {
+        if (tenantId == Guid.Empty || customerId == Guid.Empty)
+            return false;
+
+        var tenant = new TenantId(tenantId);
+        var customer = await db.Customers
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(c => !c.IsDeleted && c.TenantId == tenant && c.Id == customerId, ct);
+        if (customer is null)
+            return false;
+
+        var name = string.IsNullOrWhiteSpace(fullName) ? customer.FullName : fullName.Trim();
+        var phone = string.IsNullOrWhiteSpace(phoneNumber) ? customer.PhoneNumber : phoneNumber.Trim();
+        customer.UpdateCustomerDetails(name, phone, customer.Email, customer.CustomerTier, customer.DeviceId, customer.IsActive);
+
+        var profile = await db.CustomerStaffProfiles
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(p => !p.IsDeleted && p.TenantId == tenant && p.CustomerId == customerId, ct);
+        if (profile is null)
+        {
+            profile = new CustomerStaffProfile(tenant, customerId);
+            db.CustomerStaffProfiles.Add(profile);
+        }
+        profile.UpdateProfile(birthYear, staffNote);
+
         await db.SaveChangesAsync(ct);
         return true;
     }

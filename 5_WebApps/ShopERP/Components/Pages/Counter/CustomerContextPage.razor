@@ -186,6 +186,7 @@ else
 
     <CustomerContextCard Context="_context"
                          OnEditName="BeginEditName"
+                         OnEditProfile="BeginEditProfile"
                          OnAssignCustomer="BeginAssign"
                          OnRecordIncident="BeginIncident"
                          OnConfirmLabel="ConfirmLabelAsync"
@@ -222,6 +223,43 @@ else
             <p class="small text-muted mt-2 mb-0">
                 Chỉ dùng khi khách đã đồng ý hoặc nhân viên xác nhận. Không tự suy từ tên đầy đủ.
             </p>
+        </VanACard>
+    }
+
+    @* CC-W4-V6-3: personel profil formu — ad, telefon, doğum yılı, ghi chü *@
+    @if (_editingProfile && _context?.CustomerId is not null)
+    {
+        <VanACard Header="Bilgi khách" data-testid="customer-context-profile-form">
+            <div class="row g-2 align-items-end">
+                <div class="col-auto">
+                    <label class="form-label small mb-1" for="cc-pf-name">Tên khách</label>
+                    <input id="cc-pf-name" class="form-control" maxlength="80"
+                           data-testid="customer-context-profile-name" @bind="_pfName" />
+                </div>
+                <div class="col-auto">
+                    <label class="form-label small mb-1" for="cc-pf-phone">Số điện thoại</label>
+                    <input id="cc-pf-phone" class="form-control" maxlength="20"
+                           data-testid="customer-context-profile-phone" @bind="_pfPhone" />
+                </div>
+                <div class="col-auto">
+                    <label class="form-label small mb-1" for="cc-pf-year">Năm sinh</label>
+                    <input id="cc-pf-year" class="form-control" maxlength="4" style="max-width:110px"
+                           data-testid="customer-context-profile-year" @bind="_pfYear" />
+                </div>
+                <div class="col-auto">
+                    <VanAButton Variant="primary" OnClick="SaveProfileAsync" Disabled="_saving"
+                                data-testid="customer-context-profile-save">Lưu</VanAButton>
+                </div>
+                <div class="col-auto">
+                    <VanAButton Variant="outline" OnClick="CancelEditProfile">Huỷ</VanAButton>
+                </div>
+            </div>
+            <div class="mt-2">
+                <label class="form-label small mb-1" for="cc-pf-note">Ghi chú nội bộ</label>
+                <input id="cc-pf-note" class="form-control" maxlength="500"
+                       placeholder="VD: khách quen, thích chỗ yên tĩnh…"
+                       data-testid="customer-context-profile-note" @bind="_pfNote" />
+            </div>
         </VanACard>
     }
 
@@ -298,6 +336,11 @@ else
     private string? _preferredName;
     private string _salutation = string.Empty;
     private string? _error;
+    private bool _editingProfile;
+    private string? _pfName;
+    private string? _pfPhone;
+    private string? _pfYear;
+    private string? _pfNote;
 
  
     private List<RecentArrivalDto> _arrivals = new();
@@ -477,6 +520,57 @@ else
 
     private void CancelEdit() => _editing = false;
 
+    /// <summary>CC-W4-V6-3: profil formu — mevcut değerlerle doldur.</summary>
+    private void BeginEditProfile()
+    {
+        if (_context is null)
+            return;
+
+        _editingProfile = true;
+        _editing = false;
+        _assigning = false;
+        _pfName = _context.FullName;
+        _pfPhone = _context.PhoneNumber;
+        _pfYear = _context.BirthYear?.ToString();
+        _pfNote = _context.StaffNote;
+    }
+
+    private void CancelEditProfile() => _editingProfile = false;
+
+    private async Task SaveProfileAsync()
+    {
+        if (_context?.CustomerId is not Guid customerId)
+            return;
+
+        int? birthYear = int.TryParse(_pfYear, out var by) && by >= 1900 && by <= 2100 ? by : null;
+
+        _saving = true;
+        _error = null;
+        try
+        {
+            var ok = await ContextService.UpdateCustomerProfileAsync(
+                TenantId, customerId, _pfName, _pfPhone, birthYear, _pfNote);
+
+            if (!ok)
+            {
+                _error = "Không lưu được bilgi (khách không thuộc shop này).";
+                return;
+            }
+
+            _editingProfile = false;
+            await SelectAsync(customerId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "CustomerContext: profile save failed customer={CustomerId}", customerId);
+            _error = "Không lưu được bilgi khách.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
     private async Task SaveNameAsync()
     {
         if (_context?.CustomerId is not Guid customerId)
@@ -597,9 +691,12 @@ else
         return Guid.TryParse(raw, out var id) ? id : null;
     }
 
+    private bool _disposed;
+
     /// <summary>CC-W4: tải lại panel 'Vừa ghé' (30 phút gần nhất).</summary>
     private async Task RefreshArrivalsAsync()
     {
+        if (_disposed) return;
         try
         {
             _arrivals = await ContextService.GetRecentArrivalsAsync(
@@ -631,6 +728,7 @@ else
             {
                 await InvokeAsync(async () =>
                 {
+                    if (_disposed) return;
                     await RefreshArrivalsAsync();
                     PushArrivalPopup(payload);
                     StateHasChanged();
@@ -835,6 +933,7 @@ else
 
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         if (_arrivalHub is not null)
         {
             try { await _arrivalHub.DisposeAsync(); } catch { }

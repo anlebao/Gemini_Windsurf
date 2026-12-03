@@ -17,6 +17,12 @@ public class CustomerContextDto
     /// <summary>INV-01: true chỉ khi NameSource ∈ {Customer, StaffConfirmed}.</summary>
     public bool NameConfirmed { get; set; }
 
+    /// <summary>CC-W4-V6-3: personel profil formu için — ad, tel, doğum yılı, not.</summary>
+    public string? FullName { get; set; }
+    public string? PhoneNumber { get; set; }
+    public int? BirthYear { get; set; }
+    public string? StaffNote { get; set; }
+
     public string Tier { get; set; } = string.Empty;
     public int LoyaltyPoints { get; set; }
     public decimal TotalSpent { get; set; }

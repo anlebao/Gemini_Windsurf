@@ -55,6 +55,25 @@
             }
         </div>
 
+        @* CC-W4-V6-3: personel profili — tel, doğum yılı, ghi chü *@
+        @if (!string.IsNullOrWhiteSpace(Context.PhoneNumber) || Context.BirthYear is not null || !string.IsNullOrWhiteSpace(Context.StaffNote))
+        {
+            <div class="small text-muted mb-2" data-testid="customer-context-profile">
+                @if (!string.IsNullOrWhiteSpace(Context.PhoneNumber))
+                {
+                    <span>ĐT @Context.PhoneNumber</span>
+                }
+                @if (Context.BirthYear is { } by)
+                {
+                    <span> · SN @by (@(DateTime.UtcNow.Year - by) tuổi)</span>
+                }
+                @if (!string.IsNullOrWhiteSpace(Context.StaffNote))
+                {
+                    <span class="d-block fst-italic">@Context.StaffNote</span>
+                }
+            </div>
+        }
+
         @* INV-03: ràng buộc an toàn — luôn đầu, đỏ, không collapse *@
         @if (constraints.Count > 0)
         {
@@ -162,6 +181,9 @@
                 <VanAButton Variant="primary" OnClick="OnEditName" data-testid="customer-context-edit-name">
                     Sửa cách gọi
                 </VanAButton>
+                <VanAButton Variant="secondary" OnClick="OnEditProfile" data-testid="customer-context-edit-profile">
+                    Bilgi güncelle
+                </VanAButton>
                 <VanAButton Variant="outline" OnClick="OnRecordIncident" data-testid="customer-context-add-incident">
                     Ghi nhận sự cố
                 </VanAButton>
@@ -182,6 +204,7 @@
 @code {
     [Parameter] public CustomerContextDto? Context { get; set; }
     [Parameter] public EventCallback OnEditName { get; set; }
+    [Parameter] public EventCallback OnEditProfile { get; set; }
     [Parameter] public EventCallback OnAssignCustomer { get; set; }
     [Parameter] public EventCallback OnReject { get; set; }
     [Parameter] public EventCallback OnRecordIncident { get; set; }

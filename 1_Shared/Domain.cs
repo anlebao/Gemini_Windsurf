@@ -6150,8 +6150,8 @@ namespace VanAn.Shared.Domain
             : base(tenantId)
         {
             // PHASE-1: plateNumber optional — photo + QR token are primary verifiers
-            if (string.IsNullOrWhiteSpace(platePhotoKey))
-                throw new ArgumentException("Plate photo key is required.", nameof(platePhotoKey));
+            // CC-W4-V6-3: đối soát check-in/out = QR token; ảnh chỉ là bằng chứng phụ → TÙY CHỌN
+            // (khách đi bộ/taxi không xe, guard có thể bỏ qua chụp). Null → empty string (no migration).
             // #130: Ảnh khách là TÙY CHỌN — không còn required (business rule change approved in #130).
             // Constructor accepts null/empty customerPhotoKey — stored as empty string in DB (no migration needed).
             if (string.IsNullOrWhiteSpace(qrTokenHash))
@@ -6162,7 +6162,7 @@ namespace VanAn.Shared.Domain
             VehicleSessionId = new VehicleSessionId(Guid.NewGuid());
             Id = VehicleSessionId.Value;  // Single-Identity Pattern sync
             PlateNumber = string.IsNullOrWhiteSpace(plateNumber) ? null : plateNumber;
-            PlatePhotoKey = platePhotoKey;
+            PlatePhotoKey = platePhotoKey ?? string.Empty;  // CC-W4-V6-3: optional — QR đối soát, ảnh chỉ bằng chứng
             CustomerPhotoKey = customerPhotoKey ?? string.Empty;  // #130: null → empty string (DB column NOT NULL, no migration)
             IssuedBy = issuedBy;
             QrTokenHash = qrTokenHash;
@@ -6508,6 +6508,38 @@ namespace VanAn.Shared.Domain
         Rule = 0,
         Ai = 1,
         Staff = 2
+    }
+
+    /// <summary>
+    /// CC-W4-V6-3: personel tarafından girilen ek müşteri bilgisi (doğum yılı + ghi chü).
+    /// ShopERP SQLite-only — PG'ye taşmaz (D9). Müşteri başına tek satır (upsert).
+    /// </summary>
+    public class CustomerStaffProfile : BaseEntity, IMustHaveTenant
+    {
+        public Guid CustomerId { get; protected set; }
+        public int? BirthYear { get; protected set; }
+        public string? StaffNote { get; protected set; }
+
+        protected CustomerStaffProfile() { }
+
+        public CustomerStaffProfile(TenantId tenantId, Guid customerId) : base(tenantId)
+        {
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            Id = Guid.NewGuid();
+            CustomerId = customerId;
+        }
+
+        public void UpdateProfile(int? birthYear, string? staffNote)
+        {
+            if (birthYear is < 1900 or > 2100)
+                throw new ArgumentException("Invalid birth year.", nameof(birthYear));
+            if (staffNote is not null && staffNote.Length > 500)
+                throw new ArgumentException("StaffNote too long (max 500).", nameof(staffNote));
+            BirthYear = birthYear;
+            StaffNote = string.IsNullOrWhiteSpace(staffNote) ? null : staffNote.Trim();
+            UpdateAudit();
+        }
     }
 
     /// <summary>
