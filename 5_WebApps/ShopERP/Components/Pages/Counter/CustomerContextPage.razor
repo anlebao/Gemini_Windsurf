@@ -612,8 +612,8 @@ else
                 await InvokeAsync(async () =>
                 {
                     await RefreshArrivalsAsync();
-                    StateHasChanged();
                     PushArrivalPopup(payload);
+                    StateHasChanged();
 
                     // Chime (reuse kitchen-sound settings) + TTS — best-effort.
                     try { await JS.InvokeVoidAsync("kitchenSound.alertNewOrder"); } catch { }
