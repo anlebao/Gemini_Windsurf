@@ -252,6 +252,30 @@ public class CustomerContextService(
     public Task<int> ProposeLabelsAsync(Guid tenantId, Guid customerId, CancellationToken ct = default)
         => labelService.ProposeFromOrdersAsync(tenantId, customerId, ct);
 
+    /// <summary>CC-W4-V6: lưu ArrivalNote (JSON) lên visit mới nhất của session — guard nhập nhanh sau issue.</summary>
+    public async Task<StoreVisitEvent?> SetArrivalNoteAsync(
+        Guid tenantId, Guid vehicleSessionId, string? arrivalNoteJson, CancellationToken ct = default)
+    {
+        if (tenantId == Guid.Empty || vehicleSessionId == Guid.Empty)
+            return null;
+        if (arrivalNoteJson is { Length: > 500 })
+            return null;
+
+        var visit = await db.StoreVisitEvents
+            .IgnoreQueryFilters()
+            .Where(v => !v.IsDeleted && v.TenantId == new TenantId(tenantId)
+                && v.VehicleSessionId == vehicleSessionId)
+            .OrderByDescending(v => v.OccurredAt)
+            .FirstOrDefaultAsync(ct);
+
+        if (visit is null)
+            return null;
+
+        visit.SetArrivalNote(arrivalNoteJson);
+        await db.SaveChangesAsync(ct);
+        return visit;
+    }
+
     /// <summary>
     /// CC-W4: panel 'Vừa ghé' — lượt đến trong cửa sổ gần đây, mới nhất trước.
     /// DisplayName chỉ khi khách xác định và tên được phép hiển thị (INV-01).
@@ -309,7 +333,8 @@ public class CustomerContextService(
                 Source = v.Source.ToString(),
                 Confidence = v.Confidence.ToString(),
                 OccurredAtUtc = v.OccurredAt,
-                VisitCount = count
+                VisitCount = count,
+                ArrivalNote = v.ArrivalNote
             });
         }
 

@@ -117,4 +117,6 @@ public class RecentArrivalDto
     public DateTime OccurredAtUtc { get; set; }
     /// <summary>Số lần ghé đã đếm (Confirmed+Pseudonymous) kể cả lần này — "lần thứ N".</summary>
     public int VisitCount { get; set; }
+    /// <summary>Ghi chú bảo vệ (JSON vehicleType/partySize/appearance/note) — null nếu không có.</summary>
+    public string? ArrivalNote { get; set; }
 }

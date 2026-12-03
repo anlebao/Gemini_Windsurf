@@ -6419,8 +6419,14 @@ namespace VanAn.Shared.Domain
         /// <summary>Biển số đã chuẩn hoá (bỏ dấu/space/dot/dash, upper) — FR-VS-5.</summary>
         public string? PlateNormalized { get; protected set; }
 
-        /// <summary>Khoá chống trùng: visit:{tenant}:{identity}:{bucket4h}.</summary>
+        /// <summary>Khoá dedupe 4 giờ theo identity (INV-05) — unique.</summary>
         public string DedupeKey { get; protected set; } = string.Empty;
+
+ 
+
+        /// <summary>CC-W4-V6: ghi chú nhanh của bảo vệ (JSON: vehicleType, partySize, appearance, note).
+        /// Optional — nhập qua chips/voice trên trang quét. TTL 24h, chỉ phục vụ nhận diện.</summary>
+        public string? ArrivalNote { get; protected set; }
 
         protected StoreVisitEvent() { }
 
@@ -6452,7 +6458,16 @@ namespace VanAn.Shared.Domain
             DedupeKey = dedupeKey.Trim();
         }
 
-        /// <summary>FR-VS-4: gắn khách cho lần đến bí danh (từ [Gán khách]) → Confirmed.</summary>
+        /// <summary>CC-W4-V6: ghi chú arrival — JSON string tối đa 500 ký tự, null = xoá.</summary>
+        public void SetArrivalNote(string? arrivalNote)
+        {
+            if (arrivalNote is not null && arrivalNote.Length > 500)
+                throw new ArgumentException("ArrivalNote too long (max 500).", nameof(arrivalNote));
+            ArrivalNote = string.IsNullOrWhiteSpace(arrivalNote) ? null : arrivalNote;
+            UpdateAudit();
+        }
+
+ 
         public void AssignCustomer(Guid customerId)
         {
             if (customerId == Guid.Empty)

@@ -1739,3 +1739,36 @@ document.addEventListener('DOMContentLoaded', function() {
         window.vananGuardCamera.restoreUIFromSession();
     }
 });
+
+// CC-W4-V6: voice note cho guard — Web Speech API STT (webkitSpeechRecognition).
+// Chi tra ve TEXT (khong luu audio). Fallback: throw → Blazor hien text field.
+window.vananArrivalNote = {
+    listen: function (lang) {
+        return new Promise(function (resolve, reject) {
+            var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SR) { reject(new Error('no-stt')); return; }
+            var rec = new SR();
+            rec.lang = lang || 'vi-VN';
+            rec.continuous = false;
+            rec.interimResults = false;
+            var done = false;
+            var timer = setTimeout(function () {
+                if (!done) { done = true; try { rec.stop(); } catch (e) {} reject(new Error('timeout')); }
+            }, 8000);
+            rec.onresult = function (e) {
+                if (done) return;
+                done = true; clearTimeout(timer);
+                var text = '';
+                for (var i = 0; i < e.results.length; i++) text += e.results[i][0].transcript;
+                resolve(text.trim() || null);
+            };
+            rec.onerror = function (e) {
+                if (!done) { done = true; clearTimeout(timer); reject(new Error(e && e.error ? e.error : 'stt-error')); }
+            };
+            rec.onend = function () {
+                if (!done) { done = true; clearTimeout(timer); resolve(null); }
+            };
+            try { rec.start(); } catch (e) { clearTimeout(timer); reject(e); }
+        });
+    }
+};

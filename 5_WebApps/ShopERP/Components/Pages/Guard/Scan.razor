@@ -12,6 +12,8 @@
 @inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @inject VanAn.CoreHub.Services.IQrCodeService QrCodeService
 @inject VanAn.ShopERP.Modules.CustomerContext.IVisitRecorder VisitRecorder
+@inject VanAn.ShopERP.Modules.CustomerContext.ICustomerContextService ContextService
+@inject VanAn.ShopERP.Modules.CustomerContext.IVisitNotifier Notifier
 @inject VanAn.Shared.Domain.Common.ITenantProvider TenantProvider
 
 <PageTitle>Guard Scanner — Shop AI</PageTitle>
@@ -113,6 +115,41 @@
                     <div class="guard-shortcode-box">
                         <label>Mã ngắn:</label>
                         <span class="guard-shortcode">@issuedShortCode</span>
+                    </div>
+                    @* CC-W4-V6: ghi chú nhanh cho quầy — optional, ~1s (chips) hoặc ~4s (voice). *@
+                    <div class="guard-arrival-note" data-testid="arrival-note-panel">
+                        <p class="guard-note-title">Ghi nhanh cho quầy <span class="guard-note-optional">(không bắt buộc)</span></p>
+                        <div class="guard-chip-row">
+                            @foreach (var vt in VehicleTypeChips)
+                            {
+                                <button type="button" class="guard-chip @(_noteVehicleType == vt.Value ? "active" : "")"
+                                        @onclick="() => _noteVehicleType = _noteVehicleType == vt.Value ? null : vt.Value">
+                                    @vt.Label
+                                </button>
+                            }
+                        </div>
+                        <div class="guard-chip-row">
+                            @foreach (var ps in PartySizeChips)
+                            {
+                                <button type="button" class="guard-chip @(_notePartySize == ps.Value ? "active" : "")"
+                                        @onclick="() => _notePartySize = _notePartySize == ps.Value ? null : ps.Value">
+                                    @ps.Label
+                                </button>
+                            }
+                        </div>
+                        <div class="guard-note-input-row">
+                            <input class="form-control form-control-sm" placeholder="Ngoại hình / ghi chú…"
+                                   @bind="_noteText" @bind:event="oninput" />
+                            <button type="button" class="guard-chip @(_noteListening ? "active" : "")"
+                                    @onclick="VoiceNoteAsync" title="Nói nhanh">
+                                @(_noteListening ? "⏹" : "🎙️")
+                            </button>
+                        </div>
+                        <div class="guard-note-actions">
+                            <VanAButton Variant="secondary" Text="Bỏ qua" OnClick="ResetIssue" />
+                            <VanAButton Variant="primary" Text="Gửi" OnClick="SaveArrivalNoteAsync"
+                                        Disabled="@(!HasArrivalNote)" />
+                        </div>
                     </div>
                     <div class="guard-issue-actions">
                         <VanAButton Variant="primary" Text="🖨️ In vé" OnClick="PrintTicketAsync" />

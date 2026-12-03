@@ -37,6 +37,43 @@ else
 <div data-testid="customer-context-page">
     <h1 class="h4 mb-3">Tra cứu khách tại quầy</h1>
 
+    @* CC-W4-V5: auto-popup card khi khách vừa ghé (Confirmed/Pseudonymous) — tự thu nhỏ sau 15s. *@
+    @if (_popupArrivals.Count > 0)
+    {
+        <div class="d-flex flex-column gap-2 mb-3" style="max-width:560px" data-testid="arrival-popups">
+            @foreach (var a in _popupArrivals)
+            {
+                <div class="border rounded p-2 bg-light d-flex justify-content-between align-items-start"
+                     data-testid="arrival-popup">
+                    <div>
+                        <strong>@(a.DisplayName ?? a.PlateNormalized ?? "Khách")</strong>
+                        @if (a.DisplayName is not null && a.PlateNormalized is not null)
+                        {
+                            <span class="text-muted"> · @a.PlateNormalized</span>
+                        }
+                        @if (a.VisitCount > 1)
+                        {
+                            <span class="badge text-bg-secondary ms-1">lần thứ @a.VisitCount</span>
+                        }
+                        @if (a.Confidence == "Inferred")
+                        {
+                            <span class="badge text-bg-light text-muted ms-1">có thể</span>
+                        }
+                        @if (FormatArrivalNote(a.ArrivalNote) is { } noteLine)
+                        {
+                            <div class="small text-muted mt-1">@noteLine</div>
+                        }
+                        <div class="mt-1">
+                            <button class="btn btn-link btn-sm p-0" @onclick="() => OpenArrivalContextAsync(a)">Xem chi tiết</button>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close btn-sm" aria-label="Đóng"
+                            @onclick="() => DismissPopup(a)"></button>
+                </div>
+            }
+        </div>
+    }
+
     @* CC-W4: feed chủ động — khách vừa ghé (30 phút) + SignalR push từ /orderHub. *@
     <div class="mb-3" style="max-width:560px" data-testid="recent-arrivals">
         <div class="d-flex justify-content-between align-items-center mb-1">
@@ -52,7 +89,7 @@ else
             <ul class="list-group list-group-flush border rounded">
                 @foreach (var a in _arrivals)
                 {
-                    <li class="list-group-item py-1 px-2 d-flex justify-content-between align-items-center">
+                    <li class="list-group-item py-1 px-2 d-flex justify-content-between align-items-center" style="cursor:pointer" @onclick="() => OpenArrivalContextAsync(a)">
                         <span>
                             <strong>@(a.DisplayName ?? a.PlateNormalized ?? "Khách")</strong>
                             @if (a.DisplayName is not null && a.PlateNormalized is not null)
@@ -66,6 +103,10 @@ else
                             @if (a.Confidence == "Inferred")
                             {
                                 <span class="badge text-bg-light text-muted ms-1">có thể</span>
+                            }
+                            @if (FormatArrivalNote(a.ArrivalNote) is { } rowNote)
+                            {
+                                <span class="small text-muted d-block">@rowNote</span>
                             }
                         </span>
                         <span class="small text-muted">@a.OccurredAtUtc.ToLocalTime().ToString("HH:mm")</span>
@@ -239,7 +280,9 @@ else
     private string _salutation = string.Empty;
     private string? _error;
 
+ 
     private List<RecentArrivalDto> _arrivals = new();
+    private List<RecentArrivalDto> _popupArrivals = new();
     private HubConnection? _arrivalHub;
 
     private Guid TenantId => TenantProvider.TenantId;
@@ -570,6 +613,7 @@ else
                 {
                     await RefreshArrivalsAsync();
                     StateHasChanged();
+                    PushArrivalPopup(payload);
 
                     // Chime (reuse kitchen-sound settings) + TTS — best-effort.
                     try { await JS.InvokeVoidAsync("kitchenSound.alertNewOrder"); } catch { }
@@ -604,6 +648,80 @@ else
                 ? $"Xe {plate} có thể vừa vào"
                 : $"Xe quen {plate} vừa vào";
         return payload.Confidence == "Inferred" ? "Có khách vừa check-in gần cửa hàng" : null;
+    }
+
+    /// <summary>CC-W4-V5: popup card cho Confirmed/Pseudonymous; Inferred chỉ vào list (badge 'có thể').</summary>
+    private void PushArrivalPopup(CustomerArrivedDto payload)
+    {
+        if (payload.Confidence == "Inferred") return;
+        var match = _arrivals.FirstOrDefault(a => a.VisitId == payload.VisitId)
+            ?? new RecentArrivalDto
+            {
+                VisitId = payload.VisitId, CustomerId = payload.CustomerId,
+                PlateNormalized = payload.PlateNormalized, VisitCount = 1,
+                Source = payload.Source, Confidence = payload.Confidence,
+                OccurredAtUtc = payload.OccurredAtUtc
+            };
+        _popupArrivals.RemoveAll(x => x.VisitId == match.VisitId);
+        _popupArrivals.Insert(0, match);
+        if (_popupArrivals.Count > 3) _popupArrivals.RemoveAt(_popupArrivals.Count - 1);
+        var visitId = match.VisitId;
+        _ = Task.Delay(TimeSpan.FromSeconds(15)).ContinueWith(async _ =>
+        {
+            await InvokeAsync(() =>
+            {
+                _popupArrivals.RemoveAll(x => x.VisitId == visitId);
+                StateHasChanged();
+            });
+        });
+    }
+
+    /// <summary>CC-W4-V5a: bấm vào dòng / popup → load card khách (không cần copy biển số).</summary>
+    private async Task OpenArrivalContextAsync(RecentArrivalDto a)
+    {
+        DismissPopup(a);
+        if (a.CustomerId is not null)
+        {
+            _context = await ContextService.GetContextAsync(TenantId, a.CustomerId, null);
+        }
+        else if (a.PlateNormalized is not null)
+        {
+            _plate = a.PlateNormalized;
+            _context = await ContextService.GetContextAsync(TenantId, null, null, _plate);
+        }
+        StateHasChanged();
+    }
+
+    private void DismissPopup(RecentArrivalDto a)
+    {
+        _popupArrivals.RemoveAll(x => x.VisitId == a.VisitId);
+    }
+
+    /// <summary>CC-W4-V6: parse ArrivalNote JSON → 'Ô tô · 2 người · áo sơ mi'.</summary>
+    private static string? FormatArrivalNote(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var parts = new List<string>();
+            if (doc.RootElement.TryGetProperty("vehicleType", out var vt))
+            {
+                var label = vt.GetString() switch
+                {
+                    "car" => "Ô tô", "motorbike" => "Xe máy",
+                    "ebike" => "Xe điện", "bicycle" => "Xe đạp",
+                    var other => other
+                };
+                parts.Add(label!);
+            }
+            if (doc.RootElement.TryGetProperty("partySize", out var ps) && ps.TryGetInt32(out var n))
+                parts.Add(n == 4 ? "Gia đình" : $"{n} người");
+            if (doc.RootElement.TryGetProperty("note", out var note) && note.GetString() is { } t && t.Length > 0)
+                parts.Add(t);
+            return parts.Count > 0 ? string.Join(" · ", parts) : null;
+        }
+        catch { return null; }
     }
 
     public async ValueTask DisposeAsync()

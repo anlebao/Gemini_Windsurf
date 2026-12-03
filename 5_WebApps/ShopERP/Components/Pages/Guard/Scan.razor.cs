@@ -32,8 +32,22 @@ namespace VanAn.ShopERP.Components.Pages.Guard
         private string customerPhone = string.Empty;
         private bool issuing = false;
         private string qrImageBase64 = string.Empty;
+ 
+
         private string issuedShortCode = string.Empty;
         private Guid issuedSessionId;
+
+        // CC-W4-V6: quick arrival note (optional, sau khi issue).
+        private static readonly (string Label, string Value)[] VehicleTypeChips =
+            [("Ô tô", "car"), ("Xe máy", "motorbike"), ("Xe điện", "ebike"), ("Xe đạp", "bicycle")];
+        private static readonly (string Label, int Value)[] PartySizeChips =
+            [("1 người", 1), ("2 người", 2), ("3+", 3), ("Gia đình", 4)];
+        private string? _noteVehicleType;
+        private int? _notePartySize;
+        private string _noteText = string.Empty;
+        private bool _noteListening;
+        private bool HasArrivalNote =>
+            _noteVehicleType is not null || _notePartySize is not null || !string.IsNullOrWhiteSpace(_noteText);
 
         // === Blazor interactivity guard (Gate 2 Category C) ===
         private bool isInteractive = false;
@@ -320,6 +334,62 @@ namespace VanAn.ShopERP.Components.Pages.Guard
             // #126-fix2: Clear JS-side photo storage + sessionStorage + reset DOM (preview images, buttons).
             _ = JS.InvokeVoidAsync("vananGuardCamera.clearState");
             _ = JS.InvokeVoidAsync("vananGuardCamera._clearDOMPreview");
+        }
+
+        /// <summary>CC-W4-V6: lưu ghi chú arrival + báo lại quầy (panel refresh với note).</summary>
+        private async Task SaveArrivalNoteAsync()
+        {
+            try
+            {
+                var noteJson = BuildArrivalNoteJson();
+                var visit = await ContextService.SetArrivalNoteAsync(
+                    TenantProvider.TenantId, issuedSessionId, noteJson);
+                if (visit is not null)
+                {
+                    await Notifier.NotifyArrivedAsync(new VanAn.ShopERP.Modules.CustomerContext.CustomerArrivedDto(
+                        visit.Id, visit.CustomerId, visit.PlateNormalized,
+                        visit.Source.ToString(), visit.Confidence.ToString(), visit.OccurredAt));
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "CC-W4-V6: arrival note save failed session={SessionId}", issuedSessionId);
+            }
+            ResetIssue();
+        }
+
+        /// <summary>CC-W4-V6: voice input — webkitSpeechRecognition vi-VN, chỉ text, không lưu audio.</summary>
+        private async Task VoiceNoteAsync()
+        {
+            try
+            {
+                _noteListening = true;
+                var text = await JS.InvokeAsync<string?>("vananArrivalNote.listen", "vi-VN");
+                if (!string.IsNullOrWhiteSpace(text))
+                    _noteText = string.IsNullOrWhiteSpace(_noteText) ? text : _noteText + " " + text;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogDebug(ex, "Voice note unavailable — text fallback");
+            }
+            finally
+            {
+                _noteListening = false;
+            }
+        }
+
+        private string? BuildArrivalNoteJson()
+        {
+            if (!HasArrivalNote) return null;
+            var parts = new List<string>();
+            if (_noteVehicleType is not null) parts.Add($"\"vehicleType\":\"{_noteVehicleType}\"");
+            if (_notePartySize is not null) parts.Add($"\"partySize\":{_notePartySize}");
+            if (!string.IsNullOrWhiteSpace(_noteText))
+            {
+                var escaped = _noteText.Trim().Replace("\\", "\\\\").Replace("\"", "\\\"");
+                parts.Add($"\"note\":\"{escaped}\"");
+            }
+            return "{" + string.Join(",", parts) + "}";
         }
 
         private async Task PrintTicketAsync()

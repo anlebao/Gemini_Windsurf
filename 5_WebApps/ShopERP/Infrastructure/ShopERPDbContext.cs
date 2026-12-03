@@ -337,6 +337,7 @@ namespace VanAn.ShopERP.Infrastructure
                 _ = b.Property(e => e.DeviceId).HasMaxLength(64);
                 _ = b.Property(e => e.PlateNormalized).HasMaxLength(20);
                 _ = b.Property(e => e.DedupeKey).HasMaxLength(160).IsRequired();
+                _ = b.Property(e => e.ArrivalNote).HasMaxLength(500);
                 _ = b.HasIndex(e => e.DedupeKey).IsUnique();
                 _ = b.HasIndex(e => new { e.TenantId, e.CustomerId, e.OccurredAt });
                 _ = b.HasIndex(e => new { e.TenantId, e.PlateNormalized, e.OccurredAt });
