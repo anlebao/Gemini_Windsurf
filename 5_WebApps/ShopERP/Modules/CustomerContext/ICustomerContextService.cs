@@ -39,6 +39,10 @@ public interface ICustomerContextService
     Task<bool> ConfirmLabelAsync(Guid tenantId, Guid labelId, Guid? staffId, CancellationToken ct = default);
     Task<bool> RejectLabelAsync(Guid tenantId, Guid labelId, Guid? staffId, CancellationToken ct = default);
 
+    /// <summary>CC-W4: danh sách lượt ghé gần đây (panel 'Vừa ghé') — mới nhất trước.</summary>
+    Task<List<RecentArrivalDto>> GetRecentArrivalsAsync(
+        Guid tenantId, TimeSpan within, int take = 20, CancellationToken ct = default);
+
     Task<bool> RecordIncidentAsync(
         Guid tenantId, Guid? customerId, IncidentCategory category,
         IncidentSeverity severity, string description, CancellationToken ct = default);

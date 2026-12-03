@@ -103,3 +103,18 @@ public class CustomerSearchResultDto
     public bool HasPreferredName { get; set; }
     public DateTime? LastOrderDate { get; set; }
 }
+
+/// <summary>CC-W4: một lượt ghé gần đây cho panel "Vừa ghé" tại quầy.</summary>
+public class RecentArrivalDto
+{
+    public Guid VisitId { get; set; }
+    public Guid? CustomerId { get; set; }
+    /// <summary>Tên hiển thị — chỉ khi khách xác định &amp; tên đã confirmed; null = bí danh.</summary>
+    public string? DisplayName { get; set; }
+    public string? PlateNormalized { get; set; }
+    public string Source { get; set; } = string.Empty;
+    public string Confidence { get; set; } = string.Empty;
+    public DateTime OccurredAtUtc { get; set; }
+    /// <summary>Số lần ghé đã đếm (Confirmed+Pseudonymous) kể cả lần này — "lần thứ N".</summary>
+    public int VisitCount { get; set; }
+}

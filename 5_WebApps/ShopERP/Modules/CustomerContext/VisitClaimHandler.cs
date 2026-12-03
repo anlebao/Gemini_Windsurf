@@ -31,6 +31,7 @@ public interface IVisitClaimHandler
 public class VisitClaimHandler(
     ShopERPDbContext db,
     IVisitRecorder recorder,
+    IVisitNotifier notifier,
     ILogger<VisitClaimHandler> logger) : IVisitClaimHandler
 {
     public async Task<bool> HandleAsync(VehicleClaimedEvent evt, CancellationToken ct = default)
@@ -84,9 +85,15 @@ public class VisitClaimHandler(
             ct: ct);
 
         if (created)
+        {
             logger.LogInformation(
                 "VisitClaimHandler: created confirmed visit for customer {CustomerId} session {SessionId} (tenant {TenantId})",
                 evt.CustomerId, evt.VehicleSessionId, evt.TenantId);
+            // CC-W4: RecordAsync truyen occurredAtUtc (skip broadcast) -> notify tay.
+            _ = notifier.NotifyArrivedAsync(new CustomerArrivedDto(
+                Guid.Empty, evt.CustomerId, PlateNormalizer.Normalize(evt.PlateNumber),
+                VisitSource.Qr.ToString(), VisitConfidence.Confirmed.ToString(), issuedAt));
+        }
 
         return created;
     }
@@ -109,6 +116,10 @@ public class VisitClaimHandler(
         logger.LogInformation(
             "VisitClaimHandler: assigned customer {CustomerId} to visit {VisitId} (via {Via})",
             customerId, visit.Id, via);
+        // CC-W4: claim realtime -> bao quay (khach vua quet QR o cua hang).
+        _ = notifier.NotifyArrivedAsync(new CustomerArrivedDto(
+            visit.Id, customerId, visit.PlateNormalized,
+            visit.Source.ToString(), visit.Confidence.ToString(), visit.OccurredAt));
         return true;
     }
 }

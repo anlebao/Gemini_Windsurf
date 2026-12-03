@@ -5,6 +5,7 @@ using VanAn.CoreHub.Domain.Repositories;
 using VanAn.CoreHub.Infrastructure.Entities;
 using VanAn.CoreHub.Services;
 using VanAn.ShopERP.Infrastructure;
+using VanAn.ShopERP.Modules.CustomerContext;
 using VanAn.ShopERP.Services;
 using VanAn.Shared.Domain;
 using VanAn.Shared.Services;
@@ -30,6 +31,7 @@ namespace VanAn.ShopERP.Controllers
         VanAn.CoreHub.Services.LoyaltyReadRouter readRouter,
         IMissionService missionService,
         IPushSubscriptionRepository pushSubscriptionRepository,
+        IVisitRecorder visitRecorder,
         IRedemptionService redemptionService,
         ILogger<CustomerContextController> logger) : ControllerBase
     {
@@ -40,6 +42,7 @@ namespace VanAn.ShopERP.Controllers
         private readonly VanAn.CoreHub.Services.LoyaltyReadRouter _readRouter = readRouter;
         private readonly IMissionService _missionService = missionService;
         private readonly IPushSubscriptionRepository _pushSubscriptionRepository = pushSubscriptionRepository;
+        private readonly IVisitRecorder _visitRecorder = visitRecorder;
         private readonly IRedemptionService _redemptionService = redemptionService;
         private readonly ILogger<CustomerContextController> _logger = logger;
 
@@ -249,9 +252,37 @@ namespace VanAn.ShopERP.Controllers
 
             return Ok(new { cardId, removed });
         }
+
+        /// <summary>
+        /// CC-W4 (SRS FR-VS-3): khách check-in chủ động từ KhachLink khi mở trang shop
+        /// gần cửa hàng — ghi visit Geofence/Inferred (không tính vào 'lần thứ N').
+        /// Dedupe 4h của VisitRecorder chặn spam; không lưu tọa độ.
+        /// </summary>
+        [HttpPost("me/check-in")]
+        public async Task<IActionResult> CheckIn(
+            [FromHeader(Name = "X-Customer-Token")] string? token,
+            [FromHeader(Name = "X-Customer-Device-Id")] string? deviceId,
+            [FromBody] CheckInRequest? request)
+        {
+            var customerId = _customerTokenService.ValidateToken(token ?? "");
+            if (!customerId.HasValue)
+                return Unauthorized(new { error = "Token không hợp lệ hoặc đã hết hạn." });
+
+            var customer = await _customerRepository.GetByIdAsync(customerId.Value);
+            if (customer == null) return NotFound(new { error = "Không tìm thấy khách hàng." });
+
+            var recorded = await _visitRecorder.RecordAsync(
+                customer.TenantId.Value,
+                VisitSource.Geofence,
+                VisitConfidence.Inferred,
+                customerId: customerId.Value,
+                deviceId: string.IsNullOrWhiteSpace(deviceId) ? null : deviceId);
+
+            return Ok(new { recorded });
+        }
     }
 
-    // === DTOs ===
+
 
     public class CustomerContextResponse
     {
@@ -288,6 +319,12 @@ namespace VanAn.ShopERP.Controllers
         public int CompletionCount { get; set; }
         public DateTime? LastCompletedAt { get; set; }
         public bool IsCompleted { get; set; }
+    }
+
+    public class CheckInRequest
+    {
+        public double? Latitude { get; set; }
+        public double? Longitude { get; set; }
     }
 
     public class DismissCardRequest

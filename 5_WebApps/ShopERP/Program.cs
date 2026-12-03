@@ -706,6 +706,9 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<
                 VanAn.ShopERP.Modules.CustomerContext.IVisitClaimHandler,
                 VanAn.ShopERP.Modules.CustomerContext.VisitClaimHandler>();
+            _ = builder.Services.AddScoped<
+                VanAn.ShopERP.Modules.CustomerContext.IVisitNotifier,
+                VanAn.ShopERP.Modules.CustomerContext.VisitNotifier>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.ICustomerTokenService, VanAn.ShopERP.Services.CustomerTokenService>();
 
             // MFA-1 (2026-11-10, user duyệt): Admin MFA — TOTP + trusted device + email fallback

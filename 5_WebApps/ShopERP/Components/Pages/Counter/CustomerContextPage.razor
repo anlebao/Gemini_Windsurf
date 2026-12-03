@@ -2,6 +2,8 @@
 @rendermode InteractiveServer
 @attribute [Authorize]
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.SignalR.Client
+@using Microsoft.JSInterop
 @using System.Security.Claims
 @using VanAn.ShopERP.Modules.CustomerContext
 @using VanAn.Shared.Domain
@@ -11,6 +13,9 @@
 @inject ITenantProvider TenantProvider
 @inject AuthenticationStateProvider AuthStateProvider
 @inject ILogger<CustomerContextPage> Logger
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@implements IAsyncDisposable
 
 @* Customer Context CC-W1/W2 — tra cứu khách tại quầy (SRS §6.1–6.3).
    Dữ liệu local ShopERP SQLite; không gọi Gateway/AI (D14/D15/D16).
@@ -31,6 +36,44 @@ else
 
 <div data-testid="customer-context-page">
     <h1 class="h4 mb-3">Tra cứu khách tại quầy</h1>
+
+    @* CC-W4: feed chủ động — khách vừa ghé (30 phút) + SignalR push từ /orderHub. *@
+    <div class="mb-3" style="max-width:560px" data-testid="recent-arrivals">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="fw-semibold small text-muted">Vừa ghé (30 phút)</span>
+            <button class="btn btn-link btn-sm p-0" @onclick="RefreshArrivalsAsync" data-testid="arrivals-refresh">Làm mới</button>
+        </div>
+        @if (_arrivals.Count == 0)
+        {
+            <div class="small text-muted fst-italic">Chưa có lượt ghé nào gần đây.</div>
+        }
+        else
+        {
+            <ul class="list-group list-group-flush border rounded">
+                @foreach (var a in _arrivals)
+                {
+                    <li class="list-group-item py-1 px-2 d-flex justify-content-between align-items-center">
+                        <span>
+                            <strong>@(a.DisplayName ?? a.PlateNormalized ?? "Khách")</strong>
+                            @if (a.DisplayName is not null && a.PlateNormalized is not null)
+                            {
+                                <span class="text-muted"> · @a.PlateNormalized</span>
+                            }
+                            @if (a.VisitCount > 1)
+                            {
+                                <span class="badge text-bg-secondary ms-1">lần thứ @a.VisitCount</span>
+                            }
+                            @if (a.Confidence == "Inferred")
+                            {
+                                <span class="badge text-bg-light text-muted ms-1">có thể</span>
+                            }
+                        </span>
+                        <span class="small text-muted">@a.OccurredAtUtc.ToLocalTime().ToString("HH:mm")</span>
+                    </li>
+                }
+            </ul>
+        }
+    </div>
 
     <div class="d-flex flex-wrap gap-2 mb-3">
         <input class="form-control" style="max-width:280px"
@@ -196,6 +239,9 @@ else
     private string _salutation = string.Empty;
     private string? _error;
 
+    private List<RecentArrivalDto> _arrivals = new();
+    private HubConnection? _arrivalHub;
+
     private Guid TenantId => TenantProvider.TenantId;
 
     protected override async Task OnParametersSetAsync()
@@ -214,8 +260,12 @@ else
             }
         }
 
+        if (!_disabled)
+            _ = RefreshArrivalsAsync();
+
         if (_disabled || _queryApplied || string.IsNullOrWhiteSpace(PlateQuery))
             return;
+
 
         _queryApplied = true;
         _plate = PlateQuery;
@@ -484,4 +534,84 @@ else
         var raw = state.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         return Guid.TryParse(raw, out var id) ? id : null;
     }
+
+    /// <summary>CC-W4: tải lại panel 'Vừa ghé' (30 phút gần nhất).</summary>
+    private async Task RefreshArrivalsAsync()
+    {
+        try
+        {
+            _arrivals = await ContextService.GetRecentArrivalsAsync(
+                TenantId, TimeSpan.FromMinutes(30));
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "CustomerContext: recent arrivals failed tenant={TenantId}", TenantId);
+        }
+    }
+
+    /// <summary>
+    /// CC-W4: SignalR trên /orderHub (cùng hub bếp dùng) — CustomerArrived -> prepend panel
+    /// + chime + TTS. Pattern clone từ Kitchen/Display.razor.
+    /// </summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _disabled) return;
+
+        try
+        {
+            _arrivalHub = new HubConnectionBuilder()
+                .WithUrl(Nav.ToAbsoluteUri("/orderHub"))
+                .WithAutomaticReconnect()
+                .Build();
+
+            _arrivalHub.On<CustomerArrivedDto>("CustomerArrived", async payload =>
+            {
+                await InvokeAsync(async () =>
+                {
+                    await RefreshArrivalsAsync();
+                    StateHasChanged();
+
+                    // Chime (reuse kitchen-sound settings) + TTS — best-effort.
+                    try { await JS.InvokeVoidAsync("kitchenSound.alertNewOrder"); } catch { }
+                    var line = ArrivalSpeechLine(payload);
+                    if (line is not null)
+                    {
+                        try { await JS.InvokeVoidAsync("ttsReader.speak", line); } catch { }
+                    }
+                });
+            });
+
+            await _arrivalHub.StartAsync();
+            Logger.LogDebug("CustomerContext: SignalR connected to /orderHub");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "CustomerContext: SignalR failed — panel chỉ cập nhật khi bấm Làm mới");
+        }
+    }
+
+    /// <summary>Câu TTS: tên chỉ khi đã xác định (INV-01), không đọc tên suy đoán.</summary>
+    private string? ArrivalSpeechLine(CustomerArrivedDto payload)
+    {
+        var match = _arrivals.FirstOrDefault(a => a.VisitId == payload.VisitId);
+        var name = match?.DisplayName;
+        if (name is not null)
+            return payload.Confidence == "Inferred"
+                ? $"{name} có thể vừa tới"
+                : $"{name} vừa tới" + (match!.VisitCount > 1 ? $", lần thứ {match.VisitCount}" : "");
+        if (payload.PlateNormalized is { } plate)
+            return payload.Confidence == "Inferred"
+                ? $"Xe {plate} có thể vừa vào"
+                : $"Xe quen {plate} vừa vào";
+        return payload.Confidence == "Inferred" ? "Có khách vừa check-in gần cửa hàng" : null;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_arrivalHub is not null)
+        {
+            try { await _arrivalHub.DisposeAsync(); } catch { }
+        }
+    }
+
 }
