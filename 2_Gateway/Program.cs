@@ -920,6 +920,12 @@ namespace VanAn.Gateway
 
             _ = builder.Services.AddSingleton<CoreHub.Services.Providers.Camera.ICameraProviderFactory, CoreHub.Services.Providers.Camera.CameraProviderFactory>();
 
+            _ = builder.Services.AddSingleton<CoreHub.Services.Providers.Camera.ICameraEndpointValidator, CoreHub.Services.Providers.Camera.CameraEndpointValidator>();
+
+            builder.Services.AddMemoryCache();
+
+            _ = builder.Services.AddSingleton<CoreHub.Services.Providers.Camera.Onvif.OnvifCameraProvider>();
+
 
 
             _ = builder.Services.AddAuthentication(options =>

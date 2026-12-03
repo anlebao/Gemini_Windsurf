@@ -223,6 +223,9 @@ namespace VanAn.CoreHub
                         return registry;
                     });
                     _ = services.AddSingleton<VanAn.CoreHub.Services.Providers.Camera.ICameraProviderFactory, VanAn.CoreHub.Services.Providers.Camera.CameraProviderFactory>();
+                    _ = services.AddSingleton<VanAn.CoreHub.Services.Providers.Camera.ICameraEndpointValidator, VanAn.CoreHub.Services.Providers.Camera.CameraEndpointValidator>();
+                    services.AddMemoryCache();
+                    _ = services.AddSingleton<VanAn.CoreHub.Services.Providers.Camera.Onvif.OnvifCameraProvider>();
 
                     // RetryPolicyService - Fix TODO(F4): wire submitAction to real provider
                     // Safe: Scoped shares VanAnDbContext lifetime within same request scope

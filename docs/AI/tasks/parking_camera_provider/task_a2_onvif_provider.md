@@ -4,7 +4,8 @@
 - **Master plan:** `docs/AI/plans/parking-camera-provider-master-plan.md` §4
 - **Wave:** A2 / 6 · **Mode:** IMPLEMENT (TDD) · **Gate 5:** KHÔNG
 - **Phụ thuộc:** A1
-- **Trạng thái:** 📝 PLANNED
+- **Trạng thái:** ✅ DONE (2025-12) — 16/16 test xanh · build 0 error
+- **Deviations:** fixture XML inline trong `OnvifFixtureXml.cs` (không file IO); `ICameraEndpointValidator`/`CameraEndpointValidator` implement sớm ở A2 (card dự kiến A4 — cần cho SSRF test 16)
 
 ---
 
