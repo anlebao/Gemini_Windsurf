@@ -1,4 +1,13 @@
 -- ============================================================================
+-- EXECUTED 2026-12-02 trên acc-VM (10.148.0.11), DB = VanAnCoreHub — SUCCESS:
+--   UPDATE 262 AccountingEntries + 65 JournalEntries; leftover 0/0 trước COMMIT;
+--   row counts bất biến (587/398); dư net 511 lifetime bất biến (-112,699,000).
+--   Snapshot: gs://vanan-prod-acc-backups/manual-pre-fix/pre-infinity-repair-2026-12-02.dump
+--   Lưu ý ops: DB thực tế là VanAnCoreHub (VanAnAccounting DB trên acc-VM đang rỗng —
+--   track-A chưa cutover data); gsutil cần sudo để đọc backup-sa-key.json (owner lebaoan81 600).
+--   Script này giữ lại làm audit trail — KHÔNG chạy lại (đã 0 rows -infinity).
+-- ============================================================================
+-- ============================================================================
 -- REPAIR: phantom entries EntryDate/TransactionDate = '-infinity' (one-time)
 -- ============================================================================
 -- Root cause: migration AddAccountingEntryTransactionDate (2026-10-07) khai

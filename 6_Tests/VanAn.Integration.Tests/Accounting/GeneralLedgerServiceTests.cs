@@ -19,7 +19,7 @@ public class GeneralLedgerServiceTests : IClassFixture<TestDatabaseFixture>
     public GeneralLedgerServiceTests(TestDatabaseFixture fixture) => _fixture = fixture;
 
     private static GeneralLedgerService CreateService(IAccountingDbContext db) =>
-        new(db, NullLogger<GeneralLedgerService>.Instance);
+        new(db, NullLogger<GeneralLedgerService>.Instance, db as IVanAnDbContext);
 
     private static JournalEntry CreateEntry(
         TenantId tenantId,
