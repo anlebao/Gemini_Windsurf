@@ -42,6 +42,7 @@ public class CustomerContextW3Tests : IDisposable
         services.AddScoped<IIncidentService, IncidentService>();
         services.AddScoped<RecommendationService>();
         services.AddScoped<IVisitRecorder, VisitRecorder>();
+        services.AddScoped<IVisitNotifier, NullVisitNotifier>();
         services.AddScoped<ICustomerContextService, CustomerContextService>();
         _sp = services.BuildServiceProvider();
         using var scope = _sp.CreateScope();

@@ -252,6 +252,70 @@ public class CustomerContextService(
     public Task<int> ProposeLabelsAsync(Guid tenantId, Guid customerId, CancellationToken ct = default)
         => labelService.ProposeFromOrdersAsync(tenantId, customerId, ct);
 
+    /// <summary>
+    /// CC-W4: panel 'Vừa ghé' — lượt đến trong cửa sổ gần đây, mới nhất trước.
+    /// DisplayName chỉ khi khách xác định và tên được phép hiển thị (INV-01).
+    /// </summary>
+    public async Task<List<RecentArrivalDto>> GetRecentArrivalsAsync(
+        Guid tenantId, TimeSpan within, int take = 20, CancellationToken ct = default)
+    {
+        if (tenantId == Guid.Empty || take <= 0)
+            return new List<RecentArrivalDto>();
+
+        var tenant = new TenantId(tenantId);
+        var since = DateTime.UtcNow - within;
+
+        var visits = await db.StoreVisitEvents
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(v => !v.IsDeleted && v.TenantId == tenant && v.OccurredAt >= since)
+            .OrderByDescending(v => v.OccurredAt)
+            .Take(take)
+            .ToListAsync(ct);
+
+        if (visits.Count == 0)
+            return new List<RecentArrivalDto>();
+
+        var customerIds = visits.Where(v => v.CustomerId != null).Select(v => v.CustomerId!.Value).Distinct().ToList();
+        var customers = await db.Customers
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(c => !c.IsDeleted && c.TenantId == tenant && customerIds.Contains(c.Id))
+            .ToListAsync(ct);
+        var customerMap = customers.ToDictionary(c => c.Id);
+
+        var result = new List<RecentArrivalDto>(visits.Count);
+        foreach (var v in visits)
+        {
+            Customer? customer = v.CustomerId is Guid cid && customerMap.TryGetValue(cid, out var c) ? c : null;
+
+            // "Lần thứ N" tại thời điểm visit — cùng quy tắc FR-VS-4 (bỏ Inferred).
+            var count = await db.StoreVisitEvents
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(x => !x.IsDeleted && x.TenantId == tenant
+                    && x.Confidence != VisitConfidence.Inferred
+                    && x.OccurredAt <= v.OccurredAt
+                    && ((customer != null && x.CustomerId == customer.Id)
+                        || (customer == null && v.PlateNormalized != null && x.PlateNormalized == v.PlateNormalized)))
+                .CountAsync(ct);
+
+            result.Add(new RecentArrivalDto
+            {
+                VisitId = v.Id,
+                CustomerId = v.CustomerId,
+                DisplayName = customer is { CanDisplayPreferredName: true } ? BuildDisplayName(customer) : null,
+                PlateNormalized = v.PlateNormalized,
+                Source = v.Source.ToString(),
+                Confidence = v.Confidence.ToString(),
+                OccurredAtUtc = v.OccurredAt,
+                VisitCount = count
+            });
+        }
+
+        return result;
+    }
+
     public Task<bool> ConfirmLabelAsync(Guid tenantId, Guid labelId, Guid? staffId, CancellationToken ct = default)
         => labelService.ConfirmAsync(tenantId, labelId, staffId, ct);
 

@@ -41,6 +41,7 @@ public class VisitClaimHandlerTests : IDisposable
         services.AddScoped<RecommendationService>();
         services.AddScoped<ICustomerContextService, CustomerContextService>();
         services.AddScoped<IVisitRecorder, VisitRecorder>();
+        services.AddScoped<IVisitNotifier, NullVisitNotifier>();
         services.AddScoped<IVisitClaimHandler, VisitClaimHandler>();
         _sp = services.BuildServiceProvider();
         using var scope = _sp.CreateScope();

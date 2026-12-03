@@ -821,7 +821,42 @@ window.vananPWA = {
     scrollToBottom(elementId) {
         const el = document.getElementById(elementId);
         if (el) el.scrollTop = el.scrollHeight;
-    }
+    },
+
+    // CC-W4 (FR-VS-3): geofence check-in — khách mở trang shop khi đang ở gần cửa hàng.
+    // Chỉ gửi khi: đã đăng nhập (customer_token) + GPS đã cấp quyền sẵn (không prompt)
+    // + shop có tọa độ + khoảng cách <= 500m. Fire-and-forget, lỗi → bỏ lặng.
+    checkIn: {
+        _done: false,
+        _maxMeters: 500,
+        tryCheckIn: async function (shopLat, shopLng) {
+            try {
+                if (this._done) return;
+                this._done = true;
+                var token = null, deviceId = null;
+                try {
+                    token = localStorage.getItem('customer_token');
+                    deviceId = localStorage.getItem('customer_device_id');
+                } catch (e) { return; }
+                if (!token || shopLat == null || shopLng == null) return;
+                if (!navigator.permissions || !navigator.geolocation) return;
+                var perm = await navigator.permissions.query({ name: 'geolocation' });
+                if (perm.state !== 'granted') return;
+                var pos = await new Promise(function (resolve, reject) {
+                    navigator.geolocation.getCurrentPosition(resolve, reject,
+                        { timeout: 5000, maximumAge: 60000, enableHighAccuracy: false });
+                });
+                if (vananCheckInDist(pos.coords.latitude, pos.coords.longitude, shopLat, shopLng) > this._maxMeters) return;
+                var headers = { 'Content-Type': 'application/json', 'X-Customer-Token': token };
+                if (deviceId) headers['X-Customer-Device-Id'] = deviceId;
+                await fetch('/api/customer-context/me/check-in', {
+                    method: 'POST',
+                    headers: headers,
+                    body: JSON.stringify({ latitude: pos.coords.latitude, longitude: pos.coords.longitude })
+                });
+            } catch (e) { /* check-in best-effort — never break storefront */ }
+        }
+    },
 };
 
 // Utility functions called from Blazor components
@@ -966,3 +1001,12 @@ document.addEventListener('DOMContentLoaded', () => {
         document.body.classList.add('offline');
     }
 });
+
+// CC-W4: haversine distance (meters) cho geofence check-in.
+function vananCheckInDist(lat1, lng1, lat2, lng2) {
+    var R = 6371000, rad = Math.PI / 180;
+    var dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+        + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.sqrt(a));
+}

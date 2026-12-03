@@ -40,7 +40,7 @@ public interface IVisitRecorder
 /// CC-W2 (SRS FR-VS-1..6, D16): ghi visit LOCAL trong ShopERP — không gọi Gateway.
 /// Nguồn chính: guard issue (biển số), POS/đơn, QR claim, pickup.
 /// </summary>
-public class VisitRecorder(ShopERPDbContext db) : IVisitRecorder
+public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier) : IVisitRecorder
 {
     /// <summary>INV-05: một lần đến / identity / 4 giờ.</summary>
     public static readonly TimeSpan DedupeWindow = TimeSpan.FromHours(4);
@@ -78,13 +78,21 @@ public class VisitRecorder(ShopERPDbContext db) : IVisitRecorder
         if (exists)
             return false;
 
-        db.StoreVisitEvents.Add(new StoreVisitEvent(
+        var visit = new StoreVisitEvent(
             new TenantId(tenantId), source, confidence, dedupeKey, occurredAt,
-            customerId, deviceId, vehicleSessionId, plateNormalized));
+            customerId, deviceId, vehicleSessionId, plateNormalized);
+        db.StoreVisitEvents.Add(visit);
 
         try
         {
             await db.SaveChangesAsync(ct);
+            // CC-W4: bao quay realtime — backfill truyen occurredAtUtc nen khong broadcast.
+            if (occurredAtUtc is null)
+            {
+                await notifier.NotifyArrivedAsync(new CustomerArrivedDto(
+                    visit.Id, customerId, plateNormalized,
+                    source.ToString(), confidence.ToString(), occurredAt), ct);
+            }
             return true;
         }
         catch (DbUpdateException)

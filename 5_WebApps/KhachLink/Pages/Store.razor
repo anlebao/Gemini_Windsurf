@@ -1607,6 +1607,11 @@ else
             }
             catch { /* context recording is best-effort */ }
 
+            // CC-W4: geofence check-in — khách mở trang khi đang ở gần shop →
+            // báo quầy 'Vừa ghé'. Chỉ gửi khi GPS đã cấp quyền + <=500m; fire-and-forget.
+            try { _ = JSRuntime.InvokeVoidAsync("vananPWA.checkIn.tryCheckIn", _store.Latitude, _store.Longitude); }
+            catch { /* check-in best-effort */ }
+
             // Phí nền tảng — storefront deny gate: ví tenant cạn + rate card store.visit=Deny
             // → hiện "tạm ngưng phục vụ" thay vì render. Fail-open (G9): metering lỗi → vẫn mở.
             if (!await MeteringCheck.IsStorefrontAllowedAsync(_store.Id))
