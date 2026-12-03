@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using VanAn.CoreHub.Infrastructure.Messaging;
 using VanAn.CoreHub.Repositories;
 using VanAn.Shared.Domain;
 
@@ -19,18 +20,21 @@ namespace VanAn.CoreHub.Services
         private readonly IGuardScanLogRepository _scanLogRepo;
         private readonly IR2StorageService _r2Storage;
         private readonly ILogger<GuardService> _logger;
+        private readonly INatsEventPublisher? _natsEventPublisher;
         private static readonly Random _random = new();
 
         public GuardService(
             IVehicleSessionRepository sessionRepo,
             IGuardScanLogRepository scanLogRepo,
             IR2StorageService r2Storage,
-            ILogger<GuardService> logger)
+            ILogger<GuardService> logger,
+            INatsEventPublisher? natsEventPublisher = null)
         {
             _sessionRepo = sessionRepo;
             _scanLogRepo = scanLogRepo;
             _r2Storage = r2Storage;
             _logger = logger;
+            _natsEventPublisher = natsEventPublisher;
         }
 
         public async Task<PresignUploadResult> PresignUploadAsync(Guid tenantId, string contentType)
@@ -130,6 +134,10 @@ namespace VanAn.CoreHub.Services
             // Claim the session
             session.Claim(customerId);
             await _sessionRepo.SaveChangesAsync();
+
+            // CC-claim (2026-12-03): báo ShopERP gắn khách vào visit của phiên này.
+            // Fire-and-forget — claim không được fail vì NATS.
+            await PublishVehicleClaimedAsync(session, customerId);
 
             var plateUrl = _r2Storage.GetPresignedDownloadUrl(session.PlatePhotoKey, 60);
             // #130: Ảnh khách tùy chọn — trả null nếu không có (tránh R2Storage throw trên null key)
@@ -316,6 +324,37 @@ namespace VanAn.CoreHub.Services
         }
 
         // === Private helpers ===
+
+        /// <summary>
+        /// CC-claim (2026-12-03): publish vanan.cloud.vehicle.claimed.{tenantId} để ShopERP
+        /// (VehicleClaimSyncSubscriber) gắn CustomerId vào StoreVisitEvent đã ghi lúc issue.
+        /// Degrade-safe: NATS down → chỉ mất auto-assign, nhân viên vẫn gán tay được.
+        /// </summary>
+        private async Task PublishVehicleClaimedAsync(VehicleSession session, Guid customerId)
+        {
+            if (_natsEventPublisher is null)
+                return;
+
+            try
+            {
+                var evt = new
+                {
+                    tenantId = session.TenantId.Value,
+                    vehicleSessionId = session.Id,
+                    customerId,
+                    plateNumber = session.PlateNumber,
+                    issuedAtUtc = session.IssuedAt,
+                    claimedAtUtc = session.ClaimedAt
+                };
+                var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(evt));
+                await _natsEventPublisher.PublishAsync(
+                    $"vanan.cloud.vehicle.claimed.{session.TenantId.Value}", bytes);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Publish vehicle.claimed failed for session {SessionId} — claim still succeeded", session.Id);
+            }
+        }
 
         /// <summary>
         /// #130-fix: Fallback lookup for QR payloads in {sc, sid} format (used by PrintTicket).

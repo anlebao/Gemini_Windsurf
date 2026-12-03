@@ -702,6 +702,10 @@ namespace VanAn.ShopERP
                 VanAn.ShopERP.Modules.CustomerContext.IIncidentService,
                 VanAn.ShopERP.Modules.CustomerContext.IncidentService>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.CustomerContext.RecommendationService>();
+            // CC-claim (2026-12-03): gắn CustomerId vào visit khi khách claim QR giữ xe
+            _ = builder.Services.AddScoped<
+                VanAn.ShopERP.Modules.CustomerContext.IVisitClaimHandler,
+                VanAn.ShopERP.Modules.CustomerContext.VisitClaimHandler>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.ICustomerTokenService, VanAn.ShopERP.Services.CustomerTokenService>();
 
             // MFA-1 (2026-11-10, user duyệt): Admin MFA — TOTP + trusted device + email fallback
@@ -785,6 +789,10 @@ namespace VanAn.ShopERP
             // from AllianceWalletService (Gateway PG) → sync local SQLite LoyaltyRewards.PointBalance.
             // Keeps ShopERP UI in sync with cross-tenant Alliance wallet balance in real time.
             _ = builder.Services.AddHostedService<VanAn.ShopERP.Services.LoyaltySyncSubscriber>();
+
+            // CC-claim (2026-12-03): Subscribe vanan.cloud.vehicle.claimed.* từ Gateway
+            // GuardService.ClaimAsync → gắn CustomerId vào StoreVisitEvent (IVisitClaimHandler).
+            _ = builder.Services.AddHostedService<VanAn.ShopERP.Services.VehicleClaimSyncSubscriber>();
 
             // Crawl-to-Onboard Pipeline (2026-08-25, Option A): Subscribe to NATS tenant events
             // from Gateway (vanan.cloud.tenant.verified + vanan.cloud.tenant.profile.updated)

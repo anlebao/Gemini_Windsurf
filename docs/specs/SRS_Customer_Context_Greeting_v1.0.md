@@ -454,6 +454,8 @@ RV 5 lớp theo `.devin/rules/runtime-verification.md`: API/service → static a
 | **D18** | **Rule chống phình Gateway** (edge + cross-tenant PG + realtime hubs; seller feature → ShopERP module trước) | ✅ chốt 2026-12-02 |
 | **D19** | **Feature flag = kill-switch `CustomerContext_Disabled`** (SystemSetting `ShopFeature:{tenant}:CustomerContext_Disabled`, thiếu row = BẬT). Lý do: không đổi default của tenant đang chạy + không cần migration | ✅ chốt 2026-12-02 |
 | **D20** | **Backfill = endpoint một lần** `POST /api/customer-context/backfill` (Owner/SystemAdmin, ≤5000 dòng, idempotent nhờ dedupe 4h). Không phải API thường trực | ✅ chốt 2026-12-02 |
+| **D21** | **Claim-event qua NATS** `vanan.cloud.vehicle.claimed.{tenantId}`: Gateway `GuardService.ClaimAsync` publish (fire-and-forget, NATS down không chặn claim); ShopERP `VehicleClaimSyncSubscriber` → `IVisitClaimHandler` gắn CustomerId vào visit (khớp sessionId → biển số trong cửa sổ 4h → tạo visit `Qr` Confirmed). Không mở endpoint mới trên Gateway | ✅ chốt 2026-12-03 |
+| **D22** | **OCR quality gate**: input fill = kết quả temporal-vote (đồng thuận ≥3 frame), không phải frame lẻ cuối cùng; không ghi đè khi guard sửa tay; `confirmPlate` cảnh báo format VN sai — bấm OK lần 2 mới chấp nhận | ✅ chốt 2026-12-03 |
 
 ---
 

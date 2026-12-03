@@ -24,6 +24,10 @@ let _ocrLastTime = 0;        // Timestamp of last OCR submission
 let _camResLogged = false;   // R-TELEMETRY: Log actual camera resolution once
 let _scanStartTime = 0;
 let _voteBuffer = []; // [{plate, confidence, timestamp}]
+// CC-OCR (2026-12-03): giá trị OCR auto-fill lần cuối — nếu input khác → guard đang sửa tay, không ghi đè
+let _lastAutoFill = null;
+// CC-OCR: đã cảnh báo format 1 lần — bấm OK lần 2 vẫn chấp nhận (guard là người quyết cuối)
+let _formatWarned = false;
 // Guide box orientation: 'portrait' (square, default for motorbikes) or 'landscape' (rect, for cars)
 let _guideOrientation = 'portrait';
 const _voteConfig = {
@@ -532,6 +536,8 @@ window.vananGuardCamera = {
         _scanLoopActive = true;
         _scanStartTime = Date.now();
         _voteBuffer = [];
+        _lastAutoFill = null;
+        _formatWarned = false;
 
         // Show guide box + scan status overlay
         this._showGuideBox(true);
@@ -640,9 +646,21 @@ window.vananGuardCamera = {
                     _voteBuffer.shift();
                 }
 
-                // R-UX: Fill plate textbox IMMEDIATELY with latest OCR result
-                // Guard sees result in real-time and can click OK when it matches
-                this.setInputValue('plateInput', ocrResult.plate);
+                // CC-OCR (2026-12-03): ưu tiên kết quả đồng thuận (temporal vote) —
+                // frame lẻ dễ là rác OCR → lưu biển sai vào VehicleSessions.
+                // Vote cần ≥3 frame khớp + confidence ≥60; chưa đủ thì hiện kết quả mới nhất.
+                const voted = this._checkTemporalVote();
+                const display = voted ? voted.plate : ocrResult.plate;
+
+                // Không ghi đè khi guard đang sửa tay (input khác giá trị auto-fill cuối).
+                const plateInput = document.getElementById('plateInput');
+                const guardEdited = plateInput && _lastAutoFill !== null
+                    && plateInput.value !== _lastAutoFill;
+                if (!guardEdited) {
+                    this.setInputValue('plateInput', display);
+                    _lastAutoFill = display;
+                    _formatWarned = false;
+                }
 
                 // Show OK button so guard can confirm
                 const okBtn = document.getElementById('plateOkBtn');
@@ -650,7 +668,9 @@ window.vananGuardCamera = {
 
                 // Update status with latest result
                 this._updateScanStatus(
-                    `Đang quét... ${ocrResult.plate} (${Math.round(ocrResult.confidence)}%) — bấm OK nếu đúng`,
+                    voted
+                        ? `Ổn định: ${voted.plate} (${Math.round(voted.confidence)}%) — bấm OK nếu đúng`
+                        : `Đang quét... ${ocrResult.plate} (${Math.round(ocrResult.confidence)}%) — chờ ổn định hoặc bấm OK`,
                     'scanning'
                 );
 
@@ -1167,11 +1187,32 @@ window.vananGuardCamera = {
      *  Stops scanner, captures photo, saves plate. Guard can edit textbox before clicking OK. */
     async confirmPlate() {
         const plateInput = document.getElementById('plateInput');
-        const plate = plateInput ? plateInput.value.trim().toUpperCase() : '';
+        let plate = plateInput ? plateInput.value.trim().toUpperCase() : '';
         if (!plate) {
             this._showError('Chưa có biển số. Quét hoặc nhập tay trước.');
             return;
         }
+
+        // CC-OCR (2026-12-03): chuẩn hoá + kiểm format biển VN trước khi lưu.
+        // Sai format → cảnh báo 1 lần + yêu cầu bấm OK lần 2 (chống lưu rác OCR
+        // vào VehicleSessions — dữ liệu nguồn cho tính năng "xe quen").
+        const normalized = this._normalizeVnPlate(plate);
+        if (normalized) plate = normalized;
+        const compact = plate.replace(/[^0-9A-ZĐ]/g, '');
+        const formatOk = this._isVnPlateFormat(plate)
+            || /^\d{2}[A-ZĐ]{1,2}\d{3,5}(\d{2})?$/.test(compact);
+        if (!formatOk && !_formatWarned) {
+            _formatWarned = true;
+            this.setInputValue('plateInput', plate);
+            _lastAutoFill = plate;
+            this._updateScanStatus(
+                `⚠️ "${plate}" chưa đúng định dạng biển VN.\nKiểm tra lại — hoặc bấm OK lần nữa để chấp nhận.`,
+                'warning'
+            );
+            return;
+        }
+        _formatWarned = false;
+        if (plateInput) plateInput.value = plate;
 
         // Capture current frame as plate photo
         // R-BUGFIX: await capturePhoto — it's async, returns Promise<dataUrl>
