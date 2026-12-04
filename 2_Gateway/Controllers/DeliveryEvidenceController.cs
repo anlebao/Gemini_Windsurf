@@ -19,6 +19,7 @@ namespace VanAn.Gateway.Controllers
     /// </summary>
     [ApiController]
     [Route("api/delivery")]
+    [Authorize]
     public class DeliveryEvidenceController(
         IVanAnDbContext dbContext,
         IDeliveryEvidenceService evidenceService,
