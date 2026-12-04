@@ -1,13 +1,25 @@
 # Task Card — RV: sweep-first (guard offline)
 
 - **SRS:** §12 · **Rule:** `.devin/rules/runtime-verification.md`
-- **Trạng thái:** 🚧 INCOMPLETE 2026-12-03 — script xong (`6_Testing/rv-scripts/guard-offline-rv-sweep.mjs`, 51 checks), **run chưa hoàn thành**
+- **Trạng thái:** ✅ DONE 2026-12-04 — prod `GUARDAPP_URL=https://timlathay.com/guard` flag ON: **35 PASS · 0 FAIL · 15 SKIP** (report `6_Testing/rv-scripts/guard-offline-rv-report.json`)
 
-**Đã chạy:**
+**Run history:**
 - Smoke local API-only: 1 PASS · 0 FAIL · 45 SKIP.
-- Prod `GUARDAPP_URL=https://timlathay.com/guard` (run bị dừng giữa chừng): **L3-2 PASS** (SW registered) · **L3-4 PASS** (offline boot) · **L3-1 FAIL** (`.vanan-card` timeout 30s) · **L3-3 FAIL** (`#deviceId` timeout) · L0–L2 SKIP (thiếu `RV_OWNER_TOKEN` + device creds) · L4 SKIP (T2/T1 chưa implement).
+- Prod run 1 (pre-merge): L3-2/L3-4 PASS · L3-1/L3-3 FAIL (WASM không mount — root cause thật ra là pair-endpoint 404 pre-deploy) · L0–L2 SKIP thiếu `RV_OWNER_TOKEN`.
+- Prod run 2 (post-merge `f758ffd9`, flag ON, owner JWT mint on-box): 24 PASS · 11 FAIL · 15 SKIP → **2 bug thật + 2 script bug**.
+- Prod run 3 (post `74164e01`): **35/35 runnable checks PASS**.
 
-**Open issue (đã thu hẹp):** `/pair` không render Blazor trong ~65s. Đã loại trừ: selector đúng (`vanan-card`/`#deviceId` khớp markup), `base href="/guard/"` đúng, `blazor.webassembly.js` 200, SW registered. → **Blazor WASM không mount** — khả nghi `_framework/*` resource lỗi hoặc JS interop fail hoặc WASM load quá chậm. Next: re-run capture `pageerror`/browser console.
+**Bugs bắt được & đã fix:**
+1. `NullabilityInfoContext_NotSupported` phá toàn bộ STJ reflection trong GuardApp WASM trimmed — pair request không gửi được, navigation crash. Fix: `<NullabilityInfoContextSupport>true</NullabilityInfoContextSupport>` trong csproj (giống KhachLink). Commit `67e95916`.
+2. `Nav.NavigateTo("/x")` + `<a href="/x">` thoát khỏi base `/guard/` → sau pair user rơi ra timlathay.com. Fix: relative navigate. Commit `74164e01`.
+3. Script bug: L0-2 regex bắt `pairingKey` (legit ở create response) → chỉ check hash/password.
+4. Script bug: L1 status so `created` nhưng API trả enum `Created` → compare case-insensitive.
+
+**RV window ops (2026-12-04):** flag `Guard:OfflineFirstEnabled` bật inline env (`GUARD_OFFLINE_FIRST_ENABLED=true docker compose up -d gateway`) → **đã revert về false sau sweep** · owner JWT mint on-box qua openssl HS256 (secret không rời VPS, TTL 1h, đã hết hạn) · device `RV-L3-PAIR` `1d48a8a1` đã revoke.
+
+**SKIP còn lại (by design):** L1-9..14 (cross-tenant/photos/clock), L2-6..8 (psql/log manual), L4-1..6 (capture T2/T1 chưa implement).
+
+**Bài học:** STJ reflection trên trimmed WASM cần `NullabilityInfoContextSupport` — bất kỳ WASM project mới nào cũng phải set (KhachLink đã có).
 
 ---
 

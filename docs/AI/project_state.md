@@ -102,10 +102,12 @@
 - **✅ Slice 3 DONE `c72efa8e`:** shipper UI `DeliveryTracking.razor` — nút chụp theo stage (ShopHandover en Assigned/PickedUp, Delivered en OutForDelivery) + badge count + flag-gate via 503 (sección oculta khi OFF) · `CommunityHttpService.GetDeliveryEvidenceAsync`/`UploadDeliveryEvidenceAsync` (multipart, content-type vacío → octet-stream) · `DeliveryEvidenceApiClient` ShopERP (Owner role, todo fallo → false/missing) · `GET /api/delivery/packing-camera` endpoint (tenant staff → available) · `Orders/Detail.razor` "Chụp ảnh đóng gói" chỉ en DELIVERY + camera Packing · DI `Program.cs`. **TDD 6/6 GREEN** (`DeliveryEvidenceSlice3Tests` — T16/T17/T18). Regression: ShopERP.Tests 465/465 · Core.Tests 3501 pass/0 fail/20 skip · sln 0 err.
 - **⏳ D1 NEXT:** flag ON + RV (quét QR trên tem in, upload shipper thật, camera packing lab GatewayDirect — acceptance §8) → sau đó D2 video edge ffmpeg.
 
-**▶ GUARD OFFLINE-FIRST + PARKING CAMERA T3 — ✅ CODE DONE, CHỜ REVIEW MERGE (branch `feature/guard-offline-first`, KHÔNG merge main):**
-- **24 commits chờ review** (`git rev-list main..HEAD`): T3 Guard+A0-A5+B1 · D1 slices 1-3 · state/docs.
-- **A6 còn lại:** RV sweep server-side — **cần deploy** (merge main → CD → bật `Parking:CameraEnabled` + `Guard:OfflineFirstEnabled` → re-sweep L0–L4; device RV `56807fa7` đã seed sẵn trên prod, tenant `87ab8074`; nhớ cleanup sau sweep).
-- Prod notes: pairing bug đã fix `ab3d2fd1` (chưa deploy → pair vẫn 404 trên prod); nginx `/guard/_framework/` rate-limit đã hotfix trên host + template commit `eb766a33`.
+**▶ GUARD OFFLINE-FIRST + PARKING CAMERA T3 — ✅ MERGED + DEPLOYED + RV SWEEP PASS (2026-12-04):**
+- **Merge:** `f758ffd9` (28 conflicts, union-ours; EF snapshot verified both sides) → main → CD #47272939087 SUCCESS.
+- **✅ A6 RV sweep DONE — prod 35 PASS · 0 FAIL · 15 SKIP** (task_rv_sweep.md): 2 bug thật bắt được & đã fix + deploy: ① `NullabilityInfoContext_NotSupported` phá mọi STJ reflection trên GuardApp WASM trimmed → `<NullabilityInfoContextSupport>true` (`67e95916`, giống KhachLink) ② absolute `NavigateTo`/`href` thoát base `/guard/` → relative (`74164e01`). Script bugs đã vá: L0-2 pairingKey-legit, L1 enum casing.
+- **⚠️ Pattern mới:** mọi WASM project trimmed PHẢI set `NullabilityInfoContextSupport` — bắt qua RV, unit test không phát hiện.
+- **Flag state:** `Guard:OfflineFirstEnabled` đã revert về **false** trên prod sau sweep (default; bật lại inline env khi cần RV/rollout). `Parking:CameraEnabled` + `Delivery:EvidenceEnabled` vẫn OFF.
+- **RV ops learned:** owner JWT mint on-box bằng openssl HS256 + JWT_SECRET_KEY từ `.env.gateway` (secret không rời VPS) — tenant `87ab8074-2788-48ca-b193-11ca903ab66d`; gcloud ssh/scp hoạt động (`vanan-gateway`, asia-southeast1-a); stdin-pipe vào `bash -s` không chạy được → dùng scp + bash file.
 
 
 
