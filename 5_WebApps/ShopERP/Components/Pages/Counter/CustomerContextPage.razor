@@ -226,41 +226,41 @@ else
         </VanACard>
     }
 
-    @* CC-W4-V6-3: personel profil formu — ad, telefon, doğum yılı, ghi chü *@
+    @* CC-W4-V6-3: personel profil — VanAModal dialog (FeaturedProducts pattern) *@
     @if (_editingProfile && _context?.CustomerId is not null)
     {
-        <VanACard Header="Bilgi khách" data-testid="customer-context-profile-form">
-            <div class="row g-2 align-items-end">
-                <div class="col-auto">
-                    <label class="form-label small mb-1" for="cc-pf-name">Tên khách</label>
-                    <input id="cc-pf-name" class="form-control" maxlength="80"
-                           data-testid="customer-context-profile-name" @bind="_pfName" />
+        <VanAModal Title="Cập nhật thông tin khách" IsVisible="true" OnClose="CancelEditProfile" Size="medium">
+            <Body>
+                <div data-testid="customer-context-profile-form">
+                    <div class="form-group">
+                        <VanAInput Id="cc-pf-name" Label="Tên khách" Placeholder="VD: Nguyễn Văn A"
+                                   Value="@(_pfName ?? "")" ValueChanged="v => _pfName = v"
+                                   data-testid="customer-context-profile-name" />
+                    </div>
+                    <div class="form-group">
+                        <VanAInput Id="cc-pf-phone" Label="Số điện thoại" Placeholder="09xx xxx xxx"
+                                   Value="@(_pfPhone ?? "")" ValueChanged="v => _pfPhone = v"
+                                   data-testid="customer-context-profile-phone" />
+                    </div>
+                    <div class="form-group">
+                        <VanAInput Id="cc-pf-year" Label="Năm sinh" Type="number" Min="1900"
+                                   Value="@(_pfYear ?? "")" ValueChanged="v => _pfYear = v"
+                                   data-testid="customer-context-profile-year" />
+                    </div>
+                    <div class="form-group">
+                        <VanAInput Id="cc-pf-note" Label="Ghi chú nội bộ"
+                                   Placeholder="VD: khách quen, thích chỗ yên tĩnh…"
+                                   Value="@(_pfNote ?? "")" ValueChanged="v => _pfNote = v"
+                                   data-testid="customer-context-profile-note" />
+                    </div>
+                    <div class="form-actions">
+                        <VanAButton Variant="primary" OnClick="SaveProfileAsync" Disabled="_saving"
+                                    data-testid="customer-context-profile-save">Lưu</VanAButton>
+                        <VanAButton Variant="outline" OnClick="CancelEditProfile">Huỷ</VanAButton>
+                    </div>
                 </div>
-                <div class="col-auto">
-                    <label class="form-label small mb-1" for="cc-pf-phone">Số điện thoại</label>
-                    <input id="cc-pf-phone" class="form-control" maxlength="20"
-                           data-testid="customer-context-profile-phone" @bind="_pfPhone" />
-                </div>
-                <div class="col-auto">
-                    <label class="form-label small mb-1" for="cc-pf-year">Năm sinh</label>
-                    <input id="cc-pf-year" class="form-control" maxlength="4" style="max-width:110px"
-                           data-testid="customer-context-profile-year" @bind="_pfYear" />
-                </div>
-                <div class="col-auto">
-                    <VanAButton Variant="primary" OnClick="SaveProfileAsync" Disabled="_saving"
-                                data-testid="customer-context-profile-save">Lưu</VanAButton>
-                </div>
-                <div class="col-auto">
-                    <VanAButton Variant="outline" OnClick="CancelEditProfile">Huỷ</VanAButton>
-                </div>
-            </div>
-            <div class="mt-2">
-                <label class="form-label small mb-1" for="cc-pf-note">Ghi chú nội bộ</label>
-                <input id="cc-pf-note" class="form-control" maxlength="500"
-                       placeholder="VD: khách quen, thích chỗ yên tĩnh…"
-                       data-testid="customer-context-profile-note" @bind="_pfNote" />
-            </div>
-        </VanACard>
+            </Body>
+        </VanAModal>
     }
 
     @if (_incidentOpen && _context?.CustomerId is not null)

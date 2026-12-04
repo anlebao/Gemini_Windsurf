@@ -316,8 +316,9 @@ namespace VanAn.Gateway.Controllers
         }
 
         /// <summary>Get session detail by ID (with presigned photo URLs).</summary>
+        /// <remarks>CC-W4-V6-3: Owner/Staff/SystemAdmin cũng đọc được — counter greeting board cần ảnh khách. Tenant isolation giữ nguyên qua tenant_id claim.</remarks>
         [HttpGet("sessions/{sessionId:guid}")]
-        [Authorize(Roles = "Guard", AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+        [Authorize(Roles = "Guard,Owner,Staff,SystemAdmin", AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
         public async Task<IActionResult> GetSession(Guid sessionId, CancellationToken ct)
         {
             if (!IsFeatureEnabled) return FeatureDisabled();
