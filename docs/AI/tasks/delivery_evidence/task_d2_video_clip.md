@@ -106,3 +106,22 @@ Config mở rộng `cameras.json`: `rtspUrl` (bắt buộc cho video), `record: 
 | Storage đầy | Janitor cap + alert qua heartbeat telemetry |
 | RTSP mất ổn định Wi-Fi | Khuyến nghị camera wired; retry backoff trong recorder |
 | Presigned URL lộ | TTL 10', PUT-only, scope đúng key |
+
+## 11. RV PROD (2026-12-04) — API LAYER PASS
+
+Deploy `74e850c9`+`73ef4f70` (compose `Delivery__EvidenceEnabled` wired). Flag bật tạm qua `.env.gateway` → revert OFF sau RV. Owner JWT mint on-box (HS256, `Jwt__Secret` env — script fixed 2 lỗi: bytes repr `b'...'` trong token + HMAC ký trên repr thay vì bytes — `header + b"." + payload`).
+
+**Tenant test:** `a5b6c7d8-1234-5678-9abc-def012345678` (27 DELIVERY orders) — lab tenant `87ab8074` 0 orders. Seed `ParkingCameras` row Purpose=Packing → reverted DELETE sau RV.
+
+| Check | Kết quả |
+|---|---|
+| `GET packing-camera` no-auth | 302 cookie challenge ✓ |
+| `GET packing-camera` +JWT (no cam) | 200 `{available:false}` ✓ |
+| `GET packing-camera` +JWT (cam seeded) | 200 `{available:true, cameraId}` ✓ |
+| `POST evidence/capture` (cam, no agent) | 200 `missing:true CAM_AGENT_OFFLINE` ✓ dispatcher path live |
+| `POST evidence/clip` 30s (cam, no agent) | 200 `missing:true CAM_AGENT_OFFLINE` ✓ presigned PUT gen OK trước dispatch (R2 creds prod OK) |
+| `POST evidence/clip` 300s > cap | 400 `EVID_CLIP_TOO_LONG` ✓ cap 90s live |
+| `POST evidence/clip` to≤from | 400 `EVID_CLIP_RANGE_INVALID` ✓ |
+| `GET evidence` list | 200 `[]` ✓ |
+
+**Deferred:** clip end-to-end (cần edge box + ffmpeg + `record:true`), capture success (cần camera thật), shipper upload + QR `/d/{token}` (cần evidence record), metering emit (chỉ sau persist success).
