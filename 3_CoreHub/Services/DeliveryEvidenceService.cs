@@ -5,6 +5,7 @@ using VanAn.CoreHub.Repositories;
 using VanAn.CoreHub.Services.Camera;
 using VanAn.CoreHub.Services.Providers.Camera;
 using VanAn.Shared.Domain;
+using VanAn.Shared.Domain.Common;
 
 namespace VanAn.CoreHub.Services;
 
@@ -20,12 +21,21 @@ public class DeliveryEvidenceService(
     ICameraCaptureService captureService,
     IR2StorageService r2,
     ILogger<DeliveryEvidenceService> logger,
-    IEdgeCaptureDispatcher? dispatcher = null) : IDeliveryEvidenceService
+    IEdgeCaptureDispatcher? dispatcher = null,
+    IMeteringClient? metering = null,
+    IMeteringTenantAttributeResolver? attributeResolver = null) : IDeliveryEvidenceService
 {
     public const string R2KeyPrefix = "delivery-evidence";
     private const long MaxBytes = 10 * 1024 * 1024; // card §7.2 T7: >10MB → 400
     private static readonly TimeSpan ClipTimeout = TimeSpan.FromSeconds(30); // card §4: >capture timeout
     private const int ClipUploadUrlTtlMinutes = 10;
+
+    // Phí nền tảng: rate-card service codes — flag metering cho chức năng evidence.
+    // MeterOnly card → chỉ đếm; Deny card + hết ví → 402 trước action (flow vẫn không block).
+    public const string PhotoServiceCode = "delivery.evidence.photo";
+    public const string PhotoBytesServiceCode = "delivery.evidence.photo.bytes";
+    public const string ClipServiceCode = "delivery.evidence.clip";
+    public const string ClipBytesServiceCode = "delivery.evidence.clip.bytes";
 
     private static readonly HashSet<string> AllowedExtensions =
         new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp" };
@@ -61,6 +71,12 @@ public class DeliveryEvidenceService(
             return new(DeliveryEvidenceUploadStatus.NotShipper, null);
 
         var tenantId = task.TenantId.Value;
+
+        // Phí nền tảng: deny-guard fail-open — chỉ chặn khi rate-card Deny + hết ví.
+        // Metering sập → check null → pass (D1-D6: flow không bị block bởi metering).
+        await MeteringDenyGuard.CheckOrThrowAsync(
+            metering!, attributeResolver, tenantId, PhotoServiceCode, ct);
+
         var key = $"{R2KeyPrefix}/{tenantId}/{orderId}/{Guid.NewGuid():N}{ext}";
         var mediaType = ext switch
         {
@@ -80,6 +96,22 @@ public class DeliveryEvidenceService(
 
         logger.LogInformation("DeliveryEvidence uploaded: Order {OrderId} stage {Stage} by shipper {ShipperId} → {Key}",
             orderId, stage, shipperId, key);
+
+        // Phí nền tảng: ghi usage SAU persist thành công, fire-and-forget (G9).
+        if (metering is not null)
+        {
+            var occurred = DateTime.UtcNow;
+            _ = metering.RecordUsageBatchAsync([
+                new MeteringUsageEvent(tenantId, PhotoServiceCode, 1, "photo", occurred,
+                    $"evidence:{evidence.Id}", RequestedBy: shipperId.ToString(),
+                    TaskRef: evidence.Id.ToString(),
+                    MetadataJson: $"{{\"orderId\":\"{orderId}\",\"stage\":\"{stage}\",\"source\":\"shipper\"}}"),
+                new MeteringUsageEvent(tenantId, PhotoBytesServiceCode, data.Length, "byte", occurred,
+                    $"evidence:{evidence.Id}:bytes", RequestedBy: shipperId.ToString(),
+                    TaskRef: evidence.Id.ToString())
+            ], ct: CancellationToken.None);
+        }
+
         return new(DeliveryEvidenceUploadStatus.Ok, evidence);
     }
 
@@ -96,6 +128,10 @@ public class DeliveryEvidenceService(
             .AnyAsync(o => o.Id == orderId && o.TenantId == new TenantId(tenantId), ct);
         if (!orderExists)
             return new(DeliveryEvidenceCaptureStatus.OrderNotFound, null, null);
+
+        // Phí nền tảng: deny-guard fail-open trước khi tiêu tốn camera/egress.
+        await MeteringDenyGuard.CheckOrThrowAsync(
+            metering!, attributeResolver, tenantId, PhotoServiceCode, ct);
 
         ParkingCamera? camera;
         if (cameraId.HasValue)
@@ -140,6 +176,18 @@ public class DeliveryEvidenceService(
 
         logger.LogInformation("DeliveryEvidence captured: Order {OrderId} stage {Stage} camera {CameraId} → {Key}",
             orderId, stage, camera.Id, result.PhotoKey);
+
+        // Phí nền tảng: usage sau persist, fire-and-forget — camera bytes không đo
+        // được qua capture pipeline nên chỉ đếm số lần chụp.
+        if (metering is not null)
+        {
+            _ = metering.RecordUsageAsync(new MeteringUsageEvent(
+                tenantId, PhotoServiceCode, 1, "photo", DateTime.UtcNow,
+                $"evidence:{evidence.Id}", TaskRef: evidence.Id.ToString(),
+                MetadataJson: $"{{\"orderId\":\"{orderId}\",\"stage\":\"{stage}\",\"source\":\"camera\"}}"),
+                ct: CancellationToken.None);
+        }
+
         return new(DeliveryEvidenceCaptureStatus.Ok, evidence, null);
     }
 
@@ -162,6 +210,11 @@ public class DeliveryEvidenceService(
             .AnyAsync(o => o.Id == orderId && o.TenantId == new TenantId(tenantId), ct);
         if (!orderExists)
             return new(DeliveryEvidenceCaptureStatus.OrderNotFound, null, null);
+
+        // Phí nền tảng: deny-guard fail-open — clip tốn egress + R2 PUT nên check
+        // trước khi gửi request xuống agent.
+        await MeteringDenyGuard.CheckOrThrowAsync(
+            metering!, attributeResolver, tenantId, ClipServiceCode, ct);
 
         ParkingCamera? camera;
         if (cameraId.HasValue)
@@ -214,6 +267,21 @@ public class DeliveryEvidenceService(
 
         logger.LogInformation("DeliveryEvidence clip: Order {OrderId} stage {Stage} camera {CameraId} → {Key} ({Bytes}B)",
             orderId, stage, camera.Id, key, resp.Bytes);
+
+        // Phí nền tảng: clip count + clip bytes (storage là cost lever chính —
+        // mirror chat.message+chat.bytes). Fire-and-forget sau persist.
+        if (metering is not null)
+        {
+            var occurred = DateTime.UtcNow;
+            _ = metering.RecordUsageBatchAsync([
+                new MeteringUsageEvent(tenantId, ClipServiceCode, 1, "clip", occurred,
+                    $"evidence:{evidence.Id}", TaskRef: evidence.Id.ToString(),
+                    MetadataJson: $"{{\"orderId\":\"{orderId}\",\"stage\":\"{stage}\",\"seconds\":{(toUtc - fromUtc).TotalSeconds:0}}}"),
+                new MeteringUsageEvent(tenantId, ClipBytesServiceCode, resp.Bytes, "byte", occurred,
+                    $"evidence:{evidence.Id}:bytes", TaskRef: evidence.Id.ToString())
+            ], ct: CancellationToken.None);
+        }
+
         return new(DeliveryEvidenceCaptureStatus.Ok, evidence, null);
     }
 }

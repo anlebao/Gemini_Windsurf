@@ -18,6 +18,7 @@ using VanAn.Gateway.Services;
 using VanAn.Gateway.Services.Camera;
 using VanAn.ParkingEdge;
 using VanAn.Shared.Domain;
+using VanAn.Shared.Domain.Common;
 using Xunit;
 
 namespace VanAn.CoreHub.Tests.Guard;
@@ -308,6 +309,7 @@ public class DeliveryEvidenceD2ClipTests
         public readonly VanAnDbContext Db;
         public readonly DeliveryEvidenceD2ClipTests.FakeR2 R2 = new();
         public readonly FakeDispatcher Dispatcher = new();
+        public readonly FakeMetering Metering = new();
         public readonly Guid Tenant;
         public readonly ParkingCamera Camera;
 
@@ -334,7 +336,8 @@ public class DeliveryEvidenceD2ClipTests
         public DeliveryEvidenceService Service =>
             new(Db, new DeliveryEvidenceRepository(Db), new ParkingCameraRepository(Db),
                 new DeliveryEvidenceD2ClipTests.FakeCapture(), R2,
-                NullLogger<DeliveryEvidenceService>.Instance, Dispatcher);
+                NullLogger<DeliveryEvidenceService>.Instance, Dispatcher,
+                Metering);
 
         public void Dispose() => Scope.Dispose();
     }
@@ -410,6 +413,64 @@ public class DeliveryEvidenceD2ClipTests
         Assert.IsType<CreatedResult>(ok);
     }
 
+    // ── T14–T16: Metering flag (phí nền tảng) ────────────────
+
+    [Fact]
+    public async Task T14_Clip_Success_EmitsClipAndBytesUsage()
+    {
+        using var h = new ClipHarness();
+        var from = DateTime.UtcNow.AddMinutes(-5);
+        await h.Service.RequestClipAsync(h.Tenant, h.OrderId, h.Camera.Id,
+            from, from.AddSeconds(60), DeliveryEvidenceStage.Packing);
+
+        var codes = h.Metering.Events.Select(e => e.ServiceCode).ToList();
+        Assert.Contains(DeliveryEvidenceService.ClipServiceCode, codes);
+        Assert.Contains(DeliveryEvidenceService.ClipBytesServiceCode, codes);
+        var bytesEvt = h.Metering.Events.First(e => e.ServiceCode == DeliveryEvidenceService.ClipBytesServiceCode);
+        Assert.Equal(1234, bytesEvt.Quantity); // FakeDispatcher Result.Bytes
+        Assert.Equal(h.Tenant, bytesEvt.TenantId);
+    }
+
+    [Fact]
+    public async Task T15_Clip_MeteringDeny_Throws_NoDispatcherCall()
+    {
+        using var h = new ClipHarness();
+        h.Metering.Check = new MeteringBalanceCheck(0, 5, Deny: true, null);
+        var from = DateTime.UtcNow.AddMinutes(-5);
+        await Assert.ThrowsAsync<MeteringDeniedException>(() =>
+            h.Service.RequestClipAsync(h.Tenant, h.OrderId, h.Camera.Id,
+                from, from.AddSeconds(30), DeliveryEvidenceStage.Packing));
+        Assert.Empty(h.Dispatcher.Requests); // guard chặn trước khi gọi agent
+    }
+
+    [Fact]
+    public async Task T16_Controller_Clip_MeteringDeny_Returns402()
+    {
+        using var h = new ClipHarness();
+        h.Metering.Check = new MeteringBalanceCheck(0, 5, Deny: true, null);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Delivery:EvidenceEnabled"] = "true"
+        }).Build();
+        var controller = new DeliveryEvidenceController(
+            h.Db, h.Service, new DeliveryEvidenceRepository(h.Db), h.R2,
+            new FakeHttpFactory(Guid.NewGuid()), config,
+            NullLogger<DeliveryEvidenceController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        controller.ControllerContext.HttpContext.User = new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity(
+                new[] { new System.Security.Claims.Claim("tenant_id", h.Tenant.ToString()) }, "test"));
+
+        var now = DateTime.UtcNow;
+        var res = await controller.RequestClip(h.OrderId,
+            new ClipEvidenceRequest { CameraId = h.Camera.Id, FromUtc = now.AddMinutes(-2), ToUtc = now.AddMinutes(-2).AddSeconds(30) },
+            CancellationToken.None);
+        var obj = Assert.IsType<ObjectResult>(res);
+        Assert.Equal(402, obj.StatusCode);
+    }
+
     // ── Shared fakes ─────────────────────────────────────────
 
     public sealed class FakeR2 : IR2StorageService
@@ -433,6 +494,19 @@ public class DeliveryEvidenceD2ClipTests
             Task.FromResult(CameraServiceResult.Fail(CameraErrorCodes.NotFound));
         public Task<CameraServiceResult> CaptureForAsync(Guid tenantId, Guid cameraId, string keyPrefix, CancellationToken ct = default) =>
             Task.FromResult(CameraServiceResult.Fail(CameraErrorCodes.NotFound));
+    }
+
+    public sealed class FakeMetering : IMeteringClient
+    {
+        public readonly List<MeteringUsageEvent> Events = new();
+        public MeteringBalanceCheck? Check;
+
+        public Task<bool> RecordUsageAsync(MeteringUsageEvent evt, MeteringTenantAttributes? attributes = null, CancellationToken ct = default)
+        { Events.Add(evt); return Task.FromResult(true); }
+        public Task<bool> RecordUsageBatchAsync(IReadOnlyList<MeteringUsageEvent> events, MeteringTenantAttributes? attributes = null, CancellationToken ct = default)
+        { Events.AddRange(events); return Task.FromResult(true); }
+        public Task<MeteringBalanceCheck?> CheckBalanceAsync(Guid tenantId, string serviceCode, MeteringTenantAttributes? attributes = null, CancellationToken ct = default) =>
+            Task.FromResult(Check);
     }
 
     public sealed class FakeDispatcher : IEdgeCaptureDispatcher

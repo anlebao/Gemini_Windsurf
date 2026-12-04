@@ -6,6 +6,7 @@ using VanAn.CoreHub.Repositories;
 using VanAn.CoreHub.Services;
 using VanAn.Gateway.Services;
 using VanAn.Shared.Domain;
+using VanAn.Shared.Domain.Common;
 
 namespace VanAn.Gateway.Controllers
 {
@@ -57,8 +58,13 @@ namespace VanAn.Gateway.Controllers
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms, ct);
 
-            var result = await evidenceService.UploadShipperEvidenceAsync(
-                orderId, customerId.Value, parsedStage, ms.ToArray(), file.FileName, ct);
+            DeliveryEvidenceUploadResult result;
+            try
+            {
+                result = await evidenceService.UploadShipperEvidenceAsync(
+                    orderId, customerId.Value, parsedStage, ms.ToArray(), file.FileName, ct);
+            }
+            catch (MeteringDeniedException ex) { return MeteringDenied(ex); }
 
             return result.Status switch
             {
@@ -91,8 +97,13 @@ namespace VanAn.Gateway.Controllers
                     return BadRequest(new { error = "EVID_STAGE_INVALID" });
             }
 
-            var result = await evidenceService.CapturePackingEvidenceAsync(
-                tenantId, orderId, req.CameraId, stage, ct);
+            DeliveryEvidenceCaptureResult result;
+            try
+            {
+                result = await evidenceService.CapturePackingEvidenceAsync(
+                    tenantId, orderId, req.CameraId, stage, ct);
+            }
+            catch (MeteringDeniedException ex) { return MeteringDenied(ex); }
 
             return result.Status switch
             {
@@ -135,8 +146,13 @@ namespace VanAn.Gateway.Controllers
                     return BadRequest(new { error = "EVID_STAGE_INVALID" });
             }
 
-            var result = await evidenceService.RequestClipAsync(
-                tenantId, orderId, req.CameraId, req.FromUtc, req.ToUtc, stage, ct);
+            DeliveryEvidenceCaptureResult result;
+            try
+            {
+                result = await evidenceService.RequestClipAsync(
+                    tenantId, orderId, req.CameraId, req.FromUtc, req.ToUtc, stage, ct);
+            }
+            catch (MeteringDeniedException ex) { return MeteringDenied(ex); }
 
             return result.Status switch
             {
@@ -219,6 +235,15 @@ namespace VanAn.Gateway.Controllers
 
             return Redirect(r2Storage.GetPresignedDownloadUrl(evidence.MediaKey, QrRedirectTtlMinutes));
         }
+
+        /// <summary>Phí nền tảng deny (rate-card Deny + hết ví) → 402 + hướng nạp.</summary>
+        private static IActionResult MeteringDenied(MeteringDeniedException ex) =>
+            new ObjectResult(new
+            {
+                message = ex.Message,
+                serviceCode = ex.ServiceCode,
+                topupUrl = "/wallet/phi-nen-tang"
+            }) { StatusCode = StatusCodes.Status402PaymentRequired };
 
         // ── Auth helpers (mirror CommunityController) ──────────
 
