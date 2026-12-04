@@ -83,17 +83,21 @@ public class VehicleSessionPlateOptionalTests
     }
 
     [Fact]
-    public void Constructor_WithNullPlatePhotoKey_Throws()
+    public void Constructor_WithNullPlatePhotoKey_StoresEmpty()
     {
-        // Act + Assert — photo remains required (PHASE-1: only plate became optional)
-        Assert.Throws<ArgumentException>(() => new VehicleSession(
+        // CC-W4-V6-3: walk-in (khách đi bộ/taxi) không có ảnh → platePhotoKey TÙY CHỌN,
+        // đối soát check-in/out hoàn toàn bằng QR token. Null/empty → string.Empty (pattern CustomerPhotoKey).
+        var session = new VehicleSession(
             new TenantId(TenantGuid),
             plateNumber: null,
             platePhotoKey: "",
             customerPhotoKey: null,
             issuedBy: Guid.NewGuid(),
             qrTokenHash: "hash-" + Guid.NewGuid(),
-            shortCode: "123456"));
+            shortCode: "123456");
+
+        Assert.Equal(string.Empty, session.PlatePhotoKey);
+        Assert.Equal(VehicleSessionStatus.Issued, session.Status);
     }
 
     [Fact]
