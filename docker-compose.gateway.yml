@@ -147,6 +147,11 @@ services:
       # Guard Offline-First (SRS_Guard_Offline_First_v1.0): OFF by default —
       # pair/reserve/sync endpoints return 503 until ops enables after RV.
       - Guard__OfflineFirstEnabled=${GUARD_OFFLINE_FIRST_ENABLED:-false}
+      # D1/D2 Delivery Evidence: shipper upload + packing camera + edge clip.
+      # OFF by default — bật qua .env.gateway DELIVERY_EVIDENCE_ENABLED=true sau RV.
+      - Delivery__EvidenceEnabled=${DELIVERY_EVIDENCE_ENABLED:-false}
+      # D2 clip cap (giây) — cost lever đã duyệt (cheapest variant).
+      - Delivery__ClipMaxSeconds=${DELIVERY_CLIP_MAX_SECONDS:-90}
       # #130: Photo compression config (SystemAdmin adjustable via env vars)
       - Guard__PhotoMaxDimension=${GUARD_PHOTO_MAX_DIMENSION:-1024}
       - Guard__PhotoJpegQuality=${GUARD_PHOTO_JPEG_QUALITY:-0.7}
