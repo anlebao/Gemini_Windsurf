@@ -40,7 +40,7 @@ public interface IVisitRecorder
 /// CC-W2 (SRS FR-VS-1..6, D16): ghi visit LOCAL trong ShopERP — không gọi Gateway.
 /// Nguồn chính: guard issue (biển số), POS/đơn, QR claim, pickup.
 /// </summary>
-public class VisitRecorder(ShopERPDbContext db) : IVisitRecorder
+public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier, IMeteringClient? metering = null, VanAn.Shared.Services.IShopFeatureSettingsService? featureSettings = null) : IVisitRecorder
 {
     /// <summary>INV-05: một lần đến / identity / 4 giờ.</summary>
     public static readonly TimeSpan DedupeWindow = TimeSpan.FromHours(4);
@@ -62,29 +62,69 @@ public class VisitRecorder(ShopERPDbContext db) : IVisitRecorder
         var occurredAt = (occurredAtUtc ?? DateTime.UtcNow).ToUniversalTime();
         var plateNormalized = PlateNormalizer.Normalize(plate);
 
+        // CC-W4-V6-2b: issue API trả SessionId rỗng (Guid.Empty) khi walk-in → coi như không có.
+        if (vehicleSessionId == Guid.Empty) vehicleSessionId = null;
+
         var identity = customerId?.ToString("N")
             ?? (string.IsNullOrWhiteSpace(deviceId) ? null : deviceId.Trim().ToLowerInvariant())
-            ?? plateNormalized;
+            ?? plateNormalized
+            // CC-W4-V6-2: walk-in (khách đi bộ/taxi, không xe) — session QR là identity hợp lệ.
+            ?? vehicleSessionId?.ToString("N");
 
         if (string.IsNullOrWhiteSpace(identity))
             return false;
 
         var bucket = occurredAt.Ticks / DedupeWindow.Ticks;
-        var dedupeKey = $"visit:{tenantId:N}:{identity}:{bucket}";
 
-        var exists = await db.StoreVisitEvents
-            .IgnoreQueryFilters()
-            .AnyAsync(v => v.DedupeKey == dedupeKey, ct);
-        if (exists)
-            return false;
+        // CC-W4-V6-F8: quy tắc gộp visit 4h theo flag tenant "Greeting_VisitDedupe_Enabled"
+        // (default OFF — mỗi lần phát hiện = 1 visit + 1 báo về quầy).
+        // featureSettings null (tests/DI-bypass) → giữ dedupe cũ (INV-05 tests).
+        var dedupeOn = featureSettings is null
+            || await featureSettings.IsEnabledAsync(tenantId, "Greeting_VisitDedupe_Enabled", ct);
 
-        db.StoreVisitEvents.Add(new StoreVisitEvent(
+        // Dedupe OFF → key phải unique mỗi call, nếu không unique index DedupeKey
+        // vẫn chặn insert (prod log: SQLite Error 19 DedupeKey).
+        var dedupeKey = dedupeOn
+            ? $"visit:{tenantId:N}:{identity}:{bucket}"
+            : $"visit:{tenantId:N}:{identity}:{bucket}:{Guid.NewGuid():N}";
+
+        if (dedupeOn)
+        {
+            var dup = await db.StoreVisitEvents
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(v => v.DedupeKey == dedupeKey, ct);
+            if (dup is not null)
+            {
+                // Option A: gộp đếm NHƯNG vẫn broadcast arrival — quầy cần biết mỗi lần khách tới.
+                if (occurredAtUtc is null)
+                {
+                    await notifier.NotifyArrivedAsync(new CustomerArrivedDto(
+                        dup.Id, dup.CustomerId, dup.PlateNormalized,
+                        dup.Source.ToString(), dup.Confidence.ToString(), occurredAt), ct);
+                }
+                return false;
+            }
+        }
+
+        var visit = new StoreVisitEvent(
             new TenantId(tenantId), source, confidence, dedupeKey, occurredAt,
-            customerId, deviceId, vehicleSessionId, plateNormalized));
+            customerId, deviceId, vehicleSessionId, plateNormalized);
+        db.StoreVisitEvents.Add(visit);
 
         try
         {
             await db.SaveChangesAsync(ct);
+            // CC-W4-V6-F7 (SRS §13): KPI metering — fire-and-forget, metadata no-PII.
+            _ = metering?.RecordUsageAsync(new MeteringUsageEvent(
+                tenantId, "visit.recorded", 1, "count", occurredAt, dedupeKey,
+                MetadataJson: $"{{\"source\":\"{source}\",\"confidence\":\"{confidence}\"}}"), null, ct);
+            // CC-W4: bao quay realtime — backfill truyen occurredAtUtc nen khong broadcast.
+            if (occurredAtUtc is null)
+            {
+                await notifier.NotifyArrivedAsync(new CustomerArrivedDto(
+                    visit.Id, customerId, plateNormalized,
+                    source.ToString(), confidence.ToString(), occurredAt), ct);
+            }
             return true;
         }
         catch (DbUpdateException)

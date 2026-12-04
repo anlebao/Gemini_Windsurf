@@ -1,0 +1,381 @@
+{
+  "stamp": "2026-12-03T05:43:02.232Z",
+  "api": "https://api2.khachvip.online",
+  "app": "http://localhost:5200",
+  "summary": {
+    "total": 46,
+    "passed": 2,
+    "failed": 6,
+    "skipped": 38
+  },
+  "results": [
+    {
+      "id": "L0-1",
+      "name": "device/token API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L0-2",
+      "name": "device/token API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L0-3",
+      "name": "device/token API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L0-4",
+      "name": "device/token API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L0-5",
+      "name": "device/token API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L0-6",
+      "name": "device/token API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L0-7",
+      "name": "device/token API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L0-8",
+      "name": "device/token API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L0-9",
+      "name": "device/token API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L0-10",
+      "name": "device/token API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L0-11",
+      "name": "device/token API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L0-12",
+      "name": "device/token API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L1-1",
+      "name": "sync API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_DEVICE_TOKEN/RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L1-2",
+      "name": "sync API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_DEVICE_TOKEN/RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L1-3",
+      "name": "sync API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_DEVICE_TOKEN/RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L1-4",
+      "name": "sync API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_DEVICE_TOKEN/RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L1-5",
+      "name": "sync API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_DEVICE_TOKEN/RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L1-6",
+      "name": "sync API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_DEVICE_TOKEN/RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L1-7",
+      "name": "sync API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_DEVICE_TOKEN/RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L1-8",
+      "name": "sync API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_DEVICE_TOKEN/RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L1-9",
+      "name": "sync API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_DEVICE_TOKEN/RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L1-10",
+      "name": "sync API",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_DEVICE_TOKEN/RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L2-1",
+      "name": "Device list 200 (bảng GuardDevices tồn tại)",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L2-2",
+      "name": "Không có password trong device list",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_OWNER_TOKEN chưa set"
+      }
+    },
+    {
+      "id": "L2-3",
+      "name": "Không có keyHash/tokenHash trong reserve response",
+      "status": "SKIP",
+      "detail": {
+        "reason": "device token chưa có"
+      }
+    },
+    {
+      "id": "L2-4",
+      "name": "Pair sai key không echo key",
+      "status": "SKIP",
+      "detail": {
+        "reason": "device chưa có"
+      }
+    },
+    {
+      "id": "L2-5",
+      "name": "Error body không chứa stack trace",
+      "status": "PASS",
+      "detail": {
+        "status": 405
+      }
+    },
+    {
+      "id": "L2-6",
+      "name": "DB chỉ lưu hash (psql)",
+      "status": "SKIP",
+      "detail": {
+        "reason": "cần quyền DB — chạy tay: SELECT \"KeyHash\",\"TokenHash\" FROM ..."
+      }
+    },
+    {
+      "id": "L2-7",
+      "name": "Log Gateway không chứa pairing key/token",
+      "status": "SKIP",
+      "detail": {
+        "reason": "cần SSH gateway — chạy tay: docker logs | grep -i key"
+      }
+    },
+    {
+      "id": "L2-8",
+      "name": "Migration AddGuardDeviceAndTokens applied",
+      "status": "SKIP",
+      "detail": {
+        "reason": "cần psql __EFMigrationsHistory"
+      }
+    },
+    {
+      "id": "L3-1",
+      "name": "Pair page render (WASM boot)",
+      "status": "FAIL",
+      "detail": {
+        "error": "không thấy .vanan-card"
+      }
+    },
+    {
+      "id": "L3-2",
+      "name": "Service worker registered",
+      "status": "FAIL",
+      "detail": {
+        "error": "không có service worker"
+      }
+    },
+    {
+      "id": "L3-3",
+      "name": "Validation: deviceId sai",
+      "status": "FAIL",
+      "detail": {
+        "error": "page.fill: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('#deviceId')\u001b[22m\n"
+      }
+    },
+    {
+      "id": "L3-4",
+      "name": "Reload offline vẫn boot app shell",
+      "status": "FAIL",
+      "detail": {
+        "error": "offline reload không render shell"
+      }
+    },
+    {
+      "id": "L3-5",
+      "name": "Pair thật",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_DEVICE_ID/RV_PAIRING_KEY chưa set"
+      }
+    },
+    {
+      "id": "L3-6",
+      "name": "Unlock bằng PIN",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_DEVICE_ID/RV_PAIRING_KEY chưa set"
+      }
+    },
+    {
+      "id": "L3-7",
+      "name": "Issue page render",
+      "status": "SKIP",
+      "detail": {
+        "reason": "RV_DEVICE_ID/RV_PAIRING_KEY chưa set"
+      }
+    },
+    {
+      "id": "L3-8",
+      "name": "Verify page render",
+      "status": "FAIL",
+      "detail": {
+        "error": "verify page không render"
+      }
+    },
+    {
+      "id": "L3-9",
+      "name": "Today page render",
+      "status": "FAIL",
+      "detail": {
+        "error": "today page không render"
+      }
+    },
+    {
+      "id": "L3-10",
+      "name": "Không có pageerror nghiêm trọng",
+      "status": "PASS",
+      "detail": {
+        "errors": 0
+      }
+    },
+    {
+      "id": "L4-1",
+      "name": "Capture T2/T1",
+      "status": "SKIP",
+      "detail": {
+        "reason": "chưa implement (R-T2 BrowserDirect / R-T1 kiosk)"
+      }
+    },
+    {
+      "id": "L4-2",
+      "name": "Capture T2/T1",
+      "status": "SKIP",
+      "detail": {
+        "reason": "chưa implement (R-T2 BrowserDirect / R-T1 kiosk)"
+      }
+    },
+    {
+      "id": "L4-3",
+      "name": "Capture T2/T1",
+      "status": "SKIP",
+      "detail": {
+        "reason": "chưa implement (R-T2 BrowserDirect / R-T1 kiosk)"
+      }
+    },
+    {
+      "id": "L4-4",
+      "name": "Capture T2/T1",
+      "status": "SKIP",
+      "detail": {
+        "reason": "chưa implement (R-T2 BrowserDirect / R-T1 kiosk)"
+      }
+    },
+    {
+      "id": "L4-5",
+      "name": "Capture T2/T1",
+      "status": "SKIP",
+      "detail": {
+        "reason": "chưa implement (R-T2 BrowserDirect / R-T1 kiosk)"
+      }
+    },
+    {
+      "id": "L4-6",
+      "name": "Capture T2/T1",
+      "status": "SKIP",
+      "detail": {
+        "reason": "chưa implement (R-T2 BrowserDirect / R-T1 kiosk)"
+      }
+    }
+  ]
+}

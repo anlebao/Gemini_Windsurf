@@ -17,6 +17,12 @@ public class CustomerContextDto
     /// <summary>INV-01: true chỉ khi NameSource ∈ {Customer, StaffConfirmed}.</summary>
     public bool NameConfirmed { get; set; }
 
+    /// <summary>CC-W4-V6-3: personel profil formu için — ad, tel, doğum yılı, not.</summary>
+    public string? FullName { get; set; }
+    public string? PhoneNumber { get; set; }
+    public int? BirthYear { get; set; }
+    public string? StaffNote { get; set; }
+
     public string Tier { get; set; } = string.Empty;
     public int LoyaltyPoints { get; set; }
     public decimal TotalSpent { get; set; }
@@ -102,4 +108,23 @@ public class CustomerSearchResultDto
     public string Tier { get; set; } = string.Empty;
     public bool HasPreferredName { get; set; }
     public DateTime? LastOrderDate { get; set; }
+}
+
+/// <summary>CC-W4: một lượt ghé gần đây cho panel "Vừa ghé" tại quầy.</summary>
+public class RecentArrivalDto
+{
+    public Guid VisitId { get; set; }
+    public Guid? CustomerId { get; set; }
+    /// <summary>Tên hiển thị — chỉ khi khách xác định &amp; tên đã confirmed; null = bí danh.</summary>
+    public string? DisplayName { get; set; }
+    public string? PlateNormalized { get; set; }
+    /// <summary>Phiên QR giữ xe — dùng lấy ảnh chụp khách/xe cho board.</summary>
+    public Guid? VehicleSessionId { get; set; }
+    public string Source { get; set; } = string.Empty;
+    public string Confidence { get; set; } = string.Empty;
+    public DateTime OccurredAtUtc { get; set; }
+    /// <summary>Số lần ghé đã đếm (Confirmed+Pseudonymous) kể cả lần này — "lần thứ N".</summary>
+    public int VisitCount { get; set; }
+    /// <summary>Ghi chú bảo vệ (JSON vehicleType/partySize/appearance/note) — null nếu không có.</summary>
+    public string? ArrivalNote { get; set; }
 }

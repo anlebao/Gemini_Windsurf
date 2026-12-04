@@ -30,7 +30,8 @@ if (!m) { console.error('Bad NATS_URL'); process.exit(1); }
 const host = m[1], port = parseInt(m[2] || '4222', 10);
 
 const now = new Date();
-const issued = new Date(now.getTime() - 30 * 60 * 1000); // issued 30 min ago
+const issuedMinAgo = parseInt(arg('issued-min-ago', '30'), 10);
+const issued = new Date(now.getTime() - issuedMinAgo * 60 * 1000);
 const payload = JSON.stringify({
   tenantId,
   vehicleSessionId,

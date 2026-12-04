@@ -25,6 +25,10 @@ namespace VanAn.Gateway.Controllers
         [HttpDelete("me/dismiss/{cardId}")]
         public Task<IActionResult> RestoreCard(string cardId) => ForwardAsync(HttpMethod.Delete, $"/api/customer-context/me/dismiss/{Uri.EscapeDataString(cardId)}");
 
+        /// <summary>CC-W4: khách check-in từ KhachLink (geofence) → ghi visit tại ShopERP.</summary>
+        [HttpPost("me/check-in")]
+        public Task<IActionResult> CheckIn() => ForwardAsync(HttpMethod.Post, "/api/customer-context/me/check-in", includeBody: true);
+
         private async Task<IActionResult> ForwardAsync(HttpMethod method, string path, bool includeBody = false)
         {
             try

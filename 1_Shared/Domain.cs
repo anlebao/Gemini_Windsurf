@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using VanAn.Shared.Domain.Common;
 
 // REMOVED: EF Core dependencies violate Domain purity
@@ -6152,6 +6152,8 @@ namespace VanAn.Shared.Domain
             // PHASE-1: plateNumber optional — photo + QR token are primary verifiers
             // A4/G5-3: platePhotoKey optional — INV-CAM-05: camera lỗi không được chặn cấp vé.
             // null/empty lưu empty string (DB column NOT NULL, no migration).
+            // CC-W4-V6-3: đối soát check-in/out = QR token; ảnh chỉ là bằng chứng phụ → TÙY CHỌN
+            // (khách đi bộ/taxi không xe, guard có thể bỏ qua chụp). Null → empty string (no migration).
             // #130: Ảnh khách là TÙY CHỌN — không còn required (business rule change approved in #130).
             // Constructor accepts null/empty customerPhotoKey — stored as empty string in DB (no migration needed).
             if (string.IsNullOrWhiteSpace(qrTokenHash))
@@ -6162,7 +6164,8 @@ namespace VanAn.Shared.Domain
             VehicleSessionId = new VehicleSessionId(Guid.NewGuid());
             Id = VehicleSessionId.Value;  // Single-Identity Pattern sync
             PlateNumber = string.IsNullOrWhiteSpace(plateNumber) ? null : plateNumber;
-            PlatePhotoKey = platePhotoKey ?? string.Empty;  // A4/G5-3: null → empty (NOT NULL column)
+            // A4/G5-3 + CC-W4-V6-3: null → empty (NOT NULL column, no migration)
+            PlatePhotoKey = platePhotoKey ?? string.Empty;
             CustomerPhotoKey = customerPhotoKey ?? string.Empty;  // #130: null → empty string (DB column NOT NULL, no migration)
             IssuedBy = issuedBy;
             QrTokenHash = qrTokenHash;
@@ -6677,8 +6680,14 @@ namespace VanAn.Shared.Domain
         /// <summary>Biển số đã chuẩn hoá (bỏ dấu/space/dot/dash, upper) — FR-VS-5.</summary>
         public string? PlateNormalized { get; protected set; }
 
-        /// <summary>Khoá chống trùng: visit:{tenant}:{identity}:{bucket4h}.</summary>
+        /// <summary>Khoá dedupe 4 giờ theo identity (INV-05) — unique.</summary>
         public string DedupeKey { get; protected set; } = string.Empty;
+
+ 
+
+        /// <summary>CC-W4-V6: ghi chú nhanh của bảo vệ (JSON: vehicleType, partySize, appearance, note).
+        /// Optional — nhập qua chips/voice trên trang quét. TTL 24h, chỉ phục vụ nhận diện.</summary>
+        public string? ArrivalNote { get; protected set; }
 
         protected StoreVisitEvent() { }
 
@@ -6696,8 +6705,10 @@ namespace VanAn.Shared.Domain
         {
             if (string.IsNullOrWhiteSpace(dedupeKey))
                 throw new ArgumentException("DedupeKey is required.", nameof(dedupeKey));
-            if (customerId is null && string.IsNullOrWhiteSpace(deviceId) && string.IsNullOrWhiteSpace(plateNormalized))
-                throw new ArgumentException("A visit needs at least one identity (customer, device or plate).");
+            // CC-W4-V6-2b: session QR là identity hợp lệ — khách đi bộ/taxi cấp QR vẫn ghi visit được.
+            if (customerId is null && string.IsNullOrWhiteSpace(deviceId) && string.IsNullOrWhiteSpace(plateNormalized)
+                && (vehicleSessionId is null || vehicleSessionId == Guid.Empty))
+                throw new ArgumentException("A visit needs at least one identity (customer, device, plate or session).");
 
             Id = Guid.NewGuid();
             Source = source;
@@ -6710,7 +6721,16 @@ namespace VanAn.Shared.Domain
             DedupeKey = dedupeKey.Trim();
         }
 
-        /// <summary>FR-VS-4: gắn khách cho lần đến bí danh (từ [Gán khách]) → Confirmed.</summary>
+        /// <summary>CC-W4-V6: ghi chú arrival — JSON string tối đa 500 ký tự, null = xoá.</summary>
+        public void SetArrivalNote(string? arrivalNote)
+        {
+            if (arrivalNote is not null && arrivalNote.Length > 500)
+                throw new ArgumentException("ArrivalNote too long (max 500).", nameof(arrivalNote));
+            ArrivalNote = string.IsNullOrWhiteSpace(arrivalNote) ? null : arrivalNote;
+            UpdateAudit();
+        }
+
+ 
         public void AssignCustomer(Guid customerId)
         {
             if (customerId == Guid.Empty)
@@ -6749,6 +6769,38 @@ namespace VanAn.Shared.Domain
         Rule = 0,
         Ai = 1,
         Staff = 2
+    }
+
+    /// <summary>
+    /// CC-W4-V6-3: personel tarafından girilen ek müşteri bilgisi (doğum yılı + ghi chü).
+    /// ShopERP SQLite-only — PG'ye taşmaz (D9). Müşteri başına tek satır (upsert).
+    /// </summary>
+    public class CustomerStaffProfile : BaseEntity, IMustHaveTenant
+    {
+        public Guid CustomerId { get; protected set; }
+        public int? BirthYear { get; protected set; }
+        public string? StaffNote { get; protected set; }
+
+        protected CustomerStaffProfile() { }
+
+        public CustomerStaffProfile(TenantId tenantId, Guid customerId) : base(tenantId)
+        {
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            Id = Guid.NewGuid();
+            CustomerId = customerId;
+        }
+
+        public void UpdateProfile(int? birthYear, string? staffNote)
+        {
+            if (birthYear is < 1900 or > 2100)
+                throw new ArgumentException("Invalid birth year.", nameof(birthYear));
+            if (staffNote is not null && staffNote.Length > 500)
+                throw new ArgumentException("StaffNote too long (max 500).", nameof(staffNote));
+            BirthYear = birthYear;
+            StaffNote = string.IsNullOrWhiteSpace(staffNote) ? null : staffNote.Trim();
+            UpdateAudit();
+        }
     }
 
     /// <summary>

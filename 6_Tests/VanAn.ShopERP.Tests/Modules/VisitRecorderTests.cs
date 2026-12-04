@@ -43,6 +43,7 @@ public class VisitRecorderTests : IDisposable
         services.AddScoped<RecommendationService>();
         services.AddScoped<ICustomerContextService, CustomerContextService>();
         services.AddScoped<IVisitRecorder, VisitRecorder>();
+        services.AddScoped<IVisitNotifier, NullVisitNotifier>();
         _sp = services.BuildServiceProvider();
         using var scope = _sp.CreateScope();
         scope.ServiceProvider.GetRequiredService<ShopERPDbContext>().Database.EnsureCreated();

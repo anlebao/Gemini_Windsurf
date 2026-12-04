@@ -83,9 +83,10 @@ public class VehicleSessionPlateOptionalTests
     }
 
     [Fact]
-    public void Constructor_WithEmptyPlatePhotoKey_Succeeds_AsEvidenceMissing()
+    public void Constructor_WithNullPlatePhotoKey_StoresEmpty()
     {
-        // G5-3 (A4): camera failure KHÔNG được chặn cấp vé — "" = evidenceMissing
+        // CC-W4-V6-3: walk-in (khách đi bộ/taxi) không có ảnh → platePhotoKey TÙY CHỌN,
+        // đối soát check-in/out hoàn toàn bằng QR token. Null/empty → string.Empty (pattern CustomerPhotoKey).
         var session = new VehicleSession(
             new TenantId(TenantGuid),
             plateNumber: null,
@@ -95,7 +96,7 @@ public class VehicleSessionPlateOptionalTests
             qrTokenHash: "hash-" + Guid.NewGuid(),
             shortCode: "123456");
 
-        Assert.Equal("", session.PlatePhotoKey);
+        Assert.Equal(string.Empty, session.PlatePhotoKey);
         Assert.Equal(VehicleSessionStatus.Issued, session.Status);
     }
 

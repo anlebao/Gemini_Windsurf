@@ -16,7 +16,9 @@ public class CustomerContextService(
     CustomerPreferenceService preferences,
     IPreferenceLabelService labelService,
     IIncidentService incidentService,
-    RecommendationService recommendationService)
+    RecommendationService recommendationService,
+    IMeteringClient? metering = null,
+    IVisitNotifier? notifier = null)
     : ICustomerContextService
 {
     public async Task<CustomerContextDto?> GetContextAsync(
@@ -138,10 +140,28 @@ public class CustomerContextService(
 
         var recommendations = recommendationService.Build(recentOrders.FirstOrDefault(), labels);
 
+        // CC-W4-V6-F7 (SRS §13): KPI metering — fire-and-forget, metadata no-PII.
+        var resolveSource = customerId is not null ? "customer" : deviceId is not null ? "device" : "plate";
+        var panelConfidence = customer is not null ? "confirmed" : plateNormalized is not null ? "pseudonymous" : "none";
+        _ = metering?.RecordUsageAsync(new MeteringUsageEvent(
+            tenantId, "context.panel.shown", 1, "count", DateTime.UtcNow,
+            $"ctx:{tenantId:N}:{customerId?.ToString("N") ?? deviceId?.ToString("N") ?? plateNormalized}:{DateTime.UtcNow:yyyyMMddHH}",
+            MetadataJson: $"{{\"resolveSource\":\"{resolveSource}\",\"confidence\":\"{panelConfidence}\"}}"), null, ct);
+
+        // CC-W4-V6-3: personel profili (doğum yılı + ghi chü) — ShopERP-local.
+        var profile = customer is null ? null : await db.CustomerStaffProfiles
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => !p.IsDeleted && p.TenantId == tenant && p.CustomerId == customer.Id, ct);
+
         return new CustomerContextDto
         {
             CustomerId = customer?.Id,
             PreferredName = customer?.PreferredName,
+            FullName = customer?.FullName,
+            PhoneNumber = customer?.PhoneNumber,
+            BirthYear = profile?.BirthYear,
+            StaffNote = profile?.StaffNote,
             Salutation = customer?.Salutation,
             NameConfirmed = customer?.CanDisplayPreferredName == true,
             DisplayName = BuildDisplayName(customer),
@@ -186,6 +206,39 @@ public class CustomerContextService(
             return false;
 
         customer.SetPreferredName(preferredName, salutation, CustomerNameSource.StaffConfirmed, staffId);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    /// <summary>CC-W4-V6-3: personel profil formu — ad/telefon Customer'a, yaş/not StaffProfile'a.</summary>
+    public async Task<bool> UpdateCustomerProfileAsync(
+        Guid tenantId, Guid customerId, string? fullName, string? phoneNumber,
+        int? birthYear, string? staffNote, CancellationToken ct = default)
+    {
+        if (tenantId == Guid.Empty || customerId == Guid.Empty)
+            return false;
+
+        var tenant = new TenantId(tenantId);
+        var customer = await db.Customers
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(c => !c.IsDeleted && c.TenantId == tenant && c.Id == customerId, ct);
+        if (customer is null)
+            return false;
+
+        var name = string.IsNullOrWhiteSpace(fullName) ? customer.FullName : fullName.Trim();
+        var phone = string.IsNullOrWhiteSpace(phoneNumber) ? customer.PhoneNumber : phoneNumber.Trim();
+        customer.UpdateCustomerDetails(name, phone, customer.Email, customer.CustomerTier, customer.DeviceId, customer.IsActive);
+
+        var profile = await db.CustomerStaffProfiles
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(p => !p.IsDeleted && p.TenantId == tenant && p.CustomerId == customerId, ct);
+        if (profile is null)
+        {
+            profile = new CustomerStaffProfile(tenant, customerId);
+            db.CustomerStaffProfiles.Add(profile);
+        }
+        profile.UpdateProfile(birthYear, staffNote);
+
         await db.SaveChangesAsync(ct);
         return true;
     }
@@ -251,6 +304,103 @@ public class CustomerContextService(
 
     public Task<int> ProposeLabelsAsync(Guid tenantId, Guid customerId, CancellationToken ct = default)
         => labelService.ProposeFromOrdersAsync(tenantId, customerId, ct);
+
+    /// <summary>CC-W4-V6: lưu ArrivalNote (JSON) lên visit mới nhất của session — guard nhập nhanh sau issue.</summary>
+    public async Task<StoreVisitEvent?> SetArrivalNoteAsync(
+        Guid tenantId, Guid vehicleSessionId, string? arrivalNoteJson, CancellationToken ct = default)
+    {
+        if (tenantId == Guid.Empty || vehicleSessionId == Guid.Empty)
+            return null;
+        if (arrivalNoteJson is { Length: > 500 })
+            return null;
+
+        var visit = await db.StoreVisitEvents
+            .IgnoreQueryFilters()
+            .Where(v => !v.IsDeleted && v.TenantId == new TenantId(tenantId)
+                && v.VehicleSessionId == vehicleSessionId)
+            .OrderByDescending(v => v.OccurredAt)
+            .FirstOrDefaultAsync(ct);
+
+        if (visit is null)
+            return null;
+
+        visit.SetArrivalNote(arrivalNoteJson);
+        await db.SaveChangesAsync(ct);
+
+        // CC-W4-V6-F4b: note đến SAU broadcast cấp QR — re-broadcast để quầy thấy note
+        // realtime (panel refresh + popup re-fire + TTS đọc note ưu tiên 1).
+        if (notifier is not null)
+            await notifier.NotifyArrivedAsync(new CustomerArrivedDto(
+                visit.Id, visit.CustomerId, visit.PlateNormalized,
+                visit.Source.ToString(), visit.Confidence.ToString(), visit.OccurredAt), ct);
+        return visit;
+    }
+
+    /// <summary>
+    /// CC-W4: panel 'Vừa ghé' — lượt đến trong cửa sổ gần đây, mới nhất trước.
+    /// DisplayName chỉ khi khách xác định và tên được phép hiển thị (INV-01).
+    /// </summary>
+    public async Task<List<RecentArrivalDto>> GetRecentArrivalsAsync(
+        Guid tenantId, TimeSpan within, int take = 20, CancellationToken ct = default)
+    {
+        if (tenantId == Guid.Empty || take <= 0)
+            return new List<RecentArrivalDto>();
+
+        var tenant = new TenantId(tenantId);
+        var since = DateTime.UtcNow - within;
+
+        var visits = await db.StoreVisitEvents
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(v => !v.IsDeleted && v.TenantId == tenant && v.OccurredAt >= since)
+            .OrderByDescending(v => v.OccurredAt)
+            .Take(take)
+            .ToListAsync(ct);
+
+        if (visits.Count == 0)
+            return new List<RecentArrivalDto>();
+
+        var customerIds = visits.Where(v => v.CustomerId != null).Select(v => v.CustomerId!.Value).Distinct().ToList();
+        var customers = await db.Customers
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(c => !c.IsDeleted && c.TenantId == tenant && customerIds.Contains(c.Id))
+            .ToListAsync(ct);
+        var customerMap = customers.ToDictionary(c => c.Id);
+
+        var result = new List<RecentArrivalDto>(visits.Count);
+        foreach (var v in visits)
+        {
+            Customer? customer = v.CustomerId is Guid cid && customerMap.TryGetValue(cid, out var c) ? c : null;
+
+            // "Lần thứ N" tại thời điểm visit — cùng quy tắc FR-VS-4 (bỏ Inferred).
+            var count = await db.StoreVisitEvents
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(x => !x.IsDeleted && x.TenantId == tenant
+                    && x.Confidence != VisitConfidence.Inferred
+                    && x.OccurredAt <= v.OccurredAt
+                    && ((customer != null && x.CustomerId == customer.Id)
+                        || (customer == null && v.PlateNormalized != null && x.PlateNormalized == v.PlateNormalized)))
+                .CountAsync(ct);
+
+            result.Add(new RecentArrivalDto
+            {
+                VisitId = v.Id,
+                CustomerId = v.CustomerId,
+                DisplayName = customer is { CanDisplayPreferredName: true } ? BuildDisplayName(customer) : null,
+                PlateNormalized = v.PlateNormalized,
+                VehicleSessionId = v.VehicleSessionId,
+                Source = v.Source.ToString(),
+                Confidence = v.Confidence.ToString(),
+                OccurredAtUtc = v.OccurredAt,
+                VisitCount = count,
+                ArrivalNote = v.ArrivalNote
+            });
+        }
+
+        return result;
+    }
 
     public Task<bool> ConfirmLabelAsync(Guid tenantId, Guid labelId, Guid? staffId, CancellationToken ct = default)
         => labelService.ConfirmAsync(tenantId, labelId, staffId, ct);

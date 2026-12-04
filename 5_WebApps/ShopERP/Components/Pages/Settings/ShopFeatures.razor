@@ -599,6 +599,37 @@
                                        id="customer-context-disabled" @bind="_customerContextDisabled" />
                             </div>
                         </div>
+                        <hr class="my-2" />
+                        <p class="text-muted small mb-2">Thông tin <strong>bắt buộc</strong> khi bảo vệ cấp QR đón khách (mặc định tất cả tùy chọn — khách đi bộ vẫn cấp QR được):</p>
+                        <div class="feature-row" data-testid="toggle-greeting-req-plate-photo">
+                            <div class="feature-info"><strong>Ảnh biển số/xe</strong></div>
+                            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="greet-req-plate-photo" @bind="_reqPlatePhoto" /></div>
+                        </div>
+                        <div class="feature-row" data-testid="toggle-greeting-req-plate-text">
+                            <div class="feature-info"><strong>Biển số (nhập tay)</strong></div>
+                            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="greet-req-plate-text" @bind="_reqPlateText" /></div>
+                        </div>
+                        <div class="feature-row" data-testid="toggle-greeting-req-customer-photo">
+                            <div class="feature-info"><strong>Ảnh khách</strong></div>
+                            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="greet-req-customer-photo" @bind="_reqCustomerPhoto" /></div>
+                        </div>
+                        <div class="feature-row" data-testid="toggle-greeting-req-phone">
+                            <div class="feature-info"><strong>Số điện thoại khách</strong></div>
+                            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="greet-req-phone" @bind="_reqPhone" /></div>
+                        </div>
+                        <div class="feature-row" data-testid="toggle-greeting-req-name">
+                            <div class="feature-info"><strong>Tên khách</strong></div>
+                            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="greet-req-name" @bind="_reqName" /></div>
+                        </div>
+                        <hr class="my-2" />
+                        <div class="feature-row" data-testid="toggle-greeting-visit-dedupe">
+                            <div class="feature-info"><strong>Gộp visit trùng trong 4 giờ</strong><div class="text-muted small">Tắt (mặc định): mỗi lần cấp QR/quét/claim = 1 visit mới + báo về quầy</div></div>
+                            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="greet-dedupe" @bind="_dedupeEnabled" /></div>
+                        </div>
+                        <div class="feature-row" data-testid="toggle-greeting-plate-ocr">
+                            <div class="feature-info"><strong>OCR đọc biển số tự động</strong><div class="text-muted small">Tắt (mặc định): camera chỉ chụp ảnh lưu lại — đối soát vào/ra hoàn toàn bằng QR</div></div>
+                            <div class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" id="greet-ocr" @bind="_ocrEnabled" /></div>
+                        </div>
                     </div>
                 </VanACard>
 
@@ -671,6 +702,9 @@
     // G5/G2: ops-managed flags (SystemSetting rows, không nằm trong DTO)
     private bool _smartEntryEnabled;
     private bool _customerContextDisabled;
+    // CC-W4-V6-F1: greeting required/optional config — SystemSetting "ShopFeature:{tenant}:Greeting_Require*"
+    private bool _reqPlateText, _reqPlatePhoto, _reqCustomerPhoto, _reqPhone, _reqName;
+    private bool _dedupeEnabled, _ocrEnabled;
     private bool _smartEntryLlmEnabled;
     // task_ai_p5: TenantAiEnabled — ops flag gate knowledge sync sang vanan-ai
     private bool _tenantAiEnabled;
@@ -726,6 +760,13 @@
 
             // G5/G2: ops-managed flags — SystemSetting "ShopFeature:{tenant}:{flag}"
             _customerContextDisabled = await SettingsService.IsEnabledAsync(tenantId, "CustomerContext_Disabled");
+            _reqPlateText = await SettingsService.IsEnabledAsync(tenantId, "Greeting_RequirePlateText");
+            _reqPlatePhoto = await SettingsService.IsEnabledAsync(tenantId, "Greeting_RequirePlatePhoto");
+            _reqCustomerPhoto = await SettingsService.IsEnabledAsync(tenantId, "Greeting_RequireCustomerPhoto");
+            _reqPhone = await SettingsService.IsEnabledAsync(tenantId, "Greeting_RequirePhone");
+            _reqName = await SettingsService.IsEnabledAsync(tenantId, "Greeting_RequireName");
+            _dedupeEnabled = await SettingsService.IsEnabledAsync(tenantId, "Greeting_VisitDedupe_Enabled");
+            _ocrEnabled = await SettingsService.IsEnabledAsync(tenantId, "Greeting_PlateOcr_Enabled");
             _smartEntryEnabled = await SettingsService.IsEnabledAsync(tenantId, "SmartEntryEnabled");
             _smartEntryLlmEnabled = await SettingsService.IsEnabledAsync(tenantId, "SmartEntryLlmEnabled");
             _tenantAiEnabled = await SettingsService.IsEnabledAsync(tenantId, "TenantAiEnabled");
@@ -769,6 +810,13 @@
             settings = await SettingsService.UpdateSettingsAsync(tenantId, settings);
             // G5/G2: ghi ops-managed flags (SystemSetting rows — giống flag bật bằng SQL trước đây)
             await SettingsService.SetToggleAsync(tenantId, "CustomerContext_Disabled", _customerContextDisabled);
+            await SettingsService.SetToggleAsync(tenantId, "Greeting_RequirePlateText", _reqPlateText);
+            await SettingsService.SetToggleAsync(tenantId, "Greeting_RequirePlatePhoto", _reqPlatePhoto);
+            await SettingsService.SetToggleAsync(tenantId, "Greeting_RequireCustomerPhoto", _reqCustomerPhoto);
+            await SettingsService.SetToggleAsync(tenantId, "Greeting_RequirePhone", _reqPhone);
+            await SettingsService.SetToggleAsync(tenantId, "Greeting_RequireName", _reqName);
+            await SettingsService.SetToggleAsync(tenantId, "Greeting_VisitDedupe_Enabled", _dedupeEnabled);
+            await SettingsService.SetToggleAsync(tenantId, "Greeting_PlateOcr_Enabled", _ocrEnabled);
             await SettingsService.SetToggleAsync(tenantId, "SmartEntryEnabled", _smartEntryEnabled);
             await SettingsService.SetToggleAsync(tenantId, "SmartEntryLlmEnabled", _smartEntryLlmEnabled);
             await SettingsService.SetToggleAsync(tenantId, "TenantAiEnabled", _tenantAiEnabled);

@@ -20,6 +20,7 @@ const _photoConfig = { maxDimension: 1024, jpegQuality: 0.7, maxSizeKB: 100 };
 let _scanLoopActive = false;
 let _scanRafId = null;       // requestAnimationFrame ID for camera sampling (30 FPS)
 let _ocrBusy = false;        // Is OCR worker currently processing a frame?
+let _plateOcrEnabled = false; // CC-W4-V6-F8: OCR mặc định TẮT — Blazor bật qua setPlateOcrEnabled (flag Greeting_PlateOcr_Enabled)
 let _ocrLastTime = 0;        // Timestamp of last OCR submission
 let _camResLogged = false;   // R-TELEMETRY: Log actual camera resolution once
 let _scanStartTime = 0;
@@ -230,11 +231,17 @@ window.vananGuardCamera = {
     // Camera + capture + preview + OCR all happen in JS without involving Blazor.
     // Blazor only reads the captured photo via getCapturedPhoto() when user clicks "Tạo QR".
 
+    /** CC-W4-V6-F8: Blazor gọi sau khi load flag Greeting_PlateOcr_Enabled (default OFF). */
+    setPlateOcrEnabled(enabled) {
+        _plateOcrEnabled = !!enabled;
+    },
+
     /** Open camera for a slot ('plate' or 'customer'). Pure JS — no Blazor call.
      *  R-SCANNER: For 'plate' slot, starts live scanning (guide box + continuous OCR).
      *  For 'customer' slot, simple camera preview for photo capture. */
     async openCamera(slot) {
-        if (slot === 'plate') {
+        // CC-W4-V6-F8: OCR tắt → plate slot = camera chụp ảnh thường (1 màn hình camera).
+        if (slot === 'plate' && _plateOcrEnabled) {
             // Plate slot → start live scanner (camera + guide box + continuous OCR)
             return this.startLiveScan();
         }
@@ -1739,3 +1746,36 @@ document.addEventListener('DOMContentLoaded', function() {
         window.vananGuardCamera.restoreUIFromSession();
     }
 });
+
+// CC-W4-V6: voice note cho guard — Web Speech API STT (webkitSpeechRecognition).
+// Chi tra ve TEXT (khong luu audio). Fallback: throw → Blazor hien text field.
+window.vananArrivalNote = {
+    listen: function (lang) {
+        return new Promise(function (resolve, reject) {
+            var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SR) { reject(new Error('no-stt')); return; }
+            var rec = new SR();
+            rec.lang = lang || 'vi-VN';
+            rec.continuous = false;
+            rec.interimResults = false;
+            var done = false;
+            var timer = setTimeout(function () {
+                if (!done) { done = true; try { rec.stop(); } catch (e) {} reject(new Error('timeout')); }
+            }, 8000);
+            rec.onresult = function (e) {
+                if (done) return;
+                done = true; clearTimeout(timer);
+                var text = '';
+                for (var i = 0; i < e.results.length; i++) text += e.results[i][0].transcript;
+                resolve(text.trim() || null);
+            };
+            rec.onerror = function (e) {
+                if (!done) { done = true; clearTimeout(timer); reject(new Error(e && e.error ? e.error : 'stt-error')); }
+            };
+            rec.onend = function () {
+                if (!done) { done = true; clearTimeout(timer); resolve(null); }
+            };
+            try { rec.start(); } catch (e) { clearTimeout(timer); reject(e); }
+        });
+    }
+};

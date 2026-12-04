@@ -12,7 +12,10 @@
 @inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @inject VanAn.CoreHub.Services.IQrCodeService QrCodeService
 @inject VanAn.ShopERP.Modules.CustomerContext.IVisitRecorder VisitRecorder
+@inject VanAn.ShopERP.Modules.CustomerContext.ICustomerContextService ContextService
+@inject VanAn.ShopERP.Modules.CustomerContext.IVisitNotifier Notifier
 @inject VanAn.Shared.Domain.Common.ITenantProvider TenantProvider
+@inject VanAn.Shared.Services.IShopFeatureSettingsService FeatureSettings
 
 <PageTitle>Guard Scanner — Shop AI</PageTitle>
 
@@ -41,7 +44,9 @@
             {
                 @* Step 1: Photo-first flow — capture photo (required), plate optional *@
                 <div class="guard-issue-form">
+                    <p class="guard-consent-note">📋 Ảnh và thông tin chỉ dùng cho mục đích giữ xe và đón khách tại cửa hàng.</p>
                     @* PRIMARY: Plate/vehicle photo capture — full width, prominent *@
+                    <label class="guard-field-label">Ảnh chụp khách / xe <span class="guard-optional-tag @(_reqPlatePhoto ? "required" : "")">@(_reqPlatePhoto ? "(bắt buộc)" : "(tùy chọn)")</span></label>
                     <div class="guard-photo-box guard-scanner-box guard-primary-photo" data-photo-slot="plate">
                         <div class="guard-photo-actions guard-photo-actions--top">
                             <button id="plateOpenBtn" type="button" class="vanan-button vanan-button--primary" onclick="vananGuardCamera.openCamera('plate')">📷 Mở camera</button>
@@ -49,11 +54,16 @@
                             <button id="plateCancelBtn" type="button" class="vanan-button vanan-button--outline" onclick="vananGuardCamera.cancelCamera('plate')" style="display:none">⏹ Dừng</button>
                             <button id="plateOkBtn" type="button" class="vanan-button vanan-button--success" onclick="vananGuardCamera.confirmPlate()" style="display:none">✓ Xác nhận</button>
                             <button id="plateRetakeBtn" type="button" class="vanan-button vanan-button--secondary" onclick="vananGuardCamera.retakePhoto('plate')" style="display:none">🔄 Chụp lại</button>
+                            @if (_ocrEnabled)
+                            {
                             <button id="plateManualBtn" type="button" class="vanan-button vanan-button--outline" onclick="document.getElementById('plateInput').focus()" style="display:none">✍️ Nhập biển</button>
                             <button id="plateOrientationBtn" type="button" class="vanan-button vanan-button--outline" onclick="vananGuardCamera.toggleGuideOrientation()">📐 Dọc/Ngang</button>
+                            }
                         </div>
                         <div class="guard-scanner-container">
                             <video id="plateVideo" class="guard-camera-video guard-scanner-video" muted></video>
+                            @if (_ocrEnabled)
+                            {
                             <div id="plateGuideBox" class="guard-guide-box guard-guide-box--portrait" style="display:none">
                                 <div class="guard-guide-corner guard-guide-corner--tl"></div>
                                 <div class="guard-guide-corner guard-guide-corner--tr"></div>
@@ -61,6 +71,7 @@
                                 <div class="guard-guide-corner guard-guide-corner--br"></div>
                             </div>
                             <div id="plateScanStatus" class="guard-scan-status" style="display:none"></div>
+                            }
                         </div>
                         @* OCR status/hint hidden — OCR deprioritized, photo is primary verifier *@
                         <span id="ocrStatus" class="guard-ocr-status" style="display:none"></span>
@@ -71,20 +82,26 @@
                     @* SECONDARY: Optional metadata — plate text + customer photo + phone *@
                     <div class="guard-optional-row">
                         <div class="guard-input-row guard-plate-input-row-wrapper">
-                            <label>Biển số <span class="guard-optional-tag">(tùy chọn)</span></label>
+                            <label>Biển số <span class="guard-optional-tag @(_reqPlateText ? "required" : "")">@(_reqPlateText ? "(bắt buộc)" : "(tùy chọn)")</span></label>
                             <div class="guard-plate-input-row">
                                 <input id="plateInput" class="guard-input guard-plate-input" @bind="plateNumber" placeholder="Nhập tay nếu muốn (bỏ trống OK)" maxlength="20" />
                             </div>
                         </div>
                         <div class="guard-input-row">
-                            <label>SĐT khách <span class="guard-optional-tag">(tùy chọn)</span></label>
+                            <label>SĐT khách <span class="guard-optional-tag @(_reqPhone ? "required" : "")">@(_reqPhone ? "(bắt buộc)" : "(tùy chọn)")</span></label>
                             <input id="customerPhoneInput" class="guard-input" @bind="customerPhone" placeholder="0xxx xxx xxx" maxlength="20" />
+                        </div>
+                        <div class="guard-input-row">
+                            <label>Tên khách <span class="guard-optional-tag @(_reqName ? "required" : "")">@(_reqName ? "(bắt buộc)" : "(tùy chọn)")</span></label>
+                            <input id="customerNameInput" class="guard-input" @bind="customerName" placeholder="VD: anh Hùng" maxlength="50" />
                         </div>
                     </div>
 
-                    @* OPTIONAL: Customer photo — collapsible, smaller *@
+                    @* OPTIONAL: Customer photo — chỉ hiện khi admin bật flag yêu cầu ảnh khách (1 màn hình camera mặc định). *@
+                    @if (_reqCustomerPhoto)
+                    {
                     <details class="guard-customer-photo-details">
-                        <summary>Ảnh khách (tùy chọn)</summary>
+                        <summary>Ảnh khách <span class="guard-optional-tag @(_reqCustomerPhoto ? "required" : "")">@(_reqCustomerPhoto ? "(bắt buộc)" : "(tùy chọn)")</span></summary>
                         <div class="guard-photo-box guard-customer-photo" data-photo-slot="customer">
                             <video id="customerVideo" class="guard-camera-video guard-customer-video" muted></video>
                             <div class="guard-photo-actions">
@@ -95,6 +112,7 @@
                             </div>
                         </div>
                     </details>
+                    }
 
                     <VanAButton Variant="success" Text="Tạo QR" Disabled="@issuing" Loading="@issuing" OnClick="IssueQrAsync" />
                 </div>
@@ -113,6 +131,41 @@
                     <div class="guard-shortcode-box">
                         <label>Mã ngắn:</label>
                         <span class="guard-shortcode">@issuedShortCode</span>
+                    </div>
+                    @* CC-W4-V6: ghi chú nhanh cho quầy — optional, ~1s (chips) hoặc ~4s (voice). *@
+                    <div class="guard-arrival-note" data-testid="arrival-note-panel">
+                        <p class="guard-note-title">Ghi nhanh cho quầy <span class="guard-note-optional">(không bắt buộc)</span></p>
+                        <div class="guard-chip-row">
+                            @foreach (var vt in VehicleTypeChips)
+                            {
+                                <button type="button" class="guard-chip @(_noteVehicleType == vt.Value ? "active" : "")"
+                                        @onclick="() => _noteVehicleType = _noteVehicleType == vt.Value ? null : vt.Value">
+                                    @vt.Label
+                                </button>
+                            }
+                        </div>
+                        <div class="guard-chip-row">
+                            @foreach (var ps in PartySizeChips)
+                            {
+                                <button type="button" class="guard-chip @(_notePartySize == ps.Value ? "active" : "")"
+                                        @onclick="() => _notePartySize = _notePartySize == ps.Value ? null : ps.Value">
+                                    @ps.Label
+                                </button>
+                            }
+                        </div>
+                        <div class="guard-note-input-row">
+                            <input class="form-control form-control-sm" placeholder="Ngoại hình / ghi chú…"
+                                   @bind="_noteText" @bind:event="oninput" />
+                            <button type="button" class="guard-chip @(_noteListening ? "active" : "")"
+                                    @onclick="VoiceNoteAsync" title="Nói nhanh">
+                                @(_noteListening ? "⏹" : "🎙️")
+                            </button>
+                        </div>
+                        <div class="guard-note-actions">
+                            <VanAButton Variant="secondary" Text="Bỏ qua" OnClick="ResetIssue" />
+                            <VanAButton Variant="primary" Text="Gửi" OnClick="SaveArrivalNoteAsync"
+                                        Disabled="@(!HasArrivalNote)" />
+                        </div>
                     </div>
                     <div class="guard-issue-actions">
                         <VanAButton Variant="primary" Text="🖨️ In vé" OnClick="PrintTicketAsync" />

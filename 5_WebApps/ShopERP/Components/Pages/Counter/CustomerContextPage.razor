@@ -2,6 +2,8 @@
 @rendermode InteractiveServer
 @attribute [Authorize]
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.SignalR.Client
+@using Microsoft.JSInterop
 @using System.Security.Claims
 @using VanAn.ShopERP.Modules.CustomerContext
 @using VanAn.Shared.Domain
@@ -11,6 +13,10 @@
 @inject ITenantProvider TenantProvider
 @inject AuthenticationStateProvider AuthStateProvider
 @inject ILogger<CustomerContextPage> Logger
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@inject VanAn.ShopERP.Services.GuardApiClient GuardApi
+@implements IAsyncDisposable
 
 @* Customer Context CC-W1/W2 — tra cứu khách tại quầy (SRS §6.1–6.3).
    Dữ liệu local ShopERP SQLite; không gọi Gateway/AI (D14/D15/D16).
@@ -30,20 +36,117 @@ else
 {
 
 <div data-testid="customer-context-page">
-    <h1 class="h4 mb-3">Tra cứu khách tại quầy</h1>
+    <h1 class="h4 mb-3">Bảng đón khách</h1>
+
+    @* CC-W4-V5: auto-popup card khi khách vừa ghé (Confirmed/Pseudonymous) — tự thu nhỏ sau 15s. *@
+    @if (_popupArrivals.Count > 0)
+    {
+        <div class="d-flex flex-column gap-2 mb-3" style="max-width:560px" data-testid="arrival-popups">
+            @foreach (var a in _popupArrivals)
+            {
+                <div class="greet-popup" data-testid="arrival-popup">
+                    <div class="greet-avatar greet-avatar--lg">
+                        @if (ArrivalPhotoUrl(a) is { } popupPhoto)
+                        {
+                            <img src="@popupPhoto" alt="" />
+                        }
+                        else
+                        {
+                            @AvatarInitial(a)
+                        }
+                    </div>
+                    <div class="greet-popup-body">
+                        <div class="greet-name">@ArrivalDisplayName(a) <span class="greet-flash">vừa tới</span></div>
+                        <div>
+                            @if (a.VisitCount > 1)
+                            {
+                                <span class="greet-badge">lần thứ @a.VisitCount</span>
+                            }
+                            @if (a.Confidence == "Inferred")
+                            {
+                                <span class="greet-badge greet-badge--muted">có thể</span>
+                            }
+                        </div>
+                        @if (FormatArrivalNote(a.ArrivalNote) is { } noteLine)
+                        {
+                            <div class="greet-sub mt-1">@noteLine</div>
+                        }
+                        <div class="mt-2">
+                            <button class="btn btn-sm btn-primary rounded-pill px-3" @onclick="() => OpenArrivalContextAsync(a)">Xem chi tiết</button>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close btn-sm" aria-label="Đóng"
+                            @onclick="() => DismissPopup(a)"></button>
+                </div>
+            }
+        </div>
+    }
+
+    @* CC-W4: feed chủ động — khách vừa ghé (30 phút) + SignalR push từ /orderHub. *@
+    <div class="mb-3" style="max-width:560px" data-testid="recent-arrivals">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="fw-semibold small text-muted">Vừa ghé (30 phút)</span>
+            <button class="btn btn-link btn-sm p-0" @onclick="RefreshArrivalsAsync" data-testid="arrivals-refresh">Làm mới</button>
+        </div>
+        @if (_arrivals.Count == 0)
+        {
+            <div class="small text-muted fst-italic">Chưa có lượt ghé nào gần đây.</div>
+        }
+        else
+        {
+            <div class="greet-board">
+                @foreach (var a in _arrivals)
+                {
+                    <div class="greet-row" @onclick="() => OpenArrivalContextAsync(a)">
+                        <div class="greet-avatar">
+                            @if (ArrivalPhotoUrl(a) is { } rowPhoto)
+                            {
+                                <img src="@rowPhoto" alt="" />
+                            }
+                            else
+                            {
+                                @AvatarInitial(a)
+                            }
+                        </div>
+                        <div class="greet-row-main">
+                            <span class="greet-name">@ArrivalDisplayName(a)</span>
+                            @if (a.VisitCount > 1)
+                            {
+                                <span class="greet-badge">lần thứ @a.VisitCount</span>
+                            }
+                            @if (a.Confidence == "Inferred")
+                            {
+                                <span class="greet-badge greet-badge--muted">có thể</span>
+                            }
+                            @if (FormatArrivalNote(a.ArrivalNote) is { } rowNote)
+                            {
+                                <span class="greet-sub d-block">@rowNote</span>
+                            }
+                        </div>
+                        <span class="greet-time">@a.OccurredAtUtc.ToLocalTime().ToString("HH:mm")</span>
+                    </div>
+                }
+            </div>
+        }
+    </div>
 
     <div class="d-flex flex-wrap gap-2 mb-3">
-        <input class="form-control" style="max-width:280px"
-               placeholder="Tên khách…"
-               data-testid="customer-context-search-input"
-               @bind="_query" @bind:event="oninput" />
-        <VanAButton Variant="primary" OnClick="SearchAsync" data-testid="customer-context-search-btn">Tìm tên</VanAButton>
-
-        <input class="form-control" style="max-width:200px"
-               placeholder="Biển số (59X1-12345)"
-               data-testid="customer-context-plate-input"
-               @bind="_plate" @bind:event="oninput" />
-        <VanAButton Variant="secondary" OnClick="SearchByPlateAsync" data-testid="customer-context-plate-btn">Tra biển số</VanAButton>
+        <div class="greet-search">
+            <svg class="greet-search-icon" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M14 14l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <input placeholder="Tìm khách theo tên…"
+                   data-testid="customer-context-search-input"
+                   @bind="_query" @bind:event="oninput" />
+            <button class="greet-search-btn" @onclick="SearchAsync" data-testid="customer-context-search-btn">Tìm</button>
+        </div>
+        <div class="greet-search greet-search--plate">
+            <input placeholder="Tra biển số"
+                   data-testid="customer-context-plate-input"
+                   @bind="_plate" @bind:event="oninput" />
+            <button class="greet-search-btn greet-search-btn--alt" @onclick="SearchByPlateAsync" data-testid="customer-context-plate-btn">Tra</button>
+        </div>
     </div>
 
     @if (_assigning)
@@ -83,6 +186,7 @@ else
 
     <CustomerContextCard Context="_context"
                          OnEditName="BeginEditName"
+                         OnEditProfile="BeginEditProfile"
                          OnAssignCustomer="BeginAssign"
                          OnRecordIncident="BeginIncident"
                          OnConfirmLabel="ConfirmLabelAsync"
@@ -120,6 +224,43 @@ else
                 Chỉ dùng khi khách đã đồng ý hoặc nhân viên xác nhận. Không tự suy từ tên đầy đủ.
             </p>
         </VanACard>
+    }
+
+    @* CC-W4-V6-3: personel profil — VanAModal dialog (FeaturedProducts pattern) *@
+    @if (_editingProfile && _context?.CustomerId is not null)
+    {
+        <VanAModal Title="Cập nhật thông tin khách" IsVisible="true" OnClose="CancelEditProfile" Size="medium">
+            <Body>
+                <div data-testid="customer-context-profile-form">
+                    <div class="form-group">
+                        <VanAInput Id="cc-pf-name" Label="Tên khách" Placeholder="VD: Nguyễn Văn A"
+                                   Value="@(_pfName ?? "")" ValueChanged="v => _pfName = v"
+                                   data-testid="customer-context-profile-name" />
+                    </div>
+                    <div class="form-group">
+                        <VanAInput Id="cc-pf-phone" Label="Số điện thoại" Placeholder="09xx xxx xxx"
+                                   Value="@(_pfPhone ?? "")" ValueChanged="v => _pfPhone = v"
+                                   data-testid="customer-context-profile-phone" />
+                    </div>
+                    <div class="form-group">
+                        <VanAInput Id="cc-pf-year" Label="Năm sinh" Type="number" Min="1900"
+                                   Value="@(_pfYear ?? "")" ValueChanged="v => _pfYear = v"
+                                   data-testid="customer-context-profile-year" />
+                    </div>
+                    <div class="form-group">
+                        <VanAInput Id="cc-pf-note" Label="Ghi chú nội bộ"
+                                   Placeholder="VD: khách quen, thích chỗ yên tĩnh…"
+                                   Value="@(_pfNote ?? "")" ValueChanged="v => _pfNote = v"
+                                   data-testid="customer-context-profile-note" />
+                    </div>
+                    <div class="form-actions">
+                        <VanAButton Variant="primary" OnClick="SaveProfileAsync" Disabled="_saving"
+                                    data-testid="customer-context-profile-save">Lưu</VanAButton>
+                        <VanAButton Variant="outline" OnClick="CancelEditProfile">Huỷ</VanAButton>
+                    </div>
+                </div>
+            </Body>
+        </VanAModal>
     }
 
     @if (_incidentOpen && _context?.CustomerId is not null)
@@ -195,6 +336,16 @@ else
     private string? _preferredName;
     private string _salutation = string.Empty;
     private string? _error;
+    private bool _editingProfile;
+    private string? _pfName;
+    private string? _pfPhone;
+    private string? _pfYear;
+    private string? _pfNote;
+
+ 
+    private List<RecentArrivalDto> _arrivals = new();
+    private List<RecentArrivalDto> _popupArrivals = new();
+    private HubConnection? _arrivalHub;
 
     private Guid TenantId => TenantProvider.TenantId;
 
@@ -214,8 +365,12 @@ else
             }
         }
 
+        if (!_disabled)
+            _ = RefreshArrivalsAsync();
+
         if (_disabled || _queryApplied || string.IsNullOrWhiteSpace(PlateQuery))
             return;
+
 
         _queryApplied = true;
         _plate = PlateQuery;
@@ -365,6 +520,57 @@ else
 
     private void CancelEdit() => _editing = false;
 
+    /// <summary>CC-W4-V6-3: profil formu — mevcut değerlerle doldur.</summary>
+    private void BeginEditProfile()
+    {
+        if (_context is null)
+            return;
+
+        _editingProfile = true;
+        _editing = false;
+        _assigning = false;
+        _pfName = _context.FullName;
+        _pfPhone = _context.PhoneNumber;
+        _pfYear = _context.BirthYear?.ToString();
+        _pfNote = _context.StaffNote;
+    }
+
+    private void CancelEditProfile() => _editingProfile = false;
+
+    private async Task SaveProfileAsync()
+    {
+        if (_context?.CustomerId is not Guid customerId)
+            return;
+
+        int? birthYear = int.TryParse(_pfYear, out var by) && by >= 1900 && by <= 2100 ? by : null;
+
+        _saving = true;
+        _error = null;
+        try
+        {
+            var ok = await ContextService.UpdateCustomerProfileAsync(
+                TenantId, customerId, _pfName, _pfPhone, birthYear, _pfNote);
+
+            if (!ok)
+            {
+                _error = "Không lưu được bilgi (khách không thuộc shop này).";
+                return;
+            }
+
+            _editingProfile = false;
+            await SelectAsync(customerId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "CustomerContext: profile save failed customer={CustomerId}", customerId);
+            _error = "Không lưu được bilgi khách.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
     private async Task SaveNameAsync()
     {
         if (_context?.CustomerId is not Guid customerId)
@@ -484,4 +690,258 @@ else
         var raw = state.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         return Guid.TryParse(raw, out var id) ? id : null;
     }
+
+    private bool _disposed;
+
+    /// <summary>CC-W4: tải lại panel 'Vừa ghé' (30 phút gần nhất).</summary>
+    private async Task RefreshArrivalsAsync()
+    {
+        if (_disposed) return;
+        try
+        {
+            _arrivals = await ContextService.GetRecentArrivalsAsync(
+                TenantId, TimeSpan.FromMinutes(30));
+            await LoadArrivalPhotosAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "CustomerContext: recent arrivals failed tenant={TenantId}", TenantId);
+        }
+    }
+
+    /// <summary>
+    /// CC-W4: SignalR trên /orderHub (cùng hub bếp dùng) — CustomerArrived -> prepend panel
+    /// + chime + TTS. Pattern clone từ Kitchen/Display.razor.
+    /// </summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _disabled) return;
+
+        try
+        {
+            _arrivalHub = new HubConnectionBuilder()
+                .WithUrl(Nav.ToAbsoluteUri("/orderHub"))
+                .WithAutomaticReconnect()
+                .Build();
+
+            _arrivalHub.On<CustomerArrivedDto>("CustomerArrived", async payload =>
+            {
+                await InvokeAsync(async () =>
+                {
+                    if (_disposed) return;
+                    await RefreshArrivalsAsync();
+                    PushArrivalPopup(payload);
+                    StateHasChanged();
+
+                    // Chime (reuse kitchen-sound settings) + TTS — best-effort.
+                    try { await JS.InvokeVoidAsync("kitchenSound.alertNewOrder"); } catch { }
+                    var line = ArrivalSpeechLine(payload);
+                    if (line is not null)
+                    {
+                        try { await JS.InvokeVoidAsync("ttsReader.speak", line); } catch { }
+                    }
+                });
+            });
+
+            await _arrivalHub.StartAsync();
+            Logger.LogDebug("CustomerContext: SignalR connected to /orderHub");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "CustomerContext: SignalR failed — panel chỉ cập nhật khi bấm Làm mới");
+        }
+    }
+
+    /// <summary>CC-W4-V6-F4: TTS ưu tiên lời nhắn bảo vệ → tên confirmed → biển 4 số cuối đọc tiếng Việt → generic.</summary>
+    private string? ArrivalSpeechLine(CustomerArrivedDto payload)
+    {
+        var match = _arrivals.FirstOrDefault(a => a.VisitId == payload.VisitId);
+
+        // Ưu tiên 1: lời nhắn của bảo vệ (name/note trong ArrivalNote).
+        if (match?.ArrivalNote is { } noteJson && ArrivalNoteSpeechText(noteJson) is { } noteSpeech)
+            return noteSpeech;
+
+        var name = match?.DisplayName;
+        if (name is not null)
+            return payload.Confidence == "Inferred"
+                ? $"{name} có thể vừa tới"
+                : $"{name} vừa tới" + (match!.VisitCount > 1 ? $", lần thứ {match.VisitCount}" : "");
+        if (payload.PlateNormalized is { } plate && Last4DigitsVietnamese(plate) is { } plateVi)
+            return payload.Confidence == "Inferred"
+                ? $"Xe {plateVi} có thể vừa vào"
+                : $"Xe quen {plateVi} vừa vào";
+        return payload.Confidence == "Inferred" ? "Có khách vừa check-in gần cửa hàng" : null;
+    }
+
+    /// <summary>CC-W4-V6-F4: parse ArrivalNote JSON → câu đọc TTS từ lời nhắn bảo vệ.</summary>
+    private static string? ArrivalNoteSpeechText(string json)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var parts = new List<string>();
+            if (doc.RootElement.TryGetProperty("name", out var nm) && nm.GetString() is { Length: > 0 } nameV)
+                parts.Add(nameV);
+            if (doc.RootElement.TryGetProperty("note", out var nt) && nt.GetString() is { Length: > 0 } noteV)
+                parts.Add(noteV);
+            if (doc.RootElement.TryGetProperty("vehicleType", out var vt) && parts.Count == 0)
+            {
+                var label = vt.GetString() switch
+                {
+                    "car" => "xe ô tô", "motorbike" => "xe máy",
+                    "ebike" => "xe điện", "bicycle" => "xe đạp",
+                    var other => other
+                };
+                parts.Add(label!);
+            }
+            if (doc.RootElement.TryGetProperty("partySize", out var ps) && parts.Count == 0 && ps.TryGetInt32(out var n2))
+                parts.Add(n2 == 4 ? "gia đình" : $"{n2} người");
+            return parts.Count > 0 ? string.Join(", ", parts) + " vừa tới" : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>CC-W4-V6-F4: 4 số cuối biển số, đọc từng chữ tiếng Việt ("0863" → "không tám sáu ba").</summary>
+    private static string? Last4DigitsVietnamese(string plate)
+    {
+        var digits = new string(plate.Where(char.IsDigit).ToArray());
+        if (digits.Length == 0) return null;
+        var last4 = digits.Length > 4 ? digits[^4..] : digits;
+        var words = last4.Select(c => c switch
+        {
+            '0' => "không", '1' => "một", '2' => "hai", '3' => "ba", '4' => "bốn",
+            '5' => "năm", '6' => "sáu", '7' => "bảy", '8' => "tám", _ => "chín"
+        });
+        return string.Join(' ', words);
+    }
+
+    /// <summary>CC-W4-V5: popup card cho Confirmed/Pseudonymous; Inferred chỉ vào list (badge 'có thể').</summary>
+    private void PushArrivalPopup(CustomerArrivedDto payload)
+    {
+        if (payload.Confidence == "Inferred") return;
+        var match = _arrivals.FirstOrDefault(a => a.VisitId == payload.VisitId)
+            ?? new RecentArrivalDto
+            {
+                VisitId = payload.VisitId, CustomerId = payload.CustomerId,
+                PlateNormalized = payload.PlateNormalized, VisitCount = 1,
+                Source = payload.Source, Confidence = payload.Confidence,
+                OccurredAtUtc = payload.OccurredAtUtc
+            };
+        _popupArrivals.RemoveAll(x => x.VisitId == match.VisitId);
+        _popupArrivals.Insert(0, match);
+        if (_popupArrivals.Count > 3) _popupArrivals.RemoveAt(_popupArrivals.Count - 1);
+        var visitId = match.VisitId;
+        _ = Task.Delay(TimeSpan.FromSeconds(15)).ContinueWith(async _ =>
+        {
+            await InvokeAsync(() =>
+            {
+                _popupArrivals.RemoveAll(x => x.VisitId == visitId);
+                StateHasChanged();
+            });
+        });
+    }
+
+    /// <summary>CC-W4-V5a: bấm vào dòng / popup → load card khách (không cần copy biển số).</summary>
+    private async Task OpenArrivalContextAsync(RecentArrivalDto a)
+    {
+        DismissPopup(a);
+        if (a.CustomerId is not null)
+        {
+            _context = await ContextService.GetContextAsync(TenantId, a.CustomerId, null);
+        }
+        else if (a.PlateNormalized is not null)
+        {
+            _plate = a.PlateNormalized;
+            _context = await ContextService.GetContextAsync(TenantId, null, null, _plate);
+        }
+        StateHasChanged();
+    }
+
+    private void DismissPopup(RecentArrivalDto a)
+    {
+        _popupArrivals.RemoveAll(x => x.VisitId == a.VisitId);
+    }
+
+    /// <summary>CC-W4-V6-3: ảnh chụp từ phiên QR (cache theo visitId) — null = avatar chữ cái.</summary>
+    private readonly Dictionary<Guid, string?> _photoCache = new();
+
+    private string? ArrivalPhotoUrl(RecentArrivalDto a)
+        => _photoCache.TryGetValue(a.VisitId, out var url) ? url : null;
+
+    /// <summary>Lấy presigned URL ảnh (khách ưu tiên, fallback xe) từ session detail — best-effort.</summary>
+    private async Task LoadArrivalPhotosAsync()
+    {
+        foreach (var a in _arrivals)
+        {
+            if (a.VehicleSessionId is not { } sid || _photoCache.ContainsKey(a.VisitId)) continue;
+            try
+            {
+                var s = await GuardApi.GetSessionAsync(sid);
+                var url = !string.IsNullOrWhiteSpace(s.CustomerPhotoUrl) ? s.CustomerPhotoUrl
+                        : !string.IsNullOrWhiteSpace(s.PlatePhotoUrl) ? s.PlatePhotoUrl : null;
+                _photoCache[a.VisitId] = url;
+            }
+            catch (Exception ex)
+            {
+                _photoCache[a.VisitId] = null;
+                Logger.LogDebug(ex, "CustomerContext: arrival photo fetch failed session={SessionId}", sid);
+            }
+        }
+    }
+
+    /// <summary>Tên hiển thị trên board: tên confirmed → tên guard nhập → "Khách". Không show biển số.</summary>
+    private static string ArrivalDisplayName(RecentArrivalDto a)
+        => a.DisplayName ?? ArrivalNoteName(a.ArrivalNote) ?? "Khách";
+
+    private static string AvatarInitial(RecentArrivalDto a)
+        => ArrivalDisplayName(a).Trim()[0].ToString().ToUpperInvariant();
+
+    /// <summary>Trích trường "name" (tên khách guard nhập) trong ArrivalNote JSON.</summary>
+    private static string? ArrivalNoteName(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            return doc.RootElement.TryGetProperty("name", out var nm) && nm.GetString() is { Length: > 0 } v ? v : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>CC-W4-V6: parse ArrivalNote JSON → 'Ô tô · 2 người · áo sơ mi'.</summary>
+    private static string? FormatArrivalNote(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var parts = new List<string>();
+            if (doc.RootElement.TryGetProperty("vehicleType", out var vt))
+            {
+                var label = vt.GetString() switch
+                {
+                    "car" => "Ô tô", "motorbike" => "Xe máy",
+                    "ebike" => "Xe điện", "bicycle" => "Xe đạp",
+                    var other => other
+                };
+                parts.Add(label!);
+            }
+            if (doc.RootElement.TryGetProperty("partySize", out var ps) && ps.TryGetInt32(out var n))
+                parts.Add(n == 4 ? "Gia đình" : $"{n} người");
+            if (doc.RootElement.TryGetProperty("note", out var note) && note.GetString() is { } t && t.Length > 0)
+                parts.Add(t);
+            return parts.Count > 0 ? string.Join(" · ", parts) : null;
+        }
+        catch { return null; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        if (_arrivalHub is not null)
+        {
+            try { await _arrivalHub.DisposeAsync(); } catch { }
+        }
+    }
+
 }
