@@ -881,7 +881,11 @@ else
                         : !string.IsNullOrWhiteSpace(s.PlatePhotoUrl) ? s.PlatePhotoUrl : null;
                 _photoCache[a.VisitId] = url;
             }
-            catch { _photoCache[a.VisitId] = null; }
+            catch (Exception ex)
+            {
+                _photoCache[a.VisitId] = null;
+                Logger.LogDebug(ex, "CustomerContext: arrival photo fetch failed session={SessionId}", sid);
+            }
         }
     }
 
