@@ -129,6 +129,44 @@
                 </div>
             </VanAnCard>
 
+            <!-- D1 slice 3: evidencia de entrega — flag OFF (503) → sección oculta (D1-D6: nunca bloquea) -->
+            @if (_evidenceEnabled && (_deliveryStatus == "Assigned" || _deliveryStatus == "PickedUp" || _deliveryStatus == "OutForDelivery"))
+            {
+                <VanAnCard Shadow="true" CssClass="mb-3">
+                    <h6 class="mb-3">
+                        <i class="bi bi-camera text-primary"></i> Evidencia de entrega
+                        <span class="badge bg-secondary" data-testid="evidence-count">@_evidenceItems.Count</span>
+                    </h6>
+                    <div class="d-flex flex-wrap gap-2">
+                        @if (_deliveryStatus == "Assigned" || _deliveryStatus == "PickedUp")
+                        {
+                            <div data-testid="btn-evidence-shophandover" class="d-inline-block">
+                                <VanAnButton Variant="ButtonVariant.Primary" OnClick="TriggerEvidenceInput" Disabled="_evidenceUploading">
+                                    <i class="bi bi-camera"></i> Chụp bàn giao
+                                </VanAnButton>
+                            </div>
+                        }
+                        @if (_deliveryStatus == "OutForDelivery")
+                        {
+                            <div data-testid="btn-evidence-delivered" class="d-inline-block">
+                                <VanAnButton Variant="ButtonVariant.Success" OnClick="TriggerEvidenceInput" Disabled="_evidenceUploading">
+                                    <i class="bi bi-camera"></i> Chụp đã giao
+                                </VanAnButton>
+                            </div>
+                        }
+                        <InputFile id="evidence-file" class="d-none" OnChange="OnEvidenceFile" accept=".jpg,.jpeg,.png,.webp" />
+                    </div>
+                    @if (_evidenceUploading)
+                    {
+                        <div class="mt-2 text-muted small"><span class="spinner-border spinner-border-sm"></span> Subiendo evidencia...</div>
+                    }
+                    @if (_evidenceError != null)
+                    {
+                        <div class="mt-2 text-danger small">@_evidenceError</div>
+                    }
+                </VanAnCard>
+            }
+
             <!-- CC-S5: COD + Advance wallet actions -->
             <VanAnCard Shadow="true" CssClass="mb-3">
                 <h6 class="mb-3"><i class="bi bi-wallet2 text-primary"></i> Ví & Thanh toán</h6>
@@ -277,6 +315,12 @@
     // VOICE SERVICE: shop tenant for per-shop chat flags (voice call/mic).
     private Guid _orderTenantId = Guid.Empty;
 
+    // D1 slice 3: evidencia de entrega (flag-gated: FeatureDisabled → sección oculta)
+    private bool _evidenceEnabled = false;
+    private List<DeliveryEvidenceItemDto> _evidenceItems = [];
+    private bool _evidenceUploading = false;
+    private string? _evidenceError;
+
     // CC-S5: Wallet + COD state
     private bool _showCodInput = false;
     private bool _showAdvanceInput = false;
@@ -365,6 +409,15 @@
             }
             catch { /* flag resolution only — chat unaffected */ }
 
+            // D1 slice 3: evidencia — 503 → FeatureDisabled → sección oculta; opcional, nunca bloquea.
+            try
+            {
+                var ev = await CommunityHttp.GetDeliveryEvidenceAsync(_customerToken, OrderId);
+                _evidenceEnabled = !ev.FeatureDisabled;
+                if (ev.Items != null) _evidenceItems = ev.Items;
+            }
+            catch { /* evidencia opcional — página sigue igual sin ella */ }
+
             // Fall back to the shipper's own GPS only for centring the map.
             GeoPosition? pos = null;
             try
@@ -413,6 +466,52 @@
         {
             _error = "Lỗi tải thông tin đơn hàng.";
             _loading = false;
+        }
+    }
+
+    // D1 slice 3: evidencia — abre el picker (JS click sobre el InputFile oculto).
+    private async Task TriggerEvidenceInput()
+    {
+        try { await JSRuntime.InvokeVoidAsync("eval", "document.getElementById('evidence-file').click()"); }
+        catch { /* entornos sin DOM (tests) — no-op */ }
+    }
+
+    /// <summary>D1 slice 3: upload del archivo elegido — stage por estado actual.</summary>
+    private async Task OnEvidenceFile(InputFileChangeEventArgs e)
+    {
+        _evidenceError = null;
+        if (e.FileCount == 0) return;
+        var file = e.File;
+        var stage = (_deliveryStatus == "OutForDelivery") ? "Delivered" : "ShopHandover";
+        _evidenceUploading = true;
+        try
+        {
+            await using var stream = file.OpenReadStream(10 * 1024 * 1024);
+            var res = await CommunityHttp.UploadDeliveryEvidenceAsync(
+                _customerToken!, OrderId, stage, stream, file.Name, file.ContentType);
+            if (res.Success)
+            {
+                _evidenceItems.Add(new DeliveryEvidenceItemDto
+                {
+                    EvidenceId = res.EvidenceId,
+                    Stage = stage,
+                    Source = "Shipper",
+                    MediaKey = res.MediaKey,
+                    CapturedAt = DateTime.UtcNow
+                });
+            }
+            else
+            {
+                _evidenceError = res.ErrorMessage;
+            }
+        }
+        catch (Exception ex)
+        {
+            _evidenceError = ex.Message;
+        }
+        finally
+        {
+            _evidenceUploading = false;
         }
     }
 

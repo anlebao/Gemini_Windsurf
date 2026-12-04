@@ -1005,6 +1005,7 @@ namespace VanAn.ShopERP
             // #126: Guard QR Verify — Guard API client (mints Guard-role JWT, not SystemAdmin)
             _ = builder.Services.AddScoped<Services.GuardApiClient>();
             _ = builder.Services.AddScoped<Services.IParkingCameraApiClient, Services.ParkingCameraApiClient>(); // A5
+            _ = builder.Services.AddScoped<Services.DeliveryEvidenceApiClient>(); // D1 slice 3: packing evidence
             _ = builder.Services.AddScoped<Services.R2StorageApiClient>();
             // Wave 14: API Key management
             _ = builder.Services.AddScoped<VanAn.Shared.Repositories.IApiKeyRepository, CoreHub.Infrastructure.Repositories.ApiKeyRepository>();

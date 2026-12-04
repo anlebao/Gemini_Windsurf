@@ -659,6 +659,96 @@ public class CommunityHttpService(IHttpClientFactory httpClientFactory, ILogger<
     }
 
     /// <summary>
+    /// D1 slice 3 (2026-12): GET /api/delivery/orders/{orderId}/evidence
+    /// List ảnh bằng chứng bàn giao cho shipper-of-task. 503 → flag Delivery:EvidenceEnabled OFF
+    /// (FeatureDisabled=true — UI ẩn nút chụp, không phải lỗi).
+    /// </summary>
+    public async Task<DeliveryEvidenceListResult> GetDeliveryEvidenceAsync(string customerToken, Guid orderId)
+    {
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, $"/api/delivery/orders/{orderId}/evidence");
+            request.Headers.Add("X-Customer-Token", customerToken);
+
+            var resp = await _httpClient.SendAsync(request);
+            var body = await resp.Content.ReadAsStringAsync();
+
+            if (resp.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable)
+                return new DeliveryEvidenceListResult { Success = true, FeatureDisabled = true, Items = [] };
+
+            if (resp.IsSuccessStatusCode)
+            {
+                var items = System.Text.Json.JsonSerializer.Deserialize<List<DeliveryEvidenceItemDto>>(body,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+                return new DeliveryEvidenceListResult { Success = true, Items = items };
+            }
+
+            return new DeliveryEvidenceListResult
+            {
+                Success = false,
+                ErrorCode = (int)resp.StatusCode,
+                ErrorMessage = $"Lỗi {resp.StatusCode}"
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "GetDeliveryEvidenceAsync failed for {OrderId}", orderId);
+            return new DeliveryEvidenceListResult { Success = false, ErrorMessage = "Lỗi kết nối." };
+        }
+    }
+
+    /// <summary>
+    /// D1 slice 3 (2026-12): POST /api/delivery/orders/{orderId}/evidence (multipart)
+    /// Shipper upload ảnh bằng chứng theo stage (ShopHandover/Delivered).
+    /// </summary>
+    public async Task<DeliveryEvidenceUploadResult> UploadDeliveryEvidenceAsync(
+        string customerToken, Guid orderId, string stage, Stream fileContent, string fileName, string contentType)
+    {
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, $"/api/delivery/orders/{orderId}/evidence");
+            request.Headers.Add("X-Customer-Token", customerToken);
+
+            var form = new MultipartFormDataContent();
+            var streamContent = new StreamContent(fileContent);
+            streamContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(
+                string.IsNullOrEmpty(contentType) ? "application/octet-stream" : contentType);
+            form.Add(streamContent, "file", fileName);
+            form.Add(new StringContent(stage), "stage");
+            request.Content = form;
+
+            var resp = await _httpClient.SendAsync(request);
+            var body = await resp.Content.ReadAsStringAsync();
+
+            if (resp.IsSuccessStatusCode)
+            {
+                var data = System.Text.Json.JsonSerializer.Deserialize<DeliveryEvidenceUploadResponse>(body,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                return new DeliveryEvidenceUploadResult
+                {
+                    Success = true,
+                    EvidenceId = data?.EvidenceId ?? Guid.Empty,
+                    MediaKey = data?.MediaKey ?? string.Empty
+                };
+            }
+
+            var err = System.Text.Json.JsonSerializer.Deserialize<ErrorResponse>(body,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            return new DeliveryEvidenceUploadResult
+            {
+                Success = false,
+                ErrorCode = (int)resp.StatusCode,
+                ErrorMessage = err?.Error ?? $"Lỗi {resp.StatusCode}"
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "UploadDeliveryEvidenceAsync failed for {OrderId} stage {Stage}", orderId, stage);
+            return new DeliveryEvidenceUploadResult { Success = false, ErrorMessage = "Lỗi kết nối." };
+        }
+    }
+
+    /// <summary>
     /// D6 (2026-09-17): X-Customer-Token when logged in, otherwise X-Customer-Device-Id (guest).
     /// 2026-11-13: send BOTH when both exist — a logged-in customer may own guest-placed orders
     /// keyed by the device id; the server uses the device header as an access fallback.
@@ -952,4 +1042,43 @@ public class AppInstallBonusRecordDto
     public string Status { get; set; } = string.Empty;
     public int RiskScore { get; set; }
     public DateTime InstalledAt { get; set; }
+}
+
+// === D1 slice 3: delivery evidence DTOs ===
+
+public class DeliveryEvidenceListResult
+{
+    public bool Success { get; set; }
+    /// <summary>Flag Delivery:EvidenceEnabled OFF phía Gateway (503) — UI ẩn nút chụp.</summary>
+    public bool FeatureDisabled { get; set; }
+    public List<DeliveryEvidenceItemDto> Items { get; set; } = [];
+    public int ErrorCode { get; set; }
+    public string? ErrorMessage { get; set; }
+}
+
+public class DeliveryEvidenceItemDto
+{
+    public Guid EvidenceId { get; set; }
+    public string Stage { get; set; } = string.Empty;
+    public string Source { get; set; } = string.Empty;
+    public string MediaType { get; set; } = string.Empty;
+    public string MediaKey { get; set; } = string.Empty;
+    public DateTime CapturedAt { get; set; }
+    public string? Url { get; set; }
+    public string? QrUrl { get; set; }
+}
+
+public class DeliveryEvidenceUploadResult
+{
+    public bool Success { get; set; }
+    public Guid EvidenceId { get; set; }
+    public string MediaKey { get; set; } = string.Empty;
+    public int ErrorCode { get; set; }
+    public string? ErrorMessage { get; set; }
+}
+
+public class DeliveryEvidenceUploadResponse
+{
+    public Guid EvidenceId { get; set; }
+    public string MediaKey { get; set; } = string.Empty;
 }

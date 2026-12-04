@@ -21,6 +21,7 @@
 @inject IThemeProvider ThemeProvider
 @inject IShopFeatureSettingsService FeatureSettings
 @inject IJSRuntime JSRuntime
+@inject VanAn.ShopERP.Services.DeliveryEvidenceApiClient EvidenceApi
 
 <div class="order-detail-page @ThemeProvider.CurrentTheme">
     <header class="page-header">
@@ -120,6 +121,21 @@
                     </VanAButton>
                 </div>
             }
+
+            @* D1 slice 3: "Chụp ảnh đóng gói" — đơn DELIVERY + tenant có camera Packing.
+               Evidence nunca bloquea: cámara lỗi → mensaje warn, no throw. *@
+            @if (_packingCameraAvailable)
+            {
+                <div class="action-row">
+                    <VanAButton Variant="secondary" OnClick="CapturePacking" Disabled="_packingCaptureBusy" data-testid="btn-capture-packing">
+                        📷 Chụp ảnh đóng gói
+                    </VanAButton>
+                    @if (_packingCaptureMsg != null)
+                    {
+                        <span class="ms-2" style="align-self:center;font-size:0.85em;">@_packingCaptureMsg</span>
+                    }
+                </div>
+            }
         </VanACard>
 
         <VanACard Header="@($"Tiến trình đơn hàng{(flowResolution?.Source == "database" ? $" — {flowResolution.ProfileName}" : "")}")">
@@ -196,6 +212,11 @@
     // W3-T6: Voice note toggle — sub-toggle for TTS (when voice OFF, TTS also OFF)
     private bool voiceNoteEnabled = false;
 
+    // D1 slice 3: packing evidence — tenant có camera Packing (Gateway flag-gated)
+    private bool _packingCameraAvailable = false;
+    private bool _packingCaptureBusy = false;
+    private string? _packingCaptureMsg;
+
     protected override async Task OnInitializedAsync()
     {
         await ReloadOrder();
@@ -218,8 +239,35 @@
                 kitchenEnabled = true;
             }
         }
+        // D1 slice 3: packing camera check — solo para đơn DELIVERY; cualquier fallo → oculto.
+        if (order?.OrderType == "DELIVERY")
+        {
+            _packingCameraAvailable = await EvidenceApi.HasPackingCameraAsync();
+        }
         BuildFlowState();
         await StartSignalRConnection();
+    }
+
+    /// <summary>D1 slice 3: POST capture via Gateway — camera lỗi → warn msg (D1-D6: không block).</summary>
+    private async Task CapturePacking()
+    {
+        _packingCaptureBusy = true;
+        _packingCaptureMsg = null;
+        try
+        {
+            var res = await EvidenceApi.CapturePackingEvidenceAsync(OrderId);
+            _packingCaptureMsg = res.Success ? "✓ Ảnh đóng gói đã lưu"
+                : res.Missing ? $"⚠ Camera không khả dụng ({res.ErrorCode ?? "missing"})"
+                : $"⚠ Lỗi: {res.ErrorCode ?? "unknown"}";
+        }
+        catch (Exception ex)
+        {
+            _packingCaptureMsg = $"⚠ {ex.Message}";
+        }
+        finally
+        {
+            _packingCaptureBusy = false;
+        }
     }
 
     private void GoBack() => NavigationManager.NavigateTo("/orders");

@@ -105,6 +105,27 @@ namespace VanAn.Gateway.Controllers
             };
         }
 
+        /// <summary>D1 slice 3: tenant staff → ¿hay camera Purpose=Packing habilitada? Gatea el botón "Chụp ảnh đóng gói".</summary>
+        [HttpGet("packing-camera")]
+        [Authorize(Policy = "RequireTenantAccess")]
+        public async Task<IActionResult> PackingCameraStatus(CancellationToken ct)
+        {
+            if (!IsEnabled) return Disabled();
+
+            var tenantId = GetTenantId();
+            if (tenantId == Guid.Empty) return Unauthorized(new { error = "Tenant ID not found in token." });
+
+            var cam = await dbContext.ParkingCameras
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(c => c.TenantId == new TenantId(tenantId)
+                    && c.Purpose == CameraPurpose.Packing
+                    && c.IsEnabled)
+                .Select(c => new { c.Id, c.DisplayName })
+                .FirstOrDefaultAsync(ct);
+            return Ok(new { available = cam != null, cameraId = cam?.Id, name = cam?.DisplayName });
+        }
+
         /// <summary>Owner/staff (JWT tenant) | shipper-of-task | customer-of-order → list + presigned.</summary>
         [HttpGet("orders/{orderId:guid}/evidence")]
         [AllowAnonymous]
