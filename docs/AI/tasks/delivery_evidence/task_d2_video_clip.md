@@ -125,3 +125,25 @@ Deploy `74e850c9`+`73ef4f70` (compose `Delivery__EvidenceEnabled` wired). Flag b
 | `GET evidence` list | 200 `[]` ✓ |
 
 **Deferred:** clip end-to-end (cần edge box + ffmpeg + `record:true`), capture success (cần camera thật), shipper upload + QR `/d/{token}` (cần evidence record), metering emit (chỉ sau persist success).
+
+## 12. RV PROD — END-TO-END PASS (2026-12-04, edge lab trên VPS)
+
+Edge lab container stack trên `vanan_vanan-network` (dir `/opt/vanan/edge-lab/`):
+`lab-mediamtx` (bluenviron/mediamtx:1.9.3) ← `lab-rtsp-src` (ffmpeg testsrc2 640x360@10fps 300k loop, entrypoint ffmpeg của `vanan-parking-edge:lab`) + `lab-snap` (busybox httpd serve snap.jpg) + `lab-edge` (agent, cameras.json mount ro, segments volume, MaxStorageMb=150, RetentionHours=6).
+
+Image `vanan-parking-edge:lab` build LOCAL (Dockerfile += `apt-get install ffmpeg` + `COPY VanAn.Accounting/` cho transitive restore) → `docker save` 274MB → scp → `docker load` VPS. ⚠️ KHÔNG build trên VPS — lần trước làm sập prod 15'.
+
+Seeds (tenant `a5b6c7d8-1234-5678-9abc-def012345678`): `ParkingEdgeAgents` (Id=`ec94e163-…`, KeyHash=hex SHA256, TenantId varchar) + `ParkingCameras` (Id=`e49ade4f-…`, GateCode=LAB1, Transport=0 EdgeAgent, Purpose=Packing). ⚠️ psql seed cần `docker exec -i` (không `-i` → stdin rỗng → insert mất tích).
+
+| Check | Kết quả |
+|---|---|
+| Agent connect hub | `Edge agent connected` + LastSeenAt update ✓ (connect race pre-seed → reject 1 lần, retry OK) |
+| Recorder | `ffmpeg recorder started` → segments `yyyyMMdd-HHmmss.mp4` 30s ghi liên tục ✓ |
+| `POST evidence/clip` 60s | **201** + mediaKey `.mp4` — extract+concat+PUT R2 ✓ |
+| `POST evidence/capture` | **201** + `.jpg` — http-snapshot provider → R2 ✓ |
+| Presigned GET (Range 0-15) | **206** cả jpg + mp4 — object thật trong `vanan-guard-photos` ✓ |
+| `GET /d/{token}` | **302** → presigned R2 URL ✓ |
+
+**Finds:** `CAM_SSRF_BLOCKED` — `CameraEndpointValidator` chặn `edge://lab` scheme (chỉ http/https) + docker-net 172.18/16 không trong `Parking:AllowedPrivateCidrs` → fix Endpoint=`http://lab-snap:8080` + env `Parking__AllowedPrivateCidrs__0=172.18.0.0/16`. Guard hoạt động đúng design.
+
+**Lab artifacts on VPS:** `/opt/vanan/edge-lab/{compose.lab.yml,cameras.json,agent.env,seed.sql,www/,segments/}` — xoá khi hết RV (`docker compose -f compose.lab.yml down` + DELETE 2 seed rows). Flag `DELIVERY_EVIDENCE_ENABLED=true` trong `.env.gateway` — **đang ON**.
