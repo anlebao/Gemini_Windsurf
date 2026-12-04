@@ -86,4 +86,10 @@ public class ParkingEdgeHub : Hub
     {
         _dispatcher.CompleteResponse(response);
     }
+
+    /// <summary>D2: agent trả clip metadata (video đã PUT thẳng R2) → complete pending.</summary>
+    public void ClipResponse(EdgeClipResponse response)
+    {
+        _dispatcher.CompleteClipResponse(response);
+    }
 }

@@ -327,6 +327,11 @@ public class EdgeAgentCapturePathTests
             return OnRequest?.Invoke() ?? Task.FromResult(
                 CameraCaptureResult.Ok(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0xFF, 0xD9 }, 9, "edge-agent"));
         }
+        public Task<EdgeClipResponse> RequestClipAsync(
+            Guid tenantId, Guid cameraId, DateTime fromUtc, DateTime toUtc,
+            string uploadUrl, TimeSpan timeout, CancellationToken ct = default) =>
+            Task.FromResult(new EdgeClipResponse("", false, null, 0, CameraErrorCodes.AgentOffline, 0));
+        public void CompleteClipResponse(EdgeClipResponse response) { }
     }
 
     private sealed class ThrowingProtector : ICameraCredentialProtector

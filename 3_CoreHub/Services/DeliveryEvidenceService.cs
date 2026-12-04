@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Repositories;
 using VanAn.CoreHub.Services.Camera;
+using VanAn.CoreHub.Services.Providers.Camera;
 using VanAn.Shared.Domain;
 
 namespace VanAn.CoreHub.Services;
@@ -18,10 +19,13 @@ public class DeliveryEvidenceService(
     IParkingCameraRepository cameras,
     ICameraCaptureService captureService,
     IR2StorageService r2,
-    ILogger<DeliveryEvidenceService> logger) : IDeliveryEvidenceService
+    ILogger<DeliveryEvidenceService> logger,
+    IEdgeCaptureDispatcher? dispatcher = null) : IDeliveryEvidenceService
 {
     public const string R2KeyPrefix = "delivery-evidence";
     private const long MaxBytes = 10 * 1024 * 1024; // card §7.2 T7: >10MB → 400
+    private static readonly TimeSpan ClipTimeout = TimeSpan.FromSeconds(30); // card §4: >capture timeout
+    private const int ClipUploadUrlTtlMinutes = 10;
 
     private static readonly HashSet<string> AllowedExtensions =
         new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp" };
@@ -136,6 +140,80 @@ public class DeliveryEvidenceService(
 
         logger.LogInformation("DeliveryEvidence captured: Order {OrderId} stage {Stage} camera {CameraId} → {Key}",
             orderId, stage, camera.Id, result.PhotoKey);
+        return new(DeliveryEvidenceCaptureStatus.Ok, evidence, null);
+    }
+
+    /// <summary>
+    /// D2: yêu cầu clip video từ edge ring buffer. Cloud chỉ gửi cameraId + range +
+    /// presigned PUT URL (TTL ngắn, scope đúng key) — credential camera không qua
+    /// hub; clip bytes không qua hub. Mọi lỗi → Missing, KHÔNG throw (D1-D6).
+    /// </summary>
+    public async Task<DeliveryEvidenceCaptureResult> RequestClipAsync(
+        Guid tenantId,
+        Guid orderId,
+        Guid? cameraId,
+        DateTime fromUtc,
+        DateTime toUtc,
+        DeliveryEvidenceStage stage = DeliveryEvidenceStage.Packing,
+        CancellationToken ct = default)
+    {
+        var orderExists = await dbContext.Orders
+            .IgnoreQueryFilters()
+            .AnyAsync(o => o.Id == orderId && o.TenantId == new TenantId(tenantId), ct);
+        if (!orderExists)
+            return new(DeliveryEvidenceCaptureStatus.OrderNotFound, null, null);
+
+        ParkingCamera? camera;
+        if (cameraId.HasValue)
+        {
+            var cam = await cameras.GetByIdAsync(cameraId.Value, tenantId, ct);
+            camera = cam is { Purpose: CameraPurpose.Packing, IsEnabled: true } ? cam : null;
+        }
+        else
+        {
+            camera = (await cameras.ListAsync(tenantId, ct))
+                .FirstOrDefault(c => c.Purpose == CameraPurpose.Packing && c.IsEnabled);
+        }
+
+        if (camera is null)
+        {
+            logger.LogWarning("DeliveryEvidence clip: no packing camera for tenant {TenantId} (order {OrderId})",
+                tenantId, orderId);
+            return new(DeliveryEvidenceCaptureStatus.Missing, null, "CAM_NO_PACKING_CAMERA");
+        }
+
+        if (dispatcher is null)
+        {
+            // Dispatcher không đăng ký (context không có hub) — same Missing semantics.
+            return new(DeliveryEvidenceCaptureStatus.Missing, null, CameraErrorCodes.AgentOffline);
+        }
+
+        var key = $"{R2KeyPrefix}/{tenantId}/{orderId}/{Guid.NewGuid():N}.mp4";
+        var uploadUrl = r2.GetPresignedUploadUrl(key, "video/mp4", ClipUploadUrlTtlMinutes);
+        var resp = await dispatcher.RequestClipAsync(
+            tenantId, camera.Id, fromUtc, toUtc, uploadUrl, ClipTimeout, ct);
+
+        if (!resp.Success)
+        {
+            logger.LogWarning("DeliveryEvidence clip failed: camera {CameraId} order {OrderId} code {Code}",
+                camera.Id, orderId, resp.ErrorCode);
+            return new(DeliveryEvidenceCaptureStatus.Missing, null, resp.ErrorCode);
+        }
+
+        var task = await dbContext.DeliveryTasks
+            .IgnoreQueryFilters()
+            .Where(t => t.OrderId == orderId && t.Status != DeliveryTaskStatus.Cancelled)
+            .OrderByDescending(t => t.AssignedAt)
+            .FirstOrDefaultAsync(ct);
+
+        var evidence = new DeliveryEvidence(
+            camera.TenantId, orderId, task?.Id, stage,
+            DeliveryEvidenceSource.ShopCamera, key, "video/mp4", camera.Id);
+        await evidences.AddAsync(evidence, ct);
+        await evidences.SaveChangesAsync(ct);
+
+        logger.LogInformation("DeliveryEvidence clip: Order {OrderId} stage {Stage} camera {CameraId} → {Key} ({Bytes}B)",
+            orderId, stage, camera.Id, key, resp.Bytes);
         return new(DeliveryEvidenceCaptureStatus.Ok, evidence, null);
     }
 }

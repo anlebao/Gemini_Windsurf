@@ -12,13 +12,16 @@ public sealed class EdgeWorker : BackgroundService
 {
     private readonly IConfiguration _config;
     private readonly EdgeCameraExecutor _executor;
+    private readonly ClipRequestHandler _clipHandler;
     private readonly ILogger<EdgeWorker> _logger;
     private HubConnection? _conn;
 
-    public EdgeWorker(IConfiguration config, EdgeCameraExecutor executor, ILogger<EdgeWorker> logger)
+    public EdgeWorker(IConfiguration config, EdgeCameraExecutor executor,
+        ClipRequestHandler clipHandler, ILogger<EdgeWorker> logger)
     {
         _config = config;
         _executor = executor;
+        _clipHandler = clipHandler;
         _logger = logger;
     }
 
@@ -43,6 +46,14 @@ public sealed class EdgeWorker : BackgroundService
         {
             var resp = await _executor.ExecuteAsync(req, stoppingToken);
             await _conn!.InvokeAsync("CaptureResponse", resp, stoppingToken);
+        });
+
+        // D2: clip request — extractor cắt ring buffer + PUT presigned R2 (video
+        // không qua hub). Agent cũ không đăng ký handler này → cloud timeout xử lý.
+        _conn.On<EdgeClipRequest>("ClipRequest", async req =>
+        {
+            var resp = await _clipHandler.HandleAsync(req, stoppingToken);
+            await _conn!.InvokeAsync("ClipResponse", resp, stoppingToken);
         });
 
         _conn.Reconnected += _ =>

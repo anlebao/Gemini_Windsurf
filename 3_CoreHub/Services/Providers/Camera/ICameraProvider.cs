@@ -90,4 +90,8 @@ public static class CameraErrorCodes
     // Sprint B (edge agent) — khai báo sớm để contract không phải sửa lần 2
     public const string AgentOffline = "CAM_AGENT_OFFLINE";
     public const string AgentTimeout = "CAM_AGENT_TIMEOUT";
+    // Sprint D2 (video clip) — recorder/extractor error codes
+    public const string ClipNoFootage = "CAM_CLIP_NO_FOOTAGE";
+    public const string ClipUploadFailed = "CAM_CLIP_UPLOAD_FAILED";
+    public const string RtspUnreachable = "CAM_RTSP_UNREACHABLE";
 }

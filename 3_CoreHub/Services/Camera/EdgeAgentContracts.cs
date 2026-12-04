@@ -43,4 +43,40 @@ public interface IEdgeCaptureDispatcher
 
     /// <summary>Hub chuyển response từ agent vào đây → complete pending TCS.</summary>
     void CompleteResponse(EdgeCaptureResponse response);
+
+    /// <summary>
+    /// D2: gửi ClipRequest tới agent → agent cắt clip từ ring buffer + PUT thẳng
+    /// lên presigned R2 URL → trả metadata (mediaKey/bytes/errorCode).
+    /// Clip KHÔNG đi qua SignalR. Agent cũ không hiểu method → bỏ qua (timeout).
+    /// </summary>
+    Task<EdgeClipResponse> RequestClipAsync(
+        Guid tenantId, Guid cameraId, DateTime fromUtc, DateTime toUtc,
+        string uploadUrl, TimeSpan timeout, CancellationToken ct = default);
+
+    /// <summary>Hub chuyển clip response từ agent → complete pending TCS.</summary>
+    void CompleteClipResponse(EdgeClipResponse response);
 }
+
+/// <summary>
+/// D2: request cloud → agent cắt clip [fromUtc, toUtc] từ segment ring buffer.
+/// uploadUrl = presigned R2 PUT (TTL ngắn, scope đúng key) — clip PUT thẳng lên
+/// R2, KHÔNG qua hub. CHỈ chứa cameraId — không credential camera.
+/// </summary>
+public sealed record EdgeClipRequest(
+    string CorrelationId,
+    Guid CameraId,
+    DateTime FromUtc,
+    DateTime ToUtc,
+    string UploadUrl);
+
+/// <summary>
+/// D2: response agent → cloud. Chỉ metadata (mediaKey nhẹ) — payload nặng đã
+/// đi qua presigned PUT. errorCode là CAM_CLIP_* / CAM_AGENT_*.
+/// </summary>
+public sealed record EdgeClipResponse(
+    string CorrelationId,
+    bool Success,
+    string? MediaKey,
+    long Bytes,
+    string? ErrorCode,
+    int LatencyMs);

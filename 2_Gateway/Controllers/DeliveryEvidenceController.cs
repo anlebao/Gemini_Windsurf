@@ -105,6 +105,50 @@ namespace VanAn.Gateway.Controllers
             };
         }
 
+        /// <summary>
+        /// D2: staff yêu cầu clip video [fromUtc,toUtc] từ edge ring buffer →
+        /// agent cắt + PUT thẳng R2 → evidence video/mp4. Caps: duration ≤
+        /// Delivery:ClipMaxSeconds (default 90s — cost lever đã duyệt).
+        /// Camera/agent lỗi → missing:true, KHÔNG block.
+        /// </summary>
+        [HttpPost("orders/{orderId:guid}/evidence/clip")]
+        [Authorize(Policy = "RequireTenantAccess")]
+        public async Task<IActionResult> RequestClip(
+            Guid orderId, [FromBody] ClipEvidenceRequest req, CancellationToken ct)
+        {
+            if (!IsEnabled) return Disabled();
+
+            var tenantId = GetTenantId();
+            if (tenantId == Guid.Empty) return Unauthorized(new { error = "Tenant ID not found in token." });
+
+            if (req.ToUtc <= req.FromUtc)
+                return BadRequest(new { error = "EVID_CLIP_RANGE_INVALID" });
+
+            var maxSeconds = configuration.GetValue("Delivery:ClipMaxSeconds", 90);
+            if ((req.ToUtc - req.FromUtc).TotalSeconds > maxSeconds)
+                return BadRequest(new { error = "EVID_CLIP_TOO_LONG" });
+
+            var stage = DeliveryEvidenceStage.Packing;
+            if (req.Stage is not null)
+            {
+                if (!Enum.TryParse<DeliveryEvidenceStage>(req.Stage, true, out stage))
+                    return BadRequest(new { error = "EVID_STAGE_INVALID" });
+            }
+
+            var result = await evidenceService.RequestClipAsync(
+                tenantId, orderId, req.CameraId, req.FromUtc, req.ToUtc, stage, ct);
+
+            return result.Status switch
+            {
+                DeliveryEvidenceCaptureStatus.Ok => Created(
+                    $"/api/delivery/orders/{orderId}/evidence/{result.Evidence!.Id}",
+                    new { evidenceId = result.Evidence.Id, mediaKey = result.Evidence.MediaKey }),
+                DeliveryEvidenceCaptureStatus.OrderNotFound => NotFound(new { error = "Không tìm thấy đơn hàng." }),
+                // D1-D6: clip lỗi/no-footage → missing:true, KHÔNG throw, KHÔNG block.
+                _ => Ok(new { evidenceId = (Guid?)null, missing = true, errorCode = result.ErrorCode })
+            };
+        }
+
         /// <summary>D1 slice 3: tenant staff → ¿hay camera Purpose=Packing habilitada? Gatea el botón "Chụp ảnh đóng gói".</summary>
         [HttpGet("packing-camera")]
         [Authorize(Policy = "RequireTenantAccess")]
@@ -263,4 +307,13 @@ namespace VanAn.Gateway.Controllers
     }
 
     public sealed record CaptureEvidenceRequest(Guid? CameraId, string? Stage = null);
+
+    /// <summary>D2: body cho POST .../evidence/clip — range UTC bắt buộc, stage optional.</summary>
+    public sealed class ClipEvidenceRequest
+    {
+        public Guid? CameraId { get; init; }
+        public DateTime FromUtc { get; init; }
+        public DateTime ToUtc { get; init; }
+        public string? Stage { get; init; }
+    }
 }

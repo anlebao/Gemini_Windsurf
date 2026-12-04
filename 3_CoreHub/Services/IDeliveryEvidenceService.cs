@@ -57,4 +57,18 @@ public interface IDeliveryEvidenceService
         Guid? cameraId,
         DeliveryEvidenceStage stage = DeliveryEvidenceStage.Packing,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// D2: yêu cầu clip video [fromUtc,toUtc] từ edge ring buffer → agent PUT
+    /// thẳng presigned R2 → evidence MediaType=video/mp4. Mọi lỗi → Missing,
+    /// không throw (evidence không block flow).
+    /// </summary>
+    Task<DeliveryEvidenceCaptureResult> RequestClipAsync(
+        Guid tenantId,
+        Guid orderId,
+        Guid? cameraId,
+        DateTime fromUtc,
+        DateTime toUtc,
+        DeliveryEvidenceStage stage = DeliveryEvidenceStage.Packing,
+        CancellationToken ct = default);
 }

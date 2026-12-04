@@ -15,12 +15,18 @@ public sealed record EdgeCameraConfig
     public int? ChannelId { get; init; }
     public string? Username { get; init; }
     public string? Password { get; init; }
+
+    /// <summary>D2: RTSP URL cho ffmpeg segment recorder. Bắt buộc khi Record=true.</summary>
+    public string? RtspUrl { get; init; }
+
+    /// <summary>D2: bật ring-buffer ghi liên tục (ffmpeg -f segment). Default false.</summary>
+    public bool Record { get; init; }
 }
 
 /// <summary>B1: map cameraId → config local; lookup theo cameraId từ cloud request.</summary>
 public sealed class CameraMap
 {
-    private readonly IReadOnlyDictionary<Guid, EdgeCameraConfig> _map;
+    private readonly Dictionary<Guid, EdgeCameraConfig> _map;
     private readonly Guid _tenantId;
 
     public CameraMap(Guid tenantId, IEnumerable<EdgeCameraConfig> cameras)
@@ -30,6 +36,13 @@ public sealed class CameraMap
     }
 
     public int Count => _map.Count;
+
+    /// <summary>D2: toàn bộ camera config — recorder/janitor duyệt qua đây.</summary>
+    public IReadOnlyCollection<EdgeCameraConfig> Cameras => _map.Values;
+
+    /// <summary>D2: tra config thô theo cameraId (rtspUrl/record) — không lộ credential ra hub.</summary>
+    public EdgeCameraConfig? GetConfig(Guid cameraId) =>
+        _map.TryGetValue(cameraId, out var c) ? c : null;
 
     public CameraTarget? GetTarget(Guid cameraId)
     {

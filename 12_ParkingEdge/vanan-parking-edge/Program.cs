@@ -34,6 +34,41 @@ builder.Services.AddSingleton(sp =>
 });
 
 builder.Services.AddSingleton<EdgeCameraExecutor>();
+
+// D2: video clip pipeline — recorder (ffmpeg segment ring buffer) + janitor +
+// extractor + clip handler. Recorder chỉ spawn cho camera Record=true & rtspUrl.
+builder.Services.AddSingleton(sp => new RecorderOptions
+{
+    FfmpegPath = builder.Configuration["Edge:FfmpegPath"] ?? "ffmpeg",
+    SegmentSeconds = builder.Configuration.GetValue("Edge:SegmentSeconds", 30),
+    WatchdogSeconds = builder.Configuration.GetValue("Edge:WatchdogSeconds", 10),
+    RestartDelaySeconds = builder.Configuration.GetValue("Edge:RestartDelaySeconds", 10),
+    RetentionHours = builder.Configuration.GetValue("Edge:RetentionHours", 72),
+    MaxStorageMb = builder.Configuration.GetValue("Edge:MaxStorageMb", 0),
+    JanitorSweepMinutes = builder.Configuration.GetValue("Edge:JanitorSweepMinutes", 15)
+});
+builder.Services.AddSingleton<ISegmentStore>(sp =>
+    new FileSystemSegmentStore(builder.Configuration["Edge:SegmentRoot"]
+        ?? Path.Combine(AppContext.BaseDirectory, "segments")));
+builder.Services.AddSingleton<IRecorderProcessRunner, FfmpegProcessRunner>();
+builder.Services.AddHttpClient<IR2Uploader, HttpR2Uploader>();
+builder.Services.AddSingleton(sp => new ClipExtractor(
+    sp.GetRequiredService<ISegmentStore>(),
+    sp.GetRequiredService<IRecorderProcessRunner>(),
+    sp.GetRequiredService<IR2Uploader>(),
+    sp.GetRequiredService<ILogger<ClipExtractor>>(),
+    builder.Configuration.GetValue("Edge:SegmentSeconds", 30),
+    builder.Configuration["Edge:FfmpegPath"] ?? "ffmpeg"));
+builder.Services.AddSingleton(sp => new SegmentRecorder(
+    sp.GetRequiredService<CameraMap>(),
+    sp.GetRequiredService<ISegmentStore>(),
+    sp.GetRequiredService<IRecorderProcessRunner>(),
+    sp.GetRequiredService<ILogger<SegmentRecorder>>(),
+    sp.GetRequiredService<RecorderOptions>()));
+builder.Services.AddSingleton<ClipRequestHandler>();
+builder.Services.AddHostedService<SegmentRecorderHost>();
+builder.Services.AddHostedService<RingBufferJanitorHost>();
+
 builder.Services.AddHostedService<EdgeWorker>();
 
 var host = builder.Build();
