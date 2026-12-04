@@ -62,7 +62,7 @@ else
     protected override void OnInitialized()
     {
         if (!Device.IsUnlocked)
-            Nav.NavigateTo("/unlock");
+            Nav.NavigateTo("unlock");
     }
 
     private async Task FindAsync()

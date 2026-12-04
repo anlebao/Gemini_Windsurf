@@ -71,7 +71,7 @@ else
     protected override void OnInitialized()
     {
         if (!Device.IsUnlocked)
-            Nav.NavigateTo("/unlock");
+            Nav.NavigateTo("unlock");
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

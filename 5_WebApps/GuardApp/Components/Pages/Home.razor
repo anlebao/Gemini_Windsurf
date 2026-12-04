@@ -10,10 +10,10 @@
     {
         if (!await Auth.HasTokenAsync())
         {
-            Nav.NavigateTo("/pair");
+            Nav.NavigateTo("pair");
             return;
         }
 
-        Nav.NavigateTo(Device.IsUnlocked ? "/issue" : "/unlock");
+        Nav.NavigateTo(Device.IsUnlocked ? "issue" : "unlock");
     }
 }

@@ -75,7 +75,7 @@
         try
         {
             await Auth.PairAsync(parsedDeviceId, pairingKey.Trim(), pin);
-            Nav.NavigateTo("/");
+            Nav.NavigateTo("");
         }
         catch (Exception ex)
         {

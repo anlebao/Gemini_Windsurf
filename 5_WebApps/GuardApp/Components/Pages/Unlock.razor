@@ -36,7 +36,7 @@
     protected override async Task OnInitializedAsync()
     {
         if (!await Auth.HasTokenAsync())
-            Nav.NavigateTo("/pair");
+            Nav.NavigateTo("pair");
     }
 
     private async Task UnlockAsync()
@@ -53,7 +53,7 @@
         try
         {
             if (await UnlockSvc.UnlockAsync(pin))
-                Nav.NavigateTo("/issue");
+                Nav.NavigateTo("issue");
             else
                 error = "PIN sai hoặc token không hợp lệ.";
         }
