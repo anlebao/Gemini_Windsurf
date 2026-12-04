@@ -72,8 +72,8 @@ Nhận xét: 8/9 VPS cùng loại e2-small (2GB) — đồng nhất dễ nhân b
 
 ## 6. Phát hiện cần hành động ngay (không chờ quyết định kiến trúc)
 
-1. **vanan-gateway disk 96%** — resize disk hoặc dọn lab containers/images; 442MB còn lại là mức báo động `[VF]`
+1. ~~**vanan-gateway disk 96%**~~ — **RESOLVED 2026-12-04**: gỡ 5 lab containers + prune 1.98GB images + 944MB build cache → resize PD 10→30GB online (sgdisk+resize2fs, no reboot) → **19%**; cleanup script += `builder prune`, threshold 80→70 `[VF]`
 2. **Bật snapshot schedule cho metering + accounting** (2 ledger quan trọng nhất đang 0 backup) `[VF]`
 3. **Xóa/disable default-allow-ssh + default-allow-rdp** (SSH qua IAP/admin-IP đã có rule riêng) `[VF]`
-4. **Dọn lab containers + squid-temp** khỏi prod gateway `[VF]`
+4. ~~**Dọn lab containers + squid-temp** khỏi prod gateway~~ — **DONE 2026-12-04** (lab-edge, lab-rtsp-src, lab-snap, lab-mediamtx, squid-temp removed) `[VF]`
 5. Xem xét xóa disk/VM terminated `vanan-khachlink-20260815` + snapshot job của nó `[VF]`

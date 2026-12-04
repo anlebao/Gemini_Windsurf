@@ -3,13 +3,14 @@
 # vps-disk-cleanup.sh — VanAn prod VPS disk auto-cleanup
 #
 # Runs from cron daily; only acts when disk usage >= threshold.
-#   docker image prune -af  : remove images not used by any container — never touches
-#                             volumes/containers/networks; CD re-pulls on next deploy
+#   docker image prune -af   : remove images not used by any container — never touches
+#                              volumes/containers/networks; CD re-pulls on next deploy
+#   docker builder prune -af : remove build cache from on-host docker builds
 #   journalctl --vacuum-size: cap systemd journal at 100M
 #
 # Usage:
 #   vps-disk-cleanup.sh [--prune-if-above PCT] [--check]
-#     --prune-if-above PCT  prune only when / usage >= PCT (default 80)
+#     --prune-if-above PCT  prune only when / usage >= PCT (default 70)
 #     --check               report only, do not prune
 #
 # Requirements: docker group member (docker CLI) + passwordless sudo (journalctl).
@@ -18,12 +19,12 @@
 
 set -euo pipefail
 
-THRESHOLD=80
+THRESHOLD=70
 CHECK_ONLY=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --prune-if-above) THRESHOLD="${2:-80}"; shift 2 ;;
+    --prune-if-above) THRESHOLD="${2:-70}"; shift 2 ;;
     --check) CHECK_ONLY=1; shift ;;
     *) echo "usage: $0 [--prune-if-above PCT] [--check]" >&2; exit 2 ;;
   esac
@@ -52,6 +53,8 @@ fi
 BEFORE=$(used_gb)
 echo "[$(now)] pruning unused docker images..."
 docker image prune -af || echo "[$(now)] WARN: docker image prune failed"
+echo "[$(now)] pruning docker build cache..."
+docker builder prune -af || echo "[$(now)] WARN: docker builder prune failed"
 echo "[$(now)] vacuuming journal to 100M..."
 sudo -n journalctl --vacuum-size=100M || echo "[$(now)] WARN: journalctl vacuum failed"
 AFTER=$(used_gb)
