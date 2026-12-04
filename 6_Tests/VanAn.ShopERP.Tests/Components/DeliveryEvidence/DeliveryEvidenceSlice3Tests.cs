@@ -78,11 +78,15 @@ public class DeliveryEvidenceSlice3Tests
 
         public void GivenEvidenceDisabled() => _handler.EvidenceStatus = HttpStatusCode.ServiceUnavailable;
         public void GivenEvidenceList(string json) => _handler.EvidenceJson = json;
+        public void GivenVideoEnabled(bool on) =>
+            _handler.FlagsJson = $$"""{"evidenceEnabled":true,"videoEnabled":{{on.ToString().ToLowerInvariant()}}}""";
 
         private HttpResponseMessage Route(HttpRequestMessage req)
         {
             var path = req.RequestUri?.AbsolutePath ?? "";
             var method = req.Method.Method;
+            if (path.Contains("evidence-flags") && method == "GET")
+                return Json(_handler.FlagsJson, _handler.FlagsStatus);
             if (path.Contains("/evidence") && method == "GET")
                 return Json(_handler.EvidenceStatus == HttpStatusCode.OK ? _handler.EvidenceJson : "{}", _handler.EvidenceStatus);
             if (path.Contains("/evidence") && method == "POST")
@@ -106,6 +110,8 @@ public class DeliveryEvidenceSlice3Tests
             public string DeliveriesJson = "[]";
             public string EvidenceJson = "[]";
             public HttpStatusCode EvidenceStatus = HttpStatusCode.OK;
+            public string FlagsJson = """{"evidenceEnabled":true,"videoEnabled":false}""";
+            public HttpStatusCode FlagsStatus = HttpStatusCode.OK;
             public Func<HttpRequestMessage, HttpResponseMessage>? Router;
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
                 => Task.FromResult(Router!(r));
@@ -164,12 +170,36 @@ public class DeliveryEvidenceSlice3Tests
             cut.WaitForAssertion(() =>
                 cut.Find("[data-testid='btn-evidence-shophandover']"), TimeSpan.FromSeconds(10));
 
-            var input = cut.FindComponent<InputFile>();
+            var input = cut.FindComponents<InputFile>()[0];
             input.UploadFiles(InputFileContent.CreateFromText("fake-jpeg-bytes", "photo.jpg"));
 
             cut.WaitForAssertion(() =>
                 cut.Find("[data-testid='evidence-count']").TextContent.Should().Contain("1"),
                 TimeSpan.FromSeconds(10));
+        }
+
+        [Fact(DisplayName = "D3-T21a: videoEnabled=true + Assigned → nút 'Quay bàn giao'")]
+        public void VideoEnabled_RendersRecordButton()
+        {
+            GivenDeliveryStatus("Assigned");
+            GivenVideoEnabled(true);
+            var cut = Render();
+
+            cut.WaitForAssertion(() =>
+                cut.Find("[data-testid='btn-video-shophandover']"), TimeSpan.FromSeconds(10));
+        }
+
+        [Fact(DisplayName = "D3-T21b: videoEnabled=false → không render nút quay")]
+        public void VideoDisabled_NoRecordButton()
+        {
+            GivenDeliveryStatus("Assigned");
+            GivenVideoEnabled(false);
+            var cut = Render();
+
+            cut.WaitForAssertion(() =>
+                cut.Find("[data-testid='btn-evidence-shophandover']"), TimeSpan.FromSeconds(10));
+            cut.Markup.Should().NotContain("btn-video-shophandover");
+            cut.Markup.Should().NotContain("btn-video-delivered");
         }
     }
 

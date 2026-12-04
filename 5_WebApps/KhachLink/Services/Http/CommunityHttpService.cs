@@ -698,6 +698,41 @@ public class CommunityHttpService(IHttpClientFactory httpClientFactory, ILogger<
     }
 
     /// <summary>
+    /// D3 (2026-12): GET /api/delivery/evidence-flags — videoEnabled gate nút quay.
+    /// 503 → feature disabled (caller ẩn section). Lỗi mạng → VideoEnabled=false.
+    /// </summary>
+    public async Task<DeliveryEvidenceFlagsResult> GetDeliveryEvidenceFlagsAsync(string customerToken)
+    {
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, "/api/delivery/evidence-flags");
+            request.Headers.Add("X-Customer-Token", customerToken);
+            var resp = await _httpClient.SendAsync(request);
+            if (resp.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable)
+                return new DeliveryEvidenceFlagsResult { Success = true, FeatureDisabled = true };
+            if (resp.IsSuccessStatusCode)
+            {
+                var body = await resp.Content.ReadAsStringAsync();
+                var dto = System.Text.Json.JsonSerializer.Deserialize<DeliveryEvidenceFlagsDto>(body,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                return new DeliveryEvidenceFlagsResult
+                { Success = true, VideoEnabled = dto?.VideoEnabled ?? false };
+            }
+            return new DeliveryEvidenceFlagsResult { Success = false, ErrorCode = (int)resp.StatusCode };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "GetDeliveryEvidenceFlagsAsync failed");
+            return new DeliveryEvidenceFlagsResult { Success = false };
+        }
+    }
+
+    private sealed class DeliveryEvidenceFlagsDto
+    {
+        public bool VideoEnabled { get; set; }
+    }
+
+    /// <summary>
     /// D1 slice 3 (2026-12): POST /api/delivery/orders/{orderId}/evidence (multipart)
     /// Shipper upload ảnh bằng chứng theo stage (ShopHandover/Delivered).
     /// </summary>
@@ -1054,6 +1089,16 @@ public class DeliveryEvidenceListResult
     public List<DeliveryEvidenceItemDto> Items { get; set; } = [];
     public int ErrorCode { get; set; }
     public string? ErrorMessage { get; set; }
+}
+
+/// <summary>D3: GET /api/delivery/evidence-flags result.</summary>
+public class DeliveryEvidenceFlagsResult
+{
+    public bool Success { get; set; }
+    /// <summary>Evidence flag OFF phía Gateway (503) — UI ẩn toàn section.</summary>
+    public bool FeatureDisabled { get; set; }
+    public bool VideoEnabled { get; set; }
+    public int? ErrorCode { get; set; }
 }
 
 public class DeliveryEvidenceItemDto

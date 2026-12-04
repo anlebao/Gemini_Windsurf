@@ -9,7 +9,9 @@ public enum DeliveryEvidenceUploadStatus
     NotShipper,
     InvalidStage,
     InvalidFile,
-    UploadFailed
+    UploadFailed,
+    /// <summary>D3: file video nhưng Delivery:EvidenceVideoEnabled OFF (default).</summary>
+    VideoDisabled
 }
 
 public sealed record DeliveryEvidenceUploadResult(

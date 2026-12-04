@@ -23,10 +23,12 @@ public class DeliveryEvidenceService(
     ILogger<DeliveryEvidenceService> logger,
     IEdgeCaptureDispatcher? dispatcher = null,
     IMeteringClient? metering = null,
-    IMeteringTenantAttributeResolver? attributeResolver = null) : IDeliveryEvidenceService
+    IMeteringTenantAttributeResolver? attributeResolver = null,
+    Microsoft.Extensions.Configuration.IConfiguration? configuration = null) : IDeliveryEvidenceService
 {
     public const string R2KeyPrefix = "delivery-evidence";
     private const long MaxBytes = 10 * 1024 * 1024; // card §7.2 T7: >10MB → 400
+    private const long MaxVideoBytes = 50 * 1024 * 1024; // D3 card: video cap 50MB
     private static readonly TimeSpan ClipTimeout = TimeSpan.FromSeconds(30); // card §4: >capture timeout
     private const int ClipUploadUrlTtlMinutes = 10;
 
@@ -40,6 +42,11 @@ public class DeliveryEvidenceService(
     private static readonly HashSet<string> AllowedExtensions =
         new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp" };
 
+    /// <summary>D3: video shipper quay — chấp nhận mp4/webm/mov khi flag
+    /// Delivery:EvidenceVideoEnabled ON (default OFF → VideoDisabled).</summary>
+    private static readonly HashSet<string> AllowedVideoExtensions =
+        new(StringComparer.OrdinalIgnoreCase) { ".mp4", ".webm", ".mov" };
+
     public async Task<DeliveryEvidenceUploadResult> UploadShipperEvidenceAsync(
         Guid orderId,
         Guid shipperId,
@@ -52,11 +59,18 @@ public class DeliveryEvidenceService(
         if (stage is not (DeliveryEvidenceStage.ShopHandover or DeliveryEvidenceStage.Delivered))
             return new(DeliveryEvidenceUploadStatus.InvalidStage, null);
 
-        if (data.Length == 0 || data.Length > MaxBytes)
+        var ext = Path.GetExtension(fileName ?? "")?.ToLowerInvariant() ?? "";
+        var isVideo = AllowedVideoExtensions.Contains(ext);
+        if (!isVideo && !AllowedExtensions.Contains(ext))
             return new(DeliveryEvidenceUploadStatus.InvalidFile, null);
 
-        var ext = Path.GetExtension(fileName ?? "")?.ToLowerInvariant() ?? "";
-        if (!AllowedExtensions.Contains(ext))
+        // D3: video cần flag Delivery:EvidenceVideoEnabled — default OFF (D3 §ràng buộc).
+        var videoOn = bool.TryParse(configuration?["Delivery:EvidenceVideoEnabled"], out var v) && v;
+        if (isVideo && !videoOn)
+            return new(DeliveryEvidenceUploadStatus.VideoDisabled, null);
+
+        var maxBytes = isVideo ? MaxVideoBytes : MaxBytes;
+        if (data.Length == 0 || data.Length > maxBytes)
             return new(DeliveryEvidenceUploadStatus.InvalidFile, null);
 
         // Latest non-cancelled task cho order — shipper phải là chủ task (T8: sai shipper → 403).
@@ -75,13 +89,17 @@ public class DeliveryEvidenceService(
         // Phí nền tảng: deny-guard fail-open — chỉ chặn khi rate-card Deny + hết ví.
         // Metering sập → check null → pass (D1-D6: flow không bị block bởi metering).
         await MeteringDenyGuard.CheckOrThrowAsync(
-            metering!, attributeResolver, tenantId, PhotoServiceCode, ct);
+            metering!, attributeResolver, tenantId,
+            isVideo ? ClipServiceCode : PhotoServiceCode, ct);
 
         var key = $"{R2KeyPrefix}/{tenantId}/{orderId}/{Guid.NewGuid():N}{ext}";
         var mediaType = ext switch
         {
             ".png" => "image/png",
             ".webp" => "image/webp",
+            ".mp4" => "video/mp4",
+            ".webm" => "video/webm",
+            ".mov" => "video/quicktime",
             _ => "image/jpeg"
         };
 
@@ -101,12 +119,14 @@ public class DeliveryEvidenceService(
         if (metering is not null)
         {
             var occurred = DateTime.UtcNow;
+            var mainCode = isVideo ? ClipServiceCode : PhotoServiceCode;
+            var bytesCode = isVideo ? ClipBytesServiceCode : PhotoBytesServiceCode;
             _ = metering.RecordUsageBatchAsync([
-                new MeteringUsageEvent(tenantId, PhotoServiceCode, 1, "photo", occurred,
+                new MeteringUsageEvent(tenantId, mainCode, 1, isVideo ? "clip" : "photo", occurred,
                     $"evidence:{evidence.Id}", RequestedBy: shipperId.ToString(),
                     TaskRef: evidence.Id.ToString(),
                     MetadataJson: $"{{\"orderId\":\"{orderId}\",\"stage\":\"{stage}\",\"source\":\"shipper\"}}"),
-                new MeteringUsageEvent(tenantId, PhotoBytesServiceCode, data.Length, "byte", occurred,
+                new MeteringUsageEvent(tenantId, bytesCode, data.Length, "byte", occurred,
                     $"evidence:{evidence.Id}:bytes", RequestedBy: shipperId.ToString(),
                     TaskRef: evidence.Id.ToString())
             ], ct: CancellationToken.None);

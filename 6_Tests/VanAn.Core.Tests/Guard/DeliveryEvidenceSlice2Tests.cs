@@ -95,15 +95,29 @@ public class DeliveryEvidenceSlice2Tests
             new(Db, new DeliveryEvidenceRepository(Db), new ParkingCameraRepository(Db), Capture, R2,
                 NullLogger<DeliveryEvidenceService>.Instance);
 
-        public DeliveryEvidenceController Controller()
+        /// <summary>D3: service với config (video flag) + metering fake.</summary>
+        public DeliveryEvidenceService ServiceWith(
+            Microsoft.Extensions.Configuration.IConfiguration? config,
+            DeliveryEvidenceD2ClipTests.FakeMetering? metering = null) =>
+            new(Db, new DeliveryEvidenceRepository(Db), new ParkingCameraRepository(Db), Capture, R2,
+                NullLogger<DeliveryEvidenceService>.Instance,
+                metering: metering, configuration: config);
+
+        public DeliveryEvidenceController Controller(Dictionary<string, string?>? extraConfig = null)
         {
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            var dict = new Dictionary<string, string?>
             {
                 ["Delivery:EvidenceEnabled"] = "true",
                 ["Delivery:EvidenceTokenSecret"] = TokenSecret
-            }).Build();
+            };
+            if (extraConfig is not null)
+                foreach (var kv in extraConfig) dict[kv.Key] = kv.Value;
+            var config = new ConfigurationBuilder().AddInMemoryCollection(dict).Build();
+            var svc = new DeliveryEvidenceService(
+                Db, new DeliveryEvidenceRepository(Db), new ParkingCameraRepository(Db), Capture, R2,
+                NullLogger<DeliveryEvidenceService>.Instance, configuration: config);
             var c = new DeliveryEvidenceController(
-                Db, Service, new DeliveryEvidenceRepository(Db), R2,
+                Db, svc, new DeliveryEvidenceRepository(Db), R2,
                 new FakeHttpFactory(Shipper), config,
                 NullLogger<DeliveryEvidenceController>.Instance);
             c.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
@@ -436,5 +450,108 @@ public class DeliveryEvidenceSlice2Tests
         var denied = await c2.ListEvidence(order.Id, default);
         Assert.IsType<ObjectResult>(denied);
         Assert.Equal(403, ((ObjectResult)denied).StatusCode);
+    }
+
+
+    // ── D3 §: shipper video upload (MediaRecorder/file, ≤50MB, flag-gated) ──
+
+    private static FormFile VideoFile(long bytes = 1024, string name = "clip.mp4") =>
+        new(new MemoryStream(new byte[bytes]), 0, bytes, "file", name);
+
+    [Fact(DisplayName = "D3-T20a: video .mp4 + EvidenceVideoEnabled → 201 video/mp4")]
+    public async Task T20a_Upload_VideoMp4_FlagOn_Created_VideoMediaType()
+    {
+        using var h = new Harness();
+        var order = h.SeedOrder();
+        h.SeedTask(order.Id);
+        h.SeedShipperRole(h.Shipper);
+        await h.Db.SaveChangesAsync();
+
+        var c = h.Controller(new() { ["Delivery:EvidenceVideoEnabled"] = "true" });
+        h.AsShipper(c);
+        var result = await c.UploadEvidence(order.Id, VideoFile(), "ShopHandover", default);
+
+        Assert.IsType<CreatedResult>(result);
+        var saved = h.Db.DeliveryEvidences.Single();
+        Assert.Equal("video/mp4", saved.MediaType);
+        Assert.Equal(DeliveryEvidenceSource.ShipperPhone, saved.Source);
+        Assert.Contains("delivery-evidence/", h.R2.UploadedKeys.Single());
+    }
+
+    [Fact(DisplayName = "D3-T20b: video .mp4 khi flag OFF → 400 EVID_VIDEODISABLED")]
+    public async Task T20b_Upload_Video_FlagOff_400()
+    {
+        using var h = new Harness();
+        var order = h.SeedOrder();
+        h.SeedTask(order.Id);
+        h.SeedShipperRole(h.Shipper);
+        await h.Db.SaveChangesAsync();
+
+        var c = h.Controller(); // EvidenceVideoEnabled absent = off
+        h.AsShipper(c);
+        var result = await c.UploadEvidence(order.Id, VideoFile(), "ShopHandover", default);
+
+        var bad = Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Contains("VIDEODISABLED", bad.Value!.ToString());
+        Assert.Empty(h.Db.DeliveryEvidences);
+    }
+
+    [Fact(DisplayName = "D3-T20c: video 51MB + flag ON → 400")]
+    public async Task T20c_Upload_Video51MB_400()
+    {
+        using var h = new Harness();
+        var order = h.SeedOrder();
+        h.SeedTask(order.Id);
+        h.SeedShipperRole(h.Shipper);
+        await h.Db.SaveChangesAsync();
+
+        var c = h.Controller(new() { ["Delivery:EvidenceVideoEnabled"] = "true" });
+        h.AsShipper(c);
+        var result = await c.UploadEvidence(order.Id, VideoFile(51L * 1024 * 1024), "Delivered", default);
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact(DisplayName = "D3-T20d: .webm + flag ON → video/webm")]
+    public async Task T20d_Upload_Webm_FlagOn_VideoWebm()
+    {
+        using var h = new Harness();
+        var order = h.SeedOrder();
+        h.SeedTask(order.Id);
+        h.SeedShipperRole(h.Shipper);
+        await h.Db.SaveChangesAsync();
+
+        var c = h.Controller(new() { ["Delivery:EvidenceVideoEnabled"] = "true" });
+        h.AsShipper(c);
+        var result = await c.UploadEvidence(order.Id, VideoFile(1024, "clip.webm"), "Delivered", default);
+
+        Assert.IsType<CreatedResult>(result);
+        Assert.Equal("video/webm", h.Db.DeliveryEvidences.Single().MediaType);
+    }
+
+    [Fact(DisplayName = "D3-T20e: video upload → metering emit clip codes (không phải photo)")]
+    public async Task T20e_Upload_Video_EmitsClipMeteringCodes()
+    {
+        using var h = new Harness();
+        var order = h.SeedOrder();
+        h.SeedTask(order.Id);
+        h.SeedShipperRole(h.Shipper);
+        await h.Db.SaveChangesAsync();
+
+        var metering = new DeliveryEvidenceD2ClipTests.FakeMetering();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Delivery:EvidenceVideoEnabled"] = "true" }).Build();
+        var svc = h.ServiceWith(config, metering);
+
+        var data = new byte[2048];
+        var r = await svc.UploadShipperEvidenceAsync(order.Id, h.Shipper,
+            DeliveryEvidenceStage.Delivered, data, "clip.mp4", default);
+
+        Assert.Equal(DeliveryEvidenceUploadStatus.Ok, r.Status);
+        var codes = metering.Events.Select(e => e.ServiceCode).ToList();
+        Assert.Contains(DeliveryEvidenceService.ClipServiceCode, codes);
+        Assert.Contains(DeliveryEvidenceService.ClipBytesServiceCode, codes);
+        Assert.DoesNotContain(DeliveryEvidenceService.PhotoServiceCode, codes);
+        Assert.Equal(data.Length, (int)metering.Events
+            .First(e => e.ServiceCode == DeliveryEvidenceService.ClipBytesServiceCode).Quantity);
     }
 }

@@ -37,3 +37,22 @@ list trả presigned; UI nút quay theo stage; iOS Safari MediaRecorder fallback
   JPEG path giữ nguyên; nút quay video chỉ render khi `Delivery:EvidenceVideoEnabled`
   (default off); shipper không quay vẫn transition bình thường.
 - **TDD nghiêm chỉnh:** RED → GREEN → REFACTOR.
+
+## 13. IMPLEMENTED (2026-12-04)
+
+- `DeliveryEvidenceService`: video ext `.mp4/.webm/.mov` → `video/mp4|webm|quicktime`,
+  cap 50MB (ảnh vẫn 10MB); flag `Delivery:EvidenceVideoEnabled` (default OFF →
+  `VideoDisabled` → 400 `EVID_VIDEODISABLED`); metering video → `delivery.evidence.clip`
+  + `.bytes` (ảnh giữ photo codes); ctor += optional `IConfiguration`.
+- `DeliveryEvidenceController`: `[RequestSizeLimit(55MB)]` trên upload (Kestrel default
+  30MB); `GET /api/delivery/evidence-flags` (AllowAnonymous, 503 khi evidence OFF)
+  → `{evidenceEnabled, videoEnabled}`.
+- `CommunityHttpService.GetDeliveryEvidenceFlagsAsync` + `DeliveryEvidenceFlagsResult`.
+- `DeliveryTracking.razor`: `_evidenceVideoEnabled` + nút "Quay bàn giao/đã giao"
+  (`btn-video-shophandover/delivered`) → `ToggleVideoRecording` → JS
+  `vananDeliveryRecorder.start/stop` (MediaRecorder, auto-stop 15s, 1.5Mbps);
+  không support → fallback `InputFile accept="video/*"`; `OnEvidenceVideoFile`
+  cap 52MB. Upload reuse `UploadDeliveryEvidenceAsync`.
+- `wwwroot/js/delivery-recorder.js` (mới) + index.html script tag.
+- `docker-compose.gateway.yml`: `Delivery__EvidenceVideoEnabled` env wiring.
+- Tests: Slice2 T20a–e + Slice3 T21a/b — tất cả GREEN.

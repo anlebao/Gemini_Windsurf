@@ -150,6 +150,8 @@ services:
       # D1/D2 Delivery Evidence: shipper upload + packing camera + edge clip.
       # OFF by default — bật qua .env.gateway DELIVERY_EVIDENCE_ENABLED=true sau RV.
       - Delivery__EvidenceEnabled=${DELIVERY_EVIDENCE_ENABLED:-false}
+      # D3: shipper video evidence — OFF default, bật qua .env.gateway.
+      - Delivery__EvidenceVideoEnabled=${DELIVERY_EVIDENCE_VIDEO_ENABLED:-false}
       # D2 clip cap (giây) — cost lever đã duyệt (cheapest variant).
       - Delivery__ClipMaxSeconds=${DELIVERY_CLIP_MAX_SECONDS:-90}
       # #130: Photo compression config (SystemAdmin adjustable via env vars)

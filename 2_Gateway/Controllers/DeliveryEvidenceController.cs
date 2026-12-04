@@ -36,9 +36,12 @@ namespace VanAn.Gateway.Controllers
         private const int PresignedTtlMinutes = 15;
         private const int QrRedirectTtlMinutes = 15;
 
-        /// <summary>Shipper upload ảnh — X-Customer-Token + CommunityRole Shipper + task owner.</summary>
+        /// <summary>Shipper upload ảnh — X-Customer-Token + CommunityRole Shipper + task owner.
+        /// D3: video mp4/webm/mov ≤50MB khi Delivery:EvidenceVideoEnabled ON. RequestSizeLimit
+        /// vì Kestrel default 30MB < video cap.</summary>
         [HttpPost("orders/{orderId:guid}/evidence")]
         [AllowAnonymous]
+        [RequestSizeLimit(55L * 1024 * 1024)]
         public async Task<IActionResult> UploadEvidence(
             Guid orderId, IFormFile file, [FromForm] string stage, CancellationToken ct)
         {
@@ -185,6 +188,20 @@ namespace VanAn.Gateway.Controllers
                 .Select(c => new { c.Id, c.DisplayName })
                 .FirstOrDefaultAsync(ct);
             return Ok(new { available = cam != null, cameraId = cam?.Id, name = cam?.DisplayName });
+        }
+
+        /// <summary>D3: feature flags cho shipper UI — nút quay video chỉ render khi
+        /// videoEnabled. 503 khi evidence flag OFF (giữ semantics "section ẩn").</summary>
+        [HttpGet("evidence-flags")]
+        [AllowAnonymous]
+        public IActionResult EvidenceFlags()
+        {
+            if (!IsEnabled) return Disabled();
+            return Ok(new
+            {
+                evidenceEnabled = true,
+                videoEnabled = configuration.GetValue<bool>("Delivery:EvidenceVideoEnabled")
+            });
         }
 
         /// <summary>Owner/staff (JWT tenant) | shipper-of-task | customer-of-order → list + presigned.</summary>

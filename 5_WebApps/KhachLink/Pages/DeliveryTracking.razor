@@ -145,6 +145,14 @@
                                     <i class="bi bi-camera"></i> Chụp bàn giao
                                 </VanAnButton>
                             </div>
+                            @if (_evidenceVideoEnabled)
+                            {
+                                <div data-testid="btn-video-shophandover" class="d-inline-block">
+                                    <VanAnButton Variant="ButtonVariant.Secondary" OnClick="ToggleVideoRecording" Disabled="_evidenceUploading">
+                                        <i class="bi bi-camera-video"></i> Quay bàn giao
+                                    </VanAnButton>
+                                </div>
+                            }
                         }
                         @if (_deliveryStatus == "OutForDelivery")
                         {
@@ -153,9 +161,25 @@
                                     <i class="bi bi-camera"></i> Chụp đã giao
                                 </VanAnButton>
                             </div>
+                            @if (_evidenceVideoEnabled)
+                            {
+                                <div data-testid="btn-video-delivered" class="d-inline-block">
+                                    <VanAnButton Variant="ButtonVariant.Secondary" OnClick="ToggleVideoRecording" Disabled="_evidenceUploading">
+                                        <i class="bi bi-camera-video"></i> Quay đã giao
+                                    </VanAnButton>
+                                </div>
+                            }
                         }
                         <InputFile id="evidence-file" class="d-none" OnChange="OnEvidenceFile" accept=".jpg,.jpeg,.png,.webp" />
+                        <InputFile id="evidence-video-file" class="d-none" OnChange="OnEvidenceVideoFile" accept="video/*" />
                     </div>
+                    @if (_recordingVideo)
+                    {
+                        <div class="mt-2 text-danger small">
+                            <span class="spinner-grow spinner-grow-sm"></span> Đang quay video (tối đa 15s) —
+                            <button type="button" class="btn btn-sm btn-outline-danger ms-1" @onclick="ToggleVideoRecording">Dừng &amp; gửi</button>
+                        </div>
+                    }
                     @if (_evidenceUploading)
                     {
                         <div class="mt-2 text-muted small"><span class="spinner-border spinner-border-sm"></span> Subiendo evidencia...</div>
@@ -321,6 +345,10 @@
     private bool _evidenceUploading = false;
     private string? _evidenceError;
 
+    // D3: shipper video evidence — nút quay chỉ khi Delivery:EvidenceVideoEnabled ON
+    private bool _evidenceVideoEnabled = false;
+    private bool _recordingVideo = false;
+
     // CC-S5: Wallet + COD state
     private bool _showCodInput = false;
     private bool _showAdvanceInput = false;
@@ -415,6 +443,8 @@
                 var ev = await CommunityHttp.GetDeliveryEvidenceAsync(_customerToken, OrderId);
                 _evidenceEnabled = !ev.FeatureDisabled;
                 if (ev.Items != null) _evidenceItems = ev.Items;
+                var flags = await CommunityHttp.GetDeliveryEvidenceFlagsAsync(_customerToken);
+                _evidenceVideoEnabled = !flags.FeatureDisabled && flags.VideoEnabled;
             }
             catch { /* evidencia opcional — página sigue igual sin ella */ }
 
@@ -513,6 +543,105 @@
         {
             _evidenceUploading = false;
         }
+    }
+
+    /// <summary>D3: video fallback picker — file video đã quay sẵn (browser kém không có MediaRecorder).</summary>
+    private async Task OnEvidenceVideoFile(InputFileChangeEventArgs e)
+    {
+        _evidenceError = null;
+        if (e.FileCount == 0) return;
+        var file = e.File;
+        var stage = (_deliveryStatus == "OutForDelivery") ? "Delivered" : "ShopHandover";
+        _evidenceUploading = true;
+        try
+        {
+            await using var stream = file.OpenReadStream(52L * 1024 * 1024);
+            var res = await CommunityHttp.UploadDeliveryEvidenceAsync(
+                _customerToken!, OrderId, stage, stream, file.Name,
+                string.IsNullOrEmpty(file.ContentType) ? "video/mp4" : file.ContentType);
+            if (res.Success)
+            {
+                _evidenceItems.Add(new DeliveryEvidenceItemDto
+                {
+                    EvidenceId = res.EvidenceId,
+                    Stage = stage,
+                    Source = "Shipper",
+                    MediaType = file.ContentType,
+                    MediaKey = res.MediaKey,
+                    CapturedAt = DateTime.UtcNow
+                });
+            }
+            else { _evidenceError = res.ErrorMessage; }
+        }
+        catch (Exception ex) { _evidenceError = ex.Message; }
+        finally { _evidenceUploading = false; }
+    }
+
+    /// <summary>
+    /// D3: toggle quay video — MediaRecorder qua JS (auto-stop 15s phía JS).
+    /// Browser kém (không getUserMedia/MediaRecorder) → mở file picker video/* fallback.
+    /// </summary>
+    private async Task ToggleVideoRecording()
+    {
+        _evidenceError = null;
+        try
+        {
+            if (!_recordingVideo)
+            {
+                var mime = await JSRuntime.InvokeAsync<string?>("vananDeliveryRecorder.start");
+                if (mime == null)
+                {
+                    // Fallback: camera app của OS qua input video/* (card D3-D1).
+                    await JSRuntime.InvokeVoidAsync("eval", "document.getElementById('evidence-video-file').click()");
+                    return;
+                }
+                _recordingVideo = true;
+                return;
+            }
+
+            _recordingVideo = false;
+            var rec = await JSRuntime.InvokeAsync<RecordedVideo?>("vananDeliveryRecorder.stop");
+            if (rec?.Base64 is { Length: > 0 })
+            {
+                _evidenceUploading = true;
+                try
+                {
+                    var bytes = Convert.FromBase64String(rec.Base64);
+                    var ext = rec.MimeType?.Contains("webm") == true ? ".webm" : ".mp4";
+                    var stage = (_deliveryStatus == "OutForDelivery") ? "Delivered" : "ShopHandover";
+                    await using var ms = new MemoryStream(bytes);
+                    var res = await CommunityHttp.UploadDeliveryEvidenceAsync(
+                        _customerToken!, OrderId, stage, ms, $"shipper-{DateTime.UtcNow:HHmmss}{ext}",
+                        rec.MimeType ?? "video/mp4");
+                    if (res.Success)
+                    {
+                        _evidenceItems.Add(new DeliveryEvidenceItemDto
+                        {
+                            EvidenceId = res.EvidenceId,
+                            Stage = stage,
+                            Source = "Shipper",
+                            MediaType = rec.MimeType ?? "video/mp4",
+                            MediaKey = res.MediaKey,
+                            CapturedAt = DateTime.UtcNow
+                        });
+                    }
+                    else { _evidenceError = res.ErrorMessage; }
+                }
+                finally { _evidenceUploading = false; }
+            }
+        }
+        catch (Exception ex)
+        {
+            _recordingVideo = false;
+            _evidenceError = ex.Message;
+        }
+    }
+
+    /// <summary>D3: kết quả MediaRecorder từ JS.</summary>
+    private sealed class RecordedVideo
+    {
+        public string? Base64 { get; set; }
+        public string? MimeType { get; set; }
     }
 
     private async Task PickupOrder()
