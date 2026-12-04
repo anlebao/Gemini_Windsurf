@@ -4,6 +4,29 @@
 > `.github/workflows/cd-multivps.yml`, `docker-compose.*.yml`, hoặc service mới
 > deploy lên VPS riêng.
 
+## 0. HARD STOP — KHÔNG BUILD/PUBLISH TRÊN VPS PRODUCTION (lesson 2026-12-04)
+
+**Mọi deploy PHẢI đi qua luồng CD/CI GitHub Actions.** TUYỆT ĐỐI KHÔNG chạy
+`docker build`, `dotnet publish`, `dotnet restore`, `npm build`, `apt-get`
+hoặc bất kỳ compile/package step nào trên VPS đang chạy production.
+
+- **Incident 2026-12-04:** `docker build` edge agent chạy trên `vanan-gateway`
+  (prod VPS) → containerd bão hòa CPU/IO → SSH chết hoàn toàn,
+  `api2.khachvip.online` + `timlathay.com` trả 000 ~15 phút. Chỉ cứu được bằng
+  `gcloud compute instances reset`. Compose containers tự restart sau reboot.
+- **Lý do:** VPS e2-small/medium share CPU với toàn bộ prod stack; build .NET +
+  apt + docker layer đốt hết tài nguyên trong vài giây.
+
+**Quy trình đúng cho image custom (vd edge agent, sidecar):**
+1. Build local (Docker Desktop) hoặc đẩy job build vào GitHub Actions/GHCR.
+2. `docker save` → `scp` lên VPS → `docker load` (chỉ chiếm disk, ~0 CPU).
+3. `docker run`/`docker compose up` — KHÔNG `docker compose build` trên VPS.
+4. Ưu tiên nhất: thêm image vào `cd-multivps.yml` để CI build + GHCR + deploy
+   như các service hiện hữu.
+
+**Áp dụng cả với "chỉ là lab/test trên VPS prod"** — saturation không phân
+biệt container lab hay prod.
+
 ## 1. SECRETS TRONG `script: |` BLOCK PHẢI CÙNG INDENT (lesson 2026-11-16)
 
 `${{ secrets.X }}` và heredoc delimiter (`EOF`) đặt ở **column 0** bên trong
