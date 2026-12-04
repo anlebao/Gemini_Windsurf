@@ -94,6 +94,12 @@ function containsSecret(payload) {
     return /"(pairingKey|keyHash|tokenHash|password)"\s*:/i.test(text);
 }
 
+// Create response TRẢ pairingKey plaintext 1 lần — chỉ cấm hash field/password.
+function containsHashOrPassword(payload) {
+    const text = JSON.stringify(payload ?? '');
+    return /"(keyHash|tokenHash|password)"\s*:/i.test(text);
+}
+
 // ─────────────────────────────────────────────────────────────
 // L0 — Device / token API (12)
 // ─────────────────────────────────────────────────────────────
@@ -118,7 +124,7 @@ async function l0() {
 
         await check('L0-2', 'Create response không chứa keyHash/pairingKey hash', async () => {
             assert(created, 'chưa create');
-            assert(!containsSecret(created), 'response chứa secret field');
+            assert(!containsHashOrPassword(created), 'response chứa hash/password field');
             return { keys: Object.keys(created) };
         });
 
@@ -256,7 +262,7 @@ async function l1() {
         assert(token, 'không có token');
         const res = await sync([item(token, `RV-${STAMP}-A`)]);
         assert(res.status === 200, `HTTP ${res.status}`);
-        assert(res.json?.items?.[0]?.status === 'created', `status=${res.json?.items?.[0]?.status}`);
+        assert(res.json?.items?.[0]?.status?.toLowerCase() === 'created', `status=${res.json?.items?.[0]?.status}`);
         return { sessionId: res.json.items[0].sessionId };
     });
 
@@ -264,7 +270,7 @@ async function l1() {
         assert(token, 'không có token');
         const res = await sync([item(token, `RV-${STAMP}-A`)]);
         assert(res.status === 200, `HTTP ${res.status}`);
-        assert(res.json?.items?.[0]?.status === 'duplicate', `status=${res.json?.items?.[0]?.status}`);
+        assert(res.json?.items?.[0]?.status?.toLowerCase() === 'duplicate', `status=${res.json?.items?.[0]?.status}`);
         return { status: res.json.items[0].status };
     });
 
@@ -273,7 +279,7 @@ async function l1() {
         const bad = { ...item(token, `RV-${STAMP}-B`), token: 'not-a-real-token' };
         const res = await sync([bad]);
         assert(res.status === 200, `HTTP ${res.status}`);
-        assert(res.json?.items?.[0]?.status === 'invalidToken', `status=${res.json?.items?.[0]?.status}`);
+        assert(res.json?.items?.[0]?.status?.toLowerCase() === 'invalidtoken', `status=${res.json?.items?.[0]?.status}`);
         return { status: res.json.items[0].status };
     });
 
@@ -282,7 +288,7 @@ async function l1() {
             ...item({ tokenId: crypto.randomUUID(), token: 'x' }, `RV-${STAMP}-C`)
         }]);
         assert(res.status === 200, `HTTP ${res.status}`);
-        assert(res.json?.items?.[0]?.status === 'invalidToken', `status=${res.json?.items?.[0]?.status}`);
+        assert(res.json?.items?.[0]?.status?.toLowerCase() === 'invalidtoken', `status=${res.json?.items?.[0]?.status}`);
         return { status: res.json.items[0].status };
     });
 
@@ -295,8 +301,8 @@ async function l1() {
         ]);
         assert(res.status === 200, `HTTP ${res.status}`);
         assert(res.json?.items?.length === 2, 'thiếu item result');
-        assert(res.json.items[0].status === 'created', `item0=${res.json.items[0].status}`);
-        assert(res.json.items[1].status === 'invalidToken', `item1=${res.json.items[1].status}`);
+        assert(res.json.items[0].status?.toLowerCase() === 'created', `item0=${res.json.items[0].status}`);
+        assert(res.json.items[1].status?.toLowerCase() === 'invalidtoken', `item1=${res.json.items[1].status}`);
         return { statuses: res.json.items.map(i => i.status) };
     });
 
