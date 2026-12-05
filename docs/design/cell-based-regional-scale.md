@@ -1,6 +1,6 @@
 # Cell-Based Regional Scale — Kiến trúc scale-out 4M tenants / 40 tỉnh-thành
 
-> **Trạng thái:** PROPOSAL v1.8 SPEC FREEZE (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15); v1.4 Compliance (§16); v1.5 errata phản biện v1.4; v1.6 Accounting DB isolation (§16.9); v1.7 errata đối chiếu codebase; v1.8 spec freeze (unify reserve→measuredInFlight toàn doc, residency DECIDED, NATS security §5.1, Outlet minimal spec §16.10, naming cleanup); v1.9 addendum §16.9 (vì sao không shard accounting theo cell — rationale only, spec không đổi)
+> **Trạng thái:** PROPOSAL v1.8 SPEC FREEZE (chưa approve) — v1.1 Control Plane HA & Metering async (§13); v1.2 Cell Provisioning & CI/CD (§14); v1.3 Consistency & Loyalty roaming (§15); v1.4 Compliance (§16); v1.5 errata phản biện v1.4; v1.6 Accounting DB isolation (§16.9); v1.7 errata đối chiếu codebase; v1.8 spec freeze (unify reserve→measuredInFlight toàn doc, residency DECIDED, NATS security §5.1, Outlet minimal spec §16.10, naming cleanup); v1.9 addendum §16.9 (vì sao không shard accounting theo cell — rationale only, spec không đổi); **v2.0 addendum §18 — Edge-cell / cell-in-a-box** (cell = 1 mini PC Proxmox VE ~100 tenants/1000 buyers tại site, control plane giữ GCP/colo, connectivity = outbound-only WireGuard + ingress relay, runbook variant B, impact ngược §18.9 — mở lại §2.3/§7/§9/§16.7 theo danh sách tường minh)
 > **Bối cảnh:** 1 tỉnh/thành ≈ 100K tenants, 1–2M buyers → mục tiêu 40 tỉnh/thành ≈ 4M tenants, 40–80M buyers
 > **Nguồn:** `docs/knowledge-base/03-architecture/SystemOverview.md` + `DataFlow.md` (cập nhật 2026-12-01) · Option C master plan · `.devin/rules/metering.md`
 > **Policy:** LOCAL-ONLY doc (Doc Commit Policy 2026-12-01) — commit local, không push
@@ -407,7 +407,9 @@ Cell mới theo mô hình này cần: 1 job mới + 1 environment + ≥3 secrets
 
 **Điểm then chốt:** `strategy.matrix` generate **động** từ Cells registry → thêm cell = insert row registry (hoặc commit cells.json), workflow **không sửa**. Đây chính là "plug-in" ở tầng CI — tương tự ShopInstances cho runtime.
 
-### 14.3 Runbook — đưa VPS mới thành cell (checklist)
+### 14.3 Runbook — đưa VPS mới thành cell (checklist) — **VARIANT A: cloud VPS**
+
+> **v2.0:** runbook dưới áp cho cell trên VPS (GCP/colo). Variant B cho edge-cell (mini PC Proxmox tại site) ở **§18.10**. Cùng 1 pipeline `cd-cell.yml`, khác bước P-1..P-3 (provision + ingress) và P-8 (thêm WAN-loss drill).
 
 ```
 P-1  GCP: create VPS (e2-standard-4, asia-southeast1-b, tag vanan-cell-{code})
@@ -675,6 +677,209 @@ Quyết định phạm vi tối thiểu:
 | D12 | `Tenant.CellId` = cell của **pháp nhân (MST)**, không phải điểm bán vật lý | Ranh giới kế toán = ranh giới pháp nhân → chứng từ/hóa đơn gap-free single-writer; chi nhánh đa tỉnh không phải migrate cell — **conditional**: cần Outlet entity trước (v1.7, §16.1) |
 | D13 | Báo cáo liên vùng/thuế tổng hợp = **ETL nightly → warehouse**, không query liên cell online | Online cross-cell query = latency + coupling; báo cáo per-MST đọc trực tiếp home cell (§16.5) |
 | D14 | Accounting tách DB+VPS riêng (**Mức 1** — conn string + migration, app code giữ nguyên); service extraction (Mức 2) deferred | Seam sẵn `IAccountingDbContext` + `ACCOUNTING_CONNECTION_STRING` + `EntryPostingStatus` retry; giải data residency §16.7; MST single-writer 1 DB; preconditions join-audit §16.9; track độc lập cell timeline |
+|| D15 | **Edge-cell** = deployment unit mới: 1 mini PC Proxmox VE ~100 tenants/1000 buyers tại site; partition theo SITE, bổ sung tier dưới regional-cell (sửa §2.3 — §18.1) | Blast radius ~100 tenants; box = cattle; fix được §9 "POS offline chưa chứng minh" vì GW+PG nằm tại chỗ; provision = ship box + clone template |
+|| D16 | Edge-cell connectivity = **outbound-only WireGuard** → ingress relay trên control plane; buyer API đi qua relay; box KHÔNG cần public IP/static IP | Triệt WAN gate (SRS §8/C5): không CGNAT problem, không leased line bắt buộc; đổi lại buyer path phụ thuộc relay + WAN (§18.4) |
+|| D17 | Orders PG nằm trên box = source of truth cell; durability = ZFS mirror + WAL archive + restic → control-plane repo; **accounting GIỮ centralized** (KHÔNG shard xuống box — §16.9 giữ nguyên); staff local tạo đơn khi mất WAN | Single-writer-per-cell giữ nguyên; data-loss window = last shipped WAL segment; accounting gap-free per MST không bị ảnh hưởng (posting async qua `EntryPostingStatus` + `PendingInvoiceQueue` retry) |
+|| D18 | Media/livestream/voice **KHÔNG đặt trên box** — giữ control-plane/colo (upload ISP premise giới hạn); consolidation path: khi cell density đủ lớn, gom nhiều edge-cell lên host lớn — cell vẫn logical | Edge tier cap ~vài trăm box; 4M tenants KHÔNG = 40K box — quy mô đó gom về regional cells; tránh distributed-hardware ops vượt team |
+
+## 18. Edge-cell / cell-in-a-box (v2.0 addendum)
+
+> Bối cảnh: audit hybrid-cloud (2026-12, `docs/AI/tasks/hybrid_cloud_audit/`) cho thấy hiện trạng rất nhỏ (PG 24MB, <1 order/s, ~1 tỉnh) và bottleneck thật là ops labor — regional cell (§2.3, ~1–1.5M tenants) là điểm đến xa, không phải bước đầu. Owner quyết: cell đầu tiên deploy dạng **edge-cell** — 1 mini PC Proxmox VE chở trọn stack cho ~100 tenants / ~1000 buyers, đặt tại site (văn phòng/khu chợ/điểm tập trung tenants), control plane giữ GCP/colo. §18 spec model này + impact ngược tường minh.
+
+### 18.1 Hai tier cell — phân biệt rõ
+
+|| | **Edge-cell (v2.0 — tier mới)** | **Regional-cell (v1.x — giữ nguyên)** |
+|---|---|---|
+| Partition key | **Site/vị trí** — tenants tập trung quanh 1 địa điểm | **Tải** — ~1–1.5M tenants (§2.3) |
+| Quy mô | ~100 tenants, ~1000 buyers | 1–1.5M tenants |
+| Physical unit | 1 mini PC Proxmox VE (disposable) | VPS/cloud hosts (nhiều VM) |
+| Public reach | KHÔNG — outbound-only qua WireGuard | Có — api-{cell} trên VPS public IP |
+| Offline order | ✅ staff tại site (GW+PG local) | ❌ (buyer/staff đều qua WAN) |
+| Dùng khi | Pilot, site có POS/kitchen cần offline, tenants tập trung địa lý | Scale lớn, tenants rải rác |
+
+**Sửa §2.3 (errata v2.0):** nguyên lý "cell partition theo tải, không theo bản đồ" áp cho **regional tier**. Edge tier partition theo site — đây là 2 mục đích khác nhau (edge = offline-capable + provision rẻ; regional = scale). Khi site density vượt box capacity → tenants gom lên regional cell hoặc host lớn (§18.8) — edge-cell KHÔNG thay thế regional roadmap, chỉ là tier dưới.
+
+### 18.2 Topology
+
+```
+                        ┌────── Buyers (PWA) ──────┐
+                        │ CDN global (shell + HLS) │
+                        │ region.json → api-{cell} │
+                        └────────────┬─────────────┘
+                                     │ HTTPS
+              ┌──────────────────────▼───────────────────────────┐
+              │  CONTROL PLANE (GCP vanan-prod / colo — GIỮ NGUYÊN)│
+              │  • ingress relay api-{cell}.domain → WG tunnel    │◄── buyer traffic
+              │  • Cells/Tenants/ShopInstances registry           │    đi qua relay
+              │  • NATS hub + JetStream (TLS+accounts — §5.1      │
+              │    mandatory NGAY TỪ box-1, không còn là P1 opt)  │
+              │  • Metering ledger · ATRS · Accounting DB (§16.9) │
+              │  • Backup repo (restic + WAL archive receiver)    │
+              │  • MediaMTX origin · Voice/TURN (D18)             │
+              └──────────────────────┬───────────────────────────┘
+                                     │ WireGuard (box chỉ OUTBOUND —
+                                     │  không cần public IP, không
+                                     │  sợ CGNAT/dynamic IP)
+        ┌────────────────────────────┼────────────────────────────┐
+        │                            │                            │
+┌───────▼────────┐          ┌────────▼───────┐          ┌─────────▼──────┐
+│ EDGE-CELL-001  │          │ EDGE-CELL-002  │          │ EDGE-CELL-00N  │
+│ mini PC + PVE  │          │ mini PC + PVE  │          │ ...            │
+│ @site A        │          │ ~100 tenants   │          │                │
+│ ┌────────────┐ │          │ ~1000 buyers   │          │                │
+│ │VM cell-gw  │ │          │                │          │                │
+│ │VM cell-pg  │ │          │                │          │                │
+│ │VM cell-nats│ │          │                │          │                │
+│ │VM cell-app │ │          │                │          │                │
+│ │VM cell-mon │ │          │                │          │                │
+│ └────────────┘ │          └────────────────┘          └────────────────┘
+│ LAN site: staff POS/kitchen ──local──▶ cell-gw (không qua WAN)
+│ restic + WAL archive ──async──▶ control-plane backup repo
+└────────────────┘
+```
+
+### 18.3 VM layout trên box (spec tối thiểu)
+
+```
+Mini PC (N100/Ryzen-5 6C) · 32–64GB RAM · 2×NVMe 1TB (ZFS mirror) · ~30–50W
+Proxmox VE — vmbr0 WAN/mgmt-qua-WG · vmbr1 cell-internal · vmbr2 LAN site
+  VM cell-gw    4c/8G    Gateway + SignalR + Redis (local, không backplane cần —
+                         1 box 1 instance; backplane chỉ khi multi-replica)
+  VM cell-pg    4c/12G   PG primary của cell — ZFS mirror + WAL archive → repo
+  VM cell-nats  1c/2G    leaf node + JetStream local (buffer khi mất WAN)
+  VM cell-app   6c/16G   ShopERP instances + misc compose (~100 tenant SQLite)
+  VM cell-mon   1c/2G    node agent: metrics, backup-agent, watchdog, fleet telemetry
+```
+
+- Mỗi VM = compose project riêng (SRS §4.1.6 — không 1 compose gom tất cả).
+- ShopERP trên box host SQLite của ~100 tenants tại site → products/menu POS chạy hoàn toàn local.
+- PG trên box = **orders + tenant-scoped data của cell** (data plane). Accounting DB KHÔNG ở đây (§18.5).
+
+### 18.4 Connectivity — điểm then chốt của model
+
+| Path | Đường đi | Khi mất WAN |
+|---|---|---|
+| Buyer → API | buyer → `api-{cell}.domain` → **ingress relay control plane** → WireGuard → cell-gw trên box | ❌ buyer remote không order được |
+| Staff POS/kitchen tại site | LAN site → cell-gw trên box (local DNS/DHCP hoặc IP trực tiếp) | ✅ **vẫn tạo đơn** — fix gap §9 |
+| Box → control plane | leaf → hub (NATS over WG), restic/WAL → repo, metrics → fleet | buffer local, flush khi có lại |
+| Cell admin/deploy | CI → SSH qua WG → box | deferred tới khi link up |
+
+- **Ingress relay** = 1 nginx/HAProxy (hoặc YARP) trên control plane, route theo hostname `api-{cell}.*` → WG IP của box. TLS terminate tại relay (cert quản lý tập trung) + TLS trong WG (defense-in-depth). PWA/region.json KHÔNG đổi — `api-{cell}` vẫn là endpoint, chỉ backend của nó là tunnel.
+- **§15.6 (421 re-pin) giữ nguyên** — relay forward đúng cell theo hostname; buyer pin sai cell vẫn nhận `421` + `X-Cell-ApiBase`.
+- Box chỉ **outbound**: WAN gate của SRS §8 (static IP, CGNAT, inbound SLA) **không còn áp dụng** cho box — chỉ còn áp cho 1 điểm relay tập trung (đã có trên GCP/colo).
+- **Đánh đổi nhận thức rõ:** buyer latency = WAN RTT tới relay + tunnel; availability của buyer path = relay × WAN-site. Staff path (POS/kitchen) độc lập — đó là trade-off có chủ đích của model.
+
+### 18.5 Data & durability trên box — và vì sao accounting đứng yên
+
+- **PG trên box là source of truth** cho orders/tenant data của cell — như mọi cell khác. Điểm khác: media vật lý nằm trên 1 box dễ mất → durability chain bắt buộc:
+  1. ZFS mirror (chịu 1 disk fail)
+  2. **WAL archive → control-plane repo** (async qua WG — `archive_mode=on` bắt buộc, khắc finding audit `archive_mode=off`)
+  3. `restic` incremental → repo (immutable, delete-right tách — đúng BACKUP_DR design)
+  4. RPO cell = last shipped WAL segment; box chết = ship box mới + restore (drill bắt buộc §18.10 P-10)
+- **Accounting KHÔNG xuống box — giữ nguyên §16.9/D14 (centralized, control-plane):** 3 lý do của §16.9 còn nguyên giá trị và còn mạnh hơn với edge-cell — không thể lôi 10 năm sổ immutable của MST xuống thiết bị dễ thay/dễ mất. Hệ quả:
+  - Posting từ box → central accounting DB qua WG, **async** nhờ `EntryPostingStatus` retry machinery + `PendingInvoiceQueue` degrade (đã có — precondition §16.9-3/4 dùng đúng chỗ này).
+  - WAN down: orders ghi local, entries queue; WAN up: posting resume — gap-free per MST giữ nguyên vì sequence allocator (`VoucherSequence`) nằm ở accounting DB tập trung.
+  - HKD máy-tính-tiền: `IssuedAt` local + queue submit CQT khi link về (đúng §16.3).
+- **Metering:** sync check fail-open + usage events buffer ở leaf JetStream local → flush khi WAN về (đúng §13.3 — leaf buffering làm sẵn việc này).
+- **Loyalty (§15):** materialized balance local trên box → spend offline được với `HARD_CAP_TX` + `balance − measuredInflight`; events append outbox local → replicate khi có WAN. Bounded overspend window lớn hơn khi WAN kéo dài — `HARD_CAP_TX` và velocity flag là biên duy nhất (đã spec §15.3).
+
+### 18.6 Offline semantics — nâng cấp §9 (impact ngược quan trọng nhất)
+
+v1.x ghi "POS offline-first chỉ đúng cho xem menu/kitchen — tạo đơn mới chưa chứng minh (Option C order creator ở cloud)". **Edge-cell đảo điều này cho staff tại site:** order creator (Gateway) + PG nằm trên box trong LAN → mất WAN vẫn tạo đơn, in bếp, thu tiền; khi WAN về: outbox flush, accounting posting resume, metering/loyalty events replay.
+
+Degradation matrix bổ sung cho edge-cell (đối chiếu §13.2):
+
+| Edge-cell mất WAN | Hoạt động | Giới hạn |
+|---|---|---|
+| Staff POS tạo đơn tại site | ✅ local | order chỉ trong box tới khi flush |
+| Kitchen/KDS | ✅ local | — |
+| Buyer remote (ngoài site) | ❌ | relay không tới box — accept: buyers đặt hàng cần WAN của site; buyer onsite cũng mất nếu site mất mạng |
+| Metering deny check | ✅ fail-open | bounded overspend (§13.4) |
+| Loyalty spend | ✅ materialized local | HARD_CAP_TX (§15.3) |
+| Accounting posting | queue | entries post khi WAN về |
+| E-invoice submit CQT | queue | `IssuedAt` vs `SubmittedAt` (§16.3) |
+| Onboarding tenant mới vào cell | ❌ | control-plane op |
+| Backup/WAL ship | pause | data-loss window tăng — alert khi gap >N phút |
+
+**Lưu ý thành thật:** "offline" chỉ đúng khi mất link box↔control-plane. Mất điện site = mất cả staff path — UPS mini vẫn nên có trong BOM.
+
+### 18.7 Security trên box
+
+| Tầng | Rule |
+|---|---|
+| Physical | Box đặt nơi KHÔNG kiểm soát được → **full-disk encryption** (LUKS/ZFS-native), key fetch từ control plane lúc boot qua WG (box bị lấy ≠ mất data); TPM nếu có |
+| Secrets | ZERO secret lưu lâu trên box ngoài FDE — env bundle render lúc deploy (§14.4), rotate qua pipeline |
+| Proxmox mgmt | pveproxy UI chỉ listen trên WG interface; SSH key-only qua WG; KHÔNG expose ra LAN site trừ VLAN mgmt tách |
+| NATS | §5.1 **mandatory từ box đầu tiên** — leaf↔hub đã là WAN ngay từ ngày 1 → TLS + creds + accounts không phải P1-optional nữa |
+| LAN site | cell-gw expose chỉ port app cần cho POS/kitchen; PG/NATS chỉ vmbr1 internal |
+| Update | Deploy train như mọi cell (§14.5); Proxmox host patch qua cửa sổ bảo trì; box offline → skip batch, retry (không block train) |
+
+### 18.8 Scale ceiling & consolidation path
+
+- **Toán thẳng:** 100 tenants/box → 4M tenants = ~40.000 box — **không vận hành nổi** (logistics, fleet mgmt, failure rate). Edge tier hợp tới mức **vài chục–vài trăm box** (~hàng chục nghìn tenants).
+- **Consolidation (spec sẵn):** khi 1 vùng có nhiều box/tổng tenants đủ lớn → provision regional cell (variant A runbook) → tenant di chuyển theo §9 `Draining` + fencing + dual-run; box edge còn lại phục vụ site cần offline; box thừa → decommission. **Cell luôn là logical (`Cell` row)** — box chỉ là 1 deployment unit, mapping cell↔box thay đổi được mà không đổi data model.
+- **Fleet ops floor:** >~10 box cần: central dashboard (cell-mon agent), alert box-offline/WAL-gap/disk, update train batch, quy trình RMA/swap (không IPMI trên mini PC — cân nhắc AMT/vPro hoặc ship-replace).
+
+### 18.9 Impact ngược — errata tường minh lên v1.x
+
+| §/Quyết định | Ảnh hưởng | Hướng xử lý |
+|---|---|---|
+| §2.3 partition-by-load | Sửa: thêm edge tier partition-by-site | §18.1 — regional giữ nguyên |
+| §4 `Cell` entity | Thêm cột: `Type` (edge\|regional), `SiteId`/location note, `IngressRelayRoute` (WG endpoint) | Migration P0-edge; `CellId` semantics trên Tenant/ShopInstance không đổi |
+| §5.1 NATS security | Từ "workstream P1" → **mandatory ngày-1** (leaf qua WAN ngay từ box-1) | Ưu tiên trong P0-edge |
+| §7 + §15.6 routing | `api-{cell}` = relay endpoint, không phải box IP; 421 semantics giữ nguyên | §18.4 |
+| §9 offline | Nâng cấp: staff-site order creation = resolved-by-design (edge only); buyer path vẫn WAN-dependent | §18.6 |
+| §10 roadmap | Thêm track: **P0-edge** (hạ tầng: relay, WG, WG-provision, backup repo, NATS TLS) → **P1-edge** (ship box-001 pilot cho site/tỉnh thứ 2 — đúng trigger "1 tỉnh production, RV pass") | Trigger giữ nguyên tinh thần |
+| §11 sizing | Bổ sung edge sizing §18.3; regional §11 giữ làm tier trên | — |
+| §13.2 degradation | Thêm edge rows | §18.6 |
+| §14.3 runbook | Variant A giữ; variant B = §18.10 | — |
+| §16.7 residency | **Siết mạnh hơn:** data plane (orders+PII) nằm VN trên box — vượt quyết định cũ; nuance: buyer traffic transit qua relay GCP → PII transit GCP, chấp nhận (cùng lập luận §16.7); muốn VN tuyệt đối → đặt relay trên colo/VPS VN | Cost-check relay VN trong P0-edge |
+| §16.9/D14 accounting | Xác nhận giữ nguyên — KHÔNG shard xuống box | §18.5 |
+| ADR hybrid audit | Edge-cell tương thích Option B: control plane GCP, box = data-plane edge; KHÔNG vi phạm rule "prod không phụ thuộc on-prem" ở tầng control plane — nhưng tenant của cell ĐÓ phụ thuộc box (đúng blast-radius design) | Ghi nhận trong ADR update |
+
+### 18.10 Runbook variant B — đưa mini PC thành edge-cell (checklist)
+
+```
+P-1  SITE+HARDWARE: mini PC BOM (§18.3), site checklist (điện ổn + UPS mini,
+     internet outbound-only bất kỳ — không cần static IP, LAN segment cho
+     POS/kitchen + VLAN mgmt tách); ảnh PVE + template cell VMs dựng sẵn
+P-2  BOOTSTRAP box: cài PVE → bật FDE → join WG (peer mới, key từ control
+     plane) → `qm clone` 5 VM từ template → fetch env bundle; KHÔNG cần
+     certbot/DNS trên box
+P-3  INGRESS: control-plane relay thêm route api-{cell}.<domain> → WG IP
+     box; TLS cert per-cell tại relay (certbot tập trung); health-check
+     qua tunnel trước khi gán tenant
+P-4  GH secrets: VPS_CELL_{CODE}_HOST = WG-IP (SSH qua tunnel),
+     CELL_{CODE}_ENV_BUNDLE như §14.4 + WG key + NATS leaf creds
+P-5  NATS: leaf creds/accounts per cell trên hub (§5.1 — TLS+auth bắt buộc,
+     wildcard URL hoặc account config per cell)
+P-6  Registry: INSERT Cell (code, Type=edge, SiteId, IngressRelayRoute,
+     Status=Provisioning) + gán ~100 tenants/ShopInstances vào cell
+P-7  Deploy: cd-cell.yml matrix pick up → rsync compose bundle qua WG →
+     migration-first trên cell-pg → compose up; parity gate như mọi cell
+P-8  VERIFY (đủ mới Active):
+     a. /health qua relay + OrderSyncSubscriber đúng routed subject
+     b. WAL archive đang ship → repo (segment mới <N phút)
+     c. restic snapshot đầu thành công
+     d. RV 5-layer cho cell qua relay path
+     e. **WAN-LOSS DRILL**: ngắt internet site → staff tạo đơn local OK,
+        orders vào box PG, outbox/entries queue; cắm lại → flush hết,
+        entry posted, metering event replay — PASS mới Active
+P-9  Registry: Status → Active → relay cho phép traffic (region.json thấy
+     cell); thông báo tenants site về LAN endpoint cho staff
+P-10 REPLACE/OFFBOARD:
+     - Box chết: ship box mới → P-2..P-3 → restore PG từ WAL+restic →
+       verify count/checksum → Active (target: <24h, drill định kỳ)
+     - Consolidate lên regional: §9 Draining batch → Decommissioned
+     - Site đóng cửa: như consolidate
+```
+
+### 18.11 Open questions còn lại của edge-cell
+
+1. Latency buyer qua relay+WG — phải đo ở box-001 trước khi nhân bản (p95 added <300ms?)
+2. Site-anchored vs pure-capacity: tenant không ở site vẫn vào box được (qua relay) nhưng mất lợi ích offline — quy tắc gán tenant: ưu tiên tenant có POS/staff tại site?
+3. Mini PC không IPMI → chọn AMT/vPro hay ship-replace làm remote-recovery strategy?
+4. Relay redundancy: 1 relay = SPOF cho mọi edge-cell buyer path → khi >~5 box cần relay ×2 + failover; colo VN cho relay (residency §16.7 nuance)?
 
 ---
 

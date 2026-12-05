@@ -1,0 +1,141 @@
+# EDGE-CELL MODEL — MASTER PLAN v2 (cell-in-a-box) — "Simulation-first, thin-slice pilot"
+
+> **Trạng thái:** DRAFT v2 — chờ PO approve cùng SRS. CHƯA implement.
+> **Ngày:** 2026-12-05 (v2: thay E0–E4 bằng S0–S4 sau review phản biện — an toàn hơn, nhanh hơn, ít impact prod hơn, TDD-first)
+> **SRS:** `docs/requirements/SRS_VanAn_EdgeCell_Model_v1.0.md` · **Design:** `docs/design/cell-based-regional-scale.md` §18 (v2.0)
+> **Phạm vi:** đưa edge-cell từ spec → pilot box-001 production (site/tỉnh thứ 2). Không gồm regional cell build-out.
+> **Policy:** LOCAL-ONLY (Doc Commit Policy) — commit local, không push.
+
+## 0. Audit facts nền (verified 2026-12-05 — chi tiết SRS §10)
+
+- Accounting đã tách DB (`IAccountingDbContext`, 18 entities, `ACCOUNTING_CONNECTION_STRING` trên ShopERP); posting machinery `EntryPostingStatus` + `JournalPostingRetryWorker` (60s poll, **max 5 attempts** → gap R-ACCT-2 — hiện cả GCP cũng kẹt Failed vĩnh viễn nếu accounting VPS flap); `PendingInvoiceQueue`, `OutboxEvent.RoutingKey` có sẵn.
+- `Outlet`/`Order.OutletId` đã implement (12-01) — prerequisite compliance xong.
+- `Cell` entity + `Tenant.CellId`/`ShopInstance.CellId` **chưa tồn tại** → Gate 5 (ask tối thiểu, additive-only).
+- NATS prod: no auth/TLS — nhưng edge leaf↔hub chạy TRONG WireGuard (đã mã hóa transport) → TLS hardening **defer được sang S4**, không blocking pilot.
+- Prod PG `archive_mode=off` → bật WAL archive là việc bắt buộc, hưởng lợi kèm hybrid audit.
+- GCP fleet: 9 VPS, ~$150–170/tháng; control plane giữ nguyên.
+
+## 1. Chiến lược tổng thể — 3 nguyên tắc
+
+1. **Simulation-first:** không mua hardware, không chờ site, không đụng prod cho tới khi recipe chứng minh được trong **virtual edge lab** (GCP VM đóng vai box + toxiproxy WAN-partition). Mọi rủi ro lớn kill bằng test trước khi tốn 1 đồng CAPEX.
+2. **TDD theo tính testable:** Track A (accounting resilience) là thuần software → làm ĐẦU TIÊN với test red viết trước; hạ tầng theo sau. Lợi ích phụ: accounting resilience fix luôn gap hiện có của hệ GCP (impact ngược = cải thiện, không phải rủi ro).
+3. **Thin-slice pilot:** federation-lite — order flow local hoàn toàn (vốn đã vậy trên box), loyalty single-cell-consistent như hôm nay, tenant seeding qua provisioning export. Hardening (NATS TLS proper, relay HA, fleet dashboard, loyalty cross-cell) defer S4.
+
+```
+S0 (w0–1)   Decisions + TDD red — viết test FAIL trước, đo latency thật cho D-3
+S1 (w1–3)   Track A: accounting resilience — pure software, CI partition-simulation
+S2 (w1–4)   Virtual edge lab trên GCP — chứng minh full topology, drills automated
+S3 (w4–6)   Chốt recipe → MỚI mua box → pilot 10 tenants → 2 tuần → 100 tenants
+S4 (post)   Hardening: NATS TLS proper, hub quorum, relay HA, fleet, loyalty replication
+```
+
+S1 ∥ S2 chạy song song (độc lập hoàn toàn). S3 chỉ start khi S1+S2 pass gates.
+
+## 2. Phases chi tiết
+
+### S0 — Decisions + TDD scaffolding (không viết production code)
+
+| # | Task | Done-when |
+|---|---|---|
+| S0-1 | PO chốt D-1..D-6 (BOM/ops owner · site pilot · relay placement · remote-recovery · retry option · Gate 5) | signed-off |
+| S0-2 | **Latency probe cho D-3** (~2h): dựng WG tunnel từ internet nhà/văn phòng VN → GCP Singapore, đo RTT/loss/jitter trong giờ cao điểm | có số đo → chọn relay placement bằng data |
+| S0-3 | Viết test FAIL cho WAN-down matrix (§3) — toxiproxy trước accounting connection trong integration test env | suite đỏ, commit vào CI |
+| S0-4 | Gate 5 ask gói tối thiểu: `Cell` entity + `Tenant.CellId`/`ShopInstance.CellId` nullable — additive-only, backfill cell-0 | PO approve |
+
+**Gate S0:** decisions chốt + test suite đỏ trong CI.
+
+### S1 — Track A: accounting posting resilience (TDD thuần, zero infra dependency)
+
+| # | Task | Done-when | TDD pair |
+|---|---|---|---|
+| S1-1 | Posting fail-open: bọc order→entry path — accounting unreachable → `EntryPostingStatus(Pending)`, order vẫn thành công | test T1 green | T1 |
+| S1-2 | **Periodic requeue job** (đơn giản hóa connectivity-watchdog): cứ X phút requeue `Failed`→`Pending` (attempts < 20; ≥20 = poison → stay Failed + alert) | test T2 green | T2 |
+| S1-3 | Detector "order không bút toán": orders Completed thiếu entry/status → enqueue Pending + alert | test T5 green | T5 |
+| S1-4 | Invoice obligation offline: queue local; `IssuedAt` vs `SubmittedAt` tách rõ; submit đúng thứ tự khi reconnect | test T4 green | T4 |
+| S1-5 | Voucher sequence offline: KHÔNG cấp số khi accounting unreachable — queue chứng từ; reconnect → cấp số trong cùng tx ghi chứng từ, gap-free | test T3 green | T3 |
+| S1-6 | Reconcile daily per-cell: orders↔entries count/sum + sequence gap audit | test T6 green | T6 |
+
+**Gate S1:** full WAN-down matrix green trong CI (partition giả lập 2h); `guard-check.ps1` + `dotnet build` + Core.Tests pass. **Impact ngược tích cực:** fix luôn gap accounting-flap của hệ GCP hiện tại.
+
+### S2 — Virtual edge lab (KHÔNG hardware — song song S1)
+
+| # | Task | Done-when |
+|---|---|---|
+| S2-1 | WG hub trên control plane + subnet `10.99.x.0/24` không overlap GCP | handshake OK |
+| S2-2 | Relay (nginx/YARP): `api-labcell.*` → WG IP virtual box; TLS terminate + health-check qua tunnel | curl 200 qua relay |
+| S2-3 | Virtual box: 1 GCP e2-small cài **đúng stack cell** (compose y như physical box sẽ chạy — 5 VM flattened thành compose project trên 1 VM) | cell stack up, /health local OK |
+| S2-4 | WAL archive + restic từ virtual box → backup repo (immutable, delete-right tách) | segment + snapshot flowing |
+| S2-5 | **Automated WAN-loss drill**: kill tunnel (script) → tạo đơn local → restore → verify script assert: orders intact + entries posted + sequence gap-free — KHÔNG check tay | drill script pass trong CI hoặc cron lab |
+| S2-6 | **Automated restore drill**: destroy PG data → restore từ WAL+restic → count/checksum assert | drill script pass |
+| S2-7 | Deploy-via-WG từ CI runner + `cd-cell.yml` skeleton dynamic-matrix từ cells.json | deploy lab cell bằng pipeline, không sửa YAML |
+| S2-8 | NATS leaf trên virtual box → hub qua WG (**không TLS — WG đã mã hóa; leaf-only auth trên hub MỚI, bus hiện tại không đụng**); verify buffer khi ngắt link → flush | message flow + buffer test pass |
+
+**Gate S2:** drills automated pass lặp lại được (≥3 lần); deploy qua pipeline; latency relay+WG đo được và ghi nhận.
+
+### S3 — Hardware pilot (chỉ sau Gate S1+S2)
+
+| # | Task | Done-when |
+|---|---|---|
+| S3-1 | Chốt BOM + site + procurement — recipe đã proven ở S2, chỉ clone | box về site |
+| S3-2 | Provision theo runbook §18.10-variant-B: FDE, template clone, WG join, relay route, secrets, registry insert | Status=Provisioning |
+| S3-3 | Drill lại trên hardware thật: WAN-loss (rút dây) + box-replace (box spare) — cùng script verify của S2 | drill log pass |
+| S3-4 | RV 5-layer qua relay + buyer latency thật (validate/refute D-3) | RV pass |
+| S3-5 | Onboard **10 tenants** → đo 2 tuần → lên 100 | Active, 0 P1-incident |
+
+**Gate S3:** box-001 Active ≥2 tuần không P1-incident; drills có log; latency có số.
+
+### S4 — Hardening khi scale (sau pilot pass — KHÔNG làm trước)
+
+| # | Task | Trigger |
+|---|---|---|
+| S4-1 | NATS TLS proper + hub quorum 3-node (migration rolling như §5.1) | >1 box |
+| S4-2 | Relay ×2 + failover; re-visit relay VN | >5 box |
+| S4-3 | Fleet dashboard (cell-mon): box-offline/WAL-gap/backup-age/update-drift + spare pool + RMA runbook | >10 box |
+| S4-4 | Loyalty cross-cell replication thật (§15 spec) | khi pilot tenants có roaming buyers đáng kể |
+| S4-5 | Consolidation → regional cell (§9 Draining+fencing+dual-run) | density ngưỡng §18.8 |
+
+## 3. TDD test matrix (WAN-down — viết RED ở S0, GREEN ở S1)
+
+| # | Test | Hành vi kỳ vọng |
+|---|---|---|
+| T1 | Order completed khi accounting DB unreachable | Order thành công; `EntryPostingStatus=Pending` |
+| T2 | Partition 2h giả lập → heal | 100% entries Posted sau reconnect; 0 kẹt Failed |
+| T3 | Cấp số chứng từ khi offline | KHÔNG cấp số; queue; reconnect → gap-free, cấp số trong cùng tx ghi CT |
+| T4 | Invoice obligation khi offline | `IssuedAt` = giờ thực tế; `SubmittedAt` khi post; thứ tự đúng |
+| T5 | Detector job | Inject divergence fixture → phát hiện + requeue + alert |
+| T6 | Reconcile daily | count/sum orders↔entries match; mismatch → report |
+
+Kỹ thuật: **toxiproxy** (hoặc docker network control) chặn trước accounting connection trong integration test — WAN flap thành test case deterministic, không cần hardware.
+
+## 4. Impact ngược — so sánh trước/sau re-plan
+
+| Item | Plan v1 (E0–E4) | Plan v2 (S0–S4) |
+|---|---|---|
+| NATS TLS rolling trên prod bus | Tuần 1, blocking | **Không cần cho pilot** (leaf trong WG) — S4 |
+| Giá trị đo được đầu tiên | Sau ~5–6 tuần | ~3 tuần (S1 fix luôn accounting-flap gap của GCP) |
+| CAPEX commit | Trước khi chứng minh recipe | **Sau khi lab pass drill** — rủi ro mua sai ≈ 0 |
+| Rủi ro accounting write path | Cao | Giảm — TDD partition-simulation + periodic requeue đơn giản |
+| Cost của thin-slice | — | Loyalty roaming replication chưa có ở pilot (documented limitation); NATS plaintext-trong-WG tạm thời (transport đã mã hóa) |
+| Việc trên prod giữ nguyên | — | `archive_mode=on` + WAL archive prod PG (làm trong S2-4 chung stream backup); CellId migration additive (S1-song song hoặc S2) |
+
+## 5. Risks
+
+| Risk | L×I | Mitigation |
+|---|---|---|
+| Accounting divergence ngầm khi WAN flap | M×H | TDD matrix + Gate S1 cứng; reconcile daily; detector S1-3 |
+| Box theft/mất tại site | M×H | FDE + key-at-boot + backup repo (loss ≤ last WAL segment) |
+| Ops logistics phần cứng phân tán | H×M | Simulation-first trì hoãn vấn đề tới khi recipe proven; ship-replace; fleet floor ở S4 |
+| Buyer latency qua relay+WG | M×M | Probe ở S0-2 bằng data trước khi chốt D-3; đo lại S3-4 |
+| Federation-lite âm thầm thành spec | M×M | Documented là pilot-limitation; trigger upgrade rõ ở S4-4 |
+| Site ISP đứt dài → WAL gap lớn | M×M | Alert gap >N phút; SLO degrade documented SRS §6 |
+
+## 6. Estimate & dependencies
+
+- **CAPEX pilot:** 1 box ~15–20tr + UPS mini ~2–3tr + spare box (cho drill, reuse làm box-002 sau) — commit **sau Gate S2** `[ASM]`.
+- **GCP incremental:** 1 e2-small lab (~$13/tháng, xóa sau pilot) + relay/hub nhỏ (~$20–40/tháng).
+- **Effort (rough):** S0 ~2–4d · S1 ~1.5–2w · S2 ~1.5–2w (song song S1) · S3 ~1–2w (kể drills + 2 tuần observe). Tới Active ~5–6 tuần nhưng **giá trị đầu tiên ở tuần 3** và CAPEX risk hoãn tới tuần 4.
+- **Dependencies chéo:** BACKUP_DR strategy (hybrid audit) — reuse restic/WAL design; NATS security spec §5.1 — thực thi ở S4, không phải S0.
+
+## 7. Open decisions cần PO trước khi start
+
+D-1 BOM/buyer/ops-owner · D-2 site pilot · D-3 relay placement (quyết sau probe S0-2) · D-4 remote-recovery (AMT vs ship-replace) · D-5 retry policy — **đề xuất periodic requeue đơn giản (S1-2)** thay vì connectivity-watchdog · D-6 Gate 5 approve R-DOM tối thiểu additive.
