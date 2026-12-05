@@ -11,15 +11,15 @@
 
 > Lý do tách: các finding là rủi ro đang chạy, không chờ ADR.
 
-| # | Việc | Rollback |
-|---|---|---|
-| 1 | Resize PD gateway 10→30GB + shop-a 10→20GB (online resize) | không rollback được — chi phí nhỏ, chấp nhận |
-| 2 | Dọn lab containers + squid-temp + image prune trên gateway | containers lab có thể deploy lại |
-| 3 | Gắn snapshot schedule cho 6 disk thiếu | gỡ schedule |
-| 4 | Cron pg_dump + sqlite .backup → /backup volume | xóa cron |
-| 5 | Disable default-allow-ssh + default-allow-rdp | re-enable rule |
-| 6 | Xóa/định danh terminated khachlink-202 + snapshot job | không — confirm trước với PO |
-| **Gate P0.5:** disk <85%, mọi stateful VPS có ≥1 backup path, SSH/RDP rules đóng |
+| # | Việc | Rollback | Trạng thái |
+|---|---|---|---|
+| 1 | Resize PD gateway 10→30GB + shop-a 10→20GB (online resize) | không rollback được — chi phí nhỏ, chấp nhận | ✅ DONE: gateway 96%→19% (12-04); shop-a 92%→45% (12-05) — cả hai sgdisk+resize2fs online, no reboot |
+| 2 | Dọn lab containers + squid-temp + image prune trên gateway | containers lab có thể deploy lại | ✅ DONE 2026-12-04 (5 lab containers + ~2.9GB reclaimed; cleanup script += builder prune, threshold 70 — đã sync shop-a 12-05) |
+| 3 | Gắn snapshot schedule cho 6 disk thiếu | gỡ schedule | ✅ DONE 2026-12-05: `default-schedule-1` gắn metering, accounting, ai, voice, live, atrs → 9/9 disk covered |
+| 4 | Cron pg_dump + sqlite .backup → /backup volume | xóa cron | ✅ DONE 2026-12-05: `scripts/vps-backup.sh` → `/usr/local/bin/` + root cron 04:00 trên gateway/accounting/shop-a/metering; auto-detect PG via POSTGRES_* env + auto-scan sqlite volumes, retention 14d. Bonus: phát hiện `acc_backup.sh` đã chạy sẵn (accounting db → GCS daily+monthly) |
+| 5 | Disable default-allow-ssh + default-allow-rdp | re-enable rule | ✅ DONE 2026-12-05 — SSH giờ chỉ IAP + admin-IP; xác nhận IAP tunnel hoạt động cho mọi VPS |
+| 6 | Xóa/định danh terminated khachlink-202 + snapshot job | không — confirm trước với PO | ✅ DONE 2026-12-05 — VM + 14 snapshots deleted |
+| **Gate P0.5: ✅ PASS 2026-12-05** — disk <85% mọi VPS (gateway 19%, shop-a 45%); mọi stateful VPS ≥1 backup path (snapshot + pg_dump/sqlite, accounting thêm GCS offsite); SSH/RDP world rules disabled |
 
 ## Phase 1 — Private Cloud Lab (sau approve)
 

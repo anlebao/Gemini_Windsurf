@@ -23,14 +23,16 @@ Nhận xét: 8/9 VPS cùng loại e2-small (2GB) — đồng nhất dễ nhân b
 
 | Disk | Daily snapshot? | Retention quan sát | DB-aware? | Offsite? |
 |---|---|---|---|---|
-| vanan-gateway | ✅ (14 bản gần nhất 11-20→12-03) | ~14 ngày | ❌ crash-consistent | ❌ cùng project |
-| vanan-shop-a | ✅ 14 | ~14 ngày | ❌ | ❌ |
-| vanan-khachlink | ✅ 14 | ~14 ngày | ❌ | ❌ |
-| vanan-khachlink-202 (terminated) | ✅ 14 — **vẫn chạy cho disk đã detached** | ~14 ngày | — | ❌ |
-| metering · accounting · ai · voice · live · atrs | **❌ KHÔNG CÓ** | — | — | — |
+| vanan-gateway | ✅ (14 bản gần nhất 11-20→12-03) | ~14 ngày | ✅ pg_dump `vps-backup.sh` (2026-12-05) | ✅ acc db → GCS `acc_backup.sh` |
+| vanan-shop-a | ✅ 14 | ~14 ngày | ✅ sqlite `.backup` (2026-12-05) | ❌ cùng project |
+| vanan-khachlink | ✅ 14 | ~14 ngày | ❌ (stateless — nginx+seq) | ❌ |
+| ~~vanan-khachlink-202 (terminated)~~ | — **VM + 14 snapshots đã XÓA 2026-12-05** | — | — | — |
+| metering · accounting · ai · voice · live · atrs | ✅ **gắn `default-schedule-1` 2026-12-05** | ~14 ngày | ✅ pg/sqlite `vps-backup.sh` (metering, accounting) | ❌ cùng project |
 
-- Snapshot schedule tồn tại (tên pattern `*-daily-*-u7kgwev9` chu kỳ 24h) nhưng chỉ gắn 4 resource policy → **6 workload stateful không có bảo vệ nào**. `[VF]`
-- Snapshot = crash-consistent disk copy, không phải backup database-aware; restore test chưa có bằng chứng. `[VF]`
+- ~~Snapshot schedule chỉ gắn 4 disk~~ — **RESOLVED 2026-12-05**: `default-schedule-1` (daily 03:00, retention 14d) gắn cho cả 9 disk còn lại. `[VF]`
+- Snapshot = crash-consistent disk copy; DB-aware backup giờ có qua `vps-backup.sh` (pg_dump -Fc + sqlite .backup → `/backup`, retention 14d, cron root 04:00) trên 4 host stateful: gateway, accounting, shop-a, metering. `[VF]`
+- **Đính chính finding cũ** ("0 pg_dump/script"): root crontab gateway đã có sẵn `/opt/vanan/acc_backup.sh` — daily pg_dump -Fc của `VanAnCoreHub` trên accounting VM (10.148.0.11) → `gs://vanan-prod-acc-backups/daily/` + monthly ngày 01; log BACKUP-OK liên tục. Audit ban đầu chỉ kiểm user crontab → miss. Offsite backup TỒN TẠI cho accounting db. `[VF]`
+- Restore test chưa có bằng chứng — vẫn open. `[VF]`
 
 ## 3. PostgreSQL audit (VERIFIED — SRS yêu cầu đặc biệt)
 
@@ -41,7 +43,7 @@ Nhận xét: 8/9 VPS cùng loại e2-small (2GB) — đồng nhất dễ nhân b
 | Data size | `VanAnCoreHub` = **24 MB** | `pg_database_size` |
 | WAL/archive | `wal_level=replica`, **`archive_mode=off`** → KHÔNG có WAL archive | `SHOW` |
 | PITR | **KHÔNG** — không thể point-in-time với archive off + chỉ snapshot | suy ra |
-| Backup | Disk snapshot daily (gateway only), ~14d, cùng project, **0 pg_dump/script trong repo** | snapshots list + repo scan |
+| Backup | ✅ **2 lớp** (2026-12-05): ① `acc_backup.sh` — pg_dump accounting db → GCS daily+monthly (đã chạy sẵn, offsite); ② `vps-backup.sh` — pg_dump -Fc + sqlite .backup → `/backup` local trên 4 host, cron root 04:00, retention 14d | root crontab + test run |
 | Restore test | `Unknown / Not verified` — không tìm thấy evidence | — |
 | Internet access | **KHÔNG** — firewall `allow-postgres-internal` chỉ `10.128.0.0/9` tcp:5432 ✓ tốt | firewall rule |
 | Owner/clients | `vanan_admin` (superuser? unverified); clients: gateway, shoperp-a | compose env |
@@ -56,8 +58,8 @@ Nhận xét: 8/9 VPS cùng loại e2-small (2GB) — đồng nhất dễ nhân b
 | allow-gateway-to-khachlink | tag `http-server` → `vanan-khachlink` | tcp:80,5341 | ✅ |
 | allow-iap-ssh | 35.235.240.0/20 (IAP) | tcp:22 | ✅ |
 | allow-ssh-admin / allow-nats-monitor-admin | 1 IPv6 cụ thể | tcp:22 / 8222 | ✅ scoped |
-| **default-allow-ssh** | **0.0.0.0/0** | **tcp:22** | ⚠️ world-open |
-| **default-allow-rdp** | **0.0.0.0/0** | **tcp:3389** | ⚠️ vô dụng + world-open |
+| ~~default-allow-ssh~~ | ~~0.0.0.0/0~~ | ~~tcp:22~~ | ✅ **DISABLED 2026-12-05** — SSH giờ chỉ qua IAP + admin-IP |
+| ~~default-allow-rdp~~ | ~~0.0.0.0/0~~ | ~~tcp:3389~~ | ✅ **DISABLED 2026-12-05** |
 | default-allow-internal | 10.128.0.0/9 | all | OK (VPC) |
 | allow-atrs-5080 | 0.0.0.0/0 | tcp:5080 | ⚠️ cần review — ATRS public? |
 | allow-voice-* | 0.0.0.0/0 | 5070, 3478, 5349, udp 49152-65535 | cần thiết cho WebRTC |
@@ -73,7 +75,9 @@ Nhận xét: 8/9 VPS cùng loại e2-small (2GB) — đồng nhất dễ nhân b
 ## 6. Phát hiện cần hành động ngay (không chờ quyết định kiến trúc)
 
 1. ~~**vanan-gateway disk 96%**~~ — **RESOLVED 2026-12-04**: gỡ 5 lab containers + prune 1.98GB images + 944MB build cache → resize PD 10→30GB online (sgdisk+resize2fs, no reboot) → **19%**; cleanup script += `builder prune`, threshold 80→70 `[VF]`
-2. **Bật snapshot schedule cho metering + accounting** (2 ledger quan trọng nhất đang 0 backup) `[VF]`
-3. **Xóa/disable default-allow-ssh + default-allow-rdp** (SSH qua IAP/admin-IP đã có rule riêng) `[VF]`
+2. ~~**Bật snapshot schedule cho 6 disk thiếu**~~ — **DONE 2026-12-05**: `default-schedule-1` gắn cho metering, accounting, ai, voice, live, atrs → cả 9 disk có snapshot `[VF]`
+3. ~~**Xóa/disable default-allow-ssh + default-allow-rdp**~~ — **DONE 2026-12-05**: cả 2 rules `--disabled`; SSH chỉ qua IAP (`allow-iap-ssh`) + admin-IP `[VF]`
 4. ~~**Dọn lab containers + squid-temp** khỏi prod gateway~~ — **DONE 2026-12-04** (lab-edge, lab-rtsp-src, lab-snap, lab-mediamtx, squid-temp removed) `[VF]`
-5. Xem xét xóa disk/VM terminated `vanan-khachlink-20260815` + snapshot job của nó `[VF]`
+5. ~~Xóa terminated `vanan-khachlink-20260815`~~ — **DONE 2026-12-05**: VM + 14 snapshots deleted (hết phí rác) `[VF]`
+6. ~~**shop-a disk 92%**~~ — **DONE 2026-12-05**: resize 10→20GB online → **45%**; cleanup script synced (threshold 70) `[VF]`
+7. ~~**Backup cron**~~ — **DONE 2026-12-05**: `scripts/vps-backup.sh` (repo) deploy `/usr/local/bin/` trên 4 host stateful, root cron 04:00; test pass: gateway 1.6M, accounting 304K (2 db), shop-a 3.7M, metering 1.5M `[VF]`
