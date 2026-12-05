@@ -172,13 +172,23 @@ Bối cảnh verified: accounting DB **centralized trên control plane** (`Accou
 
 ## 9. Open decisions (chủ dự án quyết)
 
-| # | Câu hỏi |
-|---|---|
-| D-1 | BOM box + ai mua/lắp/vận hành tại site (ops owner — R16 audit) |
-| D-2 | Site pilot đầu tiên (tỉnh/khu nào, tenants nào, ISP tại site) |
-| D-3 | Relay đặt GCP Singapore hay VPS/colo VN (residency nuance I-9, latency buyer) |
-| D-4 | Remote-recovery: AMT/vPro BOM hay ship-replace |
-| D-5 | Retry policy accounting: chọn (a)/(b)/(c) ở R-ACCT-2 |
+| # | Câu hỏi | Trạng thái |
+|---|---|---|
+| D-1 | BOM box + ai mua/lắp/vận hành tại site (ops owner — R16 audit) | ✅ **CHỐT 2026-12-05** — xem 9.1 |
+| D-2 | Site pilot đầu tiên (tỉnh/khu nào, tenants nào, ISP tại site) | ✅ **CHỐT 2026-12-05** — xem 9.1 |
+| D-3 | Relay đặt GCP Singapore hay VPS/colo VN (residency nuance I-9, latency buyer) | ⏳ OPEN — quyết sau probe S0-2 |
+| D-4 | Remote-recovery: AMT/vPro BOM hay ship-replace | ✅ **CHỐT cho pilot** (vPro — xem 9.1); fleet defer sau pilot data |
+| D-5 | Retry policy accounting: chọn (a)/(b)/(c) ở R-ACCT-2 | ✅ **CHỐT 2026-12-05** — periodic requeue (a), đơn giản/deterministic; watchdog chỉ là optimization S4 |
+
+### 9.1. Quyết định đã chốt (2026-12-05)
+
+**D-1a BOM pilot:** 1× business mini PC có vPro/AMT (class Lenovo ThinkCentre M75q / HP EliteDesk 805 Mini / Dell OptiPlex Micro — Ryzen Pro hoặc Intel vPro), 32–64GB RAM, 2×NVMe 1TB mirror + UPS mini ~1.5tr — tổng ~18–20tr/box. Lý do: pilot 1 box ở site xa, remote power-cycle/KVM đáng giá hơn 6–8tr chênh so với consumer N100; đồng thời trả lời luôn D-4 cho pilot. **Fleet BOM KHÔNG chốt bây giờ** — sau pilot có data (số lần treo cần can thiệp vật lý/tháng) mới quyết: box ổn định → fleet consumer-grade + ship-replace; hay treo → fleet vPro. Tránh commit CAPEX fleet sớm.
+
+**D-1b buyer/procurement:** pilot tự mua + tự burn-in theo runbook §18.10-variant-B (P-1..P-10). Fleet procurement (vendor lắp sẵn + ship thẳng site) defer S4.
+
+**D-1c ops-owner:** hybrid — remote ops = owner hiện tại (qua WG/AMT), hands-on = nhân viên tại site theo runbook **"3 việc cơ học"** (rút-cắm điện · bấm nút nguồn · đóng gói ship box) viết bằng tiếng Việt đơn giản kèm ảnh. Design no-local-secrets + ship-replace vốn giả định không cần IT tại site. **Metric gate pilot: ≤2 lần can thiệp vật lý/2 tuần** — vượt ngưỡng = xem lại mô hình trước khi nhân bản.
+
+**D-2 site pilot:** **Vạn An Cafe** (tenant pilot sẵn có — dogfooding, kiểm soát hoàn toàn, order flow thật, feedback loop ngắn). Cohort pilot = 1 tenant thật (Vạn An Cafe) + merchant quen gần đó nếu có + synthetic tenants generate load mô phỏng (không cần đợi kiếm đủ merchant thật). S2 virtual lab đã lo chứng minh kỹ thuật → box vật lý đầu tiên chứng minh **vận hành** (runbook cơ học, điện/internet site thật, staff bán offline). Box-2 đặt ở tỉnh xa sau khi pilot pass để test RMA logistics + WAN xa thật.
 
 ## 10. Traceability — seams đã verify trong codebase (2026-12-05)
 

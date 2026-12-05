@@ -76,13 +76,14 @@ S1 ∥ S2 chạy song song (độc lập hoàn toàn). S3 chỉ start khi S1+S2 
 
 | # | Task | Done-when |
 |---|---|---|
-| S3-1 | Chốt BOM + site + procurement — recipe đã proven ở S2, chỉ clone | box về site |
+| S3-1 | Procurement theo BOM đã chốt (SRS §9.1: vPro mini PC ~18tr + UPS ~1.5tr, tự mua/burn-in) + spare box — recipe đã proven ở S2, chỉ clone | box về Vạn An Cafe |
 | S3-2 | Provision theo runbook §18.10-variant-B: FDE, template clone, WG join, relay route, secrets, registry insert | Status=Provisioning |
 | S3-3 | Drill lại trên hardware thật: WAN-loss (rút dây) + box-replace (box spare) — cùng script verify của S2 | drill log pass |
 | S3-4 | RV 5-layer qua relay + buyer latency thật (validate/refute D-3) | RV pass |
-| S3-5 | Onboard **10 tenants** → đo 2 tuần → lên 100 | Active, 0 P1-incident |
+| S3-5 | Onboard **10 tenants** (cohort: Vạn An Cafe thật + merchant quen + synthetic load) → đo 2 tuần → lên 100 | Active, 0 P1-incident |
+| S3-6 | Viết + bàn giao runbook **"3 việc cơ học"** cho nhân viên site (rút-cắm điện · bấm nguồn · đóng gói ship box — kèm ảnh box thật); log mọi lần can thiệp vật lý | runbook tại site, log bắt đầu ghi |
 
-**Gate S3:** box-001 Active ≥2 tuần không P1-incident; drills có log; latency có số.
+**Gate S3:** box-001 Active ≥2 tuần không P1-incident; drills có log; latency có số; **≤2 lần can thiệp vật lý/2 tuần** (vượt = xem lại mô hình trước khi nhân bản — validate giả định ops-owner hybrid).
 
 ### S4 — Hardening khi scale (sau pilot pass — KHÔNG làm trước)
 
@@ -131,11 +132,13 @@ Kỹ thuật: **toxiproxy** (hoặc docker network control) chặn trước acco
 
 ## 6. Estimate & dependencies
 
-- **CAPEX pilot:** 1 box ~15–20tr + UPS mini ~2–3tr + spare box (cho drill, reuse làm box-002 sau) — commit **sau Gate S2** `[ASM]`.
+- **CAPEX pilot:** 1 box vPro ~18tr + UPS mini ~1.5tr + spare box (cho drill, reuse làm box-002 sau) — commit **sau Gate S2** `[ASM]`; BOM chi tiết SRS §9.1.
 - **GCP incremental:** 1 e2-small lab (~$13/tháng, xóa sau pilot) + relay/hub nhỏ (~$20–40/tháng).
 - **Effort (rough):** S0 ~2–4d · S1 ~1.5–2w · S2 ~1.5–2w (song song S1) · S3 ~1–2w (kể drills + 2 tuần observe). Tới Active ~5–6 tuần nhưng **giá trị đầu tiên ở tuần 3** và CAPEX risk hoãn tới tuần 4.
 - **Dependencies chéo:** BACKUP_DR strategy (hybrid audit) — reuse restic/WAL design; NATS security spec §5.1 — thực thi ở S4, không phải S0.
 
-## 7. Open decisions cần PO trước khi start
+## 7. Decisions status
 
-D-1 BOM/buyer/ops-owner · D-2 site pilot · D-3 relay placement (quyết sau probe S0-2) · D-4 remote-recovery (AMT vs ship-replace) · D-5 retry policy — **đề xuất periodic requeue đơn giản (S1-2)** thay vì connectivity-watchdog · D-6 Gate 5 approve R-DOM tối thiểu additive.
+**✅ CHỐT 2026-12-05 (SRS §9.1):** D-1 BOM pilot = business mini PC vPro ~18tr + UPS ~1.5tr (fleet BOM defer sau pilot data) · buyer = tự mua/burn-in pilot, fleet procurement defer S4 · ops-owner = hybrid remote-owner + site-staff runbook "3 việc cơ học" (gate metric: ≤2 can thiệp vật lý/2 tuần) · D-2 site pilot = **Vạn An Cafe**, cohort = 1 thật + merchant quen + synthetic load, box-2 tỉnh xa sau pilot · D-4 = vPro cho pilot, fleet defer · D-5 = **periodic requeue** (S1-2), watchdog chỉ là optimization S4.
+
+**⏳ Còn lại:** D-3 relay placement (quyết sau probe S0-2 bằng data) · D-6 Gate 5 approve R-DOM tối thiểu additive.

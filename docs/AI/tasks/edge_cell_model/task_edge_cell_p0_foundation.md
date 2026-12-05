@@ -29,7 +29,7 @@ Chứng minh edge-cell recipe end-to-end **trong virtual lab** (không hardware)
 
 ### 3.1 S0 — Decisions + TDD scaffolding (KHÔNG production code)
 
-- [ ] S0-1 PO chốt D-1..D-6
+- [ ] S0-1 PO chốt decisions — D-1/D-2/D-4/D-5 đã chốt 2026-12-05 (SRS §9.1); **còn D-6 (Gate 5)** — D-3 quyết sau probe S0-2, không block S0/S1
 - [ ] S0-2 Latency probe (~2h): WG tunnel internet VN → GCP Singapore, đo RTT/loss/jitter giờ cao điểm → data cho D-3
 - [ ] S0-3 **Test RED**: WAN-down matrix T1–T6 (§4) với toxiproxy/network-control trước accounting connection — suite đỏ, commit CI
 - [ ] S0-4 Gate 5 ask tối thiểu: `Cell` + `Tenant.CellId` + `ShopInstance.CellId` nullable — additive-only
@@ -105,13 +105,15 @@ Chứng minh edge-cell recipe end-to-end **trong virtual lab** (không hardware)
 - [ ] Master plan tick; SRS §10 traceability refresh nếu code đổi
 - [ ] ZERO thay đổi production ngoài danh sách I-table đã approve
 
-## 8. OPEN DECISIONS (block start)
+## 8. DECISIONS STATUS
 
-| # | Câu hỏi |
-|---|---|
-| D-1 | BOM box + ops owner |
-| D-2 | Site pilot |
-| D-3 | Relay placement — quyết SAU probe S0-2 |
-| D-4 | Remote-recovery: AMT/vPro vs ship-replace |
-| D-5 | Retry: periodic requeue (đề xuất) vs connectivity-watchdog |
-| D-6 | Gate 5 approve R-DOM tối thiểu |
+| # | Câu hỏi | Trạng thái |
+|---|---|---|
+| D-1 | BOM + buyer + ops-owner | ✅ CHỐT 2026-12-05 (SRS §9.1): pilot = 1× business mini PC vPro ~18tr + UPS ~1.5tr, tự mua/burn-in; ops = hybrid remote-owner + site-staff runbook "3 việc cơ học"; fleet BOM defer sau pilot data |
+| D-2 | Site pilot | ✅ CHỐT: **Vạn An Cafe** — cohort 1 thật + merchant quen + synthetic load; box-2 tỉnh xa sau pilot |
+| D-3 | Relay placement | ⏳ OPEN — quyết SAU probe S0-2 |
+| D-4 | Remote-recovery | ✅ CHỐT cho pilot (vPro/AMT — theo BOM D-1); fleet defer |
+| D-5 | Retry policy | ✅ CHỐT: **periodic requeue** (S1-2); connectivity-watchdog chỉ là optimization S4 |
+| D-6 | Gate 5 approve R-DOM tối thiểu | ⏳ OPEN — cần PO approve trước khi đụng Domain |
+
+**Block start còn lại:** chỉ D-6 (Gate 5). D-3 không block S0/S1 — probe S0-2 chạy được ngay; chỉ block chốt relay architecture ở S2.
