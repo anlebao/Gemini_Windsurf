@@ -180,3 +180,43 @@ jobs:
             exit 1
           fi
           echo "docker-compose.prod.yml v1 SaaS integrity verified ✓"
+
+  # Job 5: Edge-Cell S0 WAN-down TDD matrix (expected RED until S1 implementation)
+  edge-cell-wan-down-tests:
+    runs-on: ubuntu-latest
+    needs: build
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore
+        run: dotnet restore ${{ env.SOLUTION_PATH }}
+
+      - name: Build
+        run: dotnet build ${{ env.SOLUTION_PATH }} --no-restore --configuration Release
+
+      - name: Edge-Cell WAN-down Matrix Tests (S0 expected RED)
+        run: dotnet test 6_Tests/VanAn.Integration.Tests/VanAn.Integration.Tests.csproj --configuration Release --no-build --filter "Category=EdgeCellWanDown" --logger "trx;LogFileName=edge-cell-wan-down.trx" --results-directory TestResults/EdgeCellWanDown
+
+      - name: Upload Edge-Cell WAN-down Test Results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-edge-cell-wan-down
+          path: TestResults/EdgeCellWanDown/*.trx
+          retention-days: 30
