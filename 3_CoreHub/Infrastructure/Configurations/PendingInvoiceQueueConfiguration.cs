@@ -40,6 +40,18 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
                 .IsRequired()
                 .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+            // Edge-Cell S1/T4: obligation-time split — additive columns, existing rows
+            // backfill IssuedAt = CreatedAt (best available approximation of obligation time).
+            _ = builder.Property(e => e.IssuedAt)
+                .IsRequired();
+
+            _ = builder.Property(e => e.SubmittedAt);
+
+            _ = builder.Property(e => e.InvoiceId);
+
+            // Ordered offline submission: scan obligations in original obligation order.
+            _ = builder.HasIndex(e => new { e.Status, e.IssuedAt });
+
             // Index for querying pending invoices by status
             _ = builder.HasIndex(e => e.Status);
 

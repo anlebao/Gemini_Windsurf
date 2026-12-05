@@ -202,6 +202,17 @@ namespace VanAn.ShopERP
             builder.Services.AddScoped<IVoucherNumberingQueueProcessor, VoucherNumberingQueueProcessor>();
             builder.Services.AddHostedService<VoucherNumberingQueueWorker>();
 
+            // Edge-Cell S1/T4: invoice obligations queue offline with IssuedAt preserved;
+            // reconnect submission happens in original obligation order, SubmittedAt only on posting.
+            builder.Services.AddScoped<IInvoiceObligationQueueProcessor, InvoiceObligationQueueProcessor>();
+            builder.Services.AddHostedService<InvoiceObligationQueueWorker>();
+
+            // Edge-Cell S1/T6: per-cell daily reconciliation — order count/sum vs accounting
+            // entries keyed by order reference, mismatch reported as data (no healing here;
+            // healing stays with the T5 detector path). Cell scope is an explicit parameter
+            // until the Gate 5/D-6 cell-identity decision lands.
+            builder.Services.AddScoped<IPerCellAccountingReconcileService, PerCellAccountingReconcileService>();
+
             // W-1-T3: NatsSyncWorker runs by default (configurable via Sync:Enabled, default true)
             // Previously gated behind --sync-worker CLI arg, which meant sync never ran in production
             // Note: JSON config uses "Sync": { "Enabled": true } → key is "Sync:Enabled"

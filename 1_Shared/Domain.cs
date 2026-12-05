@@ -4762,15 +4762,45 @@ namespace VanAn.Shared.Domain
         public DateTime? ProcessedAt { get; protected set; }
         public new DateTime CreatedAt { get; protected set; } = DateTime.UtcNow;
 
+        // Edge-Cell S1/T4: obligation-time vs submission-time split. Vietnamese e-invoice law
+        // obliges invoice issuance at the time of sale — when the cell is offline the obligation
+        // still arises at sale time, so IssuedAt must be preserved immutably while SubmittedAt
+        // is only set when the provider posting actually happens on reconnect.
+        public DateTime IssuedAt { get; protected set; } = DateTime.UtcNow;
+        public DateTime? SubmittedAt { get; protected set; }
+        /// <summary>Linked ElectronicInvoice once created on the submission path — retry-safe resume point.</summary>
+        public Guid? InvoiceId { get; protected set; }
+
         protected PendingInvoiceQueue() { }
 
-        public PendingInvoiceQueue(TenantId tenantId, OrderId orderId, decimal totalAmount, decimal vatAmount)
+        public PendingInvoiceQueue(TenantId tenantId, OrderId orderId, decimal totalAmount, decimal vatAmount, DateTime? issuedAt = null)
             : base(tenantId)
         {
             TenantId = tenantId;
             OrderId = orderId;
             TotalAmount = totalAmount;
             VatAmount = vatAmount;
+            IssuedAt = issuedAt ?? DateTime.UtcNow;
+        }
+
+        /// <summary>Link the created invoice so a crash between create and submit resumes instead of duplicating.</summary>
+        public void LinkInvoice(Guid invoiceId)
+        {
+            if (InvoiceId is not null && InvoiceId != invoiceId)
+            {
+                throw new InvalidOperationException("PendingInvoiceQueue invoice link is immutable once set");
+            }
+            InvoiceId = invoiceId;
+            UpdateAudit();
+        }
+
+        /// <summary>T4: submission complete — SubmittedAt is set ONLY here, never at queue time.</summary>
+        public void MarkAsSubmitted()
+        {
+            Status = PendingInvoiceStatus.Invoiced;
+            SubmittedAt = DateTime.UtcNow;
+            ProcessedAt = DateTime.UtcNow;
+            UpdateAudit();
         }
 
         /// <summary>
