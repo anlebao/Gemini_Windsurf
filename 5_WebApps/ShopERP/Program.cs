@@ -191,6 +191,12 @@ namespace VanAn.ShopERP
             builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
             builder.Services.AddHostedService<AccountingPostingIntentWorker>();
 
+            // Edge-Cell S1/T5: state-based divergence detection — scans committed Paid orders
+            // against central accounting entries and requeues posting intents. Crash-safe net for
+            // the small window where an order commits Paid but its intent row does not.
+            builder.Services.AddScoped<IAccountingDivergenceDetector, AccountingDivergenceDetector>();
+            builder.Services.AddHostedService<AccountingDivergenceDetectorWorker>();
+
             // W-1-T3: NatsSyncWorker runs by default (configurable via Sync:Enabled, default true)
             // Previously gated behind --sync-worker CLI arg, which meant sync never ran in production
             // Note: JSON config uses "Sync": { "Enabled": true } → key is "Sync:Enabled"
