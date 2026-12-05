@@ -1150,8 +1150,14 @@ namespace VanAn.CoreHub.Infrastructure.Migrations.Accounting
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTime>("IssuedAt")
+                        .HasColumnType("timestamp without time zone");
 
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uuid");
@@ -1164,6 +1170,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations.Accounting
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("timestamp without time zone");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
@@ -1185,6 +1194,8 @@ namespace VanAn.CoreHub.Infrastructure.Migrations.Accounting
                     b.HasKey("QueueId");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("Status", "IssuedAt");
 
                     b.HasIndex("TenantId", "Status");
 
