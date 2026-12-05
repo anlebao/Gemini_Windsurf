@@ -58,12 +58,17 @@ public sealed class VoucherWanDownTests
                 It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("simulated voucher sequence unreachable during WAN partition"));
 
+        // S1/T3 behavioral wiring: production hosts always compose the outbox + business context,
+        // so the deferred-write path is what this test must exercise. Without them the service
+        // falls back to the legacy numberless write and the compliance hole stays invisible.
         AccountingEntryService service = new(
             entryRepository.Object,
             auditTrailService.Object,
             periodClosingService.Object,
             NullLogger<AccountingEntryService>.Instance,
-            voucherNumberService: voucherNumberService.Object);
+            voucherNumberService: voucherNumberService.Object,
+            outboxRepository: businessDb.Outbox,
+            businessDbContext: businessDb.Context);
 
         AccountingEntryDto result = await service.CreateRevenueEntryAsync(
             Tenant,
@@ -76,6 +81,11 @@ public sealed class VoucherWanDownTests
 
         result.VoucherNumber.Should().BeNull(
             "the edge-cell constraint is absolute: voucher numbers must never be allocated locally/offline");
+
+        entryRepository.Verify(
+            r => r.AddAsync(It.IsAny<AccountingEntry>(), It.IsAny<CancellationToken>()),
+            Times.Never,
+            "a numberless write is a permanent compliance hole (entries are immutable) — the write itself must be deferred");
 
         List<OutboxEvent> pendingEvents = await businessDb.Outbox.GetPendingEventsAsync();
         List<string> missing = [];

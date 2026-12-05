@@ -2,6 +2,8 @@ using Microsoft.Extensions.Logging;
 using VanAn.Shared.Domain;
 using VanAn.Shared.DTOs;
 using VanAn.Shared.Domain.Audit;
+using VanAn.CoreHub.Infrastructure;
+using VanAn.CoreHub.Infrastructure.Messaging;
 using VanAn.CoreHub.Repositories;
 using VanAn.CoreHub.Services.Journal;
 using CoreAccountingEntry = VanAn.Shared.Domain.AccountingEntry;
@@ -19,7 +21,9 @@ namespace VanAn.CoreHub.Services
         ILogger<AccountingEntryService> logger,
         IManualEntryJournalBridge? journalBridge = null,
         IVoucherNumberService? voucherNumberService = null,
-        IBankAccountService? bankAccountService = null) : IAccountingService
+        IBankAccountService? bankAccountService = null,
+        IOutboxRepository? outboxRepository = null,
+        IVanAnDbContext? businessDbContext = null) : IAccountingService
     {
         private readonly IAccountingEntryRepository _repository = repository;
         private readonly IAuditTrailService _auditTrailService = auditTrailService;
@@ -34,6 +38,12 @@ namespace VanAn.CoreHub.Services
         // SRS v1.2 W3/D (M9): paymentMethod → CashAccountCode (cash→111, bank→112x) khi caller
         // không truyền sẵn. Optional — thiếu service → null → bridge mặc định 111 (parity).
         private readonly IBankAccountService? _bankAccountService = bankAccountService;
+        // Edge-Cell S1/T3: when voucher numbering is unreachable, the manual entry write is
+        // DEFERRED through a durable VoucherNumberingRequested intent instead of being written
+        // numberless — AccountingEntry immutability means a null-voucher write is a permanent
+        // compliance hole. Null in tests/legacy hosts → legacy swallow behavior preserved.
+        private readonly IOutboxRepository? _outboxRepository = outboxRepository;
+        private readonly IVanAnDbContext? _businessDbContext = businessDbContext;
 
         // C-1: Duplicate detection window (configurable constant)
         private const int DuplicateWindowMinutes = 5;
@@ -98,10 +108,20 @@ namespace VanAn.CoreHub.Services
                 // VALCN v2.0 Phase 1: pass CorrelationId from DTO to factory
                 // SRS Phase A: phiếu tay DTO path → manual-receipt/manual-expense.
                 // SRS W2/C1: phiếu tay DTO → số chứng từ PT/PC.
-                string? voucherNumber = await NextVoucherSafeAsync(
+                VoucherAllocation allocation = await AllocateVoucherOrDeferAsync(
                     tenantId,
                     entry.EntryType == AccountingEntryType.Revenue ? VoucherNumberService.TypeReceipt : VoucherNumberService.TypePayment,
-                    entry.TransactionDate.Year);
+                    entry.TransactionDate.Year,
+                    entry.EntryType == AccountingEntryType.Revenue ? "Revenue" : "Expense",
+                    entry.Amount, entry.Description,
+                    transactionDate: entry.TransactionDate);
+                if (allocation.Deferred)
+                {
+                    // T3 fail-open: nothing written centrally — durable intent owns the obligation;
+                    // entry will be born numbered on reconnect. Returned DTO carries no voucher (correct).
+                    return entry;
+                }
+                string? voucherNumber = allocation.Number;
                 CoreAccountingEntry coreEntry = entry.EntryType == AccountingEntryType.Revenue
                     ? CoreAccountingEntry.CreateRevenue(tenantId, period, new Money(entry.Amount), entry.Description,
                         correlationId: entry.CorrelationId,
@@ -163,9 +183,29 @@ namespace VanAn.CoreHub.Services
 
                 // SRS W2/C1 (M6): phiếu tay (reference == null) → số chứng từ PT-YYYY-NNNNN.
                 // Order-driven (reference != null) → null (order là chứng từ gốc).
-                string? voucherNumber = reference == null
-                    ? await NextVoucherSafeAsync(tenantId, VoucherNumberService.TypeReceipt, (transactionDate ?? DateTime.UtcNow).Year)
-                    : null;
+                string? voucherNumber = null;
+                if (reference == null)
+                {
+                    VoucherAllocation allocation = await AllocateVoucherOrDeferAsync(
+                        tenantId, VoucherNumberService.TypeReceipt, (transactionDate ?? DateTime.UtcNow).Year,
+                        "Revenue", amount, description,
+                        accountCode: accountCode, industrySector: industrySector, transactionDate: transactionDate,
+                        paymentMethod: paymentMethod, cashAccountCode: cashAccountCode);
+                    if (allocation.Deferred)
+                    {
+                        // T3 fail-open: trả DTO của entry dự kiến (in-memory, không persist) —
+                        // bản ghi thật sinh ra trên reconnect kèm số chứng từ trong một transaction.
+                        CoreAccountingEntry deferredEntry = CoreAccountingEntry.CreateRevenue(tenantId, period, new Money(amount), description,
+                            accountCode: accountCode, reference: null, industrySector: industrySector, transactionDate: transactionDate,
+                            postingPurpose: accountCode == "3331" ? AccountingPostingPurposes.Vat : AccountingPostingPurposes.Revenue,
+                            sourceEventType: "ManualEntry",
+                            correlationId: allocation.CorrelationId,
+                            voucherNumber: null, paymentMethod: paymentMethod,
+                            cashAccountCode: cashAccountCode ?? await ResolveCashAccountSafeAsync(tenantId, paymentMethod));
+                        return AccountingEntryDto.FromEntity(deferredEntry);
+                    }
+                    voucherNumber = allocation.Number;
+                }
 
                 // SRS Phase A: purpose/source derive — 3331 → vat, còn lại → revenue;
                 // có reference → nguồn nghiệp vụ (Order...), không → phiếu tay.
@@ -214,9 +254,29 @@ namespace VanAn.CoreHub.Services
                 await CheckDuplicateEntryAsync(tenantId, amount, accountCode, AccountingEntryType.Expense, reference);
 
                 // SRS W2/C1 (M6): phiếu tay (reference == null) → số chứng từ PC-YYYY-NNNNN.
-                string? voucherNumber = reference == null
-                    ? await NextVoucherSafeAsync(tenantId, VoucherNumberService.TypePayment, (transactionDate ?? DateTime.UtcNow).Year)
-                    : null;
+                string? voucherNumber = null;
+                if (reference == null)
+                {
+                    VoucherAllocation allocation = await AllocateVoucherOrDeferAsync(
+                        tenantId, VoucherNumberService.TypePayment, (transactionDate ?? DateTime.UtcNow).Year,
+                        "Expense", amount, description,
+                        accountCode: accountCode, vendor: vendor, category: category,
+                        industrySector: industrySector, transactionDate: transactionDate,
+                        paymentMethod: paymentMethod, cashAccountCode: cashAccountCode);
+                    if (allocation.Deferred)
+                    {
+                        CoreAccountingEntry deferredEntry = CoreAccountingEntry.CreateExpense(tenantId, period, new Money(amount), description,
+                            accountCode: accountCode, vendor: vendor, category: category, reference: null, industrySector: industrySector,
+                            transactionDate: transactionDate,
+                            postingPurpose: AccountingPostingPurposes.ManualExpense,
+                            sourceEventType: "ManualEntry",
+                            correlationId: allocation.CorrelationId,
+                            voucherNumber: null, paymentMethod: paymentMethod,
+                            cashAccountCode: cashAccountCode ?? await ResolveCashAccountSafeAsync(tenantId, paymentMethod));
+                        return AccountingEntryDto.FromEntity(deferredEntry);
+                    }
+                    voucherNumber = allocation.Number;
+                }
 
                 // SRS Phase A: 632/611/612 + reference → cogs; còn lại → manual-expense.
                 bool isCogs = reference != null && accountCode is "632" or "611" or "612";
@@ -353,21 +413,76 @@ namespace VanAn.CoreHub.Services
             }
         }
 
-        /// <summary>SRS W2/C1 (M6): cấp số chứng từ — fail-safe (thiếu service/lỗi → null, phiếu vẫn lưu).</summary>
-        private async Task<string?> NextVoucherSafeAsync(TenantId tenantId, string voucherType, int year)
+        /// <summary>Kết quả cấp số chứng từ: Number != null → đã cấp; Deferred → nghĩa vụ đã vào outbox durable, caller KHÔNG được ghi entry đồng bộ.</summary>
+        private sealed record VoucherAllocation(string? Number, bool Deferred, Guid CorrelationId);
+
+        /// <summary>
+        /// SRS W2/C1 (M6) + Edge-Cell S1/T3: cấp số chứng từ cho phiếu tay.
+        /// Khi numbering unreachable và có outbox durable: defer toàn bộ entry write qua
+        /// VoucherNumberingRequested intent — entry sẽ được sinh cùng số trong MỘT transaction
+        /// lúc reconnect (gap-free, không bao giờ có phiếu không số vì immutability).
+        /// Không có outbox (test/legacy host): giữ behavior cũ — phiếu lưu không số.
+        /// </summary>
+        private async Task<VoucherAllocation> AllocateVoucherOrDeferAsync(
+            TenantId tenantId, string voucherType, int year,
+            string entryType, decimal amount, string description,
+            string? accountCode = null, string? vendor = null, string? category = null,
+            IndustrySector? industrySector = null, DateTime? transactionDate = null,
+            string? paymentMethod = null, string? cashAccountCode = null,
+            CancellationToken cancellationToken = default)
         {
             if (_voucherNumberService == null)
             {
-                return null;
+                return new VoucherAllocation(null, false, Guid.Empty);
             }
             try
             {
-                return await _voucherNumberService.NextNumberAsync(tenantId, voucherType, year);
+                string number = await _voucherNumberService.NextNumberAsync(tenantId, voucherType, year, cancellationToken);
+                return new VoucherAllocation(number, false, Guid.Empty);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Voucher numbering failed ({VoucherType}/{Year}, tenant {TenantId}) — phiếu lưu không số", voucherType, year, tenantId.Value);
-                return null;
+                if (_outboxRepository == null || _businessDbContext == null)
+                {
+                    _logger.LogWarning(ex, "Voucher numbering failed ({VoucherType}/{Year}, tenant {TenantId}) — phiếu lưu không số", voucherType, year, tenantId.Value);
+                    return new VoucherAllocation(null, false, Guid.Empty);
+                }
+
+                Guid correlationId = Guid.NewGuid();
+                var payload = new
+                {
+                    schemaVersion = 1,
+                    status = "Pending",
+                    reason = "VoucherNumberingUnreachable",
+                    entryType,
+                    tenantId = tenantId.Value,
+                    amount,
+                    description,
+                    accountCode,
+                    vendor,
+                    category,
+                    industrySector = industrySector?.ToString(),
+                    transactionDate,
+                    paymentMethod,
+                    cashAccountCode,
+                    voucherType,
+                    year,
+                    correlationId,
+                    occurredAt = DateTime.UtcNow
+                };
+                var intent = new OutboxEvent(
+                    tenantId,
+                    new ElectronicInvoiceId(Guid.Empty),
+                    VoucherNumberingQueueProcessor.EventType,
+                    System.Text.Json.JsonSerializer.Serialize(payload),
+                    correlationId: correlationId);
+                await _outboxRepository.EnqueueAsync(intent, cancellationToken);
+                await _businessDbContext.SaveChangesAsync(cancellationToken);
+
+                _logger.LogWarning(ex,
+                    "Voucher numbering unreachable ({VoucherType}/{Year}, tenant {TenantId}) — entry write DEFERRED via durable intent {CorrelationId}; sẽ cấp số + ghi trong một transaction khi reconnect",
+                    voucherType, year, tenantId.Value, correlationId);
+                return new VoucherAllocation(null, true, correlationId);
             }
         }
 

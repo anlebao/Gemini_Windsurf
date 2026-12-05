@@ -111,8 +111,11 @@ public sealed class NatsSyncWorker : BackgroundService
 
         foreach (var ev in pendingEvents)
         {
-            if (ev.EventType == AccountingPostingIntentWorker.EventType)
+            if (ev.EventType == AccountingPostingIntentWorker.EventType
+                || ev.EventType == VoucherNumberingQueueProcessor.EventType)
             {
+                // Durable handoff events owned by dedicated local workers — generic
+                // publish-and-mark-processed must not consume them (same T1/T3 rule).
                 continue;
             }
 

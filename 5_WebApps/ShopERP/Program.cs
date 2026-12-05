@@ -197,6 +197,11 @@ namespace VanAn.ShopERP
             builder.Services.AddScoped<IAccountingDivergenceDetector, AccountingDivergenceDetector>();
             builder.Services.AddHostedService<AccountingDivergenceDetectorWorker>();
 
+            // Edge-Cell S1/T3: voucher numbering reconnect processor — deferred manual entries
+            // are born numbered inside one central transaction (gap-free compliance invariant).
+            builder.Services.AddScoped<IVoucherNumberingQueueProcessor, VoucherNumberingQueueProcessor>();
+            builder.Services.AddHostedService<VoucherNumberingQueueWorker>();
+
             // W-1-T3: NatsSyncWorker runs by default (configurable via Sync:Enabled, default true)
             // Previously gated behind --sync-worker CLI arg, which meant sync never ran in production
             // Note: JSON config uses "Sync": { "Enabled": true } → key is "Sync:Enabled"
