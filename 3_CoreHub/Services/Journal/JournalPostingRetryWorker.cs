@@ -20,7 +20,7 @@ namespace VanAn.CoreHub.Services.Journal
     {
         private const int PollSeconds = 60;
         private const int MinAgeSeconds = 30;
-        private const int MaxAttempts = 5;
+        private const int MaxAttempts = 20;
         private const int BatchSize = 50;
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)

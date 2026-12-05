@@ -1712,7 +1712,49 @@ namespace VanAn.CoreHub.Services
                 }
                 catch (Exception ex) when (ex is not KeyNotFoundException)
                 {
-                    _logger.LogError(ex, "ConfirmPaymentAsync: Accounting entry generation failed for order {OrderId} — order is already marked Paid. Accounting entries will need manual reconciliation.", orderId);
+                    if (_outboxRepository != null)
+                    {
+                        try
+                        {
+                            var postingIntentPayload = new
+                            {
+                                orderId,
+                                tenantId,
+                                transactionId,
+                                paymentMethod = accountingOrder.PaymentMethod,
+                                totalAmount = accountingOrder.TotalAmount,
+                                subTotal = accountingOrder.SubTotal,
+                                discountAmount = accountingOrder.DiscountAmount,
+                                totalVatAmount = accountingOrder.TotalVatAmount,
+                                depositPaidAmount = accountingOrder.DepositPaidAmount,
+                                orderDate = accountingOrder.OrderDate,
+                                schemaVersion = 1,
+                                status = "Pending",
+                                reason = "CentralizedAccountingUnreachable",
+                                occurredAt = DateTime.UtcNow
+                            };
+                            string eventData = System.Text.Json.JsonSerializer.Serialize(postingIntentPayload);
+                            var postingIntentEvent = new OutboxEvent(
+                                tenantIdObj,
+                                new ElectronicInvoiceId(Guid.Empty),
+                                "AccountingPostingRequested",
+                                eventData,
+                                correlationId: orderId);
+                            await _outboxRepository.EnqueueAsync(postingIntentEvent, cancellationToken);
+                            await _orderRepository.SaveChangesAsync(cancellationToken);
+                            _logger.LogWarning("ConfirmPaymentAsync: Persisted durable AccountingPostingRequested intent for order {OrderId}", orderId);
+                        }
+                        catch (Exception intentEx)
+                        {
+                            _logger.LogError(intentEx, "ConfirmPaymentAsync: Failed to persist AccountingPostingRequested intent for order {OrderId}", orderId);
+                        }
+                    }
+                    else
+                    {
+                        _logger.LogError("ConfirmPaymentAsync: OutboxRepository unavailable — accounting divergence for order {OrderId} is not durable", orderId);
+                    }
+
+                    _logger.LogError(ex, "ConfirmPaymentAsync: Accounting entry generation failed for order {OrderId} — order is already marked Paid. Accounting entries will be retried from durable posting intent when available.", orderId);
                 }
             }
             else

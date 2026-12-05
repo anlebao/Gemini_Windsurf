@@ -163,7 +163,36 @@ public class NatsSyncWorkerTests
     }
 
     // ──────────────────────────────────────────────────────────
-    // Test 4: CancellationToken cancelled → exits gracefully
+    // Test 4: AccountingPostingRequested is owned by AccountingPostingIntentWorker
+    // ──────────────────────────────────────────────────────────
+
+    [Fact(DisplayName = "ExecuteAsync: AccountingPostingRequested is not published or marked processed by generic sync worker")]
+    public async Task ExecuteAsync_AccountingPostingRequested_IsSkippedForDedicatedWorker()
+    {
+        var intent = BuildOutboxEvent(AccountingPostingIntentWorker.EventType);
+
+        var outboxMock = new Mock<IOutboxRepository>();
+        outboxMock
+            .SetupSequence(o => o.GetPendingEventsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([intent])
+            .ReturnsAsync([]);
+
+        var publisher = new FakeNatsEventPublisher();
+        var worker = BuildWorker(outboxMock, publisher);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        await worker.StartAsync(cts.Token);
+        await Task.Delay(120, CancellationToken.None);
+        await worker.StopAsync(CancellationToken.None);
+
+        Assert.Empty(publisher.Published);
+        outboxMock.Verify(o => o.GetPendingEventsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+        outboxMock.Verify(o => o.MarkAsProcessedAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        outboxMock.Verify(o => o.MarkAsFailedAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // ──────────────────────────────────────────────────────────
+    // Test 5: CancellationToken cancelled → exits gracefully
     // ──────────────────────────────────────────────────────────
 
     [Fact(DisplayName = "ExecuteAsync: cancellation → worker exits gracefully without exception")]

@@ -80,7 +80,14 @@ public sealed class NatsSyncWorker : BackgroundService
                 }
             }
 
-            await Task.Delay(_pollInterval, stoppingToken);
+            try
+            {
+                await Task.Delay(_pollInterval, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
         }
 
         _logger.LogInformation("NatsSyncWorker stopped.");
@@ -104,6 +111,11 @@ public sealed class NatsSyncWorker : BackgroundService
 
         foreach (var ev in pendingEvents)
         {
+            if (ev.EventType == AccountingPostingIntentWorker.EventType)
+            {
+                continue;
+            }
+
             try
             {
                 var subject = BuildSubject(ev.EventType, _subjectPrefix, ev.RoutingKey);

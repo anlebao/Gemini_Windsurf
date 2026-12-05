@@ -169,6 +169,8 @@ public class OutboxRepository : IOutboxRepository
 
         // Preserve original ID from persistence model (constructor generates new Guid — would break MarkAsProcessedAsync)
         typeof(OutboxEvent).GetProperty("OutboxEventId")?.SetValue(e, m.Id);
+        typeof(OutboxEvent).GetProperty("CorrelationId")?.SetValue(e, m.CorrelationId);
+        typeof(OutboxEvent).GetProperty("CreatedAt")?.SetValue(e, m.CreatedAt);
 
         if (m.Status == OutboxMessageStatus.Processed)
             e.MarkAsProcessed();

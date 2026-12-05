@@ -189,6 +189,7 @@ namespace VanAn.ShopERP
             // W-1-T3: Always register IOutboxRepository (uses IVanAnDbContext → ShopERPDbContext SQLite)
             // Previously gated behind --sync-worker flag, which meant OrderWorkflowService could not enqueue events
             builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
+            builder.Services.AddHostedService<AccountingPostingIntentWorker>();
 
             // W-1-T3: NatsSyncWorker runs by default (configurable via Sync:Enabled, default true)
             // Previously gated behind --sync-worker CLI arg, which meant sync never ran in production
