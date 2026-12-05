@@ -64,10 +64,16 @@ namespace VanAn.CoreHub.Services.Journal
                     continue;
                 }
                 bool ok = await bridge.CreateForAccountingEntryAsync(entry, ct);
-                if (!ok && status.Attempts + 1 >= MaxAttempts)
+                // Edge-Cell S1/T2 (D-5): poison alert fires exactly at the terminal transition —
+                // the failure just recorded pushed attempts to the ceiling. The bridge mutates the
+                // same tracked entity through the shared scoped context, so status.Attempts is
+                // post-increment here. Firing earlier (attempts+1) would cry wolf while one retry
+                // remains; rows already at the ceiling are never re-selected, so the alert cannot repeat.
+                if (!ok && status.Attempts >= MaxAttempts)
                 {
-                    logger.LogWarning("JournalPostingRetryWorker: entry {EntryId} đạt max attempts ({Max}) — để Failed, reconcile sẽ bắt",
-                        status.EntryId, MaxAttempts);
+                    logger.LogWarning(
+                        "JournalPostingRetryWorker: POISON entry {EntryId} tenant {TenantId} — attempts {Attempts} reached ceiling {Max}; terminally Failed, reconcile/ops intervention required",
+                        status.EntryId, status.TenantId, status.Attempts, MaxAttempts);
                 }
             }
 
