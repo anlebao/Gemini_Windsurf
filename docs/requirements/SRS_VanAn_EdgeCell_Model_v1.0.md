@@ -118,6 +118,7 @@ Bối cảnh verified: accounting DB **centralized trên control plane** (`Accou
 | R-OPS-3 | Update train: deploy theo batch (max-parallel 1–2), box offline → skip+retry, không block train |
 | R-OPS-4 | Scale ceiling: edge tier tới ~vài trăm box; consolidation → regional cell theo §9 Draining khi density đủ (§18.8) |
 | R-OPS-5 | Physical: site checklist (điện, UPS, LAN tách mgmt); box bị lấy ≠ mất data (FDE) |
+| R-OPS-6 | **Cell factory installer (S5):** bare PC + USB → provisioning hands-off (PVE answer-file + first-boot enrollment); FDE key per-box mới mỗi lần cài — CẤM golden image chứa fleet-shared key; enrollment one-time token không reuse; installer media ZERO secret; target hands-on ≤15 phút, time-to-Active ≤2h — enabler ship-replace RMA + deploy tỉnh xa không cần IT đi cùng |
 
 ### 5.7 R-CICD — Pipeline
 

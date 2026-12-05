@@ -27,6 +27,7 @@ S1 (w1–3)   Track A: accounting resilience — pure software, CI partition-sim
 S2 (w1–4)   Virtual edge lab trên GCP — chứng minh full topology, drills automated
 S3 (w4–6)   Chốt recipe → MỚI mua box → pilot 10 tenants → 2 tuần → 100 tenants
 S4 (post)   Hardening: NATS TLS proper, hub quorum, relay HA, fleet, loyalty replication
+S5 (post)   Cell factory: installer ISO/USB zero-touch — bare PC → Active cell không SSH tay
 ```
 
 S1 ∥ S2 chạy song song (độc lập hoàn toàn). S3 chỉ start khi S1+S2 pass gates.
@@ -94,6 +95,22 @@ S1 ∥ S2 chạy song song (độc lập hoàn toàn). S3 chỉ start khi S1+S2 
 | S4-3 | Fleet dashboard (cell-mon): box-offline/WAL-gap/backup-age/update-drift + spare pool + RMA runbook | >10 box |
 | S4-4 | Loyalty cross-cell replication thật (§15 spec) | khi pilot tenants có roaming buyers đáng kể |
 | S4-5 | Consolidation → regional cell (§9 Draining+fencing+dual-run) | density ngưỡng §18.8 |
+
+### S5 — Cell factory: installer zero-touch (bare PC → Active cell — sau pilot pass, trước khi nhân bản)
+
+Mục tiêu: biến provisioning thành **sản phẩm** — nhân viên site chỉ làm đúng "3 việc cơ học" (cắm USB + mạng + điện), box tự provision hoàn toàn. Đây cũng là nền của ship-replace RMA và là enabler deploy box-2 ở tỉnh xa **không cần đi cùng** (D-2: box-2 = consumer đầu tiên của S5).
+
+| # | Task | Done-when |
+|---|---|---|
+| S5-1 | Golden recipe freeze: pin versions (PVE x.y, VM template images, compose tags) — installer chỉ build từ recipe đã proven ở S3/S4 | recipe file versioned trong repo |
+| S5-2 | Automated PVE install: answer-file ISO/USB unattended (PVE ≥8.1 hỗ trợ) + **FDE key mới mỗi box** — CẤM clone golden image chứa sẵn key (fleet-shared key = vi phạm R-BOX-4); key escrow lên control plane | USB boot → PVE cài xong hands-off |
+| S5-3 | First-boot bootstrap agent: box tự sinh hardware identity → gọi enrollment API control plane (**one-time token/box, không reuse**) → nhận WG keys + cell assignment → clone templates + deploy cell stack → tự insert Cells registry Provisioning→Active | box tự xuất hiện trong registry + fleet dashboard |
+| S5-4 | Installer build pipeline trong CI: versioned ISO/USB artifact + release notes; rollback = flash bản cũ | CI artifact downloadable |
+| S5-5 | **Bare-metal drill**: PC mới chưa từng provision → cắm USB+mạng+điện → Active cell; đo time-to-Active (target: hands-on ≤15 phút, hands-off ≤2h) + validate luôn ship-replace flow (box mới + restore backup từ control plane) | drill pass trên bare PC thật |
+
+**Nguyên tắc security S5:** installer media chứa ZERO secret — mọi credential per-box cấp lúc enrollment; FDE key escrow verify bằng restore drill; token one-time — lộ USB đã dùng ≠ compromise.
+
+**Gate S5:** bare PC chưa từng đụng → Active cell KHÔNG cần SSH tay; box-2 tỉnh xa deploy được bằng cách ship trần PC + USB cho nhân viên site.
 
 ## 3. TDD test matrix (WAN-down — viết RED ở S0, GREEN ở S1)
 

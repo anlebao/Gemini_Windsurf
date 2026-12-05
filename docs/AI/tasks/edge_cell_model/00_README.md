@@ -6,7 +6,7 @@
 ## Tài liệu nền
 
 - **SRS:** `docs/requirements/SRS_VanAn_EdgeCell_Model_v1.0.md` — requirements R-BOX/NET/DATA/ACCT/NATS/OPS/CICD/DOM + impact ngược I-1..I-12
-- **Master plan v2:** `docs/AI/plans/edge-cell-model-master-plan.md` — phases **S0→S4** (simulation-first, thin-slice pilot, TDD), gates, risks
+- **Master plan v2:** `docs/AI/plans/edge-cell-model-master-plan.md` — phases **S0→S5** (simulation-first, thin-slice pilot, TDD — S5 = cell factory installer zero-touch), gates, risks
 - **Design addendum:** `docs/design/cell-based-regional-scale.md` §18 (v2.0) + decisions D15–D18
 - **Evidence:** `docs/AI/tasks/hybrid_cloud_audit/` + codebase audit 2026-12-05 (SRS §10)
 
