@@ -2525,6 +2525,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<int>("BusinessType")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("CellId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("ConvertedAt")
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("ConvertedAt");
@@ -7080,8 +7083,14 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTime>("IssuedAt")
+                        .HasColumnType("timestamp without time zone");
 
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uuid");
@@ -7094,6 +7103,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("timestamp without time zone");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
@@ -7115,6 +7127,8 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.HasKey("QueueId");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("Status", "IssuedAt");
 
                     b.HasIndex("TenantId", "Status");
 
@@ -8193,6 +8207,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("CellId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()

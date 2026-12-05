@@ -1,4 +1,4 @@
-﻿using VanAn.Shared.Domain.Common;
+using VanAn.Shared.Domain.Common;
 
 namespace VanAn.Shared.Domain
 {
@@ -31,6 +31,9 @@ namespace VanAn.Shared.Domain
 
         /// <summary>Health status: "Healthy", "Degraded", "Unhealthy", "Unknown" (default).</summary>
         public string HealthStatus { get; private set; } = "Unknown";
+
+        /// <summary>Edge-Cell S1/T6 (D-6): the edge cell this instance serves. Nullable — cloud-only instances have no cell.</summary>
+        public Guid? CellId { get; private set; }
 
         // EF Core materialization
         private ShopInstance() { }
@@ -68,6 +71,13 @@ namespace VanAn.Shared.Domain
         public void Activate()
         {
             IsActive = true;
+            UpdateAudit();
+        }
+
+        /// <summary>Assign/clear the edge cell this instance serves (D-6 additive).</summary>
+        public void AssignCell(Guid? cellId)
+        {
+            CellId = cellId;
             UpdateAudit();
         }
 

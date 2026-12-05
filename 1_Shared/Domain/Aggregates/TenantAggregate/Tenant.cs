@@ -1,4 +1,4 @@
-﻿using VanAn.Shared.Domain.Common;
+using VanAn.Shared.Domain.Common;
 
 namespace VanAn.Shared.Domain.Aggregates.TenantAggregate
 {
@@ -26,6 +26,9 @@ namespace VanAn.Shared.Domain.Aggregates.TenantAggregate
         // Successor: Tenant mới (DN) mà HKD này đã convert sang (set on old HKD tenant).
         public TenantId? SuccessorTenantId { get; private set; }
         public DateTime? ConvertedAt { get; private set; }
+
+        /// <summary>Edge-Cell S1/T6 (D-6): the edge cell serving this tenant's shop. Nullable — cloud-only tenants have no cell.</summary>
+        public Guid? CellId { get; private set; }
         // Accounting standard applies to ALL tenants (not just converted ones).
         // HKD = null (TT 152 implied by TenantType=HKD). DN = TT99/133/58.
         // Review 2026-07-04: replaced ConvertedToStandard with general AccountingStandard.
@@ -284,6 +287,12 @@ namespace VanAn.Shared.Domain.Aggregates.TenantAggregate
         /// duplicate of canonical (not chain of duplicates).
         /// No domain event — internal flag for SysAdmin review.
         /// </summary>
+        /// <summary>Assign/clear the edge cell serving this tenant (D-6 additive).</summary>
+        public void AssignCell(Guid? cellId)
+        {
+            CellId = cellId;
+        }
+
         public void MarkPotentialDuplicateOf(Guid otherTenantId)
         {
             if (otherTenantId == Guid.Empty)
