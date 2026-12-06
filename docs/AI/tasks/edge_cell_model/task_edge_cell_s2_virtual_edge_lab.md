@@ -125,6 +125,7 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - [ ] Test red trước: xunit cho Cell mapping/registry service + bunit/component test cho `Cells.razor` nếu framework sẵn có trong repo (check precedent trước).
 - [ ] Migration additive: map `Cell` entity vào DbContext + bảng `Cells` (đúng D-6 wiring deferred sang S2).
 - [ ] `Cells.razor` clone pattern `ShopInstances.razor`: fleet list (Code/Type/Status/SiteId), toggle Activate/Decommission, health badge từ relay probe (S2-2), source of truth `cells.json` registry.
+- [ ] **Nav registration (bắt buộc theo repo pattern):** đăng ký link `Cells` vào `Sitemap.razor` (nơi ShopInstances/TenantManagement đang link) + admin menu section tương ứng — trang admin không có link là unreachable. Verify bằng cách navigate từ UI thật trong RV, không chỉ direct URL.
 - [ ] KHÔNG làm fleet dashboard đầy đủ — WAL-gap/backup-age/update-drift/RMA vẫn S4-3.
 - [ ] Done-when: admin xem/toggle được lab cell trong UI trên production sau deploy; health badge reflect tunnel probe.
 
