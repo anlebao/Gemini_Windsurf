@@ -84,13 +84,15 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - [x] **Cell enrollment → auto-register ShopInstance (PO approved 2026-12-05) — API shipped 2026-12-06:** `POST /api/v1/cells/{id}/enroll-instance` — 1 row ShopInstance `CellId` set ngay, `BaseUrl`=relay route derive, `HealthCheckUrl` qua tunnel, 1 cell=1 instance invariant enforced (409 on second). Lab cell apply qua `deploy-cell-stack.sh` (pending apply burst).
 - [ ] Done-when: verify script GREEN — cell stack healthy + WG handshake với hub + ShopInstance record tồn tại với CellId đúng. **Còn: apply burst chạy join-cell + deploy-cell-stack (ops).**
 
-### 6.3 S2-2 — Relay nginx trên control plane → WG IP cell
+### 6.3 S2-2 — Relay nginx trên control plane → WG IP cell ✅ GREEN 2026-12-06
 
-- [ ] Verify script `verify-s2-2-relay.sh` (RED): `curl -H "Host: api-labcell.khachvip.online"` (hoặc DNS thật nếu cấu hình) qua relay trả 200 từ cell `/health`; health-check upstream qua tunnel pass.
-- [ ] **DNS `api-labcell.khachvip.online` CHƯA TỒN TẠI** — phải tạo record trỏ control plane IP (`136.85.94.119`) trước khi verify public được.
-- [ ] Relay config: upstream = `10.99.0.10` qua tunnel. **Open decision:** (a) server block additive trên nginx gateway — rẻ nhưng đụng config production có restart; (b) proxy process riêng trên gateway VPS — sạch blast-radius. Đề xuất (b) nếu effort chấp nhận được.
-- [ ] Control plane join WG làm peer `10.99.0.2` (đề xuất — đơn giản hơn route-qua-hub) — chưa implement, gateway cần wireguard package.
-- [ ] Done-when: verify GREEN từ bên ngoài public internet.
+- [x] Verify script `verify-s2-2-relay.sh` — **GREEN**: `https://api-labcell.khachvip.online/health` = **200**, latency_total=0.21s.
+- [x] **Decision A1-lite approved** (PO 2026-12-06, thay option a/b gốc): relay = `@@EXT_DOMAIN@@` marker block trong `nginx/templates/vanan.multivps.conf.template` — cơ chế sẵn có của prod nginx (auto-strip 443 khi chưa có cert, giữ :80 ACME). Không phải container riêng (conf.d không host-mount → drop-in mất khi recreate). `deploy/relay/edge-cell-relay.conf` marked SUPERSEDED.
+- [x] **Gateway join WG peer `10.99.0.2`** — `gateway-join-wg.sh` executed (vá 3 bug: zone `-b`→`-a`, hub zone `asia-southeast2-a`, `hub.pub`→`hub-public.key`): handshake OK, `ping 10.99.0.10`=17ms, `curl http://10.99.0.10:5000/health` từ gateway = 200/35ms.
+- [x] **DNS** `api-labcell` → `136.85.94.119` (GoDaddy, PO tạo tay).
+- [x] **TLS cert** `live/api-labcell.khachvip.online/` issued (certbot webroot, cert-name riêng đúng EXT_DOMAIN handler path); cron renewal +`--cert-name api-labcell.khachvip.online`.
+- [x] **Latency D-3 measured:** 5 samples `https://api-labcell.khachvip.online/health` total **209–287ms** (TLS handshake ~120–170ms), từ VN → gateway SG → WG → cell Jakarta.
+- [x] Done-when: verify GREEN từ public internet ✅ + real traffic quan sát được trong nginx log (mobile client load Blazor assets 200).
 
 ### 6.4 S2-4 — WAL archive + restic → GCS retention-lock bucket
 
@@ -144,7 +146,7 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 |---|---|---|---|
 | S2-1 | `verify-s2-1-wg-hub.sh` | **GREEN 4/4** + handshake evidence 2026-12-06: cell `nvgACkU+...` peer persist trên hub, handshake 13s | ✅ DONE (cả handshake) |
 | S2-3 | `verify-s2-3-virtual-cell.sh` | compose healthy + /health 200 + handshake | ✅ **GREEN 4/4** 2026-12-06: RUNNING + wg0 10.99.0.10 + handshake 106s + /health 200. Enrolled `ShopInstanceId=e0792233-9497-486b-b0d4-aec1469c321b` (CellId wiring đầu tiên) |
-| S2-2 | `verify-s2-2-relay.sh` | curl 200 qua public relay + latency number | 🟡 CODE DONE: `deploy/relay/edge-cell-relay.conf` + `gateway-join-wg.sh` — DNS + ops chưa |
+| S2-2 | `verify-s2-2-relay.sh` | curl 200 qua public relay + latency number | ✅ **GREEN** 2026-12-06: `https://api-labcell.khachvip.online/health`=200, latency 209–287ms — relay qua EXT_DOMAIN block prod nginx, gateway WG peer 10.99.0.2 |
 | S2-4 | `verify-s2-4-backup.sh` | bucket listing + restic snapshots + lock on | 🟡 CODE DONE: verify script + `backup-sidecar.sh` + compose wiring (archive_mode + restic service) — bucket chưa lock, ops chưa |
 | S2-5 | `drill-wan-loss.sh` | drill log PASS ×3 (orders intact, entries posted, gap-free) | 🟡 CODE DONE: drill script — chưa chạy |
 | S2-6 | `drill-restore.sh` | drill log PASS (checksums match) | 🟡 CODE DONE: drill script — chưa chạy (cần S2-4 snapshots trước) |
@@ -156,7 +158,7 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 
 - [ ] Drills automated pass lặp lại ≥3 lần (log từng lần).
 - [ ] Deploy qua pipeline thành công ít nhất 1 lần.
-- [ ] Latency relay+WG có số đo ghi nhận → kết luận D-3 (validate/refute).
+- [x] Latency relay+WG có số đo ghi nhận → **D-3 VALIDATED**: 209–287ms end-to-end VN→SG→WG→Jakarta (TLS ~130–170ms) — trong ngưỡng chấp nhận được cho POS/kitchen.
 - [ ] Lab cell visible + toggleable trong admin UI.
 - [ ] §10 inventory đầy đủ — mọi GCP resource có label/purpose/cost.
 - [ ] Không còn verify artifact nào RED.
@@ -203,7 +205,8 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - **`vanan-cell-lab` PROVISIONED + JOINED + STACK LIVE (2026-12-06):** docker 20.10 + compose v2.30.3 (binary — Debian12 không có pkg) + wg0 `10.99.0.10` peer persist hub + compose stack up: postgres healthy + redis + nats leaf + **shoperp /health=200**. `.env.cell` rendered on-box `/opt/vanan-cell/`. Enrolled `ShopInstanceId=e0792233-9497-486b-b0d4-aec1469c321b` (CellId wiring đầu tiên — boundInstances=["cell-lab ShopERP"]).
 - **`vanan-wg-hub` + docker + `vanan-nats-hub` container:** leaf listen `10.99.0.1:7422` healthy — cell leaf connected 2 chiều (hub leafz rtt 99ms, cell leafz rtt 6ms), live pub→sub flow PASS.
 - **S1 defect đã vá:** `CellId` thiếu migration SQLite (ShopERPDbContext) → migration `20261206132434_AddCellIdToTenantsAndShopInstances` (trimmed — drift PendingInvoiceQueue/CustomerStaffProfiles/ParkingCameras giữ nguyên làm debt riêng). Push `6ad558a1`, CD SUCCESS — image mới đang chạy trên cell.
-- **Ops debts còn:** gateway-join-wg + DNS `api-labcell` + relay (S2-2) · SA key + restic init (S2-4 — backup container hiện restart-loop đúng ý) · drills ×3 · cd-cell secret `EDGE_DEPLOY_SSH_KEY` + deploy-user.
+- **S2-2 DONE (2026-12-06):** gateway WG peer `10.99.0.2` + `api-labcell.khachvip.online` → `136.85.94.119` (DNS + cert `live/api-labcell.khachvip.online/` + renewal cron) + EXT_DOMAIN block prod nginx → **verify-s2-2 GREEN**, latency 209–287ms → **D-3 validated**.
+- **Ops debts còn:** SA key + restic init (S2-4 — backup container hiện restart-loop đúng ý) · drills ×3 · cd-cell secret `EDGE_DEPLOY_SSH_KEY` + deploy-user.
 - **Learnings scripts (đã vá trong repo):** scp .sh phải LF (git commit LF nhưng working copy CRLF) · long SSH commands die → nohup on-box + poll · Debian12 thiếu docker compose plugin → binary upstream · heredoc qua `echo y |` mất stdin → scp script · `boundInstances` DTO trả labels không objects · nats conf `listen:127.0.0.1` = loopback container (docker-proxy không tới — dùng port + host binding).
 - Firewall `allow-wireguard` udp:51820 applied. `cells.json` v1 committed (+`dbId` seed linkage). `cells.schema.json` đã tạo (session 3).
 - **S2-9 DONE ĐẦY ĐỦ:** deployed `8027e652` + RV prod sweep 38/38 PASS.
