@@ -35,7 +35,7 @@ public sealed class EdgeCellAccountingWanFixture : IAsyncLifetime
 
     private readonly PostgreSqlContainer _postgres;
     private readonly IContainer _toxiproxy;
-    private readonly HttpClient _toxiproxyClient = new();
+    private readonly HttpClient _toxiproxyClient = new() { Timeout = TimeSpan.FromSeconds(10) };
 
     static EdgeCellAccountingWanFixture()
     {
@@ -60,7 +60,11 @@ public sealed class EdgeCellAccountingWanFixture : IAsyncLifetime
             .WithNetwork(_network)
             .WithPortBinding(8474, true)
             .WithPortBinding(5432, true)
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilPortIsAvailable(8474))
+            // Diagnosed 2026-12-06: UntilPortIsAvailable health-checks run INSIDE the container
+            // via grep/nc — the toxiproxy image is too minimal for those probes, so the check
+            // loops forever even though the API server is listening. Wait on the startup log
+            // line instead, which is emitted exactly when the HTTP server binds.
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Starting Toxiproxy HTTP server"))
             .Build();
     }
 
@@ -75,20 +79,32 @@ public sealed class EdgeCellAccountingWanFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
+        LogStep("network create");
         await _network.CreateAsync();
+        LogStep("postgres start");
         await _postgres.StartAsync();
+        LogStep("toxiproxy start");
         await _toxiproxy.StartAsync();
 
         ushort apiPort = _toxiproxy.GetMappedPublicPort(8474);
         _toxiproxyClient.BaseAddress = new Uri($"http://127.0.0.1:{apiPort}");
 
+        LogStep("proxy create");
         await CreateAccountingProxyWithRetryAsync();
 
         // Schema for the disposable accounting database uses the existing AccountingDbContext
         // migrations. S0 does not create or modify migrations; it only applies what production already has.
+        LogStep("accounting migrate begin");
         await using AccountingDbContext context = CreateAccountingDbContext(Guid.NewGuid());
         context.Database.SetCommandTimeout(60);
         await context.Database.MigrateAsync();
+        LogStep("accounting migrate end — fixture ready");
+    }
+
+    private static void LogStep(string step)
+    {
+        // xUnit captures Console per-test; these markers pinpoint the stuck step in hang diagnostics.
+        Console.WriteLine($"[EdgeCellWanFixture {DateTime.UtcNow:HH:mm:ss.fff}] {step}");
     }
 
     public async Task DisposeAsync()
@@ -128,6 +144,7 @@ public sealed class EdgeCellAccountingWanFixture : IAsyncLifetime
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
                 lastError = ex;
+                LogStep($"proxy create attempt {attempt} failed: {ex.GetType().Name}");
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(500));
