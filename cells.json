@@ -15,7 +15,7 @@
       "dbId": "ce11ce11-0000-4000-8000-ce11ce11ce11",
       "ingressRoute": "api-labcell.khachvip.online",
       "natsLeafUrl": null,
-      "deployUser": "edge-deploy",
+      "deployUser": "deploy",
       "composeProject": "vanan-cell",
       "notes": "S2 virtual edge lab — first fleet member. Physical boxes added as cells[] entries without YAML changes."
     }
@@ -24,7 +24,8 @@
     "wgIp": "10.99.0.1",
     "gcpInstance": "vanan-wg-hub",
     "gcpZone": "asia-southeast2-a",
-    "listenPort": 51820
+    "listenPort": 51820,
+    "extIp": "34.101.99.143"
   },
   "subnet": "10.99.0.0/24",
   "nextWgIpHint": "10.99.0.11"

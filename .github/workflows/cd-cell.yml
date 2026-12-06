@@ -37,7 +37,7 @@ jobs:
           cells = [c for c in d['cells'] if c.get('enabled', True) and (wanted == 'all' or c['code'] == wanted)]
           if not cells:
               raise SystemExit(f'no matching enabled cell for {wanted!r}')
-          print(json.dumps({'include': [{'code': c['code'], 'vm': c['gcpInstance'], 'zone': c['gcpZone'], 'wgIp': c['wgIp'], 'route': c.get('ingressRelayRoute', '')} for c in cells]}))
+          print(json.dumps({'include': [{'code': c['code'], 'vm': c['gcpInstance'], 'zone': c['gcpZone'], 'wgIp': c['wgIp'], 'route': c.get('ingressRoute', ''), 'user': c.get('deployUser', 'deploy')} for c in cells]}))
           ")
           echo "cells=$CELLS" >> "$GITHUB_OUTPUT"
           echo "hub=$(python3 -c "import json; d=json.load(open('cells.json')); print(d['hub']['extIp'])")" >> "$GITHUB_OUTPUT"
@@ -63,7 +63,7 @@ jobs:
 
       - name: "Deploy stack (jump: hub ext > cell WG IP)"
         env:
-          SSH_CELL: deploy@${{ matrix.wgIp }}
+          SSH_CELL: ${{ matrix.user }}@${{ matrix.wgIp }}
           SSH_JUMP: deploy@${{ needs.cell-matrix.outputs.hub }}
           IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
         run: |
@@ -77,8 +77,8 @@ jobs:
           # Pull + up + health wait (deploy-user sudo scope: docker compose only)
           ssh $SSH_OPTS $SSH_CELL "
             cd /opt/vanan-cell
-            sudo SHOPERP_IMAGE_TAG=$IMAGE_TAG docker compose --env-file .env.cell -f docker-compose.cell.yml pull shoperp
-            sudo SHOPERP_IMAGE_TAG=$IMAGE_TAG docker compose --env-file .env.cell -f docker-compose.cell.yml up -d
+            sudo IMAGE_TAG=$IMAGE_TAG docker compose --env-file .env.cell -f docker-compose.cell.yml pull shoperp
+            sudo IMAGE_TAG=$IMAGE_TAG docker compose --env-file .env.cell -f docker-compose.cell.yml up -d
             for i in \$(seq 1 30); do
               curl -sf http://localhost:5000/health && exit 0 || sleep 5
             done
