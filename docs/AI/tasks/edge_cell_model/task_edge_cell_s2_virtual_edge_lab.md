@@ -186,4 +186,34 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - **2026-12-05 session 1c-inflight:** mega-bootstrap dang chay tu tri — log tai git-bash `/tmp/lab-bootstrap.log` (win path `C:/Users/lebao/AppData/Local/Temp/lab-bootstrap.log`). Script da xoa SG hub+cell xong → dang tao `vanan-wg-hub` + `vanan-cell-lab` o `asia-southeast2-a` voi external IP → cai WireGuard tren hub, keys sinh tren may. Khi log co `BOOTSTRAP-DONE` + `HUB-PUBKEY`: chay `bash scripts/edge-lab/verify/verify-s2-1-wg-hub.sh` ky vong GREEN (handshake peer cho cell join o S2-3). Neu script chet giua chung: check `gcloud compute instances list` roi chay lai — moi buoc idempotent.
 - **2026-12-06 session 1d — S2-1 CORE GREEN:** hub live tai Jakarta: ext `34.101.99.143`, internal `10.184.0.2`, wg0 up `10.99.0.1/24`, keys sinh tren may (pubkey trong log van an toan — private khong roi VM). `verify-s2-1` GREEN 4/4. Learnings: (a) plink Windows host-key interactive — workaround pipe `echo y |` lan dau moi host, sau do cached; (b) verify fail dau la transient tu host-key prompt, rerun la green; (c) cell VM `vanan-cell-lab` RUNNING `34.101.132.230` nhung CHUA config gi — next session ssh pipe y tuong tu, join WG la peer 10.99.0.10 roi compose design. Hub pubkey cho peer config: lay bang `gcloud compute ssh vanan-wg-hub --zone=asia-southeast2-a --command="sudo cat /etc/wireguard/hub-public.key"`.
 - **2026-12-06 honest review entry:** tiến độ thực ~15%. Green hiện có = nền hạ tầng (hub+VMs+firewall+bucket), KHÔNG phải bằng chứng vận hành. Phần quyết định gate — compose design, drills x3, pipeline, relay public, NATS buffer, UI — toàn bộ chưa bắt đầu. Weaknesses tự khai: (a) verify-s2-1 green là rerun sau transient, không phải first-pass; (b) retention-lock chưa apply nên bucket hiện KHÔNG immutable — xóa object bây giờ là mất thật; (c) handshake S2-1 chưa có evidence — "hub live" chỉ nghĩa interface up; (d) compose design là vùng unknown lớn nhất, estimate sai sót dễ nhất.
-- **Next-session entry point:** (1) xác nhận quota 12 đã approve chưa (`gcloud compute regions describe asia-southeast1 --format="yaml(quotas)"` | nếu chưa, PO tăng tay trong Console: IAM & Admin → Quotas → IN_USE_ADDRESSES asia-southeast1 → 12 — thường auto-approve phút); (2) re-apply retention+lock bucket với `--quiet` (lệnh đầu bị kill do thiếu --quiet hang ở prompt); (3) chạy `bash scripts/edge-lab/provision-wg-hub.sh` — idempotent, skip phần đã có; (4) verify-s2-1 GREEN → sang S2-3 compose design (diff từ `docker-compose.edge.yml` — cell KHÔNG chứa khachlink/certbot; cần nats-leafnode + backup sidecar + WAL config).
+## 12. HANDOFF — session mới đọc block này để tiếp tục S2 tới 100%
+
+### Ground truth hiện tại (2026-12-06)
+
+- Lab ở **Jakarta `asia-southeast2-a`**, project `vanan-prod` (KHÔNG phải SG — lý do quota §11).
+- `vanan-wg-hub`: RUNNING, ext `34.101.99.143`, internal `10.184.0.2`, wg0 up `10.99.0.1/24` — **verify-s2-1 GREEN 4/4** (handshake chờ cell).
+- `vanan-cell-lab`: RUNNING, ext `34.101.132.230`, internal `10.184.0.3` — **trống hoàn**: chưa docker, chưa wireguard, chưa compose.
+- `gs://vanan-edge-lab-backup` tồn tại nhưng **chưa immutable** (retention chưa apply).
+- Firewall `allow-wireguard` udp:51820 applied. `cells.json` v1 committed.
+- Commits local unpushed: `cf90be02` `331bd296` `ec0b6e8c` `c149b2de` `4ccfad43` `53fb8bd5` + vài docs commit — push timing do PO quyết.
+
+### Gotchas đã trả giá — đừng trả lại
+
+1. **plink Windows:** ssh lần đầu mỗi host cần `echo y | gcloud compute ssh ...` (host-key cache). Sau đó non-interactive.
+2. **gcloud trên box này rất chậm** (30-120s/lệnh): dùng `timeout`, script dài chạy `bash script.sh > /tmp/x.log 2>&1 &` rồi poll log — KHÔNG chain nhiều gcloud trong 1 exec chờ trực tiếp.
+3. **Interactive prompts:** luôn `--quiet` — lệnh thiếu nó sẽ hang vô hạn ở prompt (bài học retention-lock).
+4. **Quota API:** request-increase đã hết hạn mức ngày (429) — retry sau 24h nếu cần headroom SG, nhưng lab không còn phụ thuộc.
+5. **Cell lab có external IP nhưng box thật sẽ không** — mọi config/deploy chỉ dùng `10.99.0.10` qua WG.
+
+### Thứ tự thực hiện đề xuất (theo critical path §6)
+
+1. **Quick wins trước (30 phút):** reapply retention+lock bucket `gcloud storage buckets update gs://vanan-edge-lab-backup --retention-period=2592000 --quiet` rồi `--lock-retention-period --quiet` → bucket immutable thật. Set scopes cho cell VM nếu chọn keyless GCS path (§5 item — quyết khi cell còn trống, rẻ nhất).
+2. **S2-3 cell join + stack:** `echo y | gcloud compute ssh vanan-cell-lab --zone=asia-southeast2-a` → cài docker + wireguard → wg0.conf peer: `[Interface] Address=10.99.0.10/32`, `[Peer] PublicKey=<hub pubkey>, Endpoint=34.101.99.143:51820, AllowedIPs=10.99.0.0/24, PersistentKeepalive=25` → add peer vào hub wg0.conf (hub: `sudo wg set wg0 peer <cellpub> allowed-ips 10.99.0.10/32` + persist config) → chạy `verify-s2-3` + `verify-s2-1` (handshake green → S2-1 đóng hẳn).
+3. **Compose design (unknown lớn nhất — review trước khi code):** diff `docker-compose.edge.yml` → `docker-compose.cell.yml`: postgres+WAL config, nats(+leafnode), shoperp (+gateway?), seq optional, backup sidecar. Bỏ khachlink/certbot/nginx. Ghi rationale vào card.
+4. **Song song sau cell up:** S2-2 (tạo DNS record `api-labcell.khachvip.online` → `136.85.94.119` TRƯỚC, gateway join WG peer `10.99.0.2`, relay process riêng khuyến nghị) · S2-4 (SA + archive sidecar + restic) · S2-8 (NATS hub co-locate wg-hub, check version prod trước) · S2-9 (software slice độc lập, TDD xunit — có thể làm bất cứ lúc nào).
+5. **Drills cuối** (cần mọi thứ trên): S2-5 wan-loss (iptables DROP udp/51820 trên cell, KHÔNG wg-quick down) + S2-6 restore; scheduler cron/CI cho ×3 lặp.
+6. **S2-7 pipeline:** `cd-cell.yml` dynamic-matrix từ cells.json, SSH `-J` qua hub.
+
+### Gate S2 đối soát cuối (§8 trong card)
+
+Drills pass ×3 · deploy qua pipeline · latency số đo → kết luận D-3 · cell visible+toggle trong admin UI · inventory đầy đủ · không verify nào RED.
