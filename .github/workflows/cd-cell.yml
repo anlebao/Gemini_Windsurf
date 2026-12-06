@@ -1,0 +1,90 @@
+name: CD Cell Fleet (S2-7)
+
+# Deploy cell stack tới edge cells qua pipeline — KHÔNG SSH tay.
+# Dynamic matrix từ cells.json; jump path: GH runner → wg-hub (ext) → cell (WG IP).
+# Secrets: EDGE_DEPLOY_SSH_KEY (ed25519 private key của deploy-user trên hub + cell).
+# Deploy-user tạo bởi provision-cell.sh (NOPASSWD chỉ docker/compose/health path —
+# hardened, không full sudo).
+
+on:
+  workflow_dispatch:
+    inputs:
+      cell_code:
+        description: "Cell code (vd cell-lab) hoặc 'all'"
+        required: false
+        default: "all"
+      image_tag:
+        description: "GHCR image tag (default: github.sha)"
+        required: false
+        default: ""
+
+jobs:
+  cell-matrix:
+    name: Resolve cells from cells.json
+    runs-on: ubuntu-latest
+    outputs:
+      cells: ${{ steps.load.outputs.cells }}
+      hub: ${{ steps.load.outputs.hub }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: load
+        run: |
+          WANTED="${{ inputs.cell_code || 'all' }}"
+          CELLS=$(python3 -c "
+          import json
+          d = json.load(open('cells.json'))
+          wanted = '$WANTED'
+          cells = [c for c in d['cells'] if c.get('enabled', True) and (wanted == 'all' or c['code'] == wanted)]
+          if not cells:
+              raise SystemExit(f'no matching enabled cell for {wanted!r}')
+          print(json.dumps({'include': [{'code': c['code'], 'vm': c['gcpInstance'], 'zone': c['gcpZone'], 'wgIp': c['wgIp'], 'route': c.get('ingressRelayRoute', '')} for c in cells]}))
+          ")
+          echo "cells=$CELLS" >> "$GITHUB_OUTPUT"
+          echo "hub=$(python3 -c "import json; d=json.load(open('cells.json')); print(d['hub']['extIp'])")" >> "$GITHUB_OUTPUT"
+
+  deploy-cell:
+    name: Deploy ${{ matrix.code }}
+    needs: cell-matrix
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: ${{ fromJSON(needs.cell-matrix.outputs.cells) }}
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup SSH key (deploy-user, jump qua hub)
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          echo "${{ secrets.EDGE_DEPLOY_SSH_KEY }}" > ~/.ssh/edge_deploy
+          chmod 600 ~/.ssh/edge_deploy
+          HUB="${{ needs.cell-matrix.outputs.hub }}"
+          ssh-keyscan -H "$HUB" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh-keyscan -H "${{ matrix.wgIp }}" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: "Deploy stack (jump: hub ext > cell WG IP)"
+        env:
+          SSH_CELL: deploy@${{ matrix.wgIp }}
+          SSH_JUMP: deploy@${{ needs.cell-matrix.outputs.hub }}
+          IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
+        run: |
+          SSH_OPTS="-i ~/.ssh/edge_deploy -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -J $SSH_JUMP"
+          # Sync stack files
+          ssh $SSH_OPTS $SSH_CELL "mkdir -p /opt/vanan-cell"
+          scp $SSH_OPTS docker-compose.cell.yml deploy/cell/nats-leafnode.conf deploy/cell/backup-sidecar.sh "$SSH_CELL:/opt/vanan-cell/"
+          # Render .env.cell từ env file mẫu + secrets — SA key đã provision sẵn trên cell
+          scp $SSH_OPTS deploy/cell/.env.cell "$SSH_CELL:/opt/vanan-cell/.env.cell" 2>/dev/null || \
+            ssh $SSH_OPTS $SSH_CELL "test -f /opt/vanan-cell/.env.cell"
+          # Pull + up + health wait (deploy-user sudo scope: docker compose only)
+          ssh $SSH_OPTS $SSH_CELL "
+            cd /opt/vanan-cell
+            sudo SHOPERP_IMAGE_TAG=$IMAGE_TAG docker compose --env-file .env.cell -f docker-compose.cell.yml pull shoperp
+            sudo SHOPERP_IMAGE_TAG=$IMAGE_TAG docker compose --env-file .env.cell -f docker-compose.cell.yml up -d
+            for i in \$(seq 1 30); do
+              curl -sf http://localhost:5000/health && exit 0 || sleep 5
+            done
+            echo 'HEALTH-TIMEOUT'; exit 1
+          "
+
+      - name: Report
+        if: always()
+        run: echo "cell=${{ matrix.code }} vm=${{ matrix.vm }} wgIp=${{ matrix.wgIp }} route=${{ matrix.route }}"

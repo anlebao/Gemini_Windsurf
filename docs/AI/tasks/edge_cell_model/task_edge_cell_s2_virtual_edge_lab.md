@@ -143,14 +143,14 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 | Slice | Verify artifact | Evidence cần | Status |
 |---|---|---|---|
 | S2-1 | `verify-s2-1-wg-hub.sh` | **GREEN 4/4** 2026-12-06: RUNNING + natIP 34.101.99.143 + wg0 up 10.99.0.1 + firewall rule — handshake peer chờ S2-3 cell join | 🟢 core done, handshake deferred |
-| S2-3 | `verify-s2-3-virtual-cell.sh` | compose healthy + /health 200 + handshake | ⬜ script có, VM có, config chưa |
-| S2-2 | `verify-s2-2-relay.sh` | curl 200 qua public relay + latency number | ⬜ script có, DNS+relay chưa |
-| S2-4 | `verify-s2-4-backup.sh` | bucket listing + restic snapshots + lock on | ⬜ script CHƯA viết, bucket trống chưa lock |
-| S2-5 | `drill-wan-loss.sh` | drill log PASS ×3 (orders intact, entries posted, gap-free) | ⬜ CHƯA viết |
-| S2-6 | `drill-restore.sh` | drill log PASS (checksums match) | ⬜ CHƯA viết |
-| S2-7 | cd-cell.yml run | gh run SUCCESS cho cell-lab | ⬜ cells.json có, pipeline chưa |
-| S2-8 | buffer test | message flow log + flush evidence | ⬜ CHƯA |
-| S2-9 | xunit/bunit + RV | test pass + production UI navigate được | 🟡 code done — xunit 12/12 + bunit 4/4 + arch 41/41; chờ deploy+RV |
+| S2-3 | `verify-s2-3-virtual-cell.sh` | compose healthy + /health 200 + handshake | 🟡 CODE DONE: enroll API + provision/join/deploy scripts + compose minimal — ops CHƯA chạy, verify RED (cell RUNNING, wg0 missing, /health=000) |
+| S2-2 | `verify-s2-2-relay.sh` | curl 200 qua public relay + latency number | 🟡 CODE DONE: `deploy/relay/edge-cell-relay.conf` + `gateway-join-wg.sh` — DNS + ops chưa |
+| S2-4 | `verify-s2-4-backup.sh` | bucket listing + restic snapshots + lock on | 🟡 CODE DONE: verify script + `backup-sidecar.sh` + compose wiring (archive_mode + restic service) — bucket chưa lock, ops chưa |
+| S2-5 | `drill-wan-loss.sh` | drill log PASS ×3 (orders intact, entries posted, gap-free) | 🟡 CODE DONE: drill script — chưa chạy |
+| S2-6 | `drill-restore.sh` | drill log PASS (checksums match) | 🟡 CODE DONE: drill script — chưa chạy (cần S2-4 snapshots trước) |
+| S2-7 | cd-cell.yml run | gh run SUCCESS cho cell-lab | 🟡 CODE DONE: `.github/workflows/cd-cell.yml` (dynamic matrix từ cells.json + deploy-user jump qua hub) — cần secret EDGE_DEPLOY_SSH_KEY + deploy-user provision |
+| S2-8 | buffer test | message flow log + flush evidence | 🟡 CODE DONE: `deploy/hub/` nats-hub compose+leaf conf, cell `nats-leafnode.conf`, `deploy-nats-hub.sh`, `verify-s2-8-leaf.sh`, `buffer-test-s2-8.sh` — ops chưa |
+| S2-9 | xunit/bunit + RV | test pass + production UI navigate được | ✅ DONE — RV sweep 38/38 prod PASS |
 
 ## 8. Gate S2 checklist (đối soát cuối phase)
 
@@ -190,6 +190,8 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - **2026-12-06 session 1d — S2-1 CORE GREEN:** hub live tai Jakarta: ext `34.101.99.143`, internal `10.184.0.2`, wg0 up `10.99.0.1/24`, keys sinh tren may (pubkey trong log van an toan — private khong roi VM). `verify-s2-1` GREEN 4/4. Learnings: (a) plink Windows host-key interactive — workaround pipe `echo y |` lan dau moi host, sau do cached; (b) verify fail dau la transient tu host-key prompt, rerun la green; (c) cell VM `vanan-cell-lab` RUNNING `34.101.132.230` nhung CHUA config gi — next session ssh pipe y tuong tu, join WG la peer 10.99.0.10 roi compose design. Hub pubkey cho peer config: lay bang `gcloud compute ssh vanan-wg-hub --zone=asia-southeast2-a --command="sudo cat /etc/wireguard/hub-public.key"`.
 - **2026-12-06 honest review entry:** tiến độ thực ~15%. Green hiện có = nền hạ tầng (hub+VMs+firewall+bucket), KHÔNG phải bằng chứng vận hành. Phần quyết định gate — compose design, drills x3, pipeline, relay public, NATS buffer, UI — toàn bộ chưa bắt đầu. Weaknesses tự khai: (a) verify-s2-1 green là rerun sau transient, không phải first-pass; (b) retention-lock chưa apply nên bucket hiện KHÔNG immutable — xóa object bây giờ là mất thật; (c) handshake S2-1 chưa có evidence — "hub live" chỉ nghĩa interface up; (d) compose design là vùng unknown lớn nhất, estimate sai sót dễ nhất.
 - **2026-12-06 session 2 — S2-9 CODE DONE (software-first theo strategy mới, PO duyệt):** strategy đổi thứ tự = software slices trước/ops sau, vì stall trước do bắt đầu bằng chuỗi ops phụ thuộc dài. PO chốt **data model = DB-only + seed** (DB Cells table = SoT admin view; cells.json = pipeline input S2-7, liên kết qua `dbId`). Shipped: `Cell` +HealthStatus/LastHealthCheck/UpdateHealth + ctor ingressRelayRoute · `CellConfiguration` + `DbSet<Cell>` (VanAnDbContext + IVanAnDbContext; ShopERPDbContext contract-only + `Ignore<Cell>`) · migration `20261206075732_EdgeCellCellsTable` additive + seed `cell-lab` (Id `ce11ce11-0000-4000-8000-ce11ce11ce11`) · `ICellFleetService`/`CellFleetService` · `CellsController api/v1/cells` · `CellApiClient` · `Cells.razor /admin/cells` · nav Sitemap card + ShopErpMenuService · `cells.json` += dbId. **Validation: build 0 err (CoreHub+Gateway+ShopERP) · CellFleetServiceTests 12/12 · CellsPageTests 4/4 · Architecture.Tests 41/41 · ShopERP.Tests 482/482.** Arch test bắt thật: CellsController thiếu class-level [Authorize] → thêm exemption cùng pattern ShopInstancesController. PUSHED `8027e652` → main (2026-12-06, fast push — guard-check ALL PASSED + build 0 err + test gate PASS). **✅ CD `47637193355` SUCCESS + RV PROD sweep 38/38 PASS** (script `6_Testing/rv-scripts/edge-cell-s29-rv-sweep.mjs` — gồm L2b wiring checks: ShopInstances/Tenants CellId columns tồn tại, 0 rows bound đúng — bind là S2-3 scope, chưa có API gán CellId). **RV finding + fix:** prod-smoke FAIL ~6 ngày = `sysadmin@vanan.vn` seed tồn tại trong ShopERP SQLite (shop-a) nhưng pass = `Seed__SysAdminPassword` khác `2026@vanan` documented → tạo RV-dedicated `rv-sysadmin@vanan.vn` (Role=1, bcrypt `2026@vanan`) trong SQLite shop-a, spec `prod-smoke.spec.ts` đổi creds sang account đó (KHÔNG đè password admin thật). Ops note: PlatformUsers mà ShopERP login dùng nằm trong **SQLite `/var/lib/docker/volumes/vanan_shoperp_data/_data/vanan_shoperp.db`** (IVanAnDbContext→ShopERPDbContext), KHÔNG phải gateway PG — PG copy đã dọn. cell-lab hiện Status=Active (được activate tay trên UI 10:58 — có thể PO tự test).
+- **2026-12-06 session 3 — ALL CODE ARTIFACTS AUTHORED (PO directive: coding trước, setup/đo sau):** authored toàn bộ scripts/config cho mọi slice còn lại — `provision-cell.sh`/`hub-add-peer.sh`/`join-cell.sh`/`deploy-cell-stack.sh` (S2-3a) · `docker-compose.cell.yml` minimal + `.env.cell.example` (S2-3b) · enroll API `POST /cells/{id}/enroll-instance` + `EnrollShopInstanceAsync` (1 cell = 1 ShopInstance, 409 invariant) + tests 19/19 (S2-3 code) · `deploy/hub/` nats-hub-leaf.conf + compose + `deploy-nats-hub.sh` + cell `nats-leafnode.conf` (compose mount -c) + `verify-s2-8-leaf.sh` + `buffer-test-s2-8.sh` (S2-8) · `backup-sidecar.sh` + compose backup service + PG `archive_mode=on`/`archive_command`→`cell_wal_archive` + `verify-s2-4-backup.sh` (S2-4) · `deploy/relay/edge-cell-relay.conf` + `gateway-join-wg.sh` (S2-2, option b — relay process riêng, không đụng nginx prod block) · `drill-wan-loss.sh` + `drill-restore.sh` (S2-5/6, TDD — assert trước) · `.github/workflows/cd-cell.yml` dynamic matrix từ cells.json + jump path `deploy@hub-ext` → `deploy@cell-wg-ip` (S2-7). `cells.schema.json` (fix dangling $schema). Commit `1541eebc` pushed (S2-3 enroll + provision batch). **Tất cả bash -n + yaml parse OK. Ops apply-batch CHƯA chạy — verify giữ RED làm TDD evidence.**
+
 ## 12. HANDOFF — session mới đọc block này để tiếp tục S2 tới 100%
 
 ### Ground truth hiện tại (2026-12-06)
@@ -197,12 +199,12 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - Lab ở **Jakarta `asia-southeast2-a`**, project `vanan-prod` (KHÔNG phải SG — lý do quota §11).
 - `vanan-wg-hub`: RUNNING, ext `34.101.99.143`, internal `10.184.0.2`, wg0 up `10.99.0.1/24` — **verify-s2-1 GREEN 4/4** (handshake chờ cell).
 - `vanan-cell-lab`: RUNNING, ext `34.101.132.230`, internal `10.184.0.3` — **trống hoàn**: chưa docker, chưa wireguard, chưa compose.
-- `gs://vanan-edge-lab-backup` tồn tại nhưng **chưa immutable** (retention chưa apply).
-- Firewall `allow-wireguard` udp:51820 applied. `cells.json` v1 committed (+`dbId` seed linkage).
-- **S2-9 CODE DONE local (2026-12-06):** Cells table + fleet service + `/api/v1/cells` + `/admin/cells` UI + tests 12/12+4/4 — chờ push→CD→RV.
-- **Stray artifacts cần dọn trước commit:** `Tempvanan-edge-lab.tar` (274MB) + file `nul` (43B) trong repo root — untracked, ĐỪNG add vào commit. `cells.schema.json` được `$schema` ref nhưng chưa tồn tại — tạo hoặc bỏ ref.
-- **Reproducibility gap (vi phạm §3):** `vanan-cell-lab` tạo qua mega-bootstrap ad-hoc — CHƯA có `provision-cell.sh` trong repo. Viết trước khi config cell (S2-3).
-- Commits local unpushed: `cf90be02` `331bd296` `ec0b6e8c` `c149b2de` `4ccfad43` `53fb8bd5` `bf040fb5` `aa5271c8` + docs — push timing do PO quyết.
+- `gs://vanan-edge-lab-backup` tồn tại nhưng **chưa immutable** (retention chưa apply — ops debt duy nhất còn lại của hygiene batch).
+- Firewall `allow-wireguard` udp:51820 applied. `cells.json` v1 committed (+`dbId` seed linkage). `cells.schema.json` đã tạo (session 3).
+- **S2-9 DONE ĐẦY ĐỦ:** deployed `8027e652` + RV prod sweep 38/38 PASS.
+- **Session 3 — ALL CODE ARTIFACTS DONE (PO: coding trước, ops sau):** toàn bộ script/config cho S2-3/S2-8/S2-4/S2-2/S2-5/S2-6/S2-7 đã author + syntax-validate (bash -n + yaml parse OK). Chưa có artifact nào chạy — verify scripts giữ RED làm TDD evidence.
+- **Ops batch còn lại (apply burst):** bucket lock → `join-cell.sh` → `deploy-cell-stack.sh` (enroll qua endpoint mới — cần `1541eebc`+ deploy lên prod trước) → `deploy-nats-hub.sh` → `gateway-join-wg.sh` + DNS → restic init → drills ×3 → cd-cell run (cần secret `EDGE_DEPLOY_SSH_KEY` + deploy-user).
+- **Reproducibility gap ĐÃ VÁ:** `provision-cell.sh` trong repo (session 3).
 
 ### Gotchas đã trả giá — đừng trả lại
 

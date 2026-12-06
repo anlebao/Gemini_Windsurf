@@ -21,9 +21,18 @@ services:
       - POSTGRES_DB=${POSTGRES_DB:-VanAnCell}
       - POSTGRES_USER=${POSTGRES_USER:-vanan_admin}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-      # S2-4 sẽ bật archive_mode=on + archive_command (WAL → restic sidecar → GCS)
+      # S2-4: WAL archive → shared volume → backup sidecar (restic → GCS locked bucket)
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=test ! -f /var/lib/postgresql/wal_archive/%f && cp %p /var/lib/postgresql/wal_archive/%f
     volumes:
       - cell_postgres_data:/var/lib/postgresql/data
+      - cell_wal_archive:/var/lib/postgresql/wal_archive
     networks:
       - vanan-cell-network
     healthcheck:
@@ -42,10 +51,11 @@ services:
   nats:
     image: nats:2.10-alpine
     container_name: vanan-cell-nats
-    # S2-8: chuyển sang leafnode mode — leaf config file mount + remote hub qua WG.
-    # Giờ chạy standalone JetStream để shoperp publish/consume local.
-    command: ["-js", "-sd", "/data/jetstream", "-m", "8222"]
+    # S2-8 leafnode: local JetStream + remote → edge hub qua WG (10.99.0.1:7422).
+    # deploy-cell-stack.sh scp nats-leafnode.conf cùng compose file.
+    command: ["-c", "/etc/nats/nats-leafnode.conf"]
     volumes:
+      - ./nats-leafnode.conf:/etc/nats/nats-leafnode.conf:ro
       - cell_nats_data:/data/jetstream
     networks:
       - vanan-cell-network
@@ -132,10 +142,40 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # S2-4 backup sidecar — restic snapshots (pgdata + wal_archive) → GCS
+  # retention-locked bucket. Secret = GCP SA key JSON mount từ cell VM fs.
+  backup:
+    image: restic/restic:0.17.3
+    container_name: vanan-cell-backup
+    entrypoint: ["/bin/sh", "/backup/backup-sidecar.sh"]
+    environment:
+      - RESTIC_REPOSITORY=gs:vanan-edge-lab-backup:/restic/${CELL_CODE:-cell-lab}
+      - RESTIC_PASSWORD=${RESTIC_PASSWORD}
+      - GOOGLE_APPLICATION_CREDENTIALS=/secrets/sa.json
+      - CELL_CODE=${CELL_CODE:-cell-lab}
+      - BACKUP_INTERVAL_S=${BACKUP_INTERVAL_S:-3600}
+    volumes:
+      - cell_postgres_data:/data/pgdata:ro
+      - cell_wal_archive:/data/wal_archive:ro
+      - ./backup-sidecar.sh:/backup/backup-sidecar.sh:ro
+      - ${GCP_SA_KEY_PATH:-/opt/vanan-cell/secrets/sa.json}:/secrets/sa.json:ro
+    networks:
+      - vanan-cell-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   cell_postgres_data:
   cell_nats_data:
   cell_shoperp_data:
+  cell_wal_archive:
 
 networks:
   vanan-cell-network:

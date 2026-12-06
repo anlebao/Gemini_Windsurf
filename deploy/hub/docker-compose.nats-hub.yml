@@ -1,0 +1,33 @@
+version: '3.8'
+
+# NATS edge hub trên vanan-wg-hub (S2-8) — RIÊNG với central NATS gateway.
+# Deploy: deploy-nats-hub.sh scp compose+conf → docker compose up.
+# Leaf port bind TRÊN WG IP — chỉ reachable từ cell qua tunnel, không public.
+
+services:
+  nats-hub:
+    image: nats:2.10-alpine
+    container_name: vanan-nats-hub
+    command: ["-c", "/etc/nats/nats-hub-leaf.conf"]
+    volumes:
+      - ./nats-hub-leaf.conf:/etc/nats/nats-hub-leaf.conf:ro
+      - nats_hub_data:/data/jetstream
+    ports:
+      - "10.99.0.1:7422:7422"   # leaf listen — WG subnet only
+      - "127.0.0.1:8222:8222"   # monitoring local
+      - "127.0.0.1:4222:4222"   # client port local (test tooling)
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8222/varz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  nats_hub_data:
