@@ -108,6 +108,11 @@ namespace VanAn.ShopERP.Infrastructure
         // Phase 1 (Multi-VPS Checkout): ShopERP hosting instances (platform-level, NOT tenant-scoped)
         public DbSet<ShopInstance> ShopInstances { get; set; }
 
+        // Edge-Cell S2-9 (2026-12-06): Cell fleet registry — PG-only (Gateway source of truth).
+        // DbSet contract-only cho IVanAnDbContext; entity Ignored trong OnModelCreating
+        // (cell CHẠY ShopERP — registry sống ở control plane, không replicate xuống cell).
+        public DbSet<Cell> Cells { get; set; }
+
         // Phase 6: FeaturedProduct is PG-only — ShopERP SQLite ignores this entity (see OnModelCreating).
         // DbSet exists to satisfy IVanAnDbContext interface contract; never queried from ShopERP.
         public DbSet<FeaturedProduct> FeaturedProducts { get; set; }
@@ -406,6 +411,7 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<Booking>(); // Booking scheduling — PG-only (Gateway)
             _ = modelBuilder.Ignore<BookingTenantConfig>(); // I4.5 — PG-only (Gateway)
             _ = modelBuilder.Ignore<AppointmentOffering>(); // I4.5 — PG-only (Gateway)
+            _ = modelBuilder.Ignore<Cell>(); // Edge-Cell S2-9 — fleet registry is PG-only (Gateway)
             // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ — PG-only (Gateway), không tạo bảng SQLite
             _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.Entities.PickupCodeCounterEntity>();
             _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.Entities.PickupCodeRecordEntity>();

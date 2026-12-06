@@ -1767,6 +1767,9 @@ namespace VanAn.Gateway
 
             _ = builder.Services.AddHttpClient<VanAn.CoreHub.Services.IShopInstanceService, VanAn.CoreHub.Services.ShopInstanceService>();
 
+            // Edge-Cell S2-9 (2026-12-06): cell fleet registry service (DbContext + HttpClient for tunnel probe)
+            _ = builder.Services.AddHttpClient<VanAn.CoreHub.Services.ICellFleetService, VanAn.CoreHub.Services.CellFleetService>();
+
             // KhachLink Multi-Profile R1: KhachLink instance management (no HttpClient needed — DbContext only)
 
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IKhachLinkInstanceService, VanAn.CoreHub.Services.KhachLinkInstanceService>();

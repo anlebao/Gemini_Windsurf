@@ -1,0 +1,219 @@
+@page "/admin/cells"
+@rendermode InteractiveServer
+@layout AdminLayout
+@using Microsoft.AspNetCore.Components.Web
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.ShopERP.Services
+@inject CellApiClient CellApi
+@inject IThemeProvider ThemeProvider
+@inject ILogger<Cells> Logger
+
+@attribute [Authorize(Policy = "SystemAdmin")]
+
+<div class="cells-page @ThemeProvider.CurrentTheme">
+    <header class="page-header">
+        <h1>Edge Cells</h1>
+        <div class="header-actions">
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadData" data-testid="btn-refresh-cells">
+                Làm mới
+            </VanAButton>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Type="@_alertType" Message="@_alertMessage" OnClose="() => _alertMessage = string.Empty" />
+    }
+
+    @if (_isLoading)
+    {
+        <VanACard>
+            <div class="loading-state">
+                <VanASpinner Size="large" />
+                <p>Đang tải danh sách...</p>
+            </div>
+        </VanACard>
+    }
+    else if (_items.Count == 0)
+    {
+        <VanACard>
+            <div class="empty-state">
+                <p>Chưa có cell nào. Cell được đăng ký qua enrollment flow (S2-3) hoặc POST /api/v1/cells.</p>
+            </div>
+        </VanACard>
+    }
+    else
+    {
+        <VanACard Header="@($"Cell fleet ({_items.Count})")">
+          <div class="table-responsive">
+            <table class="vanan-table">
+                <thead>
+                    <tr>
+                        <th>Code</th>
+                        <th>Type</th>
+                        <th>Site</th>
+                        <th>Relay Route</th>
+                        <th>ShopInstances</th>
+                        <th>Health</th>
+                        <th>Trạng thái</th>
+                        <th>Hành động</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in _items)
+                    {
+                        <tr data-testid="cell-row-@item.Code">
+                            <td><strong>@item.Code</strong></td>
+                            <td>@item.Type</td>
+                            <td>@(item.SiteId ?? "—")</td>
+                            <td><code>@(item.IngressRelayRoute ?? "—")</code></td>
+                            <td>
+                                @if (item.BoundInstances.Count == 0)
+                                {
+                                    <small class="text-muted">Chưa gán instance</small>
+                                }
+                                else
+                                {
+                                    @string.Join(", ", item.BoundInstances)
+                                }
+                            </td>
+                            <td>
+                                <span class="status-badge status-@(item.HealthStatus.ToLower())">
+                                    @item.HealthStatus
+                                </span>
+                                @if (item.LastHealthCheck.HasValue)
+                                {
+                                    <small class="text-muted d-block">@item.LastHealthCheck.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</small>
+                                }
+                            </td>
+                            <td>
+                                <span class="status-badge status-@(item.Status.ToLower())">
+                                    @item.Status
+                                </span>
+                            </td>
+                            <td class="action-cell">
+                                <VanAButton Variant="outline" Size="small" OnClick="() => HealthCheck(item)"
+                                            IsLoading="@(_healthCheckingId == item.Id)" data-testid="btn-health-cell">
+                                    Probe
+                                </VanAButton>
+                                @if (item.Status != "Active")
+                                {
+                                    <VanAButton Variant="success" Size="small" OnClick="() => Activate(item)"
+                                                data-testid="btn-activate-cell">
+                                        Kích hoạt
+                                    </VanAButton>
+                                }
+                                @if (item.Status != "Decommissioned")
+                                {
+                                    <VanAButton Variant="warning" Size="small" OnClick="() => Decommission(item)"
+                                                data-testid="btn-decommission-cell">
+                                        Ngừng
+                                    </VanAButton>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+          </div>
+        </VanACard>
+    }
+</div>
+
+@code {
+    private List<CellDto> _items = new();
+    private bool _isLoading = true;
+    private string _alertMessage = string.Empty;
+    private string _alertType = "info";
+    private Guid? _healthCheckingId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        _isLoading = true;
+        try
+        {
+            _items = await CellApi.ListAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load cell fleet");
+            _alertMessage = $"Lỗi tải dữ liệu: {ex.Message}";
+            _alertType = "danger";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task Activate(CellDto item)
+    {
+        try
+        {
+            await CellApi.ActivateAsync(item.Id);
+            _alertMessage = $"Cell '{item.Code}' đã kích hoạt.";
+            _alertType = "success";
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to activate cell {Id}", item.Id);
+            _alertMessage = $"Lỗi kích hoạt: {ex.Message}";
+            _alertType = "danger";
+        }
+    }
+
+    private async Task Decommission(CellDto item)
+    {
+        try
+        {
+            await CellApi.DecommissionAsync(item.Id);
+            _alertMessage = $"Cell '{item.Code}' đã ngừng (decommissioned).";
+            _alertType = "success";
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to decommission cell {Id}", item.Id);
+            _alertMessage = $"Lỗi ngừng cell: {ex.Message}";
+            _alertType = "danger";
+        }
+    }
+
+    private async Task HealthCheck(CellDto item)
+    {
+        _healthCheckingId = item.Id;
+        try
+        {
+            var result = await CellApi.HealthCheckAsync(item.Id);
+            if (result is not null && result.Status == "Healthy")
+            {
+                _alertMessage = $"Cell '{item.Code}': Healthy ({result.LatencyMs}ms)";
+                _alertType = "success";
+            }
+            else
+            {
+                _alertMessage = $"Cell '{item.Code}': {result?.Status ?? "Unknown"} — {result?.ErrorMessage ?? "no result"}";
+                _alertType = "warning";
+            }
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to health-check cell {Id}", item.Id);
+            _alertMessage = $"Lỗi probe: {ex.Message}";
+            _alertType = "danger";
+        }
+        finally
+        {
+            _healthCheckingId = null;
+        }
+    }
+}

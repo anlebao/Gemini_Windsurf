@@ -140,6 +140,9 @@ public class AuthorizationEnforcementTests
             "TenantOnboardingController",
             // Phase 2 (Multi-VPS Checkout): Platform-level SystemAdmin endpoint — method-level [Authorize(Policy="SystemAdmin")] with Bearer scheme
             "ShopInstancesController",
+            // Edge-Cell S2-9 (2026-12-06): Platform-level SystemAdmin endpoint — method-level
+            // [Authorize(Policy="SystemAdmin")] with Bearer scheme (same pattern as ShopInstancesController)
+            "CellsController",
             // Bug 2 fix (2026-07-15): VietQrController generates public VietQR URLs — KhachLink is anonymous customer app
             "VietQrController",
             // Phase 6: CatalogController is public [AllowAnonymous] — KhachLink Home.razor is anonymous customer app

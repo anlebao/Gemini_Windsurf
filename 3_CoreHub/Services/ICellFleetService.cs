@@ -1,0 +1,52 @@
+using VanAn.Shared.Domain;
+
+namespace VanAn.CoreHub.Services
+{
+    /// <summary>
+    /// Edge-Cell S2-9 (2026-12-06): Fleet registry service for edge cells.
+    /// Platform-level CRUD + status toggle + tunnel-probe health.
+    /// Cell is a platform-level entity (TenantId = Guid.Empty sentinel) — queries
+    /// use IgnoreQueryFilters() to bypass the multi-tenancy query filter.
+    /// DB Cells table is the source of truth for the admin fleet view (S2-9
+    /// decision: DB-only + seed; cells.json remains the pipeline input for S2-7).
+    /// </summary>
+    public interface ICellFleetService
+    {
+        /// <summary>Register a new cell. Validates unique Code + type (edge|regional).</summary>
+        Task<Cell> RegisterAsync(
+            string code,
+            string type = "edge",
+            string? natsLeafUrl = null,
+            string? apiBaseUrl = null,
+            string? siteId = null,
+            string? ingressRelayRoute = null,
+            CancellationToken ct = default);
+
+        /// <summary>Gets a Cell by Id. Returns null if not found.</summary>
+        Task<Cell?> GetByIdAsync(Guid id, CancellationToken ct = default);
+
+        /// <summary>Gets a Cell by its stable machine-readable Code. Returns null if not found.</summary>
+        Task<Cell?> GetByCodeAsync(string code, CancellationToken ct = default);
+
+        /// <summary>Lists all Cells (including decommissioned).</summary>
+        Task<List<Cell>> GetAllAsync(CancellationToken ct = default);
+
+        /// <summary>Activates a Cell (Status → "Active"). Returns false if not found.</summary>
+        Task<bool> ActivateAsync(Guid id, CancellationToken ct = default);
+
+        /// <summary>Decommissions a Cell (Status → "Decommissioned"). Returns false if not found.</summary>
+        Task<bool> DecommissionAsync(Guid id, CancellationToken ct = default);
+
+        /// <summary>
+        /// Probes the cell health endpoint (IngressRelayRoute/health or ApiBaseUrl/health).
+        /// Updates HealthStatus + LastHealthCheck on the entity. Saves changes.
+        /// </summary>
+        Task<CellHealthResult> CheckHealthAsync(Guid id, CancellationToken ct = default);
+
+        /// <summary>
+        /// Lists ShopInstances bound to this cell (ShopInstance.CellId == id).
+        /// Tenant placement semantics (PO approved 2026-12-05): Tenant → ShopInstance → Cell.
+        /// </summary>
+        Task<List<ShopInstance>> GetBoundInstancesAsync(Guid cellId, CancellationToken ct = default);
+    }
+}

@@ -12,6 +12,7 @@
       "gcpInstance": "vanan-cell-lab",
       "gcpZone": "asia-southeast2-a",
       "status": "provisioning",
+      "dbId": "ce11ce11-0000-4000-8000-ce11ce11ce11",
       "ingressRoute": "api-labcell.khachvip.online",
       "natsLeafUrl": null,
       "deployUser": "edge-deploy",

@@ -1,0 +1,207 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using System.Net;
+using VanAn.CoreHub.Infrastructure;
+using VanAn.CoreHub.Services;
+using VanAn.Shared.Domain;
+using Xunit;
+
+namespace VanAn.Core.Tests.Services
+{
+    /// <summary>
+    /// Edge-Cell S2-9 (2026-12-06): Unit tests for CellFleetService — fleet registry
+    /// CRUD + status toggle + health probe + ShopInstance binding.
+    /// Uses real VanAnDbContext with SQLite in-memory (same pattern as ShopInstanceServiceTests).
+    /// </summary>
+    public class CellFleetServiceTests : IDisposable
+    {
+        private readonly SqliteConnection _connection;
+        private readonly VanAnDbContext _dbContext;
+
+        public CellFleetServiceTests()
+        {
+            _connection = new SqliteConnection($"DataSource=test_{Guid.NewGuid()};Mode=Memory;Cache=Shared");
+            _connection.Open();
+            var efServiceProvider = new ServiceCollection().AddEntityFrameworkSqlite().BuildServiceProvider();
+            var options = new DbContextOptionsBuilder<VanAnDbContext>()
+                .UseInternalServiceProvider(efServiceProvider).UseSqlite(_connection)
+                .Options;
+            _dbContext = new VanAnDbContext(options);
+            _dbContext.Database.EnsureCreated();
+        }
+
+        public void Dispose()
+        {
+            _dbContext?.Dispose();
+            _connection?.Dispose();
+        }
+
+        private CellFleetService CreateService(HttpMessageHandler? handler = null)
+            => new(_dbContext,
+                   new HttpClient(handler ?? new StubHandler(HttpStatusCode.OK)),
+                   NullLogger<CellFleetService>.Instance);
+
+        private sealed class StubHandler : HttpMessageHandler
+        {
+            private readonly HttpStatusCode _status;
+            private readonly Exception? _exception;
+
+            public StubHandler(HttpStatusCode status) => _status = status;
+            public StubHandler(Exception exception) => _exception = exception;
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            {
+                if (_exception is not null)
+                    return Task.FromException<HttpResponseMessage>(_exception);
+                return Task.FromResult(new HttpResponseMessage(_status));
+            }
+        }
+
+        // ── RegisterAsync ────────────────────────────────────────────────────
+
+        [Fact]
+        public async Task RegisterAsync_Creates_Cell_With_Provisioning_Status()
+        {
+            var service = CreateService();
+            var cell = await service.RegisterAsync("cell-vanan-01", "edge", siteId: "site-hcm-01",
+                ingressRelayRoute: "api-vanan01.khachvip.online");
+
+            Assert.NotEqual(Guid.Empty, cell.Id);
+            Assert.Equal("cell-vanan-01", cell.Code);
+            Assert.Equal("edge", cell.Type);
+            Assert.Equal("Provisioning", cell.Status);
+            Assert.Equal("site-hcm-01", cell.SiteId);
+            Assert.Equal("api-vanan01.khachvip.online", cell.IngressRelayRoute);
+            Assert.Equal("Unknown", cell.HealthStatus);
+        }
+
+        [Fact]
+        public async Task RegisterAsync_Rejects_Duplicate_Code()
+        {
+            var service = CreateService();
+            await service.RegisterAsync("cell-dup");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.RegisterAsync("cell-dup"));
+        }
+
+        [Fact]
+        public async Task RegisterAsync_Rejects_Invalid_Type()
+        {
+            var service = CreateService();
+            await Assert.ThrowsAsync<ArgumentException>(() => service.RegisterAsync("cell-x", "cloud"));
+        }
+
+        // ── Queries ─────────────────────────────────────────────────────────
+
+        [Fact]
+        public async Task GetAllAsync_Returns_All_Cells()
+        {
+            var service = CreateService();
+            await service.RegisterAsync("cell-a");
+            await service.RegisterAsync("cell-b", "regional");
+
+            var all = await service.GetAllAsync();
+            Assert.Equal(2, all.Count);
+            Assert.Contains(all, c => c.Code == "cell-a");
+            Assert.Contains(all, c => c.Code == "cell-b");
+        }
+
+        [Fact]
+        public async Task GetByCodeAsync_Finds_Cell_By_Stable_Code()
+        {
+            var service = CreateService();
+            var created = await service.RegisterAsync("cell-lab");
+
+            var found = await service.GetByCodeAsync("cell-lab");
+            Assert.NotNull(found);
+            Assert.Equal(created.Id, found!.Id);
+        }
+
+        // ── Status toggle ───────────────────────────────────────────────────
+
+        [Fact]
+        public async Task ActivateAsync_Sets_Status_Active()
+        {
+            var service = CreateService();
+            var cell = await service.RegisterAsync("cell-t");
+
+            Assert.True(await service.ActivateAsync(cell.Id));
+            var reloaded = await service.GetByIdAsync(cell.Id);
+            Assert.Equal("Active", reloaded!.Status);
+        }
+
+        [Fact]
+        public async Task DecommissionAsync_Sets_Status_Decommissioned()
+        {
+            var service = CreateService();
+            var cell = await service.RegisterAsync("cell-t");
+            await service.ActivateAsync(cell.Id);
+
+            Assert.True(await service.DecommissionAsync(cell.Id));
+            var reloaded = await service.GetByIdAsync(cell.Id);
+            Assert.Equal("Decommissioned", reloaded!.Status);
+        }
+
+        [Fact]
+        public async Task ActivateAsync_Returns_False_When_Not_Found()
+        {
+            var service = CreateService();
+            Assert.False(await service.ActivateAsync(Guid.NewGuid()));
+            Assert.False(await service.DecommissionAsync(Guid.NewGuid()));
+        }
+
+        // ── ShopInstance binding (tenant placement semantics — PO approved) ──
+
+        [Fact]
+        public async Task GetBoundInstancesAsync_Returns_Instances_With_CellId()
+        {
+            var service = CreateService();
+            var cell = await service.RegisterAsync("cell-lab");
+
+            var bound = new ShopInstance("https://api-labcell.khachvip.online", "Lab Cell ShopERP");
+            bound.AssignCell(cell.Id);
+            var cloud = new ShopInstance("https://api-shopa.khachvip.online", "Cloud VPS-A");
+            await _dbContext.ShopInstances.AddRangeAsync(bound, cloud);
+            await _dbContext.SaveChangesAsync();
+
+            var instances = await service.GetBoundInstancesAsync(cell.Id);
+            Assert.Single(instances);
+            Assert.Equal("Lab Cell ShopERP", instances[0].Label);
+        }
+
+        // ── Health probe (S2-2 relay wires real tunnel probe later) ──────────
+
+        [Fact]
+        public async Task CheckHealthAsync_Healthy_When_Probe_Returns_200()
+        {
+            var service = CreateService(new StubHandler(HttpStatusCode.OK));
+            var cell = await service.RegisterAsync("cell-h", apiBaseUrl: "http://cell.local:5003");
+
+            var result = await service.CheckHealthAsync(cell.Id);
+            Assert.Equal("Healthy", result.Status);
+
+            var reloaded = await service.GetByIdAsync(cell.Id);
+            Assert.Equal("Healthy", reloaded!.HealthStatus);
+            Assert.NotNull(reloaded.LastHealthCheck);
+        }
+
+        [Fact]
+        public async Task CheckHealthAsync_Down_When_Probe_Unreachable()
+        {
+            var service = CreateService(new StubHandler(new HttpRequestException("no route")));
+            var cell = await service.RegisterAsync("cell-h", apiBaseUrl: "http://cell.local:5003");
+
+            var result = await service.CheckHealthAsync(cell.Id);
+            Assert.Equal("Down", result.Status);
+        }
+
+        [Fact]
+        public async Task CheckHealthAsync_Throws_When_Cell_Not_Found()
+        {
+            var service = CreateService();
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.CheckHealthAsync(Guid.NewGuid()));
+        }
+    }
+}

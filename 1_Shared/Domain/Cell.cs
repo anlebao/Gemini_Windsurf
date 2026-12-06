@@ -32,9 +32,15 @@ namespace VanAn.Shared.Domain
         /// <summary>"Active" | "Provisioning" | "Decommissioned".</summary>
         public string Status { get; private set; } = "Provisioning";
 
+        /// <summary>Tunnel probe health: "Healthy", "Down", "Unknown" (default — pre-relay S2-2).</summary>
+        public string HealthStatus { get; private set; } = "Unknown";
+
+        /// <summary>Timestamp of the last tunnel/relay health probe.</summary>
+        public DateTime? LastHealthCheck { get; private set; }
+
         private Cell() { }
 
-        public Cell(string code, string type = "edge", string? natsLeafUrl = null, string? apiBaseUrl = null, string? siteId = null)
+        public Cell(string code, string type = "edge", string? natsLeafUrl = null, string? apiBaseUrl = null, string? siteId = null, string? ingressRelayRoute = null)
             : base(new TenantId(Guid.Empty))
         {
             if (string.IsNullOrWhiteSpace(code))
@@ -47,6 +53,17 @@ namespace VanAn.Shared.Domain
             NatsLeafUrl = natsLeafUrl;
             ApiBaseUrl = apiBaseUrl;
             SiteId = siteId;
+            IngressRelayRoute = ingressRelayRoute;
+        }
+
+        /// <summary>Update tunnel-probe health status + timestamp (S2-9 — probe wired in S2-2).</summary>
+        public void UpdateHealth(string status, DateTime? checkedAt = null)
+        {
+            if (string.IsNullOrWhiteSpace(status))
+                throw new ArgumentException("Health status cannot be empty.", nameof(status));
+            HealthStatus = status;
+            LastHealthCheck = checkedAt ?? DateTime.UtcNow;
+            UpdateAudit();
         }
 
         public void Activate()

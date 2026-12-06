@@ -1,6 +1,6 @@
 # TASK CARD: EDGE-CELL S2 — VIRTUAL EDGE LAB EXECUTION CARD v1
 
-> **Status:** ACTIVE — ~15% (nen ha tang dung, phan kho chua bat dau). Review trung thuc 2026-12-06: drills/compose/pipeline — phan quyet dinh gate — deu con nguyen.
+> **Status:** ACTIVE — ~20% (S2-9 software slice CODE DONE 2026-12-06 — tests 12/12+4/4, cho push+CD+RV; infra slices van ~15% nhu review). Strategy moi software-first — session 2 ghi §11.
 > **Parent:** `docs/AI/plans/edge-cell-model-master-plan.md` §2 S2
 > **S1 evidence:** `task_edge_cell_s1_accounting_resilience.md` — CLOSED, deployed production 2026-12-05, RV passed
 > **Branch:** `main` (trực tiếp, theo precedent sau merge S1) — infra scripts + docs commit local-first theo Doc Commit Policy
@@ -127,13 +127,14 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 
 ### 6.9 S2-9 — Cell admin UI (software slice — TDD chuẩn)
 
-- [ ] Test red trước: xunit cho Cell mapping/registry service + bunit/component test cho `Cells.razor` nếu framework sẵn có trong repo (check precedent trước).
-- [ ] Migration additive: map `Cell` entity vào DbContext + bảng `Cells` (đúng D-6 wiring deferred sang S2).
-- [ ] `Cells.razor` clone pattern `ShopInstances.razor`: fleet list (Code/Type/Status/SiteId), toggle Activate/Decommission, health badge từ relay probe (S2-2), source of truth `cells.json` registry.
-- [ ] **Nav registration (bắt buộc theo repo pattern):** đăng ký link `Cells` vào `Sitemap.razor` (nơi ShopInstances/TenantManagement đang link) + admin menu section tương ứng — trang admin không có link là unreachable. Verify bằng cách navigate từ UI thật trong RV, không chỉ direct URL.
-- [ ] **Tenant placement semantics (PO approved 2026-12-05):** tenant không gán thẳng vào cell độc lập — chuỗi source of truth là `Tenant → ShopInstance → Cell`; `Tenant.CellId` là denormalized copy phục vụ aggregation (T6) và PHẢI derive từ `Tenant.ShopInstance.CellId` mỗi khi assign/reassign, không cho set độc lập (chống drift — reconcile T6 là detector dự phòng). Placement là operator decision theo địa lý qua dropdown ShopInstance hiện hữu; không auto-placement algorithm trong pilot (S4+). UI dropdown/Cells.razor phải hiển thị rõ instance nào cloud (CellId=null) vs cell nào để operator không gán nhầm.
-- [ ] KHÔNG làm fleet dashboard đầy đủ — WAL-gap/backup-age/update-drift/RMA vẫn S4-3.
-- [ ] Done-when: admin xem/toggle được lab cell trong UI trên production sau deploy; health badge reflect tunnel probe.
+- [x] Test red trước: xunit `CellFleetServiceTests` (12 tests) + bunit `CellsPageTests` (4 tests — precedent `TenantSignupReviewTests` StubGatewayHandler) — viết trước implementation.
+- [x] Migration additive: `CellConfiguration` + `DbSet<Cell>` vào `IVanAnDbContext`/`VanAnDbContext` (PG-only — `ShopERPDbContext` DbSet contract-only + `Ignore<Cell>`) + migration `20261206075732_EdgeCellCellsTable` (CREATE TABLE + unique index Code + **seed `cell-lab`** theo quyết định DB-only+seed — dbId `ce11ce11-0000-4000-8000-ce11ce11ce11` ghi vào `cells.json` cho registry↔DB traceability).
+- [x] `Cells.razor` clone pattern `ShopInstances.razor`: fleet list (Code/Type/SiteId/RelayRoute/BoundInstances), toggle Activate/Decommission, health badge (`Cell.HealthStatus` — additive trên entity, probe path `IngressRelayRoute/health` hoặc `ApiBaseUrl/health`; relay wiring thật = S2-2). **Data source: DB Cells table là SoT cho admin view** (PO chốt 2026-12-06 — cells.json vẫn là pipeline input S2-7, 2 nguồn liên kết qua dbId).
+- [x] **Nav registration:** card `📡 Edge Cells` trong `Sitemap.razor` + menu item `Edge Cells` trong `ShopErpMenuService` (section "Hệ thống", SystemAdmin-only).
+- [x] **Tenant placement semantics:** `CellDto.BoundInstances` (labels ShopInstance có `CellId == cell.Id`) render trong cột ShopInstances — operator thấy instance nào bound cell nào; instance không bound = cloud (hiển thị "Chưa gán instance").
+- [x] KHÔNG làm fleet dashboard đầy đủ — WAL-gap/backup-age/update-drift/RMA vẫn S4-3. Không có create/edit modal — registration qua enrollment (S2-3) hoặc `POST /api/v1/cells`.
+- [ ] Done-when: admin xem/toggle được lab cell trong UI trên production sau deploy; health badge reflect tunnel probe. **Còn: deploy + RV production. Code-side done: build 0 err · xunit 12/12 · bunit 4/4 · arch 41/41 · ShopERP.Tests 482/482 (2026-12-06).**
+- [x] **Backend/API:** `ICellFleetService`+`CellFleetService` (3_CoreHub — register/list/toggle/probe/bound-instances, IgnoreQueryFilters pattern ShopInstanceService) · `CellsController` `api/v1/cells` (GET/GET-id/POST/PUT activate/PUT decommission/POST health-check — SystemAdmin Bearer JWT, arch-test exempt cùng pattern ShopInstancesController) · `CellApiClient` (ShopERP `GatewayAdminApiClientBase`) · DI wired cả Gateway+ShopERP Program.cs.
 
 ## 7. Evidence matrix — cơ sở đối soát hoàn thành
 
@@ -147,7 +148,7 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 | S2-6 | `drill-restore.sh` | drill log PASS (checksums match) | ⬜ CHƯA viết |
 | S2-7 | cd-cell.yml run | gh run SUCCESS cho cell-lab | ⬜ cells.json có, pipeline chưa |
 | S2-8 | buffer test | message flow log + flush evidence | ⬜ CHƯA |
-| S2-9 | xunit/bunit + RV | test pass + production UI navigate được | ⬜ spec đủ, code chưa |
+| S2-9 | xunit/bunit + RV | test pass + production UI navigate được | 🟡 code done — xunit 12/12 + bunit 4/4 + arch 41/41; chờ deploy+RV |
 
 ## 8. Gate S2 checklist (đối soát cuối phase)
 
@@ -186,6 +187,7 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - **2026-12-05 session 1c-inflight:** mega-bootstrap dang chay tu tri — log tai git-bash `/tmp/lab-bootstrap.log` (win path `C:/Users/lebao/AppData/Local/Temp/lab-bootstrap.log`). Script da xoa SG hub+cell xong → dang tao `vanan-wg-hub` + `vanan-cell-lab` o `asia-southeast2-a` voi external IP → cai WireGuard tren hub, keys sinh tren may. Khi log co `BOOTSTRAP-DONE` + `HUB-PUBKEY`: chay `bash scripts/edge-lab/verify/verify-s2-1-wg-hub.sh` ky vong GREEN (handshake peer cho cell join o S2-3). Neu script chet giua chung: check `gcloud compute instances list` roi chay lai — moi buoc idempotent.
 - **2026-12-06 session 1d — S2-1 CORE GREEN:** hub live tai Jakarta: ext `34.101.99.143`, internal `10.184.0.2`, wg0 up `10.99.0.1/24`, keys sinh tren may (pubkey trong log van an toan — private khong roi VM). `verify-s2-1` GREEN 4/4. Learnings: (a) plink Windows host-key interactive — workaround pipe `echo y |` lan dau moi host, sau do cached; (b) verify fail dau la transient tu host-key prompt, rerun la green; (c) cell VM `vanan-cell-lab` RUNNING `34.101.132.230` nhung CHUA config gi — next session ssh pipe y tuong tu, join WG la peer 10.99.0.10 roi compose design. Hub pubkey cho peer config: lay bang `gcloud compute ssh vanan-wg-hub --zone=asia-southeast2-a --command="sudo cat /etc/wireguard/hub-public.key"`.
 - **2026-12-06 honest review entry:** tiến độ thực ~15%. Green hiện có = nền hạ tầng (hub+VMs+firewall+bucket), KHÔNG phải bằng chứng vận hành. Phần quyết định gate — compose design, drills x3, pipeline, relay public, NATS buffer, UI — toàn bộ chưa bắt đầu. Weaknesses tự khai: (a) verify-s2-1 green là rerun sau transient, không phải first-pass; (b) retention-lock chưa apply nên bucket hiện KHÔNG immutable — xóa object bây giờ là mất thật; (c) handshake S2-1 chưa có evidence — "hub live" chỉ nghĩa interface up; (d) compose design là vùng unknown lớn nhất, estimate sai sót dễ nhất.
+- **2026-12-06 session 2 — S2-9 CODE DONE (software-first theo strategy mới, PO duyệt):** strategy đổi thứ tự = software slices trước/ops sau, vì stall trước do bắt đầu bằng chuỗi ops phụ thuộc dài. PO chốt **data model = DB-only + seed** (DB Cells table = SoT admin view; cells.json = pipeline input S2-7, liên kết qua `dbId`). Shipped: `Cell` +HealthStatus/LastHealthCheck/UpdateHealth + ctor ingressRelayRoute · `CellConfiguration` + `DbSet<Cell>` (VanAnDbContext + IVanAnDbContext; ShopERPDbContext contract-only + `Ignore<Cell>`) · migration `20261206075732_EdgeCellCellsTable` additive + seed `cell-lab` (Id `ce11ce11-0000-4000-8000-ce11ce11ce11`) · `ICellFleetService`/`CellFleetService` · `CellsController api/v1/cells` · `CellApiClient` · `Cells.razor /admin/cells` · nav Sitemap card + ShopErpMenuService · `cells.json` += dbId. **Validation: build 0 err (CoreHub+Gateway+ShopERP) · CellFleetServiceTests 12/12 · CellsPageTests 4/4 · Architecture.Tests 41/41 · ShopERP.Tests 482/482.** Arch test bắt thật: CellsController thiếu class-level [Authorize] → thêm exemption cùng pattern ShopInstancesController. Còn: push + deploy + RV production (navigate từ Sitemap thật).
 ## 12. HANDOFF — session mới đọc block này để tiếp tục S2 tới 100%
 
 ### Ground truth hiện tại (2026-12-06)
@@ -194,8 +196,11 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - `vanan-wg-hub`: RUNNING, ext `34.101.99.143`, internal `10.184.0.2`, wg0 up `10.99.0.1/24` — **verify-s2-1 GREEN 4/4** (handshake chờ cell).
 - `vanan-cell-lab`: RUNNING, ext `34.101.132.230`, internal `10.184.0.3` — **trống hoàn**: chưa docker, chưa wireguard, chưa compose.
 - `gs://vanan-edge-lab-backup` tồn tại nhưng **chưa immutable** (retention chưa apply).
-- Firewall `allow-wireguard` udp:51820 applied. `cells.json` v1 committed.
-- Commits local unpushed: `cf90be02` `331bd296` `ec0b6e8c` `c149b2de` `4ccfad43` `53fb8bd5` + vài docs commit — push timing do PO quyết.
+- Firewall `allow-wireguard` udp:51820 applied. `cells.json` v1 committed (+`dbId` seed linkage).
+- **S2-9 CODE DONE local (2026-12-06):** Cells table + fleet service + `/api/v1/cells` + `/admin/cells` UI + tests 12/12+4/4 — chờ push→CD→RV.
+- **Stray artifacts cần dọn trước commit:** `Tempvanan-edge-lab.tar` (274MB) + file `nul` (43B) trong repo root — untracked, ĐỪNG add vào commit. `cells.schema.json` được `$schema` ref nhưng chưa tồn tại — tạo hoặc bỏ ref.
+- **Reproducibility gap (vi phạm §3):** `vanan-cell-lab` tạo qua mega-bootstrap ad-hoc — CHƯA có `provision-cell.sh` trong repo. Viết trước khi config cell (S2-3).
+- Commits local unpushed: `cf90be02` `331bd296` `ec0b6e8c` `c149b2de` `4ccfad43` `53fb8bd5` `bf040fb5` `aa5271c8` + docs — push timing do PO quyết.
 
 ### Gotchas đã trả giá — đừng trả lại
 
@@ -205,14 +210,22 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 4. **Quota API:** request-increase đã hết hạn mức ngày (429) — retry sau 24h nếu cần headroom SG, nhưng lab không còn phụ thuộc.
 5. **Cell lab có external IP nhưng box thật sẽ không** — mọi config/deploy chỉ dùng `10.99.0.10` qua WG.
 
-### Thứ tự thực hiện đề xuất (theo critical path §6)
+### Thứ tự thực hiện đề xuất (CẬP NHẬT 2026-12-06 — strategy software-first, PO duyệt)
 
-1. **Quick wins trước (30 phút):** reapply retention+lock bucket `gcloud storage buckets update gs://vanan-edge-lab-backup --retention-period=2592000 --quiet` rồi `--lock-retention-period --quiet` → bucket immutable thật. Set scopes cho cell VM nếu chọn keyless GCS path (§5 item — quyết khi cell còn trống, rẻ nhất).
-2. **S2-3 cell join + stack:** `echo y | gcloud compute ssh vanan-cell-lab --zone=asia-southeast2-a` → cài docker + wireguard → wg0.conf peer: `[Interface] Address=10.99.0.10/32`, `[Peer] PublicKey=<hub pubkey>, Endpoint=34.101.99.143:51820, AllowedIPs=10.99.0.0/24, PersistentKeepalive=25` → add peer vào hub wg0.conf (hub: `sudo wg set wg0 peer <cellpub> allowed-ips 10.99.0.10/32` + persist config) → chạy `verify-s2-3` + `verify-s2-1` (handshake green → S2-1 đóng hẳn).
-3. **Compose design (unknown lớn nhất — review trước khi code):** diff `docker-compose.edge.yml` → `docker-compose.cell.yml`: postgres+WAL config, nats(+leafnode), shoperp (+gateway?), seq optional, backup sidecar. Bỏ khachlink/certbot/nginx. Ghi rationale vào card.
-4. **Song song sau cell up:** S2-2 (tạo DNS record `api-labcell.khachvip.online` → `136.85.94.119` TRƯỚC, gateway join WG peer `10.99.0.2`, relay process riêng khuyến nghị) · S2-4 (SA + archive sidecar + restic) · S2-8 (NATS hub co-locate wg-hub, check version prod trước) · S2-9 (software slice độc lập, TDD xunit — có thể làm bất cứ lúc nào).
-5. **Drills cuối** (cần mọi thứ trên): S2-5 wan-loss (iptables DROP udp/51820 trên cell, KHÔNG wg-quick down) + S2-6 restore; scheduler cron/CI cho ×3 lặp.
-6. **S2-7 pipeline:** `cd-cell.yml` dynamic-matrix từ cells.json, SSH `-J` qua hub.
+0. **Hygiene batch trước (~30 phút):** `provision-cell.sh` (tái hiện mega-bootstrap → script) · `cells.schema.json` · patch verify scripts host-key (`echo y |`) · retention+lock bucket · xóa/gitignore `Tempvanan-edge-lab.tar`+`nul`.
+1. **~~S2-9 Cell admin UI~~ — ✅ CODE DONE (session này).** Còn: push → CD → RV.
+2. **S2-3a cell config TỐI THIỂU:** `provision-cell.sh` stage WG join `10.99.0.10` + Docker — flip handshake evidence S2-1 luôn.
+3. **S2-3b compose minimal** (postgres+shoperp+/health) → `verify-s2-3` GREEN. Parity items defer S2-4/8.
+4. **S2-8 leafnode** → **S2-2 relay+DNS** (cell /health đã live → latency số đo D-3) → **S2-4 backup** → **S2-5 drill** → **S2-6 drill** → **S2-7 cd-cell.yml** (deploy cell đã chạy thật — cuối, không SSH tay).
+5. **Nguyên tắc chống-stall (ghi nhận vào cách làm S2):** ops work = script-first committed TRƯỚC khi chạy · mỗi session phải flip ≥1 verify artifact · drills/pipeline viết cuối vì chúng assert toàn hệ thống.
+
+**Lịch sử thứ tự cũ (giữ tham chiếu):**
+1. ~~Quick wins: retention+lock bucket + scopes cell VM.~~ (đưa vào bước 0)
+2. ~~S2-3 cell join + stack.~~ (tách 3a/3b ở trên)
+3. ~~Compose design review.~~ (gộp S2-3b)
+4. ~~Song song: S2-2 · S2-4 · S2-8 · S2-9.~~ (S2-9 xong; thứ tự mới dependency-sorted)
+5. ~~Drills cuối: S2-5 + S2-6 ×3 lặp.~~ (giữ nguyên ở bước 4)
+6. ~~S2-7 pipeline.~~ (giữ nguyên — cuối)
 
 ### Gate S2 đối soát cuối (§8 trong card)
 

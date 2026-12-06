@@ -925,6 +925,8 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<Services.OcrOnboardingApiClient>();
             // Phase 6: Gateway admin API clients for ShopInstances + FeaturedProducts management
             _ = builder.Services.AddScoped<Services.ShopInstanceApiClient>();
+            // Edge-Cell S2-9 (2026-12-06): Gateway admin API client for the cell fleet registry
+            _ = builder.Services.AddScoped<Services.CellApiClient>();
             // KhachLink Multi-Profile R1 Sprint 4: admin API client for KhachLinkInstance CRUD
             _ = builder.Services.AddScoped<Services.KhachLinkInstanceApiClient>();
             // Domain Reseller R1: admin API client for TenantDomain CRUD + registrar DNS operations

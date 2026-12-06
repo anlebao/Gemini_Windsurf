@@ -154,6 +154,11 @@ namespace VanAn.CoreHub.Infrastructure
         // Phase 1 (Multi-VPS Checkout): ShopERP hosting instances (platform-level, NOT tenant-scoped)
         public DbSet<ShopInstance> ShopInstances { get; set; }
 
+        // Edge-Cell S2-9 (2026-12-06): cell fleet registry (platform-level, NOT tenant-scoped —
+        // TenantId = Guid.Empty sentinel, same pattern as ShopInstance). PG-only (Gateway source
+        // of truth); ShopERPDbContext ignores this entity (contract-only DbSet).
+        public DbSet<Cell> Cells { get; set; }
+
         // Phase 6 (Admin UI): Sysadmin-curated featured products for Home.razor (PG-only, tenant-scoped)
         public DbSet<FeaturedProduct> FeaturedProducts { get; set; }
 

@@ -449,6 +449,8 @@ public sealed class ShopErpMenuService : IShopErpMenuService
                     new() { Title = "Kích hoạt Crawl", Icon = "download", Url = "/admin/crawl-trigger" },
                     new() { Title = "Tenant Registrations", Icon = "person-plus", Url = "/admin/tenant-registrations" },
                     new() { Title = "ShopERP Instances", Icon = "hdd-network", Url = "/admin/shop-instances" },
+                    // Edge-Cell S2-9 (2026-12-06): cell fleet registry — danh sách cell + toggle + health badge
+                    new() { Title = "Edge Cells", Icon = "broadcast-pin", Url = "/admin/cells" },
                     new() { Title = "KhachLink Instances", Icon = "grid", Url = "/admin/khachlink-instances" },
                     // W2-5 (FR-V1): feature visibility matrix — instance navflags + tenant flagship toggles
                     new() { Title = "Feature Visibility", Icon = "eye", Url = "/admin/feature-visibility" },
