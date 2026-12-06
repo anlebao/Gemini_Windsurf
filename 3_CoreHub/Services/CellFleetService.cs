@@ -1,4 +1,7 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.Shared.Domain;
@@ -15,15 +18,23 @@ namespace VanAn.CoreHub.Services
     /// </summary>
     public class CellFleetService : ICellFleetService
     {
+        /// <summary>PA-2: max pending devices held before announce is rejected (abuse guard).</summary>
+        public const int MaxPendingDevices = 500;
+
+        /// <summary>PA-2: WG tunnel IPs are allocated from 10.99.0.11 up — .1 hub, .2 gateway, .3-.10 reserved for infra/lab.</summary>
+        private const int WgIpAllocationStart = 11;
+
         private readonly IVanAnDbContext _dbContext;
         private readonly HttpClient _httpClient;
         private readonly ILogger<CellFleetService>? _logger;
+        private readonly IConfiguration? _configuration;
 
-        public CellFleetService(IVanAnDbContext dbContext, HttpClient httpClient, ILogger<CellFleetService>? logger = null)
+        public CellFleetService(IVanAnDbContext dbContext, HttpClient httpClient, ILogger<CellFleetService>? logger = null, IConfiguration? configuration = null)
         {
             _dbContext = dbContext;
             _httpClient = httpClient;
             _logger = logger;
+            _configuration = configuration;
         }
 
         public async Task<Cell> RegisterAsync(
@@ -209,6 +220,156 @@ namespace VanAn.CoreHub.Services
             _logger?.LogInformation("Enrolled ShopInstance {InstanceId} for Cell {CellId} '{Code}' (baseUrl={BaseUrl})",
                 instance.Id, cellId, cell.Code, instance.BaseUrl);
             return instance;
+        }
+
+        // ── PA-2: zero-touch provisioning (announce → approve → claim) ──────────
+
+        public async Task<Cell> AnnounceDeviceAsync(
+            string fingerprint,
+            string wgPubkey,
+            string? imageVersion = null,
+            CancellationToken ct = default)
+        {
+            ValidateFingerprint(fingerprint);
+            if (string.IsNullOrWhiteSpace(wgPubkey))
+                throw new ArgumentException("WG public key cannot be empty.", nameof(wgPubkey));
+
+            var existing = await _dbContext.Cells
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(c => c.DeviceFingerprint == fingerprint, ct);
+            if (existing is not null)
+            {
+                if (existing.ProvisionState == "Pending")
+                {
+                    existing.Reannounce(wgPubkey, imageVersion);
+                    await _dbContext.SaveChangesAsync(ct);
+                }
+                return existing; // idempotent — approved/enrolled boxes are not re-pended
+            }
+
+            int pendingCount = await _dbContext.Cells
+                .IgnoreQueryFilters()
+                .CountAsync(c => c.ProvisionState == "Pending", ct);
+            if (pendingCount >= MaxPendingDevices)
+                throw new InvalidOperationException($"Pending device cap reached ({MaxPendingDevices}). Rejecting announce.");
+
+            var cell = Cell.AnnouncePending(fingerprint, wgPubkey, imageVersion);
+            await _dbContext.Cells.AddAsync(cell, ct);
+            await _dbContext.SaveChangesAsync(ct);
+
+            _logger?.LogInformation("Device announced: fingerprint={Fingerprint} → pending Cell {Id}", fingerprint, cell.Id);
+            return cell;
+        }
+
+        public async Task<Cell?> GetProvisionStatusAsync(string fingerprint, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(fingerprint))
+                return null;
+            return await _dbContext.Cells
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(c => c.DeviceFingerprint == fingerprint, ct);
+        }
+
+        public async Task<Cell> ApproveDeviceAsync(
+            Guid cellId,
+            string? code = null,
+            string? siteId = null,
+            CancellationToken ct = default)
+        {
+            var cell = await _dbContext.Cells
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(c => c.Id == cellId, ct);
+            if (cell is null)
+                throw new InvalidOperationException($"Cell with Id '{cellId}' not found.");
+            if (cell.ProvisionState != "Pending")
+                throw new InvalidOperationException($"Cell '{cell.Code}' is not pending approval (ProvisionState={cell.ProvisionState}).");
+
+            code ??= $"cell-{cell.DeviceFingerprint![..Math.Min(8, cell.DeviceFingerprint.Length)]}";
+            bool codeTaken = await _dbContext.Cells
+                .IgnoreQueryFilters()
+                .AnyAsync(c => c.Code == code && c.Id != cellId, ct);
+            if (codeTaken)
+                throw new InvalidOperationException($"Cell code '{code}' is already in use.");
+
+            string wgTunnelIp = await AllocateWgTunnelIpAsync(ct);
+            string wgHost = wgTunnelIp.Split('/')[0];
+
+            // Auto-enroll the bound ShopInstance (pilot invariant: 1 cell = 1 ShopInstance).
+            // Mini cell has no public ingress — base URL is the WG tunnel address.
+            var instance = await EnrollShopInstanceAsync(
+                cellId, code, baseUrl: $"http://{wgHost}:5000", healthCheckUrl: $"http://{wgHost}:5000/health", ct: ct);
+
+            string bundle = JsonSerializer.Serialize(new
+            {
+                cellCode = code,
+                cellId = cell.Id,
+                shopInstanceId = instance.Id,
+                wgTunnelIp,
+                allowedIps = "10.99.0.0/24",
+                hubEndpoint = _configuration?["EdgeCell:HubEndpoint"] ?? "34.101.99.143:51820",
+                hubPublicKey = _configuration?["EdgeCell:HubPublicKey"] ?? "",
+                natsLeafHub = _configuration?["EdgeCell:NatsLeafHub"] ?? "nats://10.99.0.1:7422",
+                env = new
+                {
+                    CELL_ID = cell.Id.ToString(),
+                    CELL_CODE = code,
+                    SHOP_INSTANCE_ID = instance.Id.ToString()
+                },
+                secrets = new
+                {
+                    resticPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
+                }
+            });
+
+            cell.ApproveProvisioning(code, siteId, wgTunnelIp, bundle);
+            await _dbContext.SaveChangesAsync(ct);
+
+            _logger?.LogInformation("Approved device {Fingerprint} → Cell '{Code}' wg={WgIp}", cell.DeviceFingerprint, code, wgTunnelIp);
+            return cell;
+        }
+
+        public async Task<string?> ClaimProvisionBundleAsync(string fingerprint, CancellationToken ct = default)
+        {
+            var cell = await GetProvisionStatusAsync(fingerprint, ct);
+            if (cell is null)
+                return null;
+
+            var bundle = cell.ClaimBundle();
+            if (bundle is not null)
+            {
+                await _dbContext.SaveChangesAsync(ct);
+                _logger?.LogInformation("Cell '{Code}' ({Id}) claimed its provision bundle → Enrolled", cell.Code, cell.Id);
+            }
+            return bundle;
+        }
+
+        private async Task<string> AllocateWgTunnelIpAsync(CancellationToken ct)
+        {
+            var used = await _dbContext.Cells
+                .IgnoreQueryFilters()
+                .Where(c => c.WgTunnelIp != null)
+                .Select(c => c.WgTunnelIp!)
+                .ToListAsync(ct);
+            var usedHosts = used
+                .Select(ip => ip.Split('/')[0])
+                .Where(ip => ip.StartsWith("10.99.0.", StringComparison.Ordinal))
+                .Select(ip => int.TryParse(ip[8..], out int n) ? n : -1)
+                .Where(n => n > 0)
+                .ToHashSet();
+
+            int host = WgIpAllocationStart;
+            while (usedHosts.Contains(host)) host++;
+            return $"10.99.0.{host}/24";
+        }
+
+        private static void ValidateFingerprint(string fingerprint)
+        {
+            if (string.IsNullOrWhiteSpace(fingerprint))
+                throw new ArgumentException("Device fingerprint cannot be empty.", nameof(fingerprint));
+            if (fingerprint.Length is < 8 or > 128)
+                throw new ArgumentException("Device fingerprint must be 8–128 characters.", nameof(fingerprint));
+            if (fingerprint.Any(ch => !char.IsLetterOrDigit(ch) && ch is not (':' or '-' or '_')))
+                throw new ArgumentException("Device fingerprint contains invalid characters.", nameof(fingerprint));
         }
     }
 }

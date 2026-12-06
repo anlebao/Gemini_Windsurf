@@ -4163,6 +4163,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("AnnouncedAt")
+                        .HasColumnType("timestamp without time zone");
+
                     b.Property<string>("ApiBaseUrl")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -4180,12 +4183,29 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text");
 
+                    b.Property<string>("DeviceFingerprint")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("DeviceWgPubkey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<int>("Generation")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
                     b.Property<string>("HealthStatus")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasDefaultValue("Unknown");
+
+                    b.Property<string>("ImageVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("IngressRelayRoute")
                         .HasMaxLength(500)
@@ -4202,6 +4222,16 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<string>("NatsLeafUrl")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ProvisionBundle")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ProvisionState")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Enrolled");
 
                     b.Property<string>("SiteId")
                         .HasMaxLength(100)
@@ -4232,9 +4262,16 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text");
 
+                    b.Property<string>("WgTunnelIp")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("DeviceFingerprint")
                         .IsUnique();
 
                     b.ToTable("Cells", (string)null);

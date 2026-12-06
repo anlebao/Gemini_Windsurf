@@ -143,6 +143,91 @@ namespace VanAn.Gateway.Controllers
             }
         }
 
+        // ── PA-2: zero-touch provisioning (announce → approve → claim) ──────────
+
+        /// <summary>
+        /// PA-2: box announces itself after first boot (unauthenticated — grants nothing;
+        /// creates/refreshes a pending device record only). Admin must approve before
+        /// any credential is issued.
+        /// </summary>
+        [HttpPost("announce")]
+        [AllowAnonymous]
+        public async Task<ActionResult> Announce(
+            [FromBody] AnnounceDeviceRequest request,
+            CancellationToken ct = default)
+        {
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
+
+            try
+            {
+                var cell = await _cellFleetService.AnnounceDeviceAsync(
+                    request.Fingerprint, request.WgPubkey, request.ImageVersion, ct);
+                return Accepted(new
+                {
+                    fingerprint = cell.DeviceFingerprint,
+                    provisionState = cell.ProvisionState
+                });
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogWarning(ex, "Announce rejected (pending cap)");
+                return StatusCode(StatusCodes.Status429TooManyRequests, new { error = ex.Message });
+            }
+        }
+
+        /// <summary>PA-2: box polls its provision state (no secrets in this payload).</summary>
+        [HttpGet("announce/{fingerprint}/status")]
+        [AllowAnonymous]
+        public async Task<ActionResult> ProvisionStatus(string fingerprint, CancellationToken ct = default)
+        {
+            var cell = await _cellFleetService.GetProvisionStatusAsync(fingerprint, ct);
+            if (cell is null)
+                return NotFound(new { error = "Unknown device fingerprint." });
+            return Ok(new
+            {
+                fingerprint = cell.DeviceFingerprint,
+                provisionState = cell.ProvisionState,
+                cellCode = cell.ProvisionState == "Pending" ? null : cell.Code
+            });
+        }
+
+        /// <summary>
+        /// PA-2: box claims its provision bundle — served exactly once after approval;
+        /// afterwards the cell is Enrolled and the bundle is wiped server-side.
+        /// </summary>
+        [HttpPost("announce/{fingerprint}/claim")]
+        [AllowAnonymous]
+        public async Task<ActionResult> ClaimBundle(string fingerprint, CancellationToken ct = default)
+        {
+            var bundle = await _cellFleetService.ClaimProvisionBundleAsync(fingerprint, ct);
+            if (bundle is null)
+                return NotFound(new { error = "No claimable bundle for this fingerprint (unknown, pending, or already claimed)." });
+            return Content(bundle, "application/json");
+        }
+
+        /// <summary>PA-2: admin approves a pending device → allocates WG IP, renders bundle, auto-enrolls ShopInstance.</summary>
+        [HttpPost("{id:guid}/approve")]
+        [Authorize(Policy = "SystemAdmin", AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+        public async Task<ActionResult<CellDto>> Approve(
+            Guid id, [FromBody] ApproveDeviceRequest request, CancellationToken ct = default)
+        {
+            try
+            {
+                var cell = await _cellFleetService.ApproveDeviceAsync(id, request.Code, request.SiteId, ct);
+                return Ok(await ToDtoAsync(cell, ct));
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogWarning(ex, "Approve device conflict {Id}", id);
+                return Conflict(new { error = ex.Message });
+            }
+        }
+
         private async Task<CellDto> ToDtoAsync(Cell cell, CancellationToken ct)
         {
             var bound = await _cellFleetService.GetBoundInstancesAsync(cell.Id, ct);
@@ -158,6 +243,10 @@ namespace VanAn.Gateway.Controllers
                 IngressRelayRoute = cell.IngressRelayRoute,
                 HealthStatus = cell.HealthStatus,
                 LastHealthCheck = cell.LastHealthCheck,
+                ProvisionState = cell.ProvisionState,
+                DeviceFingerprint = cell.DeviceFingerprint,
+                ImageVersion = cell.ImageVersion,
+                AnnouncedAt = cell.AnnouncedAt,
                 BoundInstances = bound.Select(i => i.Label).ToList(),
                 CreatedAt = cell.CreatedAt
             };
@@ -182,6 +271,21 @@ namespace VanAn.Gateway.Controllers
         public int? MaxTenants { get; set; }
     }
 
+    public sealed class AnnounceDeviceRequest
+    {
+        [System.ComponentModel.DataAnnotations.Required]
+        public string Fingerprint { get; set; } = string.Empty;
+        [System.ComponentModel.DataAnnotations.Required]
+        public string WgPubkey { get; set; } = string.Empty;
+        public string? ImageVersion { get; set; }
+    }
+
+    public sealed class ApproveDeviceRequest
+    {
+        public string? Code { get; set; }
+        public string? SiteId { get; set; }
+    }
+
     public sealed class EnrolledInstanceDto
     {
         public Guid Id { get; set; }
@@ -204,6 +308,10 @@ namespace VanAn.Gateway.Controllers
         public string? IngressRelayRoute { get; set; }
         public string HealthStatus { get; set; } = "Unknown";
         public DateTime? LastHealthCheck { get; set; }
+        public string ProvisionState { get; set; } = "Enrolled";
+        public string? DeviceFingerprint { get; set; }
+        public string? ImageVersion { get; set; }
+        public DateTime? AnnouncedAt { get; set; }
         public List<string> BoundInstances { get; set; } = new();
         public DateTime CreatedAt { get; set; }
     }

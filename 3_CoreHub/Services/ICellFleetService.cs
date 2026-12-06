@@ -64,5 +64,37 @@ namespace VanAn.CoreHub.Services
             string? healthCheckUrl = null,
             int maxTenants = 50,
             CancellationToken ct = default);
+
+        /// <summary>
+        /// PA-2 zero-touch provisioning: a box announces itself (unauthenticated endpoint).
+        /// Idempotent — same fingerprint returns the same pending Cell (metadata refreshed).
+        /// Throws: ArgumentException (invalid fingerprint/pubkey),
+        /// InvalidOperationException (pending cap reached — abuse guard).
+        /// </summary>
+        Task<Cell> AnnounceDeviceAsync(
+            string fingerprint,
+            string wgPubkey,
+            string? imageVersion = null,
+            CancellationToken ct = default);
+
+        /// <summary>PA-2: box polls its provision state. Null = unknown fingerprint.</summary>
+        Task<Cell?> GetProvisionStatusAsync(string fingerprint, CancellationToken ct = default);
+
+        /// <summary>
+        /// PA-2: admin approves a pending box — assigns code/siteId, allocates WG tunnel IP,
+        /// renders the one-time provision bundle, auto-enrolls the bound ShopInstance.
+        /// Throws: InvalidOperationException (not found or not pending).
+        /// </summary>
+        Task<Cell> ApproveDeviceAsync(
+            Guid cellId,
+            string? code = null,
+            string? siteId = null,
+            CancellationToken ct = default);
+
+        /// <summary>
+        /// PA-2: box claims its provision bundle — returned exactly once (secrets served once);
+        /// after claim the cell is Enrolled and the bundle is cleared. Null = no claimable bundle.
+        /// </summary>
+        Task<string?> ClaimProvisionBundleAsync(string fingerprint, CancellationToken ct = default);
     }
 }

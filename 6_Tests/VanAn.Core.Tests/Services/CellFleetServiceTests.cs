@@ -288,5 +288,138 @@ namespace VanAn.Core.Tests.Services
             Assert.Single(bound);
             Assert.Equal(instance.Id, bound[0].Id);
         }
+
+        // ── PA-2: zero-touch provisioning — announce → approve → claim ──
+
+        private const string Fp = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
+        private const string Pub = "wgPubkeyBase64Example0000000000000000000000=";
+
+        [Fact]
+        public async Task AnnounceDeviceAsync_Creates_Pending_Cell()
+        {
+            var service = CreateService();
+            var cell = await service.AnnounceDeviceAsync(Fp, Pub, "img-2026.12.1");
+
+            Assert.NotEqual(Guid.Empty, cell.Id);
+            Assert.Equal(Fp, cell.DeviceFingerprint);
+            Assert.Equal(Pub, cell.DeviceWgPubkey);
+            Assert.Equal("img-2026.12.1", cell.ImageVersion);
+            Assert.Equal("Pending", cell.ProvisionState);
+            Assert.Equal("Provisioning", cell.Status);
+            Assert.StartsWith("pending-", cell.Code);
+            Assert.NotNull(cell.AnnouncedAt);
+        }
+
+        [Fact]
+        public async Task AnnounceDeviceAsync_Idempotent_Same_Fingerprint()
+        {
+            var service = CreateService();
+            var first = await service.AnnounceDeviceAsync(Fp, Pub, "v1");
+            var second = await service.AnnounceDeviceAsync(Fp, Pub, "v2");
+
+            Assert.Equal(first.Id, second.Id);
+            Assert.Equal("v2", second.ImageVersion); // re-announce updates metadata
+            Assert.Single(await _dbContext.Cells.IgnoreQueryFilters().ToListAsync());
+        }
+
+        [Fact]
+        public async Task AnnounceDeviceAsync_Rejected_Fingerprints()
+        {
+            var service = CreateService();
+            await Assert.ThrowsAsync<ArgumentException>(() => service.AnnounceDeviceAsync("", Pub, null));
+            await Assert.ThrowsAsync<ArgumentException>(() => service.AnnounceDeviceAsync("short", Pub, null));
+            await Assert.ThrowsAsync<ArgumentException>(() => service.AnnounceDeviceAsync("bad chars!!!***", Pub, null));
+            await Assert.ThrowsAsync<ArgumentException>(() => service.AnnounceDeviceAsync(Fp, "", null));
+        }
+
+        [Fact]
+        public async Task GetProvisionStatusAsync_Unknown_Returns_Null()
+        {
+            var service = CreateService();
+            Assert.Null(await service.GetProvisionStatusAsync("nonexistent-fp"));
+        }
+
+        [Fact]
+        public async Task ApproveDeviceAsync_Pending_To_Approved_With_Bundle()
+        {
+            var service = CreateService();
+            await service.AnnounceDeviceAsync(Fp, Pub, "v1");
+            var pending = (await service.GetProvisionStatusAsync(Fp))!;
+
+            var approved = await service.ApproveDeviceAsync(pending.Id, code: "cell-shop-01", siteId: "site-01");
+
+            Assert.Equal("Approved", approved.ProvisionState);
+            Assert.Equal("cell-shop-01", approved.Code);
+            Assert.Equal("site-01", approved.SiteId);
+            Assert.NotNull(approved.WgTunnelIp);
+            Assert.StartsWith("10.99.0.", approved.WgTunnelIp);
+            Assert.NotNull(approved.ProvisionBundle);
+            // Bundle contains the fields cell-agent needs to self-configure
+            Assert.Contains("cell-shop-01", approved.ProvisionBundle);
+            Assert.Contains(approved.WgTunnelIp!.Split('/')[0], approved.ProvisionBundle);
+            Assert.Contains("resticPassword", approved.ProvisionBundle);
+            // Approve auto-enrolls the bound ShopInstance (1 cell = 1 instance)
+            var bound = await service.GetBoundInstancesAsync(approved.Id);
+            Assert.Single(bound);
+        }
+
+        [Fact]
+        public async Task ApproveDeviceAsync_NonPending_Throws()
+        {
+            var service = CreateService();
+            var cell = await service.RegisterAsync("cell-manual"); // registered = not pending
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.ApproveDeviceAsync(cell.Id));
+        }
+
+        [Fact]
+        public async Task ApproveDeviceAsync_Allocates_Unique_WgTunnelIp()
+        {
+            var service = CreateService();
+            var a = await service.AnnounceDeviceAsync("fp-aaaa1111", Pub, "v1");
+            var b = await service.AnnounceDeviceAsync("fp-bbbb2222", Pub, "v1");
+
+            var ca = await service.ApproveDeviceAsync(a.Id, code: "cell-a");
+            var cb = await service.ApproveDeviceAsync(b.Id, code: "cell-b");
+
+            Assert.NotEqual(ca.WgTunnelIp, cb.WgTunnelIp);
+        }
+
+        [Fact]
+        public async Task ClaimProvisionBundleAsync_Returns_Once_Then_Enrolled()
+        {
+            var service = CreateService();
+            var announced = await service.AnnounceDeviceAsync(Fp, Pub, "v1");
+            await service.ApproveDeviceAsync(announced.Id, code: "cell-claim");
+
+            var bundle = await service.ClaimProvisionBundleAsync(Fp);
+            Assert.NotNull(bundle);
+            Assert.Contains("cell-claim", bundle);
+
+            var after = await service.GetProvisionStatusAsync(Fp);
+            Assert.Equal("Enrolled", after!.ProvisionState);
+            Assert.Null(after.ProvisionBundle); // secrets cleared after claim
+
+            Assert.Null(await service.ClaimProvisionBundleAsync(Fp)); // second claim = nothing
+        }
+
+        [Fact]
+        public async Task ClaimProvisionBundleAsync_Pending_Returns_Null()
+        {
+            var service = CreateService();
+            await service.AnnounceDeviceAsync(Fp, Pub, "v1");
+            Assert.Null(await service.ClaimProvisionBundleAsync(Fp)); // not approved yet
+        }
+
+        [Fact]
+        public async Task AnnounceDeviceAsync_PendingCap_Throws()
+        {
+            var service = CreateService();
+            for (int i = 0; i < 500; i++)
+                await service.AnnounceDeviceAsync($"fp-{i:D6}", Pub, "v1");
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.AnnounceDeviceAsync("fp-overflow", Pub, "v1"));
+        }
     }
 }

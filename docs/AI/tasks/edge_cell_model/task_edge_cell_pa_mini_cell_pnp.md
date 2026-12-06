@@ -1,6 +1,6 @@
 # TASK CARD: EDGE-CELL Phase A — MINI CELL PNP PROVISIONING + WRITE-PATH v1
 
-> **Status:** PROPOSED — chờ PO approve (spec SRS v3.0 đã draft, chưa commit khi viết card này)
+> **Status:** ACTIVE — **PA-2 implemented 2026-12-06** (announce API + provision fields + approve/claim flow; 29/29 CellFleetServiceTests green, arch tests 9/9; migration `20261206173746_EdgeCellCellProvisioning` additive. Deploy + RV chưa chạy — còn PA-1 agent consume phía box)
 > **Parent:** `docs/requirements/SRS_VanAn_MicroEdge_Cell_v3.0.md` §12 Phase A · `docs/AI/plans/edge-cell-model-master-plan.md`
 > **Predecessor:** `task_edge_cell_s2_virtual_edge_lab.md` — CLOSED, gate 6/6 (2026-12-06)
 > **Branch:** `main` — docs LOCAL-ONLY theo Doc Commit Policy; secrets không vào repo/conversation

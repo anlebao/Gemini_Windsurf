@@ -54,8 +54,20 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
 
             builder.Property(e => e.LastHealthCheck);
 
+            // PA-2: zero-touch provisioning fields
+            builder.Property(e => e.DeviceFingerprint).HasMaxLength(128);
+            builder.Property(e => e.DeviceWgPubkey).HasMaxLength(128);
+            builder.Property(e => e.ProvisionState).IsRequired().HasMaxLength(20).HasDefaultValue("Enrolled");
+            builder.Property(e => e.ProvisionBundle); // JSON, cleared after claim
+            builder.Property(e => e.Generation).HasDefaultValue(1);
+            builder.Property(e => e.ImageVersion).HasMaxLength(64);
+            builder.Property(e => e.AnnouncedAt);
+            builder.Property(e => e.WgTunnelIp).HasMaxLength(32);
+
             // Unique index on Code — one fleet registry entry per cell code
             builder.HasIndex(e => e.Code).IsUnique();
+            // Unique index on DeviceFingerprint — one pending device per box
+            builder.HasIndex(e => e.DeviceFingerprint).IsUnique();
 
             // Audit fields from BaseEntity
             builder.Property(e => e.CreatedAt)
