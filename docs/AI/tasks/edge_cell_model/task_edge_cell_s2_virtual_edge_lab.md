@@ -1,6 +1,6 @@
 # TASK CARD: EDGE-CELL S2 — VIRTUAL EDGE LAB EXECUTION CARD v1
 
-> **Status:** ACTIVE — IMPLEMENT kickoff 2026-12-05
+> **Status:** ACTIVE — ~15% (nen ha tang dung, phan kho chua bat dau). Review trung thuc 2026-12-06: drills/compose/pipeline — phan quyet dinh gate — deu con nguyen.
 > **Parent:** `docs/AI/plans/edge-cell-model-master-plan.md` §2 S2
 > **S1 evidence:** `task_edge_cell_s1_accounting_resilience.md` — CLOSED, deployed production 2026-12-05, RV passed
 > **Branch:** `main` (trực tiếp, theo precedent sau merge S1) — infra scripts + docs commit local-first theo Doc Commit Policy
@@ -51,56 +51,60 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 
 ## 5. Pre-implementation analysis checklist
 
-- [ ] Xác định GCP project/zone chuẩn xác cho lab resources (verify bằng `gcloud config` + fleet hiện hữu).
-- [ ] Kiểm tra subnet internal hiện hữu (10.148.x.x) — xác nhận `10.99.0.0/24` cho WG không overlap.
+- [x] GCP project `vanan-prod`, fleet `asia-southeast1` (SG) — **nhưng lab đặt ở `asia-southeast2-a` (Jakarta)** vì quota IP SG hết 8/8; quyết định ghi §11.
+- [x] Subnet SG `10.148.x`, Jakarta `10.184.x` → `10.99.0.0/24` non-overlap confirmed.
 - [ ] Inventory startup-script/metadata patterns của fleet VPS hiện tại để nhân bản cho lab VMs.
-- [ ] Xác nhận SSH access từ dev box vào instance mới qua `gcloud compute ssh`.
+- [x] SSH OK — **learning:** plink Windows hỏi host-key interactive lần đầu mỗi host → workaround pipe `echo y |`, sau đó cached non-interactive.
 - [ ] Đọc kỹ `docker-compose.edge.yml` hiện hữu — xác định diff cần thiết cho "cell flattened stack" (5 VM → 1 compose project).
-- [ ] Xác nhận GCS bucket naming + IAM pattern hiện có của project trước khi tạo backup bucket.
-- [ ] Xem cấu trúc nginx multi-VPS hiện hữu (`nginx/` entrypoints) để quyết định relay là config mở rộng hay service riêng.
-- [ ] Xác định NATS version hiện tại prod — leafnode cần hub server version tương thích.
+- [ ] IAM/SA pattern cho cell→GCS: VM lab tạo KHÔNG có storage scope → hoặc stop VM set-scopes, hoặc SA key (kém an toàn hơn). Đề xuất: set-scopes khi cell chưa có data — rẻ nhất là bây giờ.
+- [ ] Xem cấu trúc nginx multi-VPS hiện hữu (`nginx/` entrypoints) — CHƯA xem; relay config mở rộng trên gateway nginx vs process riêng vẫn mở.
+- [ ] NATS version prod CHƯA xác định — leafnode hub phải tương thích; check trước khi viết config.
+- [ ] **NEW (phát hiện trong implement):** VPC không có Cloud NAT → VM no-address = không internet (apt/docker chết). Lab cần external IP cho outbound, không chỉ inbound.
 
 ## 6. Implementation slices — traceability
 
 ### 6.1 S2-1 — WG hub trên instance riêng + subnet 10.99.0.0/24
 
-- [ ] Verify script `verify-s2-1-wg-hub.sh` viết trước (RED): assert instance tồn tại, `wg show` interface up, UDP 51820 reachable, subnet không overlap.
-- [ ] Provision `vanan-wg-hub` e2-micro (script `provision-wg-hub.sh`): Debian, IP forwarding, firewall rule UDP 51820 ingress.
-- [ ] WireGuard install + hub config: listen 51820, subnet `10.99.0.0/24`, hub IP `10.99.0.1`.
-- [ ] Keypair sinh trên hub, private key KHÔNG rời máy.
-- [ ] Done-when: verify script GREEN + handshake test từ một peer thật (virtual cell ở S2-3 — nếu cell chưa có, chấp nhận hub-side evidence + handshake deferred tới S2-3 join).
+- [x] Verify script RED→GREEN 4/4 (2026-12-06). **Honest note:** lần verify đầu fail check 2/4 do transient host-key prompt — green là rerun, không phải first-pass.
+- [x] `vanan-wg-hub` e2-micro RUNNING — **Jakarta `asia-southeast2-a`** (không phải SG như plan gốc — lý do quota §11), ext `34.101.99.143`, internal `10.184.0.2`.
+- [x] wg0 up `10.99.0.1/24`, ip_forward on, systemd enabled.
+- [x] Keys sinh trên hub, private không rời máy. Pubkey lấy qua `gcloud compute ssh ... sudo cat /etc/wireguard/hub-public.key`.
+- [ ] **CÒN THIẾU:** handshake peer thật — chờ cell join (S2-2/S2-3). Slice chưa claim đóng hẳn tới khi có handshake evidence.
 
 ### 6.2 S2-3 — Virtual cell: GCP e2-small đúng stack cell
 
 *(Thứ tự thực thi ưu tiên sau S2-1 vì nhiều slice phụ thuộc — numbering giữ theo master plan.)*
 
-- [ ] Verify script `verify-s2-3-virtual-cell.sh` (RED): instance up, compose services healthy, `/health` local trả 200, WG peer joined.
-- [ ] Design task nhỏ: diff `docker-compose.edge.yml` hiện hữu → `docker-compose.cell.yml` — flatten đúng stack physical box sẽ chạy (postgres + nats-leaf + shoperp/gateway + seq nếu cần). Ghi diff rationale.
-- [ ] Provision `vanan-cell-lab` e2-small (script `provision-cell.sh`), join WG làm peer `10.99.0.10`.
-- [ ] Compose up trên cell; `/health` OK từ trong VM.
+- [ ] Verify script `verify-s2-3-virtual-cell.sh` đã viết (chưa chạy RED — cần chạy để có red-evidence đúng TDD).
+- [ ] **Compose design = work item undefined lớn nhất của phase.** Diff từ `docker-compose.edge.yml`: bỏ khachlink/certbot/nginx (central phục vụ), thêm nats-leafnode + backup sidecar + PG `archive_mode`. Cell chạy ShopERP+postgres+nats(+seq?). Chưa bắt đầu — cần review riêng trước khi viết.
+- [x] VM `vanan-cell-lab` RUNNING `34.101.132.230` (Jakarta) — **chưa config gì**: chưa Docker, chưa wireguard, chưa join peer `10.99.0.10`.
+- [ ] **Lưu ý thiết kế:** lab cell có external IP nhưng box thật sẽ KHÔNG — mọi config/deploy path phải giả định cell chỉ reachable qua WG (`10.99.0.10`), cấm hardcode ext IP.
 - [ ] **Cell enrollment → auto-register ShopInstance (PO approved 2026-12-05):** ShopInstance KHÔNG được gán tay vào cell như thao tác riêng — nó sinh ra cùng cell trong enrollment: 1 row ShopInstance đại diện ShopERP của cell với `CellId` set ngay, `BaseUrl` = relay route, `HealthCheckUrl` qua tunnel. Invariant pilot: 1 cell = 1 ShopInstance. Lab cell phải đi qua flow này — vừa là done-when vừa là rehearsal cho runbook S3-2.
 - [ ] Done-when: verify script GREEN — cell stack healthy + WG handshake với hub + ShopInstance record tồn tại với CellId đúng.
 
 ### 6.3 S2-2 — Relay nginx trên control plane → WG IP cell
 
 - [ ] Verify script `verify-s2-2-relay.sh` (RED): `curl -H "Host: api-labcell.khachvip.online"` (hoặc DNS thật nếu cấu hình) qua relay trả 200 từ cell `/health`; health-check upstream qua tunnel pass.
-- [ ] Relay config trên control plane Singapore: upstream = `10.99.0.10`, TLS terminate, health-check path qua tunnel.
-- [ ] Control plane join WG làm peer (hoặc route qua hub — quyết trong lúc implement, ghi rationale).
+- [ ] **DNS `api-labcell.khachvip.online` CHƯA TỒN TẠI** — phải tạo record trỏ control plane IP (`136.85.94.119`) trước khi verify public được.
+- [ ] Relay config: upstream = `10.99.0.10` qua tunnel. **Open decision:** (a) server block additive trên nginx gateway — rẻ nhưng đụng config production có restart; (b) proxy process riêng trên gateway VPS — sạch blast-radius. Đề xuất (b) nếu effort chấp nhận được.
+- [ ] Control plane join WG làm peer `10.99.0.2` (đề xuất — đơn giản hơn route-qua-hub) — chưa implement, gateway cần wireguard package.
 - [ ] Done-when: verify GREEN từ bên ngoài public internet.
 
 ### 6.4 S2-4 — WAL archive + restic → GCS retention-lock bucket
 
-- [ ] Verify script `verify-s2-4-backup.sh` (RED): WAL segments flowing (list bucket có file mới trong X phút), restic snapshots count > 0, retention lock enabled trên bucket.
-- [ ] Tạo bucket `vanan-edge-lab-backup` với retention policy 30 ngày + LOCK (cẩn thận: irreversible — confirm period trước lock).
-- [ ] Service account cho cell: quyền write/append, KHÔNG quyền delete.
-- [ ] PG trên cell: `archive_mode=on`, archive_command đẩy WAL lên GCS (gsutil/gcsfuse — chọn trong lúc implement).
-- [ ] restic init + cron snapshot config trên cell.
+- [ ] Verify script `verify-s2-4-backup.sh` CHƯA viết.
+- [x] Bucket `gs://vanan-edge-lab-backup` created (asia-southeast1, UBLA) — **retention CHƯA apply** (lệnh đầu treo thiếu `--quiet`; reapply 1 lệnh). Lock cùng chưa — apply cùng retention một lượt.
+- [ ] Service account write-only — CHƯA tạo; phụ thuộc quyết định scopes/SA-key ở §5.
+- [ ] PG archive transport CHƯA quyết: gsutil trong postgres container vs sidecar — khuyến nghị sidecar (postgres image sạch). Chốt trong compose design S2-3.
+- [ ] restic init + cron — CHƯA.
 - [ ] Done-when: verify GREEN — segments + snapshots flowing liên tục.
 
 ### 6.5 S2-5 — Automated WAN-loss drill (integration test của cả phase)
 
 - [ ] Drill script `drill-wan-loss.sh` viết TRƯỚC implementation hoàn chỉnh — skeleton assert: (1) kill WG tunnel trên cell, (2) tạo N đơn local qua API cell, (3) assert đơn thành công local, (4) restore tunnel, (5) poll assert entries posted central + sequence gap-free + orders intact, (6) exit code 0/1.
 - [ ] Chạy drill FAIL lần đầu (red) nếu gap nào đó chưa đúng; fix tới khi GREEN.
+- [ ] **Mechanism cắt WAN (quyết trước):** đề xuất `iptables -A OUTPUT -p udp --dport 51820 -j DROP` trên cell thay vì `wg-quick down` — faithful hơn với packet-loss thật.
+- [ ] **Gate yêu cầu pass ≥3 lần lặp** — cần scheduler (cron trên hub hoặc workflow_dispatch CI). Chưa có.
 - [ ] Done-when: drill PASS, output log lưu evidence; lặp được (không flaky).
 
 ### 6.6 S2-6 — Automated restore drill
@@ -111,12 +115,12 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 ### 6.7 S2-7 — Deploy-via-WG + cd-cell.yml dynamic matrix từ cells.json
 
 - [ ] `cells.json` schema design + file đầu tiên chứa `cell-lab` (source of truth fleet — input cho cả pipeline lẫn S2-9 UI).
-- [ ] `.github/workflows/cd-cell.yml`: dynamic matrix đọc cells.json, deploy qua WG tunnel (SSH vào 10.99.0.x từ runner qua hub hoặc relay jump — quyết trong lúc implement).
+- [ ] `.github/workflows/cd-cell.yml`: dynamic matrix đọc cells.json. **Deploy path quyết trước:** runner SSH vào cell `10.99.0.x` qua hub làm jump/bastion — KHÔNG dùng external IP cell lab vì box thật sẽ không có; thiết kế sai từ lab sẽ phải viết lại ở S3. Hub cần user `edge-deploy` + key trong GH secrets.
 - [ ] Done-when: đổi version trong repo → pipeline deploy lab cell thành công, không sửa YAML, không SSH tay.
 
 ### 6.8 S2-8 — NATS leafnode trên cell → hub MỚI qua WG
 
-- [ ] Hub NATS mới (leaf-only auth) — tuyệt đối không đụng bus production.
+- [ ] Hub NATS mới (leaf-only auth) — **đề xuất đặt cùng `vanan-wg-hub` VM** (lab-dedicated, đã isolate production). Version match check ở §5 trước khi viết config.
 - [ ] Leafnode config trên cell connect qua WG; verify message flow.
 - [ ] Buffer test: ngắt link, publish trên cell, khôi phục, assert flush.
 - [ ] Done-when: message flow + buffer test pass, có log evidence.
@@ -136,14 +140,14 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 | Slice | Verify artifact | Evidence cần | Status |
 |---|---|---|---|
 | S2-1 | `verify-s2-1-wg-hub.sh` | **GREEN 4/4** 2026-12-06: RUNNING + natIP 34.101.99.143 + wg0 up 10.99.0.1 + firewall rule — handshake peer chờ S2-3 cell join | 🟢 core done, handshake deferred |
-| S2-3 | `verify-s2-3-virtual-cell.sh` | compose ps healthy + /health 200 | ⬜ |
-| S2-2 | `verify-s2-2-relay.sh` | curl 200 qua public relay | ⬜ |
-| S2-4 | `verify-s2-4-backup.sh` | bucket listing + restic snapshots | ⬜ |
-| S2-5 | `drill-wan-loss.sh` | drill log PASS (orders intact, entries posted, gap-free) | ⬜ |
-| S2-6 | `drill-restore.sh` | drill log PASS (checksums match) | ⬜ |
-| S2-7 | cd-cell.yml run | gh run SUCCESS cho cell-lab | ⬜ |
-| S2-8 | buffer test | message flow log + flush evidence | ⬜ |
-| S2-9 | xunit/bunit + RV | test pass + production UI screenshot/verify | ⬜ |
+| S2-3 | `verify-s2-3-virtual-cell.sh` | compose healthy + /health 200 + handshake | ⬜ script có, VM có, config chưa |
+| S2-2 | `verify-s2-2-relay.sh` | curl 200 qua public relay + latency number | ⬜ script có, DNS+relay chưa |
+| S2-4 | `verify-s2-4-backup.sh` | bucket listing + restic snapshots + lock on | ⬜ script CHƯA viết, bucket trống chưa lock |
+| S2-5 | `drill-wan-loss.sh` | drill log PASS ×3 (orders intact, entries posted, gap-free) | ⬜ CHƯA viết |
+| S2-6 | `drill-restore.sh` | drill log PASS (checksums match) | ⬜ CHƯA viết |
+| S2-7 | cd-cell.yml run | gh run SUCCESS cho cell-lab | ⬜ cells.json có, pipeline chưa |
+| S2-8 | buffer test | message flow log + flush evidence | ⬜ CHƯA |
+| S2-9 | xunit/bunit + RV | test pass + production UI navigate được | ⬜ spec đủ, code chưa |
 
 ## 8. Gate S2 checklist (đối soát cuối phase)
 
@@ -161,6 +165,9 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - Installer zero-touch — S5.
 - POS-side offline invoice obligation capture wiring — e-invoice edge design (noted từ S1).
 - metering/voice health anomalies phát hiện trong RV S1 — xử lý riêng.
+- Quota-increase SG retry sau 24h cho headroom (không blocking — lab đã ở Jakarta).
+- 7+ commits local unpushed — timing push do PO quyết.
+- Lab đang burn ~$21/tháng (2 VM RUNNING) — nếu pause implement dài nên stop instances thay vì để chạy.
 
 ## 10. Lab resource inventory (cập nhật khi tạo)
 
@@ -178,4 +185,5 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - **2026-12-05 session 1b — QUOTA BLOCKER RESOLVED BY ARCHITECTURE (không cần chờ approve):** phát hiện (a) request quota-increase chưa từng được tạo server-side do gcloud hang, (b) khi syntax đã đúng (`IN-USE-ADDRESSES-per-project-region` hyphens + `--email`) thì API báo **429 — daily quota-increase-request limit của project đã hết**, reset ~24h. **Quyết định: lab hub chạy internal-only IP** — tunnel WG trong lab đi qua VPC internal (`10.148.x`), không cần external IP vì endpoint external vốn là peer-side config (box thật S3 mới cần; hub config bất biến). Khi quota approve: `gcloud compute instances add-access-config` một lệnh, zero rework. Scripts đã patch (`--no-address` + `--tunnel-through-iap` cho ssh). Ý nghĩa autoscale: fleet cell production vốn outbound-only không tốn external IP nào per-cell — quota chỉ cần +1 cho hub duy nhất, nên model scale không bị quota ràng buộc. Retry quota request sau 24h vẫn nên làm để có headroom.
 - **2026-12-05 session 1c-inflight:** mega-bootstrap dang chay tu tri — log tai git-bash `/tmp/lab-bootstrap.log` (win path `C:/Users/lebao/AppData/Local/Temp/lab-bootstrap.log`). Script da xoa SG hub+cell xong → dang tao `vanan-wg-hub` + `vanan-cell-lab` o `asia-southeast2-a` voi external IP → cai WireGuard tren hub, keys sinh tren may. Khi log co `BOOTSTRAP-DONE` + `HUB-PUBKEY`: chay `bash scripts/edge-lab/verify/verify-s2-1-wg-hub.sh` ky vong GREEN (handshake peer cho cell join o S2-3). Neu script chet giua chung: check `gcloud compute instances list` roi chay lai — moi buoc idempotent.
 - **2026-12-06 session 1d — S2-1 CORE GREEN:** hub live tai Jakarta: ext `34.101.99.143`, internal `10.184.0.2`, wg0 up `10.99.0.1/24`, keys sinh tren may (pubkey trong log van an toan — private khong roi VM). `verify-s2-1` GREEN 4/4. Learnings: (a) plink Windows host-key interactive — workaround pipe `echo y |` lan dau moi host, sau do cached; (b) verify fail dau la transient tu host-key prompt, rerun la green; (c) cell VM `vanan-cell-lab` RUNNING `34.101.132.230` nhung CHUA config gi — next session ssh pipe y tuong tu, join WG la peer 10.99.0.10 roi compose design. Hub pubkey cho peer config: lay bang `gcloud compute ssh vanan-wg-hub --zone=asia-southeast2-a --command="sudo cat /etc/wireguard/hub-public.key"`.
+- **2026-12-06 honest review entry:** tiến độ thực ~15%. Green hiện có = nền hạ tầng (hub+VMs+firewall+bucket), KHÔNG phải bằng chứng vận hành. Phần quyết định gate — compose design, drills x3, pipeline, relay public, NATS buffer, UI — toàn bộ chưa bắt đầu. Weaknesses tự khai: (a) verify-s2-1 green là rerun sau transient, không phải first-pass; (b) retention-lock chưa apply nên bucket hiện KHÔNG immutable — xóa object bây giờ là mất thật; (c) handshake S2-1 chưa có evidence — "hub live" chỉ nghĩa interface up; (d) compose design là vùng unknown lớn nhất, estimate sai sót dễ nhất.
 - **Next-session entry point:** (1) xác nhận quota 12 đã approve chưa (`gcloud compute regions describe asia-southeast1 --format="yaml(quotas)"` | nếu chưa, PO tăng tay trong Console: IAM & Admin → Quotas → IN_USE_ADDRESSES asia-southeast1 → 12 — thường auto-approve phút); (2) re-apply retention+lock bucket với `--quiet` (lệnh đầu bị kill do thiếu --quiet hang ở prompt); (3) chạy `bash scripts/edge-lab/provision-wg-hub.sh` — idempotent, skip phần đã có; (4) verify-s2-1 GREEN → sang S2-3 compose design (diff từ `docker-compose.edge.yml` — cell KHÔNG chứa khachlink/certbot; cần nats-leafnode + backup sidecar + WAL config).
