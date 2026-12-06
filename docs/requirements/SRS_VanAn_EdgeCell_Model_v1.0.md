@@ -1,7 +1,9 @@
 # SRS — VẠN AN EDGE-CELL MODEL (CELL-IN-A-BOX) v1.0
 
+> **⚠️ SUPERSEDED by `SRS_VanAn_MicroEdge_Cell_v3.0.md` (2026-12-06)** — KHÔNG dùng làm spec.
+
 **Phiên bản:** 1.0
-**Trạng thái:** DRAFT — chờ chủ dự án review/approve. CHƯA implement.
+**Trạng thái:** ~~DRAFT — chờ chủ dự án review/approve. CHƯA implement.~~ **SUPERSEDED**
 **Ngày:** 2026-12-05 · **Thực hiện:** Devin
 **Nguồn:** `docs/design/cell-based-regional-scale.md` v2.0 §18 (spec addendum) · `docs/AI/tasks/hybrid_cloud_audit/` (Phase-0 evidence) · codebase audit 2026-12-05 (bảng §10)
 **Policy:** LOCAL-ONLY doc (Doc Commit Policy 2026-12-01) — commit local, không push

@@ -1,0 +1,81 @@
+# TASK CARD: EDGE-CELL Phase A — MINI CELL PNP PROVISIONING + WRITE-PATH v1
+
+> **Status:** PROPOSED — chờ PO approve (spec SRS v3.0 đã draft, chưa commit khi viết card này)
+> **Parent:** `docs/requirements/SRS_VanAn_MicroEdge_Cell_v3.0.md` §12 Phase A · `docs/AI/plans/edge-cell-model-master-plan.md`
+> **Predecessor:** `task_edge_cell_s2_virtual_edge_lab.md` — CLOSED, gate 6/6 (2026-12-06)
+> **Branch:** `main` — docs LOCAL-ONLY theo Doc Commit Policy; secrets không vào repo/conversation
+> **Hard scope:** software + flow trên lab VMs (S2 fleet tái dùng). KHÔNG mua hardware (Phase C), KHÔNG đụng NATS bus production, KHÔNG hardening S4.
+> **Target SRS:** fanless N100/4GB/128GB · 5–10 tenants · 50–100 buyers · **plug-and-play** (shop cắm 2 dây, không SSH/console/OS-setup tại shop)
+
+## 1. Objective
+
+Biến cell từ "engineer provision bằng tay" (S2 đã làm trên lab) thành **appliance plug-and-play**:
+
+1. Box flash golden image → cắm nguồn+ethernet → tự announce → admin approve 1 click → stack green ≤10 phút, **0 lệnh SSH/console tại shop**.
+2. Staff truy cập `http://cell-<code>.local:5000` qua mDNS — không cần biết IP.
+3. Mini cell **không public ingress mặc định** (D-INGRESS): staff=LAN, admin=WG, buyers=Cloud. Relay opt-in.
+4. Cell write-path (F2) wire end-to-end: order tạo trên cell → outbox → leaf → hub → central ingest + durable ACK (S1 assets carry-over vào cell context).
+5. Offline staff auth + local receipt numbering — giữ USP "mất mạng vẫn bán".
+
+## 2. Decisions LOCKED (từ SRS v3.0 §15 — PO approve khi approve card này)
+
+- **D-PNP:** Provision = announce→approve qua HTTPS; golden image; 0 SSH tại shop.
+- **D-INGRESS:** Mini cell không public ingress mặc định; relay `@@EXT_DOMAIN@@` là opt-in per-cell.
+- **D-TR:** Sync = NATS leaf + JetStream (không HTTPS-outbox song song).
+- **D-DB:** Cell DB = PostgreSQL.
+- **D-AUTH:** Offline staff auth = cached credentials trong cell DB (`PlatformUsers` — pattern `rv-sysadmin`).
+- **D-ENC:** Không LUKS v1 — auto-boot sau mất điện; revoke+rotate thay thế.
+
+## 3. Non-negotiable constraints
+
+- [ ] Golden image **không chứa secret nào** — identity + secrets sinh tại first-boot/approve-time, per-cell.
+- [ ] Announce endpoint unauthenticated nhưng **không cấp credential/secret nào** — chỉ ghi pending record; secrets chỉ truyền sau admin approve.
+- [ ] `mem_limit` bắt buộc trong compose khi ship image (4GB trần cứng — SRS §11.2).
+- [ ] Zero impact production: announce API additive; không đụng NATS bus prod; migration additive-only (`Cell.DeviceFingerprint`, `Cell.ProvisionState`, `Cell.Generation`).
+- [ ] Verify scripts viết TRƯỚC cho mọi slice (red→green, theo S2 TDD-infra pattern); drills assert tự động.
+- [ ] `cells.json` vẫn là pipeline SoT; `Cell` DB row link qua `dbId` — PnP flow phải cập nhật cả hai (approve → ghi cells.json entry).
+- [ ] Không Playwright trong IMPLEMENT; UI test bunit/xunit + RV sau deploy.
+
+## 4. Slices
+
+| ID | Slice | Done-when (assert) |
+|---|---|---|
+| PA-1 | **`cell-agent` first-boot service** (shell+systemd, trong repo `deploy/cell/`): detect no-identity → gen WG keypair + đọc machine-id → POST `/cells/announce` → poll `GET .../status` 30s → apply bundle (wg0.conf/env.cell/secrets) → `wg-quick up` → `compose up` → heartbeat loop | Script chạy trên lab VM fresh-clone: từ zero → stack `/health` 200, log stages rõ; idempotent khi re-run (đã enroll → skip) |
+| PA-2 | **Announce API** (CellsController + CellFleetService): `POST /api/v1/cells/announce` (fingerprint+pubkey+imageVersion → tạo pending), `GET /api/v1/cells/announce/{fp}/status` (pending→approved trả bundle, pending trả 202); `Cell.DeviceFingerprint`+`ProvisionState`+`Generation` migration additive | xunit: announce→pending; approve→bundle đủ fields; unauth announce không leak gì; rate-limit test |
+| PA-3 | **Bundle render server-side** (approve action): gen WG IP kế tiếp (cells.json subnet map), `wg0.conf`, `env.cell` render (pattern `deploy-cell-stack.sh`), `RESTIC_PASSWORD` + SA json per-cell; `hub-add-peer.sh` equivalent chạy server-side (hub API hoặc hub agent — KHÔNG SSH tay) | Approve 1 pending → peer xuất hiện trên hub `wg show`; bundle decrypt/apply được bởi PA-1 |
+| PA-4 | **Admin UI pending devices** (`Cells.razor`): section "Pending devices" (fingerprint/imageVersion/announced-at), nút Approve (chọn Cell target hoặc tạo mới) + Reject; nút **Revoke** trên enrolled cell | bunit: list render, approve gọi service, revoke set status; RV trên prod sau deploy |
+| PA-5 | **Golden image build script** (`scripts/edge-lab/golden-image/`): Ubuntu autoinstall ISO build HOẶC dd-clone recipe — pre-pull 6 images, install cell-agent+avahi+unattended-upgrades, compose files, BIOS checklist output | Script build được image; VM mới boot từ image → announce tới hub (e2e với PA-1/PA-2 trên lab fleet) |
+| PA-6 | **mDNS LAN access**: avahi advertise `cell-<code>.local` trong image + compose port 5000 bind LAN | Từ máy cùng LAN (lab internal subnet): `curl http://cell-labcell.local:5000/health` = 200 không cần IP |
+| PA-7 | **Cell write-path F2 e2e**: business tx + outbox atomic (cell PG) → publisher (reuse `SimpleOutboxProcessor`/`NatsSyncWorker` pattern) → subject `vanan.cell.{code}.events` → hub → central ingest → ACK xuống cell → mark synced | Integration test: tạo order trên cell → event tới hub → ACK → outbox marked; duplicate delivery không dup (idempotent eventId) |
+| PA-8 | **T1–T6 matrix trên cell stack** (`VanAn.Integration.Tests/EdgeCell/`): pending/posted/status/reconcile paths chạy trên compose cell | T1–T6 green trên cell stack (không chỉ unit-level) |
+| PA-9 | **Offline staff auth** (FR-8): session hiện hữu sống tiếp khi WAN down; login fallback bằng cached credential trong cell DB | Test: WAN down → existing session thao tác POS được; staff login bằng credential đã sync |
+| PA-10 | **Local receipt numbering** (FR-9): sequence `RC-<cellcode>-<seq>` trong cell PG, tách khỏi voucher sequence; reconcile map receipt↔voucher sau heal | Receipts offline có số local unique, không gap; sau heal voucher cấp đúng (AC-2) |
+
+## 5. TDD adaptation
+
+- PA-2/PA-4: xunit/bunit red trước (pattern S1/S2-9).
+- PA-1/PA-5/PA-6: verify script red trước (`scripts/edge-lab/verify/pa-N-*.sh`) — chạy trên lab fleet (clone `vanan-cell-lab` thành VM fresh để test first-boot).
+- PA-7/PA-8: integration test red trước trên cell stack.
+- **E2E PnP drill** (gate): `drill-pnp.sh` — reset lab clone về fresh → agent chạy → announce → approve (API call) → assert stack green ≤10 phút → assert không SSH nào được dùng trong flow (log audit).
+
+## 6. Gate Phase A (done-when)
+
+1. `drill-pnp` PASS ×3 trên lab clone: fresh → green ≤10 phút, zero SSH.
+2. WAN-loss drill **transaction level**: order tạo lúc offline → sync sau heal → entries posted, sequence gap-free.
+3. Duplicate delivery + ACK-loss idempotent (PA-7 test).
+4. `cells.json` + `Cell` DB consistent sau mọi approve/revoke.
+5. Build + full test suite green; `/admin/cells` RV pass với pending-device flow.
+6. Inventory §7 cập nhật; mọi script/flow trong repo.
+
+## 7. Inventory (cập nhật khi chạy)
+
+- Lab clone `vanan-cell-lab` → `vanan-cell-pnp-test` (same e2-small ~$14/tháng, chụp snapshot trước khi test fresh-boot).
+- Golden image artifacts lưu đâu: GCS bucket riêng `gs://vanan-cell-images` (quyết khi build PA-5 — estimate <$1/tháng).
+- Không resource prod mới ngoài: Cell fields migration + API endpoints.
+
+## 8. Notes / learnings log
+
+- `cell-agent` nên là shell script + systemd (không Go binary) — giữ stack 100% script như hiện trạng, dễ audit.
+- mDNS cần reflector nếu shop dùng nhiều VLAN — pilot scope giả định flat LAN; ghi vào runbook limitation.
+- Hub peer-add khi approve: hub chạy agent nhỏ (`hub-agent`) hoặc approve job SSH từ gateway — quyết ở PA-3 (lean: hub-agent systemd timer poll announce DB? — KHÔNG, hub không có DB access; chọn approve-triggered signed request tới hub endpoint nhỏ).
+- S2 learnings kế thừa: `-i`+`-J` quirk (dùng SSH config file), `--no-lock` restic, wal-archive-init, deploy user `*`.
