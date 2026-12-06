@@ -142,14 +142,14 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 
 | Slice | Verify artifact | Evidence cần | Status |
 |---|---|---|---|
-| S2-1 | `verify-s2-1-wg-hub.sh` | **GREEN 4/4** 2026-12-06: RUNNING + natIP 34.101.99.143 + wg0 up 10.99.0.1 + firewall rule — handshake peer chờ S2-3 cell join | 🟢 core done, handshake deferred |
-| S2-3 | `verify-s2-3-virtual-cell.sh` | compose healthy + /health 200 + handshake | 🟡 CODE DONE: enroll API + provision/join/deploy scripts + compose minimal — ops CHƯA chạy, verify RED (cell RUNNING, wg0 missing, /health=000) |
+| S2-1 | `verify-s2-1-wg-hub.sh` | **GREEN 4/4** + handshake evidence 2026-12-06: cell `nvgACkU+...` peer persist trên hub, handshake 13s | ✅ DONE (cả handshake) |
+| S2-3 | `verify-s2-3-virtual-cell.sh` | compose healthy + /health 200 + handshake | ✅ **GREEN 4/4** 2026-12-06: RUNNING + wg0 10.99.0.10 + handshake 106s + /health 200. Enrolled `ShopInstanceId=e0792233-9497-486b-b0d4-aec1469c321b` (CellId wiring đầu tiên) |
 | S2-2 | `verify-s2-2-relay.sh` | curl 200 qua public relay + latency number | 🟡 CODE DONE: `deploy/relay/edge-cell-relay.conf` + `gateway-join-wg.sh` — DNS + ops chưa |
 | S2-4 | `verify-s2-4-backup.sh` | bucket listing + restic snapshots + lock on | 🟡 CODE DONE: verify script + `backup-sidecar.sh` + compose wiring (archive_mode + restic service) — bucket chưa lock, ops chưa |
 | S2-5 | `drill-wan-loss.sh` | drill log PASS ×3 (orders intact, entries posted, gap-free) | 🟡 CODE DONE: drill script — chưa chạy |
 | S2-6 | `drill-restore.sh` | drill log PASS (checksums match) | 🟡 CODE DONE: drill script — chưa chạy (cần S2-4 snapshots trước) |
 | S2-7 | cd-cell.yml run | gh run SUCCESS cho cell-lab | 🟡 CODE DONE: `.github/workflows/cd-cell.yml` (dynamic matrix từ cells.json + deploy-user jump qua hub) — cần secret EDGE_DEPLOY_SSH_KEY + deploy-user provision |
-| S2-8 | buffer test | message flow log + flush evidence | 🟡 CODE DONE: `deploy/hub/` nats-hub compose+leaf conf, cell `nats-leafnode.conf`, `deploy-nats-hub.sh`, `verify-s2-8-leaf.sh`, `buffer-test-s2-8.sh` — ops chưa |
+| S2-8 | buffer test | message flow log + flush evidence | 🟡 DEPLOYED + flow proven: hub `vanan-nats-hub` leaf listen 10.99.0.1:7422, cell leaf connected 2 chiều (leafz rtt 5.9ms/99.6ms), live flow cell→hub PASS (`live-test-1` received). buffer-test script flaky (SSH drops + stream-view TTY) — rerun pending |
 | S2-9 | xunit/bunit + RV | test pass + production UI navigate được | ✅ DONE — RV sweep 38/38 prod PASS |
 
 ## 8. Gate S2 checklist (đối soát cuối phase)
@@ -199,7 +199,12 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - Lab ở **Jakarta `asia-southeast2-a`**, project `vanan-prod` (KHÔNG phải SG — lý do quota §11).
 - `vanan-wg-hub`: RUNNING, ext `34.101.99.143`, internal `10.184.0.2`, wg0 up `10.99.0.1/24` — **verify-s2-1 GREEN 4/4** (handshake chờ cell).
 - `vanan-cell-lab`: RUNNING, ext `34.101.132.230`, internal `10.184.0.3` — **trống hoàn**: chưa docker, chưa wireguard, chưa compose.
-- `gs://vanan-edge-lab-backup` tồn tại nhưng **chưa immutable** (retention chưa apply — ops debt duy nhất còn lại của hygiene batch).
+- `gs://vanan-edge-lab-backup` **retention 30d + isLocked=true** (irreversible, 2026-12-06).
+- **`vanan-cell-lab` PROVISIONED + JOINED + STACK LIVE (2026-12-06):** docker 20.10 + compose v2.30.3 (binary — Debian12 không có pkg) + wg0 `10.99.0.10` peer persist hub + compose stack up: postgres healthy + redis + nats leaf + **shoperp /health=200**. `.env.cell` rendered on-box `/opt/vanan-cell/`. Enrolled `ShopInstanceId=e0792233-9497-486b-b0d4-aec1469c321b` (CellId wiring đầu tiên — boundInstances=["cell-lab ShopERP"]).
+- **`vanan-wg-hub` + docker + `vanan-nats-hub` container:** leaf listen `10.99.0.1:7422` healthy — cell leaf connected 2 chiều (hub leafz rtt 99ms, cell leafz rtt 6ms), live pub→sub flow PASS.
+- **S1 defect đã vá:** `CellId` thiếu migration SQLite (ShopERPDbContext) → migration `20261206132434_AddCellIdToTenantsAndShopInstances` (trimmed — drift PendingInvoiceQueue/CustomerStaffProfiles/ParkingCameras giữ nguyên làm debt riêng). Push `6ad558a1`, CD SUCCESS — image mới đang chạy trên cell.
+- **Ops debts còn:** gateway-join-wg + DNS `api-labcell` + relay (S2-2) · SA key + restic init (S2-4 — backup container hiện restart-loop đúng ý) · drills ×3 · cd-cell secret `EDGE_DEPLOY_SSH_KEY` + deploy-user.
+- **Learnings scripts (đã vá trong repo):** scp .sh phải LF (git commit LF nhưng working copy CRLF) · long SSH commands die → nohup on-box + poll · Debian12 thiếu docker compose plugin → binary upstream · heredoc qua `echo y |` mất stdin → scp script · `boundInstances` DTO trả labels không objects · nats conf `listen:127.0.0.1` = loopback container (docker-proxy không tới — dùng port + host binding).
 - Firewall `allow-wireguard` udp:51820 applied. `cells.json` v1 committed (+`dbId` seed linkage). `cells.schema.json` đã tạo (session 3).
 - **S2-9 DONE ĐẦY ĐỦ:** deployed `8027e652` + RV prod sweep 38/38 PASS.
 - **Session 3 — ALL CODE ARTIFACTS DONE (PO: coding trước, ops sau):** toàn bộ script/config cho S2-3/S2-8/S2-4/S2-2/S2-5/S2-6/S2-7 đã author + syntax-validate (bash -n + yaml parse OK). Chưa có artifact nào chạy — verify scripts giữ RED làm TDD evidence.
