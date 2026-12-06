@@ -52,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup SSH key (deploy-user, jump qua hub)
+      - name: Setup SSH (deploy-user, jump qua hub)
         run: |
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           echo "${{ secrets.EDGE_DEPLOY_SSH_KEY }}" > ~/.ssh/edge_deploy
@@ -60,22 +60,38 @@ jobs:
           HUB="${{ needs.cell-matrix.outputs.hub }}"
           ssh-keyscan -H "$HUB" >> ~/.ssh/known_hosts 2>/dev/null
           ssh-keyscan -H "${{ matrix.wgIp }}" >> ~/.ssh/known_hosts 2>/dev/null || true
+          # Config file thay -i/-J flags: -i không được offer cho jump leg
+          # (quirk observed trên cả Windows + ubuntu runner).
+          cat > ~/.ssh/config <<EOF
+          Host jumphost
+            HostName $HUB
+            User deploy
+            IdentityFile ~/.ssh/edge_deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking accept-new
+            ConnectTimeout 15
+          Host cellwg
+            HostName ${{ matrix.wgIp }}
+            User ${{ matrix.user }}
+            IdentityFile ~/.ssh/edge_deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking accept-new
+            ConnectTimeout 15
+            ProxyJump jumphost
+          EOF
+          chmod 600 ~/.ssh/config
 
       - name: "Deploy stack (jump: hub ext > cell WG IP)"
         env:
-          SSH_CELL: ${{ matrix.user }}@${{ matrix.wgIp }}
-          SSH_JUMP: deploy@${{ needs.cell-matrix.outputs.hub }}
           IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
         run: |
-          SSH_OPTS="-i ~/.ssh/edge_deploy -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -J $SSH_JUMP"
-          # Sync stack files
-          ssh $SSH_OPTS $SSH_CELL "mkdir -p /opt/vanan-cell"
-          scp $SSH_OPTS docker-compose.cell.yml deploy/cell/nats-leafnode.conf deploy/cell/backup-sidecar.sh "$SSH_CELL:/opt/vanan-cell/"
-          # Render .env.cell từ env file mẫu + secrets — SA key đã provision sẵn trên cell
-          scp $SSH_OPTS deploy/cell/.env.cell "$SSH_CELL:/opt/vanan-cell/.env.cell" 2>/dev/null || \
-            ssh $SSH_OPTS $SSH_CELL "test -f /opt/vanan-cell/.env.cell"
+          ssh cellwg "mkdir -p /opt/vanan-cell"
+          scp docker-compose.cell.yml deploy/cell/nats-leafnode.conf deploy/cell/backup-sidecar.sh "cellwg:/opt/vanan-cell/"
+          # .env.cell có secrets — không có trong repo; fallback check on-box file
+          scp deploy/cell/.env.cell "cellwg:/opt/vanan-cell/.env.cell" 2>/dev/null || \
+            ssh cellwg "test -f /opt/vanan-cell/.env.cell"
           # Pull + up + health wait (deploy-user sudo scope: docker compose only)
-          ssh $SSH_OPTS $SSH_CELL "
+          ssh cellwg "
             cd /opt/vanan-cell
             sudo IMAGE_TAG=$IMAGE_TAG docker compose --env-file .env.cell -f docker-compose.cell.yml pull shoperp
             sudo IMAGE_TAG=$IMAGE_TAG docker compose --env-file .env.cell -f docker-compose.cell.yml up -d
