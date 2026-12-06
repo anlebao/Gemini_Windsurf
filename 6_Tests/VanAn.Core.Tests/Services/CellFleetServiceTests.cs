@@ -453,5 +453,52 @@ namespace VanAn.Core.Tests.Services
 
             Assert.Empty(await service.GetWgPeersAsync());
         }
+
+        // ── PA-4: admin reject pending device ──
+
+        [Fact]
+        public async Task RejectDeviceAsync_Pending_To_Rejected()
+        {
+            var service = CreateService();
+            var cell = await service.AnnounceDeviceAsync("fp-reject-01", Pub, "v1");
+
+            var rejected = await service.RejectDeviceAsync(cell.Id);
+
+            Assert.Equal("Rejected", rejected.ProvisionState);
+        }
+
+        [Fact]
+        public async Task RejectDeviceAsync_Stays_Rejected_On_Reannounce()
+        {
+            var service = CreateService();
+            var cell = await service.AnnounceDeviceAsync("fp-reject-02", Pub, "v1");
+            await service.RejectDeviceAsync(cell.Id);
+
+            var re = await service.AnnounceDeviceAsync("fp-reject-02", Pub, "v1");
+
+            Assert.Equal("Rejected", re.ProvisionState);
+        }
+
+        [Fact]
+        public async Task RejectDeviceAsync_Then_Approve_Throws()
+        {
+            var service = CreateService();
+            var cell = await service.AnnounceDeviceAsync("fp-reject-03", Pub, "v1");
+            await service.RejectDeviceAsync(cell.Id);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.ApproveDeviceAsync(cell.Id));
+        }
+
+        [Fact]
+        public async Task RejectDeviceAsync_NonPending_Throws()
+        {
+            var service = CreateService();
+            var cell = await service.AnnounceDeviceAsync("fp-reject-04", Pub, "v1");
+            await service.ApproveDeviceAsync(cell.Id);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.RejectDeviceAsync(cell.Id));
+        }
     }
 }

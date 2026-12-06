@@ -122,6 +122,15 @@ namespace VanAn.Shared.Domain
             UpdateAudit();
         }
 
+        /// <summary>PA-4: admin rejects a pending device — stays rejected on re-announce (pending-cap hygiene).</summary>
+        public void RejectProvisioning()
+        {
+            if (ProvisionState != "Pending")
+                throw new InvalidOperationException($"Cell '{Code}' is not pending approval (ProvisionState={ProvisionState}).");
+            ProvisionState = "Rejected";
+            UpdateAudit();
+        }
+
         /// <summary>PA-2: box claims its bundle — returns JSON once, then clears it (secrets served once).</summary>
         public string? ClaimBundle()
         {

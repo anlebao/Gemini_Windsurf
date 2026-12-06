@@ -112,6 +112,84 @@ public class CellsPageTests : ComponentTestBase
                 r.method == "PUT" && r.path == $"/api/v1/cells/{CellId}/decommission"));
     }
 
+    // ── PA-4: pending device approval UI ──
+
+    private static readonly Guid PendingId = Guid.Parse("aa11aa11-0000-4000-8000-aa11aa11aa11");
+
+    private static string PendingJson() => $$"""
+        [{
+            "id": "{{PendingId}}",
+            "code": "pending-abc123",
+            "type": "edge",
+            "status": "Provisioning",
+            "siteId": null,
+            "provisionState": "Pending",
+            "deviceFingerprint": "fp-aaaa1111bbbb2222cccc3333",
+            "imageVersion": "cell-img-1.2.3",
+            "announcedAt": "2026-12-06T08:00:00Z",
+            "healthStatus": "Unknown",
+            "boundInstances": [],
+            "createdAt": "2026-12-06T00:00:00Z"
+        }]
+        """;
+
+    [Fact]
+    public void Cells_Renders_Pending_Device_Card()
+    {
+        RegisterCellClient(req => Json(HttpStatusCode.OK, PendingJson()));
+        var cut = RenderComponent<Cells>();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Thiết bị chờ duyệt (1)"));
+        cut.Markup.Should().Contain("cell-img-1.2.3");
+        // Pending device must NOT also appear as a fleet row
+        cut.FindAll("[data-testid='btn-health-cell']").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Cells_Approve_Calls_Gateway_Approve_Endpoint()
+    {
+        var requests = new List<(string method, string path, string? body)>();
+        RegisterCellClient(req =>
+        {
+            var body = req.Content?.ReadAsStringAsync().Result;
+            requests.Add((req.Method.Method, req.RequestUri!.PathAndQuery, body));
+            return req.RequestUri!.PathAndQuery.EndsWith("/approve")
+                ? Json(HttpStatusCode.OK, PendingJson().Replace("\"Pending\"", "\"Approved\""))
+                : Json(HttpStatusCode.OK, PendingJson());
+        });
+        var cut = RenderComponent<Cells>();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Thiết bị chờ duyệt"));
+        cut.Find("[data-testid='approve-code']").Change("cell-shop-a");
+        cut.Find("[data-testid='btn-approve-device']").Click();
+
+        cut.WaitForAssertion(() =>
+            requests.Should().Contain(r =>
+                r.method == "POST" && r.path == $"/api/v1/cells/{PendingId}/approve"
+                && r.body != null && r.body.Contains("cell-shop-a")));
+    }
+
+    [Fact]
+    public void Cells_Reject_Calls_Gateway_Reject_Endpoint()
+    {
+        var requests = new List<(string method, string path)>();
+        RegisterCellClient(req =>
+        {
+            requests.Add((req.Method.Method, req.RequestUri!.PathAndQuery));
+            return req.RequestUri!.PathAndQuery.EndsWith("/reject")
+                ? Json(HttpStatusCode.OK, PendingJson().Replace("\"Pending\"", "\"Rejected\""))
+                : Json(HttpStatusCode.OK, PendingJson());
+        });
+        var cut = RenderComponent<Cells>();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Thiết bị chờ duyệt"));
+        cut.Find("[data-testid='btn-reject-device']").Click();
+
+        cut.WaitForAssertion(() =>
+            requests.Should().Contain(r =>
+                r.method == "POST" && r.path == $"/api/v1/cells/{PendingId}/reject"));
+    }
+
     private sealed class StubGatewayHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)
         : HttpMessageHandler
     {

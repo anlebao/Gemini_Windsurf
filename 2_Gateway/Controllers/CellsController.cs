@@ -228,6 +228,23 @@ namespace VanAn.Gateway.Controllers
             }
         }
 
+        /// <summary>PA-4: admin rejects a pending device — stays Rejected on re-announce (pending-cap hygiene).</summary>
+        [HttpPost("{id:guid}/reject")]
+        [Authorize(Policy = "SystemAdmin", AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+        public async Task<ActionResult<CellDto>> Reject(Guid id, CancellationToken ct = default)
+        {
+            try
+            {
+                var cell = await _cellFleetService.RejectDeviceAsync(id, ct);
+                return Ok(await ToDtoAsync(cell, ct));
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogWarning(ex, "Reject device conflict {Id}", id);
+                return Conflict(new { error = ex.Message });
+            }
+        }
+
         /// <summary>
         /// PA-3: desired WG peer set for the hub-agent reconcile loop (internal
         /// service-to-service — X-Internal-Api-Key header, not JWT).

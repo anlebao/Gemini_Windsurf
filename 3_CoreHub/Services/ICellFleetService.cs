@@ -92,6 +92,13 @@ namespace VanAn.CoreHub.Services
             CancellationToken ct = default);
 
         /// <summary>
+        /// PA-4: admin rejects a pending device — stays Rejected on re-announce
+        /// (pending-cap hygiene; rejected devices are excluded from approval).
+        /// Throws: InvalidOperationException (not found or not pending).
+        /// </summary>
+        Task<Cell> RejectDeviceAsync(Guid cellId, CancellationToken ct = default);
+
+        /// <summary>
         /// PA-2: box claims its provision bundle — returned exactly once (secrets served once);
         /// after claim the cell is Enrolled and the bundle is cleared. Null = no claimable bundle.
         /// </summary>

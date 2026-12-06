@@ -27,6 +27,53 @@
         <VanAAlert Type="@_alertType" Message="@_alertMessage" OnClose="() => _alertMessage = string.Empty" />
     }
 
+    @* PA-4: zero-touch PnP — boxes that announced themselves, awaiting admin decision *@
+    @if (_pendingDevices.Count > 0)
+    {
+        <VanACard Header="@($"Thiết bị chờ duyệt ({_pendingDevices.Count})")" data-testid="pending-devices-card">
+          <div class="table-responsive">
+            <table class="vanan-table">
+                <thead>
+                    <tr>
+                        <th>Fingerprint</th>
+                        <th>Image</th>
+                        <th>Announced</th>
+                        <th>Cell code</th>
+                        <th>Site</th>
+                        <th>Hành động</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var dev in _pendingDevices)
+                    {
+                        var form = GetPendingForm(dev.Id);
+                        <tr data-testid="pending-row-@dev.Id">
+                            <td><code title="@dev.DeviceFingerprint">@ShortFp(dev.DeviceFingerprint)</code></td>
+                            <td>@(dev.ImageVersion ?? "—")</td>
+                            <td>@(dev.AnnouncedAt?.ToLocalTime().ToString("MM-dd HH:mm") ?? "—")</td>
+                            <td><input class="vanan-input" style="width:140px" @bind="form.Code"
+                                       placeholder="cell-xxxx" data-testid="approve-code" /></td>
+                            <td><input class="vanan-input" style="width:120px" @bind="form.SiteId"
+                                       placeholder="(tuỳ chọn)" data-testid="approve-site" /></td>
+                            <td class="action-cell">
+                                <VanAButton Variant="success" Size="small" OnClick="() => Approve(dev)"
+                                            IsLoading="@(_actingId == dev.Id)" data-testid="btn-approve-device">
+                                    Duyệt
+                                </VanAButton>
+                                <VanAButton Variant="danger" Size="small" OnClick="() => Reject(dev)"
+                                            IsLoading="@(_actingId == dev.Id)" data-testid="btn-reject-device">
+                                    Từ chối
+                                </VanAButton>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+          </div>
+            <small class="text-muted">Approve → box tự nhận bundle + lên WireGuard trong ≤30s (cell-agent poll).</small>
+        </VanACard>
+    }
+
     @if (_isLoading)
     {
         <VanACard>
@@ -36,7 +83,7 @@
             </div>
         </VanACard>
     }
-    else if (_items.Count == 0)
+    else if (_fleetItems.Count == 0)
     {
         <VanACard>
             <div class="empty-state">
@@ -46,7 +93,7 @@
     }
     else
     {
-        <VanACard Header="@($"Cell fleet ({_items.Count})")">
+        <VanACard Header="@($"Cell fleet ({_fleetItems.Count})")">
           <div class="table-responsive">
             <table class="vanan-table">
                 <thead>
@@ -62,7 +109,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var item in _items)
+                    @foreach (var item in _fleetItems)
                     {
                         <tr data-testid="cell-row-@item.Code">
                             <td><strong>@item.Code</strong></td>
@@ -92,6 +139,10 @@
                                 <span class="status-badge status-@(item.Status.ToLower())">
                                     @item.Status
                                 </span>
+                                @if (item.ProvisionState != "Enrolled")
+                                {
+                                    <small class="text-muted d-block">provision: @item.ProvisionState</small>
+                                }
                             </td>
                             <td class="action-cell">
                                 <VanAButton Variant="outline" Size="small" OnClick="() => HealthCheck(item)"
@@ -128,6 +179,29 @@
     private string _alertMessage = string.Empty;
     private string _alertType = "info";
     private Guid? _healthCheckingId;
+    private Guid? _actingId;
+    private readonly Dictionary<Guid, PendingForm> _pendingForms = new();
+
+    private List<CellDto> _pendingDevices => _items
+        .Where(i => i.ProvisionState == "Pending")
+        .OrderBy(i => i.AnnouncedAt)
+        .ToList();
+
+    private List<CellDto> _fleetItems => _items
+        .Where(i => i.ProvisionState is not ("Pending" or "Rejected"))
+        .ToList();
+
+    private sealed class PendingForm
+    {
+        public string Code { get; set; } = string.Empty;
+        public string SiteId { get; set; } = string.Empty;
+    }
+
+    private PendingForm GetPendingForm(Guid id)
+        => _pendingForms.TryGetValue(id, out var f) ? f : _pendingForms[id] = new PendingForm();
+
+    private static string ShortFp(string? fp)
+        => string.IsNullOrEmpty(fp) ? "—" : fp.Length <= 20 ? fp : $"{fp[..16]}…{fp[^4..]}";
 
     protected override async Task OnInitializedAsync()
     {
@@ -150,6 +224,55 @@
         finally
         {
             _isLoading = false;
+        }
+    }
+
+    private async Task Approve(CellDto dev)
+    {
+        _actingId = dev.Id;
+        try
+        {
+            var form = GetPendingForm(dev.Id);
+            var cell = await CellApi.ApproveAsync(dev.Id,
+                string.IsNullOrWhiteSpace(form.Code) ? null : form.Code.Trim(),
+                string.IsNullOrWhiteSpace(form.SiteId) ? null : form.SiteId.Trim());
+            _pendingForms.Remove(dev.Id);
+            _alertMessage = $"Đã duyệt → Cell '{cell.Code}'. Box tự nhận config + lên WG trong ≤30s.";
+            _alertType = "success";
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to approve device {Id}", dev.Id);
+            _alertMessage = $"Lỗi duyệt thiết bị: {ex.Message}";
+            _alertType = "danger";
+        }
+        finally
+        {
+            _actingId = null;
+        }
+    }
+
+    private async Task Reject(CellDto dev)
+    {
+        _actingId = dev.Id;
+        try
+        {
+            await CellApi.RejectAsync(dev.Id);
+            _pendingForms.Remove(dev.Id);
+            _alertMessage = $"Đã từ chối thiết bị {ShortFp(dev.DeviceFingerprint)}.";
+            _alertType = "info";
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to reject device {Id}", dev.Id);
+            _alertMessage = $"Lỗi từ chối thiết bị: {ex.Message}";
+            _alertType = "danger";
+        }
+        finally
+        {
+            _actingId = null;
         }
     }
 

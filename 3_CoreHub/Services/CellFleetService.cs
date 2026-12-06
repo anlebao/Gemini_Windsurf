@@ -334,6 +334,20 @@ namespace VanAn.CoreHub.Services
             return cell;
         }
 
+        public async Task<Cell> RejectDeviceAsync(Guid cellId, CancellationToken ct = default)
+        {
+            var cell = await _dbContext.Cells
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(c => c.Id == cellId, ct);
+            if (cell is null)
+                throw new InvalidOperationException($"Cell with Id '{cellId}' not found.");
+
+            cell.RejectProvisioning();
+            await _dbContext.SaveChangesAsync(ct);
+            _logger?.LogInformation("Rejected pending device {Fingerprint} (Cell {Id})", cell.DeviceFingerprint, cell.Id);
+            return cell;
+        }
+
         public async Task<string?> ClaimProvisionBundleAsync(string fingerprint, CancellationToken ct = default)
         {
             var cell = await GetProvisionStatusAsync(fingerprint, ct);

@@ -49,6 +49,23 @@ namespace VanAn.ShopERP.Services
             var req = await CreateRequestAsync(HttpMethod.Post, $"api/v1/cells/{id}/health-check");
             return await SendAndReadAsync<CellHealthResult>(HttpClient, req, ct);
         }
+
+        /// <summary>PA-4: approve a pending announced device (code/siteId optional — server defaults).</summary>
+        public async Task<CellDto> ApproveAsync(Guid id, string? code, string? siteId, CancellationToken ct = default)
+        {
+            var req = await CreateRequestAsync(HttpMethod.Post, $"api/v1/cells/{id}/approve",
+                new { code, siteId });
+            return await SendAndReadAsync<CellDto>(HttpClient, req, ct)
+                ?? throw new InvalidOperationException("Gateway returned an empty Cell response.");
+        }
+
+        /// <summary>PA-4: reject a pending announced device (pending-cap hygiene).</summary>
+        public async Task<CellDto> RejectAsync(Guid id, CancellationToken ct = default)
+        {
+            var req = await CreateRequestAsync(HttpMethod.Post, $"api/v1/cells/{id}/reject");
+            return await SendAndReadAsync<CellDto>(HttpClient, req, ct)
+                ?? throw new InvalidOperationException("Gateway returned an empty Cell response.");
+        }
     }
 
     // DTOs mirror Gateway CellsController DTOs
@@ -74,6 +91,10 @@ namespace VanAn.ShopERP.Services
         public string? IngressRelayRoute { get; set; }
         public string HealthStatus { get; set; } = "Unknown";
         public DateTime? LastHealthCheck { get; set; }
+        public string ProvisionState { get; set; } = "Enrolled";
+        public string? DeviceFingerprint { get; set; }
+        public string? ImageVersion { get; set; }
+        public DateTime? AnnouncedAt { get; set; }
         public List<string> BoundInstances { get; set; } = new();
         public DateTime CreatedAt { get; set; }
     }
