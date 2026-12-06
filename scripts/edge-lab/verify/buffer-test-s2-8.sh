@@ -31,7 +31,7 @@ echo "== buffer-test $RUN =="
 gssh "$CELL" "$ZONE" "sudo docker pull -q natsio/nats-box:0.14.3 >/dev/null"
 gssh "$CELL" "$ZONE" "$NATSC_CELL stream info EDGE_BUF --server 'nats://nats:4222' >/dev/null 2>&1 || $NATSC_CELL stream add EDGE_BUF --subjects $SUBJECT --storage file --retention limits --max-msgs 1000 --discard old --replicas 1 --defaults --server 'nats://nats:4222'"
 echo "stream ensured"
-BASE=$(gssh "$CELL" "$ZONE" "$NATSC_CELL stream info EDGE_BUF --server 'nats://nats:4222' -j 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"]["messages"])'" | tr -d '[:space:]')
+BASE=$(gssh "$CELL" "$ZONE" "$NATSC_CELL stream info EDGE_BUF --server 'nats://nats:4222' -j 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"state\"][\"messages\"])'" | tr -d '[:space:]')
 echo "stream baseline: ${BASE:-0} msgs"
 
 # 1. Subscriber trên hub → background file
@@ -57,7 +57,7 @@ done
 echo "published 2 during-loss → cell-local stream"
 
 # 4. Buffer evidence: message count trong stream phải tăng đúng 5 (3 live + 2 loss)
-CNT=$(gssh "$CELL" "$ZONE" "$NATSC_CELL stream info EDGE_BUF --server 'nats://nats:4222' -j 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"]["messages"])'" | tr -d '[:space:]')
+CNT=$(gssh "$CELL" "$ZONE" "$NATSC_CELL stream info EDGE_BUF --server 'nats://nats:4222' -j 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"state\"][\"messages\"])'" | tr -d '[:space:]')
 DELTA=$((CNT - BASE))
 echo "buffered in cell stream: $CNT msgs total (+$DELTA vs baseline $BASE)"
 [ "$DELTA" = "5" ] && echo "  OK buffer evidence (5 msgs của run này đều persist local)" || { echo "  FAIL buffer: expected +5, got +$DELTA"; FAIL=1; }
@@ -74,13 +74,19 @@ for i in $(seq 1 12); do
 done
 
 # 6. Flush: replay 2 during-loss msgs từ stream → hub (app-level outbox pattern)
+# leafz=1 xong interest propagation còn lag — đợi thêm trước khi replay
+sleep 8
 for i in 4 5; do
   gssh "$CELL" "$ZONE" "$NATSC_CELL pub $SUBJECT 'during-loss-$RUN-$i' --server 'nats://nats:4222'" >/dev/null
 done
-sleep 8
 
-# 7. Verify: ≥5 messages trên hub
-GOT=$(gssh "$HUB" "$ZONE" "grep -c '$RUN' /tmp/buf-$RUN.txt 2>/dev/null || echo 0" | tr -d '[:space:]')
+# 7. Verify: ≥5 messages trên hub — poll thay vì sleep cố định (flush latency biến thiên)
+GOT=0
+for i in $(seq 1 6); do
+  sleep 5
+  GOT=$(gssh "$HUB" "$ZONE" "grep -c '$RUN' /tmp/buf-$RUN.txt 2>/dev/null || echo 0" | tr -d '[:space:]')
+  [ "${GOT:-0}" -ge 5 ] && break
+done
 echo "total received on hub: $GOT (expect ≥5 — có thể dup do replay)"
 gssh "$HUB" "$ZONE" "sudo docker ps --filter name=nats-box -q | xargs -r sudo docker kill 2>/dev/null; pkill -f 'nats sub' 2>/dev/null || true"
 if [ "${GOT:-0}" -ge 5 ]; then

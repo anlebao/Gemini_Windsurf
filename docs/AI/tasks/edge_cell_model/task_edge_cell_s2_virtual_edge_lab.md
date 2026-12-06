@@ -150,18 +150,18 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 | S2-4 | `verify-s2-4-backup.sh` | bucket listing + restic snapshots + lock on | ✅ **GREEN 5/5** 2026-12-06: SA `vanan-cell-backup` bucket-scoped objectAdmin + key on-box + RESTIC_PASSWORD on-box → restic repo init + snapshot `662b78b7` (2111 files, 40.7MiB) → archive_mode=on + last_archived + failed=0. Vá bug: `wal_archive` volume root-owned → thêm `wal-archive-init` oneshot chown 70:70 vào compose |
 | S2-5 | `drill-wan-loss.sh` | drill log PASS ×3 (orders intact, entries posted, gap-free) | ✅ **PASS ×3** 2026-12-06 (drill-run1/2/3): wg0 down → cell serves local + write OK → reconnect → handshake resumed + data intact |
 | S2-6 | `drill-restore.sh` | drill log PASS (checksums match) | ✅ **PASS ×3** 2026-12-06 (restore-run2/3/4): restore 2111 files + `restic check` no errors. Vá: `--no-lock` bắt buộc trên retention-locked bucket (lock objects không xóa được → stale lock pile-up) |
-| S2-7 | cd-cell.yml run | gh run SUCCESS cho cell-lab | 🟡 CODE DONE: `.github/workflows/cd-cell.yml` (dynamic matrix từ cells.json + deploy-user jump qua hub) — cần secret EDGE_DEPLOY_SSH_KEY + deploy-user provision |
-| S2-8 | buffer test | message flow log + flush evidence | 🟡 DEPLOYED + flow proven: hub `vanan-nats-hub` leaf listen 10.99.0.1:7422, cell leaf connected 2 chiều (leafz rtt 5.9ms/99.6ms), live flow cell→hub PASS (`live-test-1` received). buffer-test script flaky (SSH drops + stream-view TTY) — rerun pending |
+| S2-7 | cd-cell.yml run | gh run SUCCESS cho cell-lab | ✅ **GREEN** run `47668960728` 2026-12-06: matrix resolve từ cells.json → SSH config jump `deploy@hub→deploy@10.99.0.10` → scp stack → compose pull+up → health 200. Vá: `-i` không offer cho `-J` leg → SSH config file ProxyJump · `deploy` user locked (`!`→`*`) · cells.json thiếu `hub.extIp`/`ingressRoute`/`deployUser` field mismatch · `/opt/vanan-cell` chown deploy |
+| S2-8 | buffer test | message flow log + flush evidence | ✅ **PASS** 2026-12-06 (run-1796573069): baseline 37→42 (+5 persist), live 3/3, leaf reconnect 5s, hub nhận 7 (3 live + 2 leaf auto-flush + 2 replay). Vá: `\"state\"` escape trong gssh (Python parse gãy → empty, nhìn như flake) + interest-propagation lag sau leafz=1 → thêm wait + poll count |
 | S2-9 | xunit/bunit + RV | test pass + production UI navigate được | ✅ DONE — RV sweep 38/38 prod PASS |
 
 ## 8. Gate S2 checklist (đối soát cuối phase)
 
 - [x] Drills automated pass lặp lại ≥3 lần — wan-loss ×3 + restore ×3 (2026-12-06).
-- [ ] Deploy qua pipeline thành công ít nhất 1 lần.
+- [x] Deploy qua pipeline thành công — cd-cell.yml run `47668960728` success 2026-12-06 (không SSH tay).
 - [x] Latency relay+WG có số đo ghi nhận → **D-3 VALIDATED**: 209–287ms end-to-end VN→SG→WG→Jakarta (TLS ~130–170ms) — trong ngưỡng chấp nhận được cho POS/kitchen.
-- [ ] Lab cell visible + toggleable trong admin UI.
-- [ ] §10 inventory đầy đủ — mọi GCP resource có label/purpose/cost.
-- [ ] Không còn verify artifact nào RED.
+- [x] Lab cell visible + toggleable trong admin UI — S2-9 sweep 38/38 (badge hiện probe `api-labcell` route thật sau S2-2).
+- [x] §10 inventory đầy đủ — 9 resources có purpose/cost/status (reconciled 2026-12-06).
+- [x] Không còn verify artifact nào RED — buffer-test-s2-8 PASS 2026-12-06 (2 bug vá: quote escape + propagation lag — không phải flake).
 
 ## 9. Out-of-scope register (không quên, không làm trong S2)
 
@@ -178,9 +178,15 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 
 | Resource | Type | Purpose | Est. cost/tháng | Created |
 |---|---|---|---|---|
-| `vanan-wg-hub` | e2-micro asia-southeast2-a | WG hub 10.99.0.1, ext 34.101.99.143 | ~$7 | ✅ RUNNING |
-| `vanan-cell-lab` | e2-small asia-southeast2-a | virtual cell 10.99.0.10, ext 34.101.132.230 — chưa config | ~$14 | ✅ VM RUNNING |
-| `vanan-edge-lab-backup` | GCS bucket asia-southeast1 | restic+WAL repo — retention-lock CHƯA apply (reapply next session) | ~$0–2 | ✅ CREATED |
+| `vanan-wg-hub` | e2-micro asia-southeast2-a | WG hub `10.99.0.1`, ext `34.101.99.143`; chạy `vanan-nats-hub` (leaf listen `10.99.0.1:7422`) + `deploy` user (jump host) | ~$7 | ✅ RUNNING |
+| `vanan-cell-lab` | e2-small asia-southeast2-a | virtual cell `10.99.0.10`, ext `34.101.132.230` — stack live: postgres+redis+nats-leaf+shoperp+backup (`/opt/vanan-cell`, owner `deploy`) | ~$14 | ✅ RUNNING |
+| `vanan-edge-lab-backup` | GCS bucket asia-southeast1 | restic repo `gs:…/restic/cell-lab` — **retention 30d + isLocked=true (irreversible)** | ~$0–2 | ✅ LOCKED |
+| `allow-wireguard` | firewall rule | udp:51820 ingress cho WG peers | $0 | ✅ APPLIED |
+| `vanan-cell-backup` | IAM service account | restic → bucket; `storage.objectAdmin` scoped bucket-only; key JSON trên cell `/opt/vanan-cell/secrets/sa.json` | $0 | ✅ CREATED |
+| `api-labcell.khachvip.online` | DNS A (GoDaddy) | → `136.85.94.119` (vanan-gateway); cert `live/api-labcell.khachvip.online/` + renewal cron | $0 | ✅ LIVE |
+| `EDGE_DEPLOY_SSH_KEY` | GitHub secret | ed25519 private key — `deploy` user trên hub+cell (jump path cd-cell.yml) | $0 | ✅ SET |
+| `deploy` user | OS user trên hub+cell | cd-cell SSH target; `docker`+`google-sudoers` groups; `/opt/vanan-cell` owner; key-only (`*`) | $0 | ✅ ACTIVE |
+| WG mesh `10.99.0.0/24` | WireGuard overlay | hub .1 / gateway .2 / cell .10 — peers persist ở hub wg0.conf | $0 | ✅ HANDSHAKES OK |
 
 ## 11. Session progress log
 
@@ -208,7 +214,10 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - **S2-2 DONE (2026-12-06):** gateway WG peer `10.99.0.2` + `api-labcell.khachvip.online` → `136.85.94.119` (DNS + cert `live/api-labcell.khachvip.online/` + renewal cron) + EXT_DOMAIN block prod nginx → **verify-s2-2 GREEN**, latency 209–287ms → **D-3 validated**.
 - **S2-4 DONE (2026-12-06):** verify GREEN 5/5 — bucket locked + restic snapshots flowing (SA `vanan-cell-backup`, objectAdmin bucket-scoped) + WAL archive working (bug vá: volume root-owned → `wal-archive-init` oneshot). Lưu ý: restic `Remove(lock)` bị retention chặn — expected, cosmetic.
 - **S2-5/S2-6 DONE (2026-12-06):** drill-wan-loss PASS ×3 + drill-restore PASS ×3 — gate drills met.
-- **Ops debts còn:** cd-cell secret `EDGE_DEPLOY_SSH_KEY` + deploy-user trên hub+cell (S2-7) · §10 inventory reconcile.
+- **S2-7 DONE (2026-12-06):** cd-cell.yml run SUCCESS — pipeline deploy end-to-end (matrix từ cells.json, jump qua hub, compose up, health wait). Secret `EDGE_DEPLOY_SSH_KEY` set; `deploy` user trên hub+cell (unlock `*` + authorized_keys + docker group).
+- **S2-8 DONE ĐẦY ĐỦ (2026-12-06):** buffer-test PASS — baseline→+5 persist dưới WAN loss, leaf reconnect 5s, hub nhận 7 (live+flush+replay).
+- **§10 inventory reconciled 2026-12-06** — 9 resources.
+- **Ops debts còn:** KHÔNG — mọi slice S2 GREEN. **GATE S2: 6/6 ✅**
 - **Learnings scripts (đã vá trong repo):** scp .sh phải LF (git commit LF nhưng working copy CRLF) · long SSH commands die → nohup on-box + poll · Debian12 thiếu docker compose plugin → binary upstream · heredoc qua `echo y |` mất stdin → scp script · `boundInstances` DTO trả labels không objects · nats conf `listen:127.0.0.1` = loopback container (docker-proxy không tới — dùng port + host binding).
 - Firewall `allow-wireguard` udp:51820 applied. `cells.json` v1 committed (+`dbId` seed linkage). `cells.schema.json` đã tạo (session 3).
 - **S2-9 DONE ĐẦY ĐỦ:** deployed `8027e652` + RV prod sweep 38/38 PASS.
