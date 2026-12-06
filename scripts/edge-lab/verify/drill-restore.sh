@@ -28,7 +28,7 @@ RC=$?
 # 3. Checksums: diff file count + restic check
 CNT=$(gssh "$CELL" "$ZONE" "sudo docker exec vanan-cell-backup sh -c 'find /tmp/restore-$RUN -type f | wc -l'" | tr -d '[:space:]')
 [ "${CNT:-0}" -gt 0 ] && log "OK restored files=$CNT" || { log "FAIL restored empty"; FAIL=1; }
-CHK=$(gssh "$CELL" "$ZONE" "sudo docker exec vanan-cell-backup restic check 2>&1 | tail -3")
+CHK=$(gssh "$CELL" "$ZONE" "sudo docker exec vanan-cell-backup restic check --no-lock 2>&1 | tail -3")
 echo "$CHK" | grep -qi "no errors" && log "OK restic check: no errors" || { log "FAIL restic check: $CHK"; FAIL=1; }
 
 # 4. Cleanup restore dir

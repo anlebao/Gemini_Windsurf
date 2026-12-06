@@ -148,15 +148,15 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 | S2-3 | `verify-s2-3-virtual-cell.sh` | compose healthy + /health 200 + handshake | ✅ **GREEN 4/4** 2026-12-06: RUNNING + wg0 10.99.0.10 + handshake 106s + /health 200. Enrolled `ShopInstanceId=e0792233-9497-486b-b0d4-aec1469c321b` (CellId wiring đầu tiên) |
 | S2-2 | `verify-s2-2-relay.sh` | curl 200 qua public relay + latency number | ✅ **GREEN** 2026-12-06: `https://api-labcell.khachvip.online/health`=200, latency 209–287ms — relay qua EXT_DOMAIN block prod nginx, gateway WG peer 10.99.0.2 |
 | S2-4 | `verify-s2-4-backup.sh` | bucket listing + restic snapshots + lock on | ✅ **GREEN 5/5** 2026-12-06: SA `vanan-cell-backup` bucket-scoped objectAdmin + key on-box + RESTIC_PASSWORD on-box → restic repo init + snapshot `662b78b7` (2111 files, 40.7MiB) → archive_mode=on + last_archived + failed=0. Vá bug: `wal_archive` volume root-owned → thêm `wal-archive-init` oneshot chown 70:70 vào compose |
-| S2-5 | `drill-wan-loss.sh` | drill log PASS ×3 (orders intact, entries posted, gap-free) | 🟡 CODE DONE: drill script — chưa chạy |
-| S2-6 | `drill-restore.sh` | drill log PASS (checksums match) | 🟡 CODE DONE: drill script — chưa chạy (cần S2-4 snapshots trước) |
+| S2-5 | `drill-wan-loss.sh` | drill log PASS ×3 (orders intact, entries posted, gap-free) | ✅ **PASS ×3** 2026-12-06 (drill-run1/2/3): wg0 down → cell serves local + write OK → reconnect → handshake resumed + data intact |
+| S2-6 | `drill-restore.sh` | drill log PASS (checksums match) | ✅ **PASS ×3** 2026-12-06 (restore-run2/3/4): restore 2111 files + `restic check` no errors. Vá: `--no-lock` bắt buộc trên retention-locked bucket (lock objects không xóa được → stale lock pile-up) |
 | S2-7 | cd-cell.yml run | gh run SUCCESS cho cell-lab | 🟡 CODE DONE: `.github/workflows/cd-cell.yml` (dynamic matrix từ cells.json + deploy-user jump qua hub) — cần secret EDGE_DEPLOY_SSH_KEY + deploy-user provision |
 | S2-8 | buffer test | message flow log + flush evidence | 🟡 DEPLOYED + flow proven: hub `vanan-nats-hub` leaf listen 10.99.0.1:7422, cell leaf connected 2 chiều (leafz rtt 5.9ms/99.6ms), live flow cell→hub PASS (`live-test-1` received). buffer-test script flaky (SSH drops + stream-view TTY) — rerun pending |
 | S2-9 | xunit/bunit + RV | test pass + production UI navigate được | ✅ DONE — RV sweep 38/38 prod PASS |
 
 ## 8. Gate S2 checklist (đối soát cuối phase)
 
-- [ ] Drills automated pass lặp lại ≥3 lần (log từng lần).
+- [x] Drills automated pass lặp lại ≥3 lần — wan-loss ×3 + restore ×3 (2026-12-06).
 - [ ] Deploy qua pipeline thành công ít nhất 1 lần.
 - [x] Latency relay+WG có số đo ghi nhận → **D-3 VALIDATED**: 209–287ms end-to-end VN→SG→WG→Jakarta (TLS ~130–170ms) — trong ngưỡng chấp nhận được cho POS/kitchen.
 - [ ] Lab cell visible + toggleable trong admin UI.
@@ -207,7 +207,8 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - **S1 defect đã vá:** `CellId` thiếu migration SQLite (ShopERPDbContext) → migration `20261206132434_AddCellIdToTenantsAndShopInstances` (trimmed — drift PendingInvoiceQueue/CustomerStaffProfiles/ParkingCameras giữ nguyên làm debt riêng). Push `6ad558a1`, CD SUCCESS — image mới đang chạy trên cell.
 - **S2-2 DONE (2026-12-06):** gateway WG peer `10.99.0.2` + `api-labcell.khachvip.online` → `136.85.94.119` (DNS + cert `live/api-labcell.khachvip.online/` + renewal cron) + EXT_DOMAIN block prod nginx → **verify-s2-2 GREEN**, latency 209–287ms → **D-3 validated**.
 - **S2-4 DONE (2026-12-06):** verify GREEN 5/5 — bucket locked + restic snapshots flowing (SA `vanan-cell-backup`, objectAdmin bucket-scoped) + WAL archive working (bug vá: volume root-owned → `wal-archive-init` oneshot). Lưu ý: restic `Remove(lock)` bị retention chặn — expected, cosmetic.
-- **Ops debts còn:** drills ×3 (S2-5/6 — infra đã đủ) · cd-cell secret `EDGE_DEPLOY_SSH_KEY` + deploy-user (S2-7).
+- **S2-5/S2-6 DONE (2026-12-06):** drill-wan-loss PASS ×3 + drill-restore PASS ×3 — gate drills met.
+- **Ops debts còn:** cd-cell secret `EDGE_DEPLOY_SSH_KEY` + deploy-user trên hub+cell (S2-7) · §10 inventory reconcile.
 - **Learnings scripts (đã vá trong repo):** scp .sh phải LF (git commit LF nhưng working copy CRLF) · long SSH commands die → nohup on-box + poll · Debian12 thiếu docker compose plugin → binary upstream · heredoc qua `echo y |` mất stdin → scp script · `boundInstances` DTO trả labels không objects · nats conf `listen:127.0.0.1` = loopback container (docker-proxy không tới — dùng port + host binding).
 - Firewall `allow-wireguard` udp:51820 applied. `cells.json` v1 committed (+`dbId` seed linkage). `cells.schema.json` đã tạo (session 3).
 - **S2-9 DONE ĐẦY ĐỦ:** deployed `8027e652` + RV prod sweep 38/38 PASS.
