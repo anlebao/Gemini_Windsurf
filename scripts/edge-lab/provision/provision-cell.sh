@@ -29,6 +29,20 @@ else
   echo "[skip] wireguard + docker already installed"
 fi
 sudo systemctl enable --now docker >/dev/null 2>&1 || true
+# docker-compose-v2 plugin không có trong Debian 12 repos (docker.io 20.10 chỉ kèm
+# 'docker compose' trống). Cài plugin binary từ upstream release (pinned).
+if ! docker compose version >/dev/null 2>&1; then
+  echo "[install] docker compose v2 plugin binary (v2.30.3)"
+  ARCH=$(dpkg --print-architecture)   # amd64|arm64
+  case "$ARCH" in
+    amd64) ARCH="x86_64" ;;
+    arm64) ARCH="aarch64" ;;
+  esac
+  sudo mkdir -p /usr/local/libexec/docker/cli-plugins
+  sudo curl -fsSL "https://github.com/docker/compose/releases/download/v2.30.3/docker-compose-linux-${ARCH}" \
+    -o /usr/local/libexec/docker/cli-plugins/docker-compose
+  sudo chmod +x /usr/local/libexec/docker/cli-plugins/docker-compose
+fi
 if ! docker compose version >/dev/null 2>&1; then
   echo "ERROR: 'docker compose' (v2) not available after install"; exit 1
 fi

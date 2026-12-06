@@ -30,10 +30,10 @@ echo "== deploy-cell-stack: $CELL_CODE ($CELL_VM@$CELL_ZONE, dbId=$CELL_DBID, ta
 
 gssh() { echo y | gcloud compute ssh "$1" --zone="$2" --quiet --command="$3"; }
 
-# 1. Layout trên VM
-gssh "$CELL_VM" "$CELL_ZONE" 'sudo mkdir -p /opt/vanan-cell && sudo chmod 777 /opt/vanan-cell'
-gcloud compute scp "$REPO_ROOT/docker-compose.cell.yml" "$CELL_VM:/tmp/docker-compose.cell.yml" --zone="$CELL_ZONE" --quiet
-gssh "$CELL_VM" "$CELL_ZONE" 'sudo cp /tmp/docker-compose.cell.yml /opt/vanan-cell/docker-compose.cell.yml'
+# 1. Layout trên VM (compose mount ./nats-leafnode.conf + ./backup-sidecar.sh → scp cùng)
+gssh "$CELL_VM" "$CELL_ZONE" 'sudo mkdir -p /opt/vanan-cell/secrets && sudo chmod 777 /opt/vanan-cell && sudo touch /opt/vanan-cell/secrets/sa.json'
+gcloud compute scp "$REPO_ROOT/docker-compose.cell.yml" "$REPO_ROOT/deploy/cell/nats-leafnode.conf" "$REPO_ROOT/deploy/cell/backup-sidecar.sh" "$CELL_VM:/tmp/" --zone="$CELL_ZONE" --quiet
+gssh "$CELL_VM" "$CELL_ZONE" 'sudo cp /tmp/docker-compose.cell.yml /tmp/nats-leafnode.conf /tmp/backup-sidecar.sh /opt/vanan-cell/ && sudo chmod +x /opt/vanan-cell/backup-sidecar.sh'
 
 # 2. JWT cho enroll (mint on-box gateway nếu thiếu — secret không rời VPS)
 JWT="${CELL_ADMIN_JWT:-}"
@@ -64,9 +64,9 @@ else
     SHOP_INSTANCE_ID=$(echo "$BODY" | python -c "import json,sys; print(json.load(sys.stdin)['id'])")
     echo "  enrolled ShopInstanceId=$SHOP_INSTANCE_ID"
   elif [ "$CODE" = "409" ]; then
-    # đã bound trước đó — lấy id từ bound list
+    # đã bound trước đó — boundInstances chỉ trả labels → match label trong shop-instances
     SHOP_INSTANCE_ID=$(curl -s -H "Authorization: Bearer $JWT" "$GW_URL/api/v1/shop-instances" \
-      | python -c "import json,sys; ds=json.load(sys.stdin); print([i['id'] for i in ds if i.get('cellId')=='$CELL_DBID'][0])")
+      | python -c "import json,sys; ds=json.load(sys.stdin); print([i['id'] for i in ds if i['label']=='$CELL_CODE ShopERP'][0])")
     echo "  already enrolled, ShopInstanceId=$SHOP_INSTANCE_ID"
   else
     echo "ERROR enroll: HTTP $CODE — $BODY"; exit 1
@@ -74,22 +74,25 @@ else
 fi
 
 # 4. Render .env.cell trên VM (first-run) — secrets sinh/đọc ON-BOX
+#    NOTE: gssh pipe `echo y` chiếm stdin → KHÔNG dùng heredoc; scp render script.
 gcloud compute scp "$REPO_ROOT/deploy/cell/.env.cell.example" "$CELL_VM:/tmp/.env.cell.example" --zone="$CELL_ZONE" --quiet
-gssh "$CELL_VM" "$CELL_ZONE" "sudo bash -s -- '$SHOP_INSTANCE_ID' '$IMAGE_TAG'" <<'REMOTE'
+cat > /tmp/render-env-cell.sh <<'REMOTE'
 SID="$1"; TAG="$2"
 ENV=/opt/vanan-cell/.env.cell
-if [ -f "$ENV" ]; then
-  echo "[skip] .env.cell exists (idempotent — secrets preserved)"
-  # cập nhật image tag + sid nếu đổi
-  sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$TAG/; s|^SHOP_INSTANCE_ID=.*|SHOP_INSTANCE_ID=$SID|" "$ENV"
-else
+if [ ! -f "$ENV" ]; then
   cp /tmp/.env.cell.example "$ENV"
-  PGPW=$(openssl rand -hex 16)
-  sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$PGPW/; s|^SHOP_INSTANCE_ID=.*|SHOP_INSTANCE_ID=$SID/; s/^IMAGE_TAG=.*/IMAGE_TAG=$TAG/" "$ENV"
   chmod 600 "$ENV"
-  echo "[create] .env.cell rendered (secrets generated on-box)"
+  echo "[create] .env.cell from template"
 fi
+# Fill placeholders idempotent — secrets sinh lần đầu rồi preserve
+grep -q "^POSTGRES_PASSWORD=__" "$ENV" && \
+  sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" "$ENV"
+sed -i "s/^SHOP_INSTANCE_ID=.*/SHOP_INSTANCE_ID=$SID/" "$ENV"
+sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=$TAG/" "$ENV"
+echo "[render] .env.cell updated"
 REMOTE
+gcloud compute scp /tmp/render-env-cell.sh "$CELL_VM:/tmp/render-env-cell.sh" --zone="$CELL_ZONE" --quiet
+gssh "$CELL_VM" "$CELL_ZONE" "sudo bash /tmp/render-env-cell.sh '$SHOP_INSTANCE_ID' '$IMAGE_TAG'"
 
 # JWT secret phải lấy từ gateway .env.gateway — fetch + inject (không in ra output)
 JWT_SECRET=$(gcloud compute ssh vanan-gateway --zone=asia-southeast1-a --quiet \

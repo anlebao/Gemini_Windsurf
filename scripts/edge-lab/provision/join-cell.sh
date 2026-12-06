@@ -43,12 +43,22 @@ HUB_PUBKEY=$(gssh "$HUB_VM" "$HUB_ZONE" 'sudo cat /etc/wireguard/hub-public.key'
 [ -n "$HUB_PUBKEY" ] || { echo "ERROR: cannot read hub public key"; exit 1; }
 echo "hub pubkey: ${HUB_PUBKEY:0:12}..."
 
-# 2. Provision cell (scp script + run với env)
+# 2. Provision cell (scp script + chạy nohup on-box + poll log)
+#    Long-lived plink SSH rất flaky trên dev box này — provision chạy nền trên
+#    VM, ta chỉ poll log qua short commands.
 gcloud compute scp "$SCRIPT_DIR/provision-cell.sh" "$CELL_VM:/tmp/provision-cell.sh" --zone="$CELL_ZONE" --quiet
-OUT=$(gssh "$CELL_VM" "$CELL_ZONE" \
-  "sudo CELL_WG_IP='$CELL_WG_IP' HUB_PUBKEY='$HUB_PUBKEY' HUB_ENDPOINT='$HUB_ENDPOINT' bash /tmp/provision-cell.sh")
+gssh "$CELL_VM" "$CELL_ZONE" \
+  "sudo CELL_WG_IP='$CELL_WG_IP' HUB_PUBKEY='$HUB_PUBKEY' HUB_ENDPOINT='$HUB_ENDPOINT' nohup bash /tmp/provision-cell.sh > /tmp/provision-cell.log 2>&1 & echo PROV-STARTED"
+for i in $(seq 1 24); do
+  sleep 10
+  ST=$(gssh "$CELL_VM" "$CELL_ZONE" 'if grep -q "CELL-PUBKEY:" /tmp/provision-cell.log 2>/dev/null; then echo DONE; elif grep -q "ERROR" /tmp/provision-cell.log 2>/dev/null; then echo ERROR; else echo RUNNING; fi' | tr -d '[:space:]')
+  echo "  provision status: $ST ($((i*10))s)"
+  [ "$ST" = "DONE" ] && break
+  [ "$ST" = "ERROR" ] && { gssh "$CELL_VM" "$CELL_ZONE" 'cat /tmp/provision-cell.log'; echo "ERROR: provision failed"; exit 1; }
+done
+OUT=$(gssh "$CELL_VM" "$CELL_ZONE" 'cat /tmp/provision-cell.log')
 echo "$OUT"
-CELL_PUBKEY=$(echo "$OUT" | grep -oP 'CELL-PUBKEY: \K\S+' || true)
+CELL_PUBKEY=$(echo "$OUT" | awk '/CELL-PUBKEY:/{print $NF}')
 [ -n "$CELL_PUBKEY" ] || { echo "ERROR: no CELL-PUBKEY from provision output"; exit 1; }
 echo "cell pubkey: ${CELL_PUBKEY:0:12}..."
 
