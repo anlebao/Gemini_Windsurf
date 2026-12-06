@@ -14,9 +14,22 @@ version: '3.8'
 # Usage (trên cell VM):  docker compose -f docker-compose.cell.yml --env-file .env.cell up -d
 
 services:
+  # S2-4: named volume mounts root-owned → postgres uid 70 (alpine) can't write
+  # wal_archive → failed_count grows. Oneshot chown before postgres starts.
+  wal-archive-init:
+    image: alpine:3.20
+    container_name: vanan-cell-wal-init
+    command: ["sh", "-c", "chown -R 70:70 /wal_archive"]
+    volumes:
+      - cell_wal_archive:/wal_archive
+    restart: "no"
+
   postgres:
     image: postgres:15-alpine
     container_name: vanan-cell-postgres
+    depends_on:
+      wal-archive-init:
+        condition: service_completed_successfully
     environment:
       - POSTGRES_DB=${POSTGRES_DB:-VanAnCell}
       - POSTGRES_USER=${POSTGRES_USER:-vanan_admin}
