@@ -1,6 +1,6 @@
 # TASK CARD: EDGE-CELL Phase A — MINI CELL PNP PROVISIONING + WRITE-PATH v1
 
-> **Status:** ACTIVE — **PA-2 implemented 2026-12-06** (announce API + provision fields + approve/claim flow; 29/29 CellFleetServiceTests green, arch tests 9/9; migration `20261206173746_EdgeCellCellProvisioning` additive. Deploy + RV chưa chạy — còn PA-1 agent consume phía box)
+> **Status:** ACTIVE — **PA-2 + PA-1 implemented 2026-12-06** (PA-2: announce API + approve/claim, 29/29 tests green, migration additive; PA-1: `deploy/cell/cell-agent.sh` + systemd unit — verify `pa-1-cell-agent.sh` GREEN 9/9 asserts trên lab VM với provision-stub. Còn: deploy Gateway (migration+endpoints lên prod) → drill-pnp e2e với API thật; PA-3 hub peer-add server-side; PA-4 UI)
 > **Parent:** `docs/requirements/SRS_VanAn_MicroEdge_Cell_v3.0.md` §12 Phase A · `docs/AI/plans/edge-cell-model-master-plan.md`
 > **Predecessor:** `task_edge_cell_s2_virtual_edge_lab.md` — CLOSED, gate 6/6 (2026-12-06)
 > **Branch:** `main` — docs LOCAL-ONLY theo Doc Commit Policy; secrets không vào repo/conversation
@@ -75,6 +75,10 @@ Biến cell từ "engineer provision bằng tay" (S2 đã làm trên lab) thành
 
 ## 8. Notes / learnings log
 
+- **PA-1 bug thật vá được:** `pub="$(ensure_keypair)"` bắt cả log line (log → stdout) → JSON body chứa control char → announce fail. Fix: `log()` → stderr (stdout chỉ cho return values). Classic bash pitfall — agent giờ mọi log đi stderr.
+- **Fingerprint = machine-id + MAC NIC** — composite vì golden image clone sẽ trùng machine-id; **lưu ý PA-5:** phải reset `/etc/machine-id` khi build image (defense in depth vẫn có MAC). Caveat: `sort` picks docker bridge trước ens4 trên lab — trên bare-metal không có docker bridge lúc first-boot (docker cài trước, bridge tạo sau) — MAC bridge đổi mỗi boot → fingerprint drift! **Cần chọn NIC vật lý cụ thể hơn** — TODO PA-1 hardening: prefer `en*`/`eth*` interfaces, exclude `br-*`/`docker*`/`veth*`/`wg*`.
+- Bundle mở rộng: `jwtSecretKey` (config `EdgeCell:JwtSecretKey` hoặc env `JWT_SECRET_KEY`), `saJson` (config `EdgeCell:BackupSaJson` — fleet-shared v1, retention lock bảo vệ; per-cell SA = Phase B), `resticRepository` (auto từ cellCode).
+- Heartbeat = re-announce (server update AnnouncedAt = last-seen) — không cần endpoint riêng.
 - `cell-agent` nên là shell script + systemd (không Go binary) — giữ stack 100% script như hiện trạng, dễ audit.
 - mDNS cần reflector nếu shop dùng nhiều VLAN — pilot scope giả định flat LAN; ghi vào runbook limitation.
 - Hub peer-add khi approve: hub chạy agent nhỏ (`hub-agent`) hoặc approve job SSH từ gateway — quyết ở PA-3 (lean: hub-agent systemd timer poll announce DB? — KHÔNG, hub không có DB access; chọn approve-triggered signed request tới hub endpoint nhỏ).

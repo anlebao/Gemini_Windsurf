@@ -239,12 +239,11 @@ namespace VanAn.CoreHub.Services
                 .FirstOrDefaultAsync(c => c.DeviceFingerprint == fingerprint, ct);
             if (existing is not null)
             {
-                if (existing.ProvisionState == "Pending")
-                {
-                    existing.Reannounce(wgPubkey, imageVersion);
-                    await _dbContext.SaveChangesAsync(ct);
-                }
-                return existing; // idempotent — approved/enrolled boxes are not re-pended
+                // Idempotent: refresh metadata (AnnouncedAt doubles as last-seen heartbeat
+                // for enrolled boxes — cell-agent re-announces every heartbeat interval).
+                existing.Reannounce(wgPubkey, imageVersion);
+                await _dbContext.SaveChangesAsync(ct);
+                return existing;
             }
 
             int pendingCount = await _dbContext.Cells
@@ -315,9 +314,16 @@ namespace VanAn.CoreHub.Services
                     CELL_CODE = code,
                     SHOP_INSTANCE_ID = instance.Id.ToString()
                 },
+                resticRepository = $"gs:vanan-edge-lab-backup:/restic/{code}",
                 secrets = new
                 {
-                    resticPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
+                    resticPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)),
+                    // Shared JWT secret — cell ShopERP validates staff JWTs locally (offline auth).
+                    // Sourced from gateway env; empty when not configured (Phase B: fetch post-WG).
+                    jwtSecretKey = _configuration?["EdgeCell:JwtSecretKey"] ?? _configuration?["JWT_SECRET_KEY"] ?? "",
+                    // Backup SA — fleet-shared for v1 (retention lock protects snapshots);
+                    // per-cell SA automation = Phase B hardening. Empty when not configured.
+                    saJson = _configuration?["EdgeCell:BackupSaJson"] ?? ""
                 }
             });
 

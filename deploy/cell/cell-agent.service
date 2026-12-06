@@ -1,0 +1,17 @@
+[Unit]
+Description=VanAn Edge Cell Agent (zero-touch provisioning + heartbeat)
+Documentation=https://github.com/anlebao/Gemini_Windsurf deploy/cell/cell-agent.sh
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+ExecStart=/opt/vanan-cell/cell-agent.sh
+Restart=always
+RestartSec=15
+# Agent must survive WAN gaps (the whole point of the cell) — generous restart, no timeout kill
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target
