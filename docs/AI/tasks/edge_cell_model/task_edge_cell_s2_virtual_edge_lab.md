@@ -75,12 +75,14 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 
 *(Thứ tự thực thi ưu tiên sau S2-1 vì nhiều slice phụ thuộc — numbering giữ theo master plan.)*
 
-- [ ] Verify script `verify-s2-3-virtual-cell.sh` đã viết (chưa chạy RED — cần chạy để có red-evidence đúng TDD).
-- [ ] **Compose design = work item undefined lớn nhất của phase.** Diff từ `docker-compose.edge.yml`: bỏ khachlink/certbot/nginx (central phục vụ), thêm nats-leafnode + backup sidecar + PG `archive_mode`. Cell chạy ShopERP+postgres+nats(+seq?). Chưa bắt đầu — cần review riêng trước khi viết.
+- [x] Verify script `verify-s2-3-virtual-cell.sh` — **RED confirmed 2026-12-06** (wg0 missing + no handshake + /health=000 — đúng TDD).
+- [x] **Compose design DONE 2026-12-06** — `docker-compose.cell.yml` minimal: postgres local (cell autonomy, BusinessConnection+AccountingConnection → cell PG) + shoperp (port 5000, `SHOP_INSTANCE_ID` từ enroll) + nats standalone JetStream (S2-8 gắn leaf). Bỏ khachlink/certbot/nginx/seq. `deploy/cell/.env.cell.example` template (secrets on-box generate, JWT_SECRET inject từ gateway env).
+- [x] **Enrollment API DONE 2026-12-06** — `EnrollShopInstanceAsync` + `POST /api/v1/cells/{id}/enroll-instance` (atomic create + CellId; 1:1 invariant; BaseUrl derive từ IngressRelayRoute). Tests +6 → CellFleetServiceTests **19/19**.
+- [x] Provision scripts authored (script-first): `provision/provision-cell.sh` (on-box: WG+docker, keys on-VM) + `hub-add-peer.sh` (runtime+persist) + `join-cell.sh` (orchestrator cells.json-driven, host-key workaround) + `deploy-cell-stack.sh` (enroll→env→up→health wait).
 - [x] VM `vanan-cell-lab` RUNNING `34.101.132.230` (Jakarta) — **chưa config gì**: chưa Docker, chưa wireguard, chưa join peer `10.99.0.10`.
 - [ ] **Lưu ý thiết kế:** lab cell có external IP nhưng box thật sẽ KHÔNG — mọi config/deploy path phải giả định cell chỉ reachable qua WG (`10.99.0.10`), cấm hardcode ext IP.
-- [ ] **Cell enrollment → auto-register ShopInstance (PO approved 2026-12-05):** ShopInstance KHÔNG được gán tay vào cell như thao tác riêng — nó sinh ra cùng cell trong enrollment: 1 row ShopInstance đại diện ShopERP của cell với `CellId` set ngay, `BaseUrl` = relay route, `HealthCheckUrl` qua tunnel. Invariant pilot: 1 cell = 1 ShopInstance. Lab cell phải đi qua flow này — vừa là done-when vừa là rehearsal cho runbook S3-2.
-- [ ] Done-when: verify script GREEN — cell stack healthy + WG handshake với hub + ShopInstance record tồn tại với CellId đúng.
+- [x] **Cell enrollment → auto-register ShopInstance (PO approved 2026-12-05) — API shipped 2026-12-06:** `POST /api/v1/cells/{id}/enroll-instance` — 1 row ShopInstance `CellId` set ngay, `BaseUrl`=relay route derive, `HealthCheckUrl` qua tunnel, 1 cell=1 instance invariant enforced (409 on second). Lab cell apply qua `deploy-cell-stack.sh` (pending apply burst).
+- [ ] Done-when: verify script GREEN — cell stack healthy + WG handshake với hub + ShopInstance record tồn tại với CellId đúng. **Còn: apply burst chạy join-cell + deploy-cell-stack (ops).**
 
 ### 6.3 S2-2 — Relay nginx trên control plane → WG IP cell
 

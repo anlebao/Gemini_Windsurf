@@ -89,6 +89,44 @@ namespace VanAn.Gateway.Controllers
             return result ? NoContent() : NotFound();
         }
 
+        /// <summary>
+        /// Cell enrollment (S2-3): create the ShopInstance representing this cell's ShopERP,
+        /// atomically bound (CellId set). Pilot invariant: 1 cell = 1 ShopInstance.
+        /// </summary>
+        [HttpPost("{id:guid}/enroll-instance")]
+        [Authorize(Policy = "SystemAdmin", AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+        public async Task<ActionResult<EnrolledInstanceDto>> EnrollInstance(
+            Guid id, [FromBody] EnrollInstanceRequest request, CancellationToken ct = default)
+        {
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
+
+            try
+            {
+                var instance = await _cellFleetService.EnrollShopInstanceAsync(
+                    id, request.Label, request.BaseUrl, request.HealthCheckUrl,
+                    request.MaxTenants ?? 50, ct);
+                return Ok(new EnrolledInstanceDto
+                {
+                    Id = instance.Id,
+                    CellId = id,
+                    BaseUrl = instance.BaseUrl,
+                    Label = instance.Label,
+                    HealthCheckUrl = instance.HealthCheckUrl,
+                    IsActive = instance.IsActive
+                });
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogWarning(ex, "Cell enroll-instance conflict {Id}", id);
+                return Conflict(new { error = ex.Message });
+            }
+        }
+
         /// <summary>Trigger a tunnel/relay health probe.</summary>
         [HttpPost("{id:guid}/health-check")]
         [Authorize(Policy = "SystemAdmin", AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
@@ -134,6 +172,24 @@ namespace VanAn.Gateway.Controllers
         public string? ApiBaseUrl { get; set; }
         public string? SiteId { get; set; }
         public string? IngressRelayRoute { get; set; }
+    }
+
+    public sealed class EnrollInstanceRequest
+    {
+        public string Label { get; set; } = string.Empty;
+        public string? BaseUrl { get; set; }
+        public string? HealthCheckUrl { get; set; }
+        public int? MaxTenants { get; set; }
+    }
+
+    public sealed class EnrolledInstanceDto
+    {
+        public Guid Id { get; set; }
+        public Guid CellId { get; set; }
+        public string BaseUrl { get; set; } = string.Empty;
+        public string Label { get; set; } = string.Empty;
+        public string? HealthCheckUrl { get; set; }
+        public bool IsActive { get; set; }
     }
 
     public sealed class CellDto

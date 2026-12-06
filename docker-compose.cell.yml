@@ -1,0 +1,142 @@
+version: '3.8'
+
+# Edge-Cell compose (S2-3b minimal stack) — cell deployment unit.
+# Diff từ docker-compose.edge.yml (theo task card §6.2):
+#   BỎ: khachlink / certbot / nginx / seq (central phục vụ, cell không cần)
+#   CÓ: postgres LOCAL (cell autonomy — WAN loss vẫn ghi order vào PG nội bộ)
+#       shoperp (cell ShopERP instance — 1 cell = 1 ShopInstance, invariant)
+#       nats   (local broker nơi S2-8 gắn leafnode → hub; giờ là standalone)
+#   S2-4 sẽ thêm: backup sidecar + PG archive_mode. S2-8: leafnode config.
+#
+# Cell chỉ reachable qua WG (10.99.0.x) — KHÔNG expose public port trừ /health
+# qua relay (S2-2). Lab VM hiện có ext IP nhưng compose giả định WG-only.
+#
+# Usage (trên cell VM):  docker compose -f docker-compose.cell.yml --env-file .env.cell up -d
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: vanan-cell-postgres
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-VanAnCell}
+      - POSTGRES_USER=${POSTGRES_USER:-vanan_admin}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      # S2-4 sẽ bật archive_mode=on + archive_command (WAL → restic sidecar → GCS)
+    volumes:
+      - cell_postgres_data:/var/lib/postgresql/data
+    networks:
+      - vanan-cell-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vanan_admin} -d ${POSTGRES_DB:-VanAnCell}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  nats:
+    image: nats:2.10-alpine
+    container_name: vanan-cell-nats
+    # S2-8: chuyển sang leafnode mode — leaf config file mount + remote hub qua WG.
+    # Giờ chạy standalone JetStream để shoperp publish/consume local.
+    command: ["-js", "-sd", "/data/jetstream", "-m", "8222"]
+    volumes:
+      - cell_nats_data:/data/jetstream
+    networks:
+      - vanan-cell-network
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8222/varz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  shoperp:
+    image: ${IMAGE_PREFIX:-ghcr.io/anlebao}/vanan-shoperp:${IMAGE_TAG:-latest}
+    container_name: vanan-cell-shoperp
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:80
+      # Cell-local NATS (S2-8 gắn leaf → hub qua WG)
+      - Nats__Url=nats://nats:4222
+      - ConnectionStrings__Nats=nats://nats:4222
+      - Sync__PollIntervalMs=10000
+      # Cell-local postgres — cell autonomy (WAN loss: order vẫn ghi local PG)
+      - ConnectionStrings__BusinessConnection=Host=postgres;Port=5432;Database=${POSTGRES_DB:-VanAnCell};Username=${POSTGRES_USER:-vanan_admin};Password=${POSTGRES_PASSWORD}
+      - ConnectionStrings__AccountingConnection=Host=postgres;Port=5432;Database=${POSTGRES_DB:-VanAnCell};Username=${POSTGRES_USER:-vanan_admin};Password=${POSTGRES_PASSWORD}
+      - ConnectionStrings__DefaultConnection=Data Source=/app/keys/vanan_shoperp.db
+      # Gateway control plane — qua public URL (cell không có VPC route tới gateway;
+      # S2-2 relay sẽ cho route nội bộ qua WG nếu cần)
+      - Gateway__BaseUrl=${GATEWAY_BASE_URL}
+      - Gateway__PublicBaseUrl=${GATEWAY_BASE_URL}
+      # Auth — JWT shared với Gateway (cell verify token mint bởi control plane)
+      - Jwt__Secret=${JWT_SECRET_KEY}
+      - Authentication__Authority=${GATEWAY_BASE_URL}
+      - Auth__CookieDomain=${CELL_PUBLIC_DOMAIN:-localhost}
+      # Enrollment (S2-3): ShopInstance Id sinh ra bởi POST /api/v1/cells/{id}/enroll-instance
+      # — deploy-cell-stack.sh ghi vào .env.cell trước khi up.
+      - SHOP_INSTANCE_ID=${SHOP_INSTANCE_ID}
+      - ShopInstance__Id=${SHOP_INSTANCE_ID}
+      # Seed — cell tenant seed (tenant nội bộ của cell, không phải tenant cloud)
+      - Seed__OwnerUsername=${CELL_OWNER_USERNAME:-adminvanan1}
+      - Seed__OwnerPassword=${CELL_OWNER_PASSWORD:-2026@vanan}
+      - Seed__TenantId=${CELL_TENANT_ID:-00000000-0000-0000-0000-00000000000c}
+      - Seed__SysAdminPassword=${CELL_SYSADMIN_PASSWORD:-2026@vanan}
+      # Production-config sentinel keys (ValidateProductionConfig)
+      - DataProtection__KeyDirectory=/app/keys
+      - Brevo__ApiKey=not-configured
+      - Brevo__SenderEmail=noreply@${VANAN_DOMAIN:-khachvip.online}
+      - Esms__ApiKey=not-configured
+      - Esms__SecretKey=not-configured
+      - Esms__BrandName=VanAn
+      - Authentication__ClientSecret=not-configured
+      - InternalLoyalty__ApiKey=${INTERNAL_LOYALTY_API_KEY:-vanan-internal-loyalty-prod-2026}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-not-configured}
+      - Google__ClientId=${GOOGLE_CLIENT_ID:-not-configured}
+      - Google__ClientSecret=${GOOGLE_CLIENT_SECRET:-not-configured}
+      - Metering__BaseUrl=${GATEWAY_BASE_URL}/admin/metering/api/
+      - Metering__CallerId=${METERING_CALLER_ID:-cell-lab}
+      - Metering__CallerKey=${METERING_CALLER_KEY:-not-configured}
+    volumes:
+      - cell_shoperp_data:/app/keys
+    ports:
+      - "5000:80"  # verify-s2-3 check: curl localhost:5000/health (WG-local)
+    networks:
+      - vanan-cell-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  cell_postgres_data:
+  cell_nats_data:
+  cell_shoperp_data:
+
+networks:
+  vanan-cell-network:
+    driver: bridge

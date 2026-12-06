@@ -172,5 +172,43 @@ namespace VanAn.CoreHub.Services
                 .Where(s => s.CellId == cellId)
                 .ToListAsync(ct);
         }
+
+        public async Task<ShopInstance> EnrollShopInstanceAsync(
+            Guid cellId,
+            string label,
+            string? baseUrl = null,
+            string? healthCheckUrl = null,
+            int maxTenants = 50,
+            CancellationToken ct = default)
+        {
+            var cell = await _dbContext.Cells
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(c => c.Id == cellId, ct);
+            if (cell is null)
+                throw new InvalidOperationException($"Cell with Id '{cellId}' not found.");
+
+            bool alreadyBound = await _dbContext.ShopInstances
+                .IgnoreQueryFilters()
+                .AnyAsync(s => s.CellId == cellId, ct);
+            if (alreadyBound)
+                throw new InvalidOperationException($"Cell '{cell.Code}' already has a bound ShopInstance (pilot invariant: 1 cell = 1 ShopInstance).");
+
+            // Derivation (card §6.2): BaseUrl = relay route, HealthCheckUrl qua tunnel.
+            baseUrl ??= string.IsNullOrWhiteSpace(cell.IngressRelayRoute)
+                ? null
+                : $"https://{cell.IngressRelayRoute}";
+            healthCheckUrl ??= baseUrl is null ? null : $"{baseUrl}/health";
+            if (baseUrl is null)
+                throw new ArgumentException("BaseUrl is required when the cell has no IngressRelayRoute.", nameof(baseUrl));
+
+            var instance = new ShopInstance(baseUrl, label, maxTenants, healthCheckUrl);
+            instance.AssignCell(cellId);
+            await _dbContext.ShopInstances.AddAsync(instance, ct);
+            await _dbContext.SaveChangesAsync(ct);
+
+            _logger?.LogInformation("Enrolled ShopInstance {InstanceId} for Cell {CellId} '{Code}' (baseUrl={BaseUrl})",
+                instance.Id, cellId, cell.Code, instance.BaseUrl);
+            return instance;
+        }
     }
 }

@@ -203,5 +203,90 @@ namespace VanAn.Core.Tests.Services
             await Assert.ThrowsAsync<InvalidOperationException>(
                 () => service.CheckHealthAsync(Guid.NewGuid()));
         }
+
+        // ── EnrollShopInstanceAsync (S2-3 — cell + ShopInstance atomic) ─────
+
+        [Fact]
+        public async Task EnrollShopInstanceAsync_Creates_Instance_Bound_To_Cell()
+        {
+            var service = CreateService();
+            var cell = await service.RegisterAsync("cell-e1", ingressRelayRoute: "api-e1.khachvip.online");
+
+            var instance = await service.EnrollShopInstanceAsync(cell.Id, "Cell E1 shop");
+
+            Assert.NotEqual(Guid.Empty, instance.Id);
+            Assert.Equal(cell.Id, instance.CellId);
+            Assert.Equal("Cell E1 shop", instance.Label);
+            Assert.Equal("https://api-e1.khachvip.online", instance.BaseUrl); // derived from IngressRelayRoute
+            Assert.Equal("https://api-e1.khachvip.online/health", instance.HealthCheckUrl);
+            Assert.True(instance.IsActive);
+        }
+
+        [Fact]
+        public async Task EnrollShopInstanceAsync_Explicit_Urls_Override_Derived()
+        {
+            var service = CreateService();
+            var cell = await service.RegisterAsync("cell-e2", ingressRelayRoute: "api-e2.khachvip.online");
+
+            var instance = await service.EnrollShopInstanceAsync(
+                cell.Id, "Cell E2", baseUrl: "https://custom.example.com",
+                healthCheckUrl: "https://custom.example.com/healthz", maxTenants: 5);
+
+            Assert.Equal("https://custom.example.com", instance.BaseUrl);
+            Assert.Equal("https://custom.example.com/healthz", instance.HealthCheckUrl);
+            Assert.Equal(5, instance.MaxTenants);
+        }
+
+        [Fact]
+        public async Task EnrollShopInstanceAsync_Throws_When_Cell_Not_Found()
+        {
+            var service = CreateService();
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.EnrollShopInstanceAsync(Guid.NewGuid(), "x"));
+        }
+
+        [Fact]
+        public async Task EnrollShopInstanceAsync_Throws_When_Cell_Already_Has_Instance()
+        {
+            var service = CreateService();
+            var cell = await service.RegisterAsync("cell-e3", ingressRelayRoute: "api-e3.khachvip.online");
+            await service.EnrollShopInstanceAsync(cell.Id, "first");
+
+            // Invariant pilot: 1 cell = 1 ShopInstance
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => service.EnrollShopInstanceAsync(cell.Id, "second"));
+            Assert.Contains("already", ex.Message, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
+        public async Task EnrollShopInstanceAsync_Requires_Label()
+        {
+            var service = CreateService();
+            var cell = await service.RegisterAsync("cell-e4");
+            await Assert.ThrowsAsync<ArgumentException>(
+                () => service.EnrollShopInstanceAsync(cell.Id, "  "));
+        }
+
+        [Fact]
+        public async Task EnrollShopInstanceAsync_Throws_When_No_BaseUrl_And_No_RelayRoute()
+        {
+            var service = CreateService();
+            var cell = await service.RegisterAsync("cell-e6"); // no ingressRelayRoute
+            var ex = await Assert.ThrowsAsync<ArgumentException>(
+                () => service.EnrollShopInstanceAsync(cell.Id, "Cell E6"));
+            Assert.Contains("BaseUrl", ex.Message + ex.ParamName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
+        public async Task EnrollShopInstanceAsync_Visible_In_BoundInstances()
+        {
+            var service = CreateService();
+            var cell = await service.RegisterAsync("cell-e5", ingressRelayRoute: "api-e5.khachvip.online");
+            var instance = await service.EnrollShopInstanceAsync(cell.Id, "Cell E5");
+
+            var bound = await service.GetBoundInstancesAsync(cell.Id);
+            Assert.Single(bound);
+            Assert.Equal(instance.Id, bound[0].Id);
+        }
     }
 }

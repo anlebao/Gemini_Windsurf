@@ -48,5 +48,21 @@ namespace VanAn.CoreHub.Services
         /// Tenant placement semantics (PO approved 2026-12-05): Tenant → ShopInstance → Cell.
         /// </summary>
         Task<List<ShopInstance>> GetBoundInstancesAsync(Guid cellId, CancellationToken ct = default);
+
+        /// <summary>
+        /// Cell enrollment (S2-3, PO approved 2026-12-05): creates the ShopInstance that
+        /// represents this cell's ShopERP — atomic with CellId set at creation.
+        /// Invariant pilot: 1 cell = 1 ShopInstance. BaseUrl/HealthCheckUrl default to the
+        /// cell's IngressRelayRoute (public ingress via WG tunnel — S2-2).
+        /// Throws: InvalidOperationException (cell missing or already bound),
+        /// ArgumentException (label empty, or no baseUrl and cell has no IngressRelayRoute).
+        /// </summary>
+        Task<ShopInstance> EnrollShopInstanceAsync(
+            Guid cellId,
+            string label,
+            string? baseUrl = null,
+            string? healthCheckUrl = null,
+            int maxTenants = 50,
+            CancellationToken ct = default);
     }
 }
