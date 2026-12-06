@@ -16,8 +16,10 @@ import { loadEnvConfig } from '../utils/env-config';
 
 const config = loadEnvConfig();
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
-// Same creds already committed in the other prod specs (RV protocol §CREDENTIALS)
-const SYSADMIN_USER = 'sysadmin@vanan.vn';
+// RV-dedicated SystemAdmin account (created on prod 2026-12-06 — the seeded
+// sysadmin@vanan.vn uses Seed__SysAdminPassword which is not the documented
+// test password; do NOT reset it — a real admin may be using it).
+const SYSADMIN_USER = 'rv-sysadmin@vanan.vn';
 const SYSADMIN_PASS = '2026@vanan';
 
 test.describe('Production Smoke — read-only (scheduled)', () => {

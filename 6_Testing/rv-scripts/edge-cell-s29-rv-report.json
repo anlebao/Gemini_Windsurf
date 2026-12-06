@@ -1,0 +1,197 @@
+{
+  "at": "2026-12-06T11:22:15.077Z",
+  "gw": "https://api2.khachvip.online",
+  "app": "https://app2.khachvip.online",
+  "results": [
+    {
+      "name": "Gateway /health",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "ShopERP /health",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "GET /api/v1/cells no-auth → 401",
+      "pass": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "GET /api/v1/cells/{id} no-auth → 401",
+      "pass": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "POST health-check no-auth → 401",
+      "pass": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "POST register no-auth → 401",
+      "pass": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "POST /api/platform/login (sysadmin)",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "GET /api/v1/cells authed → 200",
+      "pass": true,
+      "detail": "status=200 body=[{\"id\":\"ce11ce11-0000-4000-8000-ce11ce11ce11\",\"code\":\"cell-lab\",\"type\":\"edge\",\"status\":\"Active\",\"siteId\":\"lab-virtual\",\"natsLeafUrl\":null,\"apiBaseUrl\":null,\"ingressRelayRoute\":\"api-labcell.khachvip.on"
+    },
+    {
+      "name": "seed cell-lab trong fleet list",
+      "pass": true,
+      "detail": "id=ce11ce11-0000-4000-8000-ce11ce11ce11 status=Active"
+    },
+    {
+      "name": "cell-lab id == seed GUID",
+      "pass": true,
+      "detail": "id=ce11ce11-0000-4000-8000-ce11ce11ce11"
+    },
+    {
+      "name": "cell-lab status hợp lệ (Provisioning|Active)",
+      "pass": true,
+      "detail": "status=Active"
+    },
+    {
+      "name": "cell-lab siteId=lab-virtual",
+      "pass": true,
+      "detail": "siteId=lab-virtual"
+    },
+    {
+      "name": "cell-lab type=edge",
+      "pass": true,
+      "detail": "type=edge"
+    },
+    {
+      "name": "cell-lab DTO shape đầy đủ",
+      "pass": true,
+      "detail": "keys=id,code,type,status,siteId,natsLeafUrl,apiBaseUrl,ingressRelayRoute,healthStatus,lastHealthCheck,boundInstances,createdAt"
+    },
+    {
+      "name": "cell-lab boundInstances=[], health hợp lệ",
+      "pass": true,
+      "detail": "health=Down bound=[]"
+    },
+    {
+      "name": "wiring: boundInstances rỗng (S2-3 chưa enroll)",
+      "pass": true,
+      "detail": "count=0"
+    },
+    {
+      "name": "GET /api/v1/cells/{seedId} → 200",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "GET /api/v1/cells/{random} → 404",
+      "pass": true,
+      "detail": "status=404"
+    },
+    {
+      "name": "POST register duplicate code → 409",
+      "pass": true,
+      "detail": "status=409 err=A Cell with Code 'cell-lab' already exists."
+    },
+    {
+      "name": "POST register empty code → 400",
+      "pass": true,
+      "detail": "status=400"
+    },
+    {
+      "name": "POST health-check seed → 200",
+      "pass": true,
+      "detail": "status=200 body={\"status\":\"Down\",\"latencyMs\":32,\"checkedAt\":\"2026-12-06T11:22:00.7524793Z\",\"errorMessage\":\"Name or service not known (api-labcell.khachvip.online:443)\"}"
+    },
+    {
+      "name": "health-check result có status field",
+      "pass": true,
+      "detail": "result={\"status\":\"Down\",\"latencyMs\":32,\"checkedAt\":\"2026-12-06T11:22:00.7524793Z\",\"errorMessage\":\"Name or service not known (api-labcell.khachvip.online:443)\"}"
+    },
+    {
+      "name": "health-check KHÔNG báo Healthy (relay/DNS S2-2 chưa có)",
+      "pass": true,
+      "detail": "status=Down err=Name or service not known (api-labcell.khachvip.online:443)"
+    },
+    {
+      "name": "health-check result có latencyMs + checkedAt",
+      "pass": true,
+      "detail": "latency=32"
+    },
+    {
+      "name": "wiring: ShopInstances.CellId column tồn tại",
+      "pass": true,
+      "detail": "found=1"
+    },
+    {
+      "name": "wiring: Tenants.CellId column tồn tại",
+      "pass": true,
+      "detail": "found=1"
+    },
+    {
+      "name": "wiring: 0 ShopInstance bound (S2-3 chưa enroll)",
+      "pass": true,
+      "detail": "bound=0/total=2"
+    },
+    {
+      "name": "wiring: 0 Tenant bound (S2-3 chưa enroll)",
+      "pass": true,
+      "detail": "bound=0"
+    },
+    {
+      "name": "wiring: seed cell-lab không bound instance nào",
+      "pass": true,
+      "detail": "bound=0"
+    },
+    {
+      "name": "GET /admin/cells unauth → login redirect",
+      "pass": true,
+      "detail": "status=302 loc=http://app2.khachvip.online/Login?ReturnUrl=%2Fadmin%2Fcells"
+    },
+    {
+      "name": "Sitemap có card Edge Cells → /admin/cells",
+      "pass": true,
+      "detail": "status=200 match=true"
+    },
+    {
+      "name": "/admin/cells SSR render có nội dung cell",
+      "pass": true,
+      "detail": "status=200 len=47873"
+    },
+    {
+      "name": "UI /admin/cells render tiêu đề",
+      "pass": true,
+      "detail": "len=18404 pageErrors=0"
+    },
+    {
+      "name": "UI có row cell-lab",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "UI có badge sức khỏe",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "UI có nút toggle trạng thái",
+      "pass": true,
+      "detail": "count=1"
+    },
+    {
+      "name": "UI có nút health-check",
+      "pass": true,
+      "detail": "count=1"
+    },
+    {
+      "name": "UI không có pageerror JS",
+      "pass": true,
+      "detail": ""
+    }
+  ]
+}
