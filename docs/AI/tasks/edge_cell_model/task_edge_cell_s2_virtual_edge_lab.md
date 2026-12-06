@@ -135,7 +135,7 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 
 | Slice | Verify artifact | Evidence cần | Status |
 |---|---|---|---|
-| S2-1 | `verify-s2-1-wg-hub.sh` | `wg show` output + handshake | ⬜ chưa bắt đầu |
+| S2-1 | `verify-s2-1-wg-hub.sh` | **GREEN 4/4** 2026-12-06: RUNNING + natIP 34.101.99.143 + wg0 up 10.99.0.1 + firewall rule — handshake peer chờ S2-3 cell join | 🟢 core done, handshake deferred |
 | S2-3 | `verify-s2-3-virtual-cell.sh` | compose ps healthy + /health 200 | ⬜ |
 | S2-2 | `verify-s2-2-relay.sh` | curl 200 qua public relay | ⬜ |
 | S2-4 | `verify-s2-4-backup.sh` | bucket listing + restic snapshots | ⬜ |
@@ -166,9 +166,9 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 
 | Resource | Type | Purpose | Est. cost/tháng | Created |
 |---|---|---|---|---|
-| `vanan-wg-hub` | e2-micro | WG hub 10.99.0.1 | ~$7 | ⬜ |
-| `vanan-cell-lab` | e2-small | virtual cell 10.99.0.10 | ~$14 | ⬜ |
-| `vanan-edge-lab-backup` | GCS bucket (retention-lock 30d) | restic+WAL immutable repo | ~$0–2 | ⬜ |
+| `vanan-wg-hub` | e2-micro asia-southeast2-a | WG hub 10.99.0.1, ext 34.101.99.143 | ~$7 | ✅ RUNNING |
+| `vanan-cell-lab` | e2-small asia-southeast2-a | virtual cell 10.99.0.10, ext 34.101.132.230 — chưa config | ~$14 | ✅ VM RUNNING |
+| `vanan-edge-lab-backup` | GCS bucket asia-southeast1 | restic+WAL repo — retention-lock CHƯA apply (reapply next session) | ~$0–2 | ✅ CREATED |
 
 ## 11. Session progress log
 
@@ -177,4 +177,5 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - **2026-12-05 session 1c — REGION STRATEGY: lab ở asia-southeast2 (Jakarta).** Internal-only VM không có internet outbound (không Cloud NAT trong VPC; NAT mới ~$32/tháng vượt budget) → SG no-address path bỏ. Quota IP là per-region: Jakarta trống 0/8 → hub+cell đặt ở Jakarta VỚI external IP — topology faithful hơn cả SG-internal (control plane SG → qua internet/backbone → lab Jakarta ≈ SG → box VN thật). VPC là global nên relay SG vẫn internal-reach được lab nếu cần. SG lab VMs đã xóa (session-created, empty). Zone trong mọi scripts + cells.json = `asia-southeast2-a`. Production vẫn hoàn toàn ở SG — lab region separation còn là blast-radius bonus.
 - **2026-12-05 session 1b — QUOTA BLOCKER RESOLVED BY ARCHITECTURE (không cần chờ approve):** phát hiện (a) request quota-increase chưa từng được tạo server-side do gcloud hang, (b) khi syntax đã đúng (`IN-USE-ADDRESSES-per-project-region` hyphens + `--email`) thì API báo **429 — daily quota-increase-request limit của project đã hết**, reset ~24h. **Quyết định: lab hub chạy internal-only IP** — tunnel WG trong lab đi qua VPC internal (`10.148.x`), không cần external IP vì endpoint external vốn là peer-side config (box thật S3 mới cần; hub config bất biến). Khi quota approve: `gcloud compute instances add-access-config` một lệnh, zero rework. Scripts đã patch (`--no-address` + `--tunnel-through-iap` cho ssh). Ý nghĩa autoscale: fleet cell production vốn outbound-only không tốn external IP nào per-cell — quota chỉ cần +1 cho hub duy nhất, nên model scale không bị quota ràng buộc. Retry quota request sau 24h vẫn nên làm để có headroom.
 - **2026-12-05 session 1c-inflight:** mega-bootstrap dang chay tu tri — log tai git-bash `/tmp/lab-bootstrap.log` (win path `C:/Users/lebao/AppData/Local/Temp/lab-bootstrap.log`). Script da xoa SG hub+cell xong → dang tao `vanan-wg-hub` + `vanan-cell-lab` o `asia-southeast2-a` voi external IP → cai WireGuard tren hub, keys sinh tren may. Khi log co `BOOTSTRAP-DONE` + `HUB-PUBKEY`: chay `bash scripts/edge-lab/verify/verify-s2-1-wg-hub.sh` ky vong GREEN (handshake peer cho cell join o S2-3). Neu script chet giua chung: check `gcloud compute instances list` roi chay lai — moi buoc idempotent.
+- **2026-12-06 session 1d — S2-1 CORE GREEN:** hub live tai Jakarta: ext `34.101.99.143`, internal `10.184.0.2`, wg0 up `10.99.0.1/24`, keys sinh tren may (pubkey trong log van an toan — private khong roi VM). `verify-s2-1` GREEN 4/4. Learnings: (a) plink Windows host-key interactive — workaround pipe `echo y |` lan dau moi host, sau do cached; (b) verify fail dau la transient tu host-key prompt, rerun la green; (c) cell VM `vanan-cell-lab` RUNNING `34.101.132.230` nhung CHUA config gi — next session ssh pipe y tuong tu, join WG la peer 10.99.0.10 roi compose design. Hub pubkey cho peer config: lay bang `gcloud compute ssh vanan-wg-hub --zone=asia-southeast2-a --command="sudo cat /etc/wireguard/hub-public.key"`.
 - **Next-session entry point:** (1) xác nhận quota 12 đã approve chưa (`gcloud compute regions describe asia-southeast1 --format="yaml(quotas)"` | nếu chưa, PO tăng tay trong Console: IAM & Admin → Quotas → IN_USE_ADDRESSES asia-southeast1 → 12 — thường auto-approve phút); (2) re-apply retention+lock bucket với `--quiet` (lệnh đầu bị kill do thiếu --quiet hang ở prompt); (3) chạy `bash scripts/edge-lab/provision-wg-hub.sh` — idempotent, skip phần đã có; (4) verify-s2-1 GREEN → sang S2-3 compose design (diff từ `docker-compose.edge.yml` — cell KHÔNG chứa khachlink/certbot; cần nats-leafnode + backup sidecar + WAL config).
