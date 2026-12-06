@@ -349,6 +349,19 @@ namespace VanAn.CoreHub.Services
             return bundle;
         }
 
+        public async Task<List<WgPeerInfo>> GetWgPeersAsync(CancellationToken ct = default)
+        {
+            var cells = await _dbContext.Cells
+                .IgnoreQueryFilters()
+                .Where(c => c.DeviceWgPubkey != null && c.WgTunnelIp != null
+                    && c.ProvisionState != "Pending" && c.Status != "Decommissioned")
+                .Select(c => new { c.DeviceWgPubkey, c.WgTunnelIp })
+                .ToListAsync(ct);
+            return cells
+                .Select(c => new WgPeerInfo(c.DeviceWgPubkey!, c.WgTunnelIp!.Split('/')[0]))
+                .ToList();
+        }
+
         private async Task<string> AllocateWgTunnelIpAsync(CancellationToken ct)
         {
             var used = await _dbContext.Cells

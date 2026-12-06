@@ -228,6 +228,18 @@ namespace VanAn.Gateway.Controllers
             }
         }
 
+        /// <summary>
+        /// PA-3: desired WG peer set for the hub-agent reconcile loop (internal
+        /// service-to-service — X-Internal-Api-Key header, not JWT).
+        /// </summary>
+        [HttpGet("wg-peers")]
+        [VanAn.Gateway.Filters.InternalApiKey]
+        public async Task<ActionResult<List<WgPeerInfo>>> WgPeers(CancellationToken ct = default)
+        {
+            var peers = await _cellFleetService.GetWgPeersAsync(ct);
+            return Ok(peers);
+        }
+
         private async Task<CellDto> ToDtoAsync(Cell cell, CancellationToken ct)
         {
             var bound = await _cellFleetService.GetBoundInstancesAsync(cell.Id, ct);

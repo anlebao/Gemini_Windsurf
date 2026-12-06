@@ -1,0 +1,16 @@
+[Unit]
+Description=VanAn WG Hub Agent (peer reconcile — PA-3)
+After=network-online.target
+Wants=network-online.target
+# No Requires= on wg-quick@wg0 — the interface may be up manually; agent only
+# needs the `wg` command. Reconcile is a no-op if wg0 is absent (logs + retries).
+
+[Service]
+Type=simple
+ExecStart=/opt/vanan-hub/hub-agent.sh
+Restart=always
+RestartSec=15
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target

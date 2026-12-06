@@ -96,5 +96,15 @@ namespace VanAn.CoreHub.Services
         /// after claim the cell is Enrolled and the bundle is cleared. Null = no claimable bundle.
         /// </summary>
         Task<string?> ClaimProvisionBundleAsync(string fingerprint, CancellationToken ct = default);
+
+        /// <summary>
+        /// PA-3: desired WG peer set for the hub-agent reconcile loop — all cells with a
+        /// device pubkey + allocated tunnel IP that are not pending/decommissioned.
+        /// Add-only semantics; hub-agent diffs against `wg show wg0 peers`.
+        /// </summary>
+        Task<List<WgPeerInfo>> GetWgPeersAsync(CancellationToken ct = default);
     }
+
+    /// <summary>PA-3: one desired WG peer on the hub (pubkey + tunnel IP host, no prefix).</summary>
+    public sealed record WgPeerInfo(string Pubkey, string WgIp);
 }

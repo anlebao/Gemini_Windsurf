@@ -421,5 +421,37 @@ namespace VanAn.Core.Tests.Services
             await Assert.ThrowsAsync<InvalidOperationException>(
                 () => service.AnnounceDeviceAsync("fp-overflow", Pub, "v1"));
         }
+
+        // ── PA-3: hub-agent peer reconciliation feed ──
+
+        [Fact]
+        public async Task GetWgPeersAsync_Returns_Approved_And_Enrolled()
+        {
+            var service = CreateService();
+            var a = await service.AnnounceDeviceAsync("fp-peer-aaaa", Pub, "v1");
+            var b = await service.AnnounceDeviceAsync("fp-peer-bbbb", Pub, "v1");
+            await service.AnnounceDeviceAsync("fp-peer-pending", Pub, "v1"); // stays pending — excluded
+
+            var ca = await service.ApproveDeviceAsync(a.Id, code: "cell-peer-a");
+            var cb = await service.ApproveDeviceAsync(b.Id, code: "cell-peer-b");
+            await service.ClaimProvisionBundleAsync("fp-peer-bbbb"); // b → Enrolled
+
+            var peers = await service.GetWgPeersAsync();
+
+            Assert.Equal(2, peers.Count);
+            Assert.Contains(peers, p => p.Pubkey == Pub && p.WgIp == ca.WgTunnelIp!.Split('/')[0]);
+            Assert.Contains(peers, p => p.Pubkey == Pub && p.WgIp == cb.WgTunnelIp!.Split('/')[0]);
+        }
+
+        [Fact]
+        public async Task GetWgPeersAsync_Excludes_Decommissioned()
+        {
+            var service = CreateService();
+            var a = await service.AnnounceDeviceAsync("fp-peer-decom", Pub, "v1");
+            await service.ApproveDeviceAsync(a.Id, code: "cell-decom");
+            await service.DecommissionAsync(a.Id);
+
+            Assert.Empty(await service.GetWgPeersAsync());
+        }
     }
 }
