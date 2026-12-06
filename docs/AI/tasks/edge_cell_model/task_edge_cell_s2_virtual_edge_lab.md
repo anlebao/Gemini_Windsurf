@@ -78,7 +78,8 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - [ ] Design task nhỏ: diff `docker-compose.edge.yml` hiện hữu → `docker-compose.cell.yml` — flatten đúng stack physical box sẽ chạy (postgres + nats-leaf + shoperp/gateway + seq nếu cần). Ghi diff rationale.
 - [ ] Provision `vanan-cell-lab` e2-small (script `provision-cell.sh`), join WG làm peer `10.99.0.10`.
 - [ ] Compose up trên cell; `/health` OK từ trong VM.
-- [ ] Done-when: verify script GREEN — cell stack healthy + WG handshake với hub.
+- [ ] **Cell enrollment → auto-register ShopInstance (PO approved 2026-12-05):** ShopInstance KHÔNG được gán tay vào cell như thao tác riêng — nó sinh ra cùng cell trong enrollment: 1 row ShopInstance đại diện ShopERP của cell với `CellId` set ngay, `BaseUrl` = relay route, `HealthCheckUrl` qua tunnel. Invariant pilot: 1 cell = 1 ShopInstance. Lab cell phải đi qua flow này — vừa là done-when vừa là rehearsal cho runbook S3-2.
+- [ ] Done-when: verify script GREEN — cell stack healthy + WG handshake với hub + ShopInstance record tồn tại với CellId đúng.
 
 ### 6.3 S2-2 — Relay nginx trên control plane → WG IP cell
 
@@ -126,6 +127,7 @@ S2 là infra-heavy — TDD biến thể như sau, giữ đúng tinh thần red-g
 - [ ] Migration additive: map `Cell` entity vào DbContext + bảng `Cells` (đúng D-6 wiring deferred sang S2).
 - [ ] `Cells.razor` clone pattern `ShopInstances.razor`: fleet list (Code/Type/Status/SiteId), toggle Activate/Decommission, health badge từ relay probe (S2-2), source of truth `cells.json` registry.
 - [ ] **Nav registration (bắt buộc theo repo pattern):** đăng ký link `Cells` vào `Sitemap.razor` (nơi ShopInstances/TenantManagement đang link) + admin menu section tương ứng — trang admin không có link là unreachable. Verify bằng cách navigate từ UI thật trong RV, không chỉ direct URL.
+- [ ] **Tenant placement semantics (PO approved 2026-12-05):** tenant không gán thẳng vào cell độc lập — chuỗi source of truth là `Tenant → ShopInstance → Cell`; `Tenant.CellId` là denormalized copy phục vụ aggregation (T6) và PHẢI derive từ `Tenant.ShopInstance.CellId` mỗi khi assign/reassign, không cho set độc lập (chống drift — reconcile T6 là detector dự phòng). Placement là operator decision theo địa lý qua dropdown ShopInstance hiện hữu; không auto-placement algorithm trong pilot (S4+). UI dropdown/Cells.razor phải hiển thị rõ instance nào cloud (CellId=null) vs cell nào để operator không gán nhầm.
 - [ ] KHÔNG làm fleet dashboard đầy đủ — WAL-gap/backup-age/update-drift/RMA vẫn S4-3.
 - [ ] Done-when: admin xem/toggle được lab cell trong UI trên production sau deploy; health badge reflect tunnel probe.
 
