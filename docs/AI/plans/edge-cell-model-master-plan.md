@@ -70,8 +70,11 @@ S1 ∥ S2 chạy song song (độc lập hoàn toàn). S3 chỉ start khi S1+S2 
 | S2-6 | **Automated restore drill**: destroy PG data → restore từ WAL+restic → count/checksum assert | drill script pass |
 | S2-7 | Deploy-via-WG từ CI runner + `cd-cell.yml` skeleton dynamic-matrix từ cells.json | deploy lab cell bằng pipeline, không sửa YAML |
 | S2-8 | NATS leaf trên virtual box → hub qua WG (**không TLS — WG đã mã hóa; leaf-only auth trên hub MỚI, bus hiện tại không đụng**); verify buffer khi ngắt link → flush | message flow + buffer test pass |
+| S2-9 | **Cell admin UI (basic) cho system admin** — map `Cell` entity vào DbContext + migration additive; clone pattern `ShopInstances.razor` thành `Cells.razor`: fleet list (Code/Type/Status/SiteId), toggle Activate/Decommission, health badge probe qua relay tunnel (S2-2), link cells.json registry (S2-7) làm source of truth. KHÔNG phải fleet dashboard đầy đủ (WAL-gap/backup-age/update-drift/RMA vẫn là S4-3) — phạm vi chỉ là registry + toggle + health probe hiển thị | admin xem được lab cell trong UI, toggle đổi Status trong DB, health badge reflect tunnel probe |
 
-**Gate S2:** drills automated pass lặp lại được (≥3 lần); deploy qua pipeline; latency relay+WG đo được và ghi nhận.
+**Decisions LOCKED 2026-12-05 (PO):** WG hub trên instance riêng e2-micro (D-WGH) · backup repo = GCS bucket + retention lock (D-BKP) · relay trên GCP Singapore control plane — latency đo trong lab, gate validate/refute D-3 · execution card: `docs/AI/tasks/edge_cell_model/task_edge_cell_s2_virtual_edge_lab.md`.
+
+**Gate S2:** drills automated pass lặp lại được (≥3 lần); deploy qua pipeline; latency relay+WG đo được và ghi nhận; lab cell visible + toggleable trong admin UI.
 
 ### S3 — Hardware pilot (chỉ sau Gate S1+S2)
 

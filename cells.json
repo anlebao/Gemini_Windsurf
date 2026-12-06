@@ -1,0 +1,30 @@
+{
+  "$schema": "cells.schema.json",
+  "version": 1,
+  "description": "Edge-cell fleet registry — source of truth cho cd-cell.yml dynamic matrix va S2-9 admin UI. Moi cell la mot deployment unit doc lap (physical box hoac virtual lab).",
+  "cells": [
+    {
+      "id": "cell-lab",
+      "code": "cell-lab",
+      "type": "edge",
+      "siteId": "lab-virtual",
+      "wgIp": "10.99.0.10",
+      "gcpInstance": "vanan-cell-lab",
+      "gcpZone": "asia-southeast1-a",
+      "status": "provisioning",
+      "ingressRoute": "api-labcell.khachvip.online",
+      "natsLeafUrl": null,
+      "deployUser": "edge-deploy",
+      "composeProject": "vanan-cell",
+      "notes": "S2 virtual edge lab — first fleet member. Physical boxes added as cells[] entries without YAML changes."
+    }
+  ],
+  "hub": {
+    "wgIp": "10.99.0.1",
+    "gcpInstance": "vanan-wg-hub",
+    "gcpZone": "asia-southeast1-a",
+    "listenPort": 51820
+  },
+  "subnet": "10.99.0.0/24",
+  "nextWgIpHint": "10.99.0.11"
+}
