@@ -10,7 +10,7 @@
       "siteId": "lab-virtual",
       "wgIp": "10.99.0.10",
       "gcpInstance": "vanan-cell-lab",
-      "gcpZone": "asia-southeast1-a",
+      "gcpZone": "asia-southeast2-a",
       "status": "provisioning",
       "ingressRoute": "api-labcell.khachvip.online",
       "natsLeafUrl": null,
@@ -22,7 +22,7 @@
   "hub": {
     "wgIp": "10.99.0.1",
     "gcpInstance": "vanan-wg-hub",
-    "gcpZone": "asia-southeast1-a",
+    "gcpZone": "asia-southeast2-a",
     "listenPort": 51820
   },
   "subnet": "10.99.0.0/24",

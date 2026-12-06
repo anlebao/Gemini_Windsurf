@@ -3,7 +3,7 @@
 # Idempotent: skips steps already done. Run from dev box with gcloud access.
 set -euo pipefail
 HUB="vanan-wg-hub"
-ZONE="asia-southeast1-a"
+ZONE="asia-southeast2-a"
 PROJECT=$(gcloud config get-value project)
 echo "project=$PROJECT"
 

@@ -3,14 +3,14 @@
 # Exit 0 = GREEN. Run from dev box with gcloud access.
 set -uo pipefail
 HUB="vanan-wg-hub"
-ZONE="asia-southeast1-a"
+ZONE="asia-southeast2-a"
 FAIL=0
 
 echo "== [1/4] instance exists and RUNNING =="
 STATUS=$(gcloud compute instances describe "$HUB" --zone="$ZONE" --format="get(status)" 2>/dev/null)
 if [ "$STATUS" = "RUNNING" ]; then echo "  OK status=RUNNING"; else echo "  FAIL status='$STATUS'"; FAIL=1; fi
 
-echo "== [2/4] external IP present (peers dial from internet) =="
+echo "== [2/4] external IP present (hub endpoint for peers — jakarta lab, SG quota workaround documented in task card) =="
 NATIP=$(gcloud compute instances describe "$HUB" --zone="$ZONE" --format="get(networkInterfaces[0].accessConfigs[0].natIP)" 2>/dev/null)
 if [ -n "$NATIP" ]; then echo "  OK natIP=$NATIP"; else echo "  FAIL no external IP"; FAIL=1; fi
 
