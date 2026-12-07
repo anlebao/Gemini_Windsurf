@@ -50,6 +50,12 @@ namespace VanAn.CoreHub.Services
         Task<List<ShopInstance>> GetBoundInstancesAsync(Guid cellId, CancellationToken ct = default);
 
         /// <summary>
+        /// Lists tenants placed on this cell (Tenant.CellId == id), with their
+        /// ShopInstance link — admin tenancy visibility ("tenant nào thuộc cell nào").
+        /// </summary>
+        Task<List<CellTenantInfo>> GetBoundTenantsAsync(Guid cellId, CancellationToken ct = default);
+
+        /// <summary>
         /// Cell enrollment (S2-3, PO approved 2026-12-05): creates the ShopInstance that
         /// represents this cell's ShopERP — atomic with CellId set at creation.
         /// Invariant pilot: 1 cell = 1 ShopInstance. BaseUrl/HealthCheckUrl default to the
@@ -114,4 +120,7 @@ namespace VanAn.CoreHub.Services
 
     /// <summary>PA-3: one desired WG peer on the hub (pubkey + tunnel IP host, no prefix).</summary>
     public sealed record WgPeerInfo(string Pubkey, string WgIp);
+
+    /// <summary>One tenant bound to a cell — name + optional ShopInstance placement.</summary>
+    public sealed record CellTenantInfo(Guid TenantId, string Name, Guid? ShopInstanceId);
 }

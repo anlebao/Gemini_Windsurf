@@ -2,11 +2,13 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.Linq;
 using System.Net;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Services;
 using VanAn.Shared.Domain;
 using Xunit;
+using DomainTenant = VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant;
 
 namespace VanAn.Core.Tests.Services
 {
@@ -499,6 +501,46 @@ namespace VanAn.Core.Tests.Services
 
             await Assert.ThrowsAsync<InvalidOperationException>(
                 () => service.RejectDeviceAsync(cell.Id));
+        }
+
+        // ── Tenancy visibility (admin: tenant → cell → ShopInstance) ─────────
+
+        [Fact]
+        public async Task GetBoundTenantsAsync_Returns_Tenants_With_Instance_Link()
+        {
+            var service = CreateService();
+            var cell = await service.RegisterAsync("cell-t1", "edge");
+            var other = await service.RegisterAsync("cell-t2", "edge");
+            var inst = await service.EnrollShopInstanceAsync(cell.Id, "inst-A", baseUrl: "http://10.99.0.9:5000");
+
+            var tenant1 = DomainTenant.CreateCompany(new TenantId(Guid.NewGuid()), "Quán Trà");
+            tenant1.AssignCell(cell.Id);
+            tenant1.AssignToShopInstance(inst.Id);
+            var tenant2 = DomainTenant.CreateCompany(new TenantId(Guid.NewGuid()), "Cafe Sáng");
+            tenant2.AssignCell(cell.Id);
+            var stray = DomainTenant.CreateCompany(new TenantId(Guid.NewGuid()), "Sai Cell");
+            stray.AssignCell(other.Id);
+            _dbContext.Tenants.AddRange(tenant1, tenant2, stray);
+            await _dbContext.SaveChangesAsync();
+
+            var bound = await service.GetBoundTenantsAsync(cell.Id);
+
+            Assert.Equal(2, bound.Count);
+            var t1 = bound.Single(t => t.Name == "Quán Trà");
+            Assert.Equal(inst.Id, t1.ShopInstanceId);
+            var t2 = bound.Single(t => t.Name == "Cafe Sáng");
+            Assert.Null(t2.ShopInstanceId);
+        }
+
+        [Fact]
+        public async Task GetBoundTenantsAsync_No_Tenants_Returns_Empty()
+        {
+            var service = CreateService();
+            var cell = await service.RegisterAsync("cell-t3", "edge");
+
+            var bound = await service.GetBoundTenantsAsync(cell.Id);
+
+            Assert.Empty(bound);
         }
     }
 }

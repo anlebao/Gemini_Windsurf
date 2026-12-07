@@ -103,6 +103,7 @@
                         <th>Site</th>
                         <th>Relay Route</th>
                         <th>ShopInstances</th>
+                        <th>Tenants</th>
                         <th>Health</th>
                         <th>Trạng thái</th>
                         <th>Hành động</th>
@@ -124,6 +125,25 @@
                                 else
                                 {
                                     @string.Join(", ", item.BoundInstances)
+                                }
+                            </td>
+                            <td data-testid="cell-tenants-@item.Code">
+                                @if (item.BoundTenants.Count == 0)
+                                {
+                                    <small class="text-muted">Chưa có tenant</small>
+                                }
+                                else
+                                {
+                                    @foreach (var t in item.BoundTenants)
+                                    {
+                                        <span class="d-block" data-testid="cell-tenant-@t.TenantId">
+                                            @t.Name
+                                            @if (!t.ShopInstanceId.HasValue)
+                                            {
+                                                <small class="text-muted">(chưa gán instance)</small>
+                                            }
+                                        </span>
+                                    }
                                 }
                             </td>
                             <td>

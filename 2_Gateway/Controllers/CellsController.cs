@@ -260,6 +260,7 @@ namespace VanAn.Gateway.Controllers
         private async Task<CellDto> ToDtoAsync(Cell cell, CancellationToken ct)
         {
             var bound = await _cellFleetService.GetBoundInstancesAsync(cell.Id, ct);
+            var tenants = await _cellFleetService.GetBoundTenantsAsync(cell.Id, ct);
             return new CellDto
             {
                 Id = cell.Id,
@@ -277,6 +278,13 @@ namespace VanAn.Gateway.Controllers
                 ImageVersion = cell.ImageVersion,
                 AnnouncedAt = cell.AnnouncedAt,
                 BoundInstances = bound.Select(i => i.Label).ToList(),
+                BoundTenants = tenants
+                    .Select(t => new CellTenantDto
+                    {
+                        TenantId = t.TenantId,
+                        Name = t.Name,
+                        ShopInstanceId = t.ShopInstanceId
+                    }).ToList(),
                 CreatedAt = cell.CreatedAt
             };
         }
@@ -315,6 +323,13 @@ namespace VanAn.Gateway.Controllers
         public string? SiteId { get; set; }
     }
 
+    public sealed class CellTenantDto
+    {
+        public Guid TenantId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public Guid? ShopInstanceId { get; set; }
+    }
+
     public sealed class EnrolledInstanceDto
     {
         public Guid Id { get; set; }
@@ -342,6 +357,7 @@ namespace VanAn.Gateway.Controllers
         public string? ImageVersion { get; set; }
         public DateTime? AnnouncedAt { get; set; }
         public List<string> BoundInstances { get; set; } = new();
+        public List<CellTenantDto> BoundTenants { get; set; } = new();
         public DateTime CreatedAt { get; set; }
     }
 }

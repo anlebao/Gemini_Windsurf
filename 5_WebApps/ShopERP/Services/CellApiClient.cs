@@ -96,6 +96,14 @@ namespace VanAn.ShopERP.Services
         public string? ImageVersion { get; set; }
         public DateTime? AnnouncedAt { get; set; }
         public List<string> BoundInstances { get; set; } = new();
+        public List<CellTenantDto> BoundTenants { get; set; } = new();
         public DateTime CreatedAt { get; set; }
+    }
+
+    public sealed class CellTenantDto
+    {
+        public Guid TenantId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public Guid? ShopInstanceId { get; set; }
     }
 }

@@ -45,6 +45,10 @@ public class CellsPageTests : ComponentTestBase
             "healthStatus": "Unknown",
             "lastHealthCheck": null,
             "boundInstances": ["Lab Cell ShopERP"],
+            "boundTenants": [
+                { "tenantId": "11111111-1111-1111-1111-111111111111", "name": "Quán Trà", "shopInstanceId": "22222222-2222-2222-2222-222222222222" },
+                { "tenantId": "33333333-3333-3333-3333-333333333333", "name": "Cafe Sáng", "shopInstanceId": null }
+            ],
             "createdAt": "2026-12-06T00:00:00Z"
         }]
         """;
@@ -62,6 +66,19 @@ public class CellsPageTests : ComponentTestBase
         cut.Markup.Should().Contain("Provisioning");
         cut.Markup.Should().Contain("api-labcell.khachvip.online");
         cut.Markup.Should().Contain("Lab Cell ShopERP");
+    }
+
+    [Fact]
+    public void Cells_Renders_Bound_Tenants()
+    {
+        RegisterCellClient(req => Json(HttpStatusCode.OK, CellsJson()));
+        var cut = RenderComponent<Cells>();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("cell-lab"));
+        cut.Markup.Should().Contain("Quán Trà");
+        cut.Markup.Should().Contain("Cafe Sáng");
+        cut.Markup.Should().Contain("chưa gán instance");
+        cut.Find("[data-testid='cell-tenants-cell-lab']").Should().NotBeNull();
     }
 
     [Fact]

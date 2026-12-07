@@ -184,6 +184,17 @@ namespace VanAn.CoreHub.Services
                 .ToListAsync(ct);
         }
 
+        public async Task<List<CellTenantInfo>> GetBoundTenantsAsync(Guid cellId, CancellationToken ct = default)
+        {
+            return await _dbContext.Tenants
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(t => t.CellId == cellId)
+                .OrderBy(t => t.Name)
+                .Select(t => new CellTenantInfo(t.Id.Value, t.Name, t.ShopInstanceId))
+                .ToListAsync(ct);
+        }
+
         public async Task<ShopInstance> EnrollShopInstanceAsync(
             Guid cellId,
             string label,
