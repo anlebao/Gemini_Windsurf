@@ -56,10 +56,11 @@ public sealed class NatsSyncWorker : BackgroundService
         // PA-7: resend-until-ACK — only cells opt in (Sync__AwaitAck=true in .env.cell).
         // Resending processed-but-unacked events is what makes delivery truly end-to-end
         // durable: the outbox is the store, NATS hops are just transport.
-        _awaitAck = configuration.GetValue<bool>("Sync__AwaitAck", false);
+        _awaitAck = configuration.GetValue<bool>("Sync:AwaitAck")
+            || configuration.GetValue<bool>("Sync__AwaitAck");
         _resendAfter = TimeSpan.FromSeconds(
-            configuration.GetValue<int>("Sync__ResendUnackedAfterSeconds", 120));
-        _maxResends = configuration.GetValue<int>("Sync__MaxResends", 720); // ~24h at 2min cadence
+            GetSyncInt(configuration, "ResendUnackedAfterSeconds", 120));
+        _maxResends = GetSyncInt(configuration, "MaxResends", 720); // ~24h at 2min cadence
         // PA-7: ACK addressing for cell-side events. Cloud→shoperp events carry
         // domain RoutingKey (ShopInstanceId). Cell→central events have NULL rk —
         // stamp the publishing box's own ShopInstanceId so the central ingest
@@ -203,6 +204,11 @@ public sealed class NatsSyncWorker : BackgroundService
             }
         }
     }
+
+    /// <summary>Reads Sync:{key} or Sync__{key} — env vars set Sync__X which maps
+    /// to config key Sync:X; dual-read keeps both spellings working.</summary>
+    private static int GetSyncInt(IConfiguration config, string key, int fallback)
+        => config.GetValue<int?>("Sync:" + key) ?? config.GetValue<int?>("Sync__" + key) ?? fallback;
 
     /// <summary>Envelope headers — eventId for ingest dedup, routingKey for ACK addressing.
     /// Falls back to the box's own ShopInstanceId when the event carries no domain rk.</summary>

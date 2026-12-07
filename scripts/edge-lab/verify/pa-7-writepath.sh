@@ -54,7 +54,17 @@ echo "  tenantId=$TENANT_ID"
 new_guid() { { python -c "import uuid; print(uuid.uuid4())" 2>/dev/null || cat /proc/sys/kernel/random/uuid; } | tr '[:lower:]' '[:upper:]'; }
 
 sql_cell() { gssh "$CELL_VM" "$CELL_ZONE" "sudo sqlite3 '$DB_PATH' \"$1\""; }
-sql_central() { gssh "$GW_VM" "$GW_ZONE" "sudo docker exec vanan-postgres psql -U vanan_admin -d VanAn -tAc \"$1\" 2>/dev/null" | tr -d '[:space:]'; }
+# Central PG: container vanan-postgres-1, db VanAnCoreHub. SSH flakes on
+# gateway are common — retry up to 3 times before returning empty.
+sql_central() {
+  local i out
+  for i in 1 2 3; do
+    out=$(gssh "$GW_VM" "$GW_ZONE" "sudo docker exec vanan-postgres-1 psql -U vanan_admin -d VanAnCoreHub -tAc \"$1\" 2>/dev/null" | tr -d '[:space:]')
+    [ -n "$out" ] && { echo "$out"; return 0; }
+    sleep 15
+  done
+  echo ""
+}
 
 wait_synced() {  # $1=eventId → echoes SyncedAt value; fails on timeout
   local deadline=$(( $(date +%s) + TIMEOUT ))
