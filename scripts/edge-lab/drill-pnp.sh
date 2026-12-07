@@ -55,6 +55,8 @@ pass "SystemAdmin JWT minted"
 # ── 2. Reset lab cell to "fresh box" state (identity + config wiped; images kept — golden image pre-pulls) ──
 gssh "$CELL_VM" "$CELL_ZONE" '
     sudo systemctl stop cell-agent 2>/dev/null || true
+    sudo systemctl stop cell-agent-drill 2>/dev/null || true
+    sudo pkill -f '[c]ell-agent.sh' 2>/dev/null || true   # [c] trick — pattern must not match its own cmdline
     sudo wg-quick down wg0 2>/dev/null || true
     cd /opt/vanan-cell && sudo docker compose -f docker-compose.cell.yml --env-file .env.cell down 2>/dev/null || true
     sudo rm -f /opt/vanan-cell/.enrolled /opt/vanan-cell/.env.cell /etc/wireguard/wg0.conf /etc/wireguard/cell-private.key
@@ -64,13 +66,19 @@ pass "cell reset (no identity, no config, stack down)"
 # ── 3. Push latest cell-agent + start provision loop (real net_apply) ──
 gcloud compute scp "$REPO_ROOT/deploy/cell/cell-agent.sh" "$CELL_VM:/tmp/" --zone="$CELL_ZONE" --project="$PROJECT" --quiet
 gssh "$CELL_VM" "$CELL_ZONE" "sudo cp /tmp/cell-agent.sh /opt/vanan-cell/cell-agent.sh && sudo chmod +x /opt/vanan-cell/cell-agent.sh &&
-    sudo bash -c 'cd /opt/vanan-cell && nohup env CELL_AGENT_FINGERPRINT=$FP POLL_INTERVAL=5 CELL_PROVISION_URL=$API ./cell-agent.sh > /tmp/cell-agent-drill.log 2>&1 &'"
+    sudo systemctl stop cell-agent-drill 2>/dev/null || true
+    sudo systemd-run --unit=cell-agent-drill --collect \
+        --working-directory=/opt/vanan-cell \
+        --setenv=CELL_AGENT_FINGERPRINT=$FP \
+        --setenv=POLL_INTERVAL=5 \
+        --setenv=CELL_PROVISION_URL=$API \
+        /opt/vanan-cell/cell-agent.sh"
 pass "cell-agent started (fp=$FP, poll=5s)"
 
 # ── 4. Wait for pending device → approve ──
 PENDING_ID=""
 for i in $(seq 1 24); do
-    PENDING_ID="$(curl -fsS -H "Authorization: Bearer $TOKEN" "$API" 2>/dev/null \
+    PENDING_ID="$(curl -fsS --max-time 15 -H "Authorization: Bearer $TOKEN" "$API" 2>/dev/null \
         | python3 -c "import json,sys; print(next((c['id'] for c in json.load(sys.stdin) if c.get('deviceFingerprint')=='$FP' and c.get('provisionState')=='Pending'),''))" 2>/dev/null || true)"
     [ -n "$PENDING_ID" ] && break
     sleep 5
@@ -78,7 +86,7 @@ done
 [ -n "$PENDING_ID" ] || fail "device never appeared pending (announce loop broken?)"
 pass "pending device registered ($PENDING_ID) after $((SECONDS-T0))s"
 
-curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+curl -fsS --max-time 15 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
     -d "{\"code\":\"$CODE\",\"siteId\":\"lab-pnp\"}" "$API/$PENDING_ID/approve" >/dev/null \
     || fail "approve call failed"
 pass "approved → $CODE (bundle rendered server-side)"
@@ -90,7 +98,7 @@ for i in $(seq 1 60); do
     [ "$ENROLLED" = "yes" ] && break
     sleep 5
 done
-[ "$ENROLLED" = "yes" ] || { gssh "$CELL_VM" "$CELL_ZONE" 'sudo tail -20 /tmp/cell-agent-drill.log'; fail "box never enrolled"; }
+[ "$ENROLLED" = "yes" ] || { gssh "$CELL_VM" "$CELL_ZONE" 'sudo journalctl -u cell-agent-drill -n 20 --no-pager'; fail "box never enrolled"; }
 pass "box claimed bundle + enrolled after $((SECONDS-T0))s total"
 
 # ── 6. WG handshake (hub-agent added peer within its 30s reconcile) ──
@@ -116,7 +124,7 @@ TOTAL=$((SECONDS-T0))
 if [ "$HEALTH" = "200" ]; then
     pass "hub → http://$WG_HOST:5000/health = 200 (tunnel path) after ${TOTAL}s"
 else
-    gssh "$CELL_VM" "$CELL_ZONE" 'cd /opt/vanan-cell && sudo docker compose -f docker-compose.cell.yml --env-file .env.cell ps; sudo tail -10 /tmp/cell-agent-drill.log'
+    gssh "$CELL_VM" "$CELL_ZONE" 'cd /opt/vanan-cell && sudo docker compose -f docker-compose.cell.yml --env-file .env.cell ps; sudo journalctl -u cell-agent-drill -n 10 --no-pager'
     fail "shoperp /health not 200 via tunnel after ${TOTAL}s"
 fi
 

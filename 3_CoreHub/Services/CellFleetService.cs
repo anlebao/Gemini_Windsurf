@@ -306,7 +306,8 @@ namespace VanAn.CoreHub.Services
                 wgTunnelIp,
                 allowedIps = "10.99.0.0/24",
                 hubEndpoint = _configuration?["EdgeCell:HubEndpoint"] ?? "34.101.99.143:51820",
-                hubPublicKey = _configuration?["EdgeCell:HubPublicKey"] ?? "",
+                // Fleet hub pubkey — same class of value as hubEndpoint (public, not secret).
+                hubPublicKey = _configuration?["EdgeCell:HubPublicKey"] ?? "1Lgt4gmq5iM6VkcDpaLIdzfgum3rjc3Wu0kBcwrgbXo=",
                 natsLeafHub = _configuration?["EdgeCell:NatsLeafHub"] ?? "nats://10.99.0.1:7422",
                 gatewayBaseUrl = _configuration?["EdgeCell:GatewayBaseUrl"] ?? "https://api2.khachvip.online",
                 env = new

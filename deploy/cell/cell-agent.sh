@@ -129,11 +129,17 @@ if s.get("saJson"):
         f.write(s["saJson"])
     os.chmod(os.path.join(secrets_d, "sa.json"), 0o600)
 
-# enrolled marker — heartbeat mode on next pass
-with open(os.path.join(cell_dir, ".enrolled"), "w") as f:
-    f.write(f"cellId={b['cellId']}\ncellCode={b['cellCode']}\n")
 PY
     log "applied bundle → wg0.conf + .env.cell + secrets (cellCode rendered)"
+}
+
+# Enrolled marker written ONLY after net_apply succeeded — otherwise the box
+# would look enrolled-without-tunnel forever (bundle is claim-once, unrecoverable).
+mark_enrolled() {
+    cat > "$ENROLLED_MARKER" <<EOF
+enrolledAt=$(date -Is)
+EOF
+    chmod 600 "$ENROLLED_MARKER"
 }
 
 net_apply() {
@@ -142,7 +148,12 @@ net_apply() {
         return 0
     fi
     if ! wg show wg0 >/dev/null 2>&1; then
-        wg-quick up wg0 && log "wg0 up"
+        if wg-quick up wg0; then
+            log "wg0 up"
+        else
+            log "ERROR: wg-quick up wg0 failed — check $WG_CONF"
+            return 1
+        fi
     else
         log "wg0 already up"
     fi
@@ -171,8 +182,15 @@ provision_pass() {
         local bundle
         bundle="$(api_claim "$fp")" || { log "claim failed"; return 1; }
         apply_bundle "$bundle"
-        net_apply
+        net_apply && mark_enrolled \
+            || { log "net_apply failed — retry next poll (wg0.conf/.env.cell kept)"; return 1; }
         log "ENROLLED — switching to heartbeat mode"
+    elif [ "$state" = "Enrolled" ] && [ ! -f "$ENROLLED_MARKER" ]; then
+        # Recovery: bundle was claimed but net_apply failed earlier — files are
+        # already rendered on disk; retry the apply (bundle itself is claim-once).
+        net_apply && mark_enrolled \
+            || { log "net_apply retry failed"; return 1; }
+        log "ENROLLED (recovered) — switching to heartbeat mode"
     fi
 }
 
