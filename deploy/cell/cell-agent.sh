@@ -142,6 +142,23 @@ EOF
     chmod 600 "$ENROLLED_MARKER"
 }
 
+# PA-6: hostname = cell code → avahi (baked in image) auto-publishes
+# `cell-<code>.local` on the LAN — staff browse http://cell-<code>.local:5000.
+set_cell_hostname() {
+    [ "${CELL_AGENT_SKIP_NET_APPLY:-0}" = "1" ] && return 0
+    local code
+    code="$(grep -E '^CELL_CODE=' "$ENV_FILE" 2>/dev/null | cut -d= -f2 | tr -d '[:space:]')"
+    [ -n "$code" ] || return 0
+    if [ "$(hostname)" != "$code" ]; then
+        if hostnamectl set-hostname "$code" 2>/dev/null; then
+            log "hostname → $code (mDNS: ${code}.local)"
+            systemctl try-restart avahi-daemon >/dev/null 2>&1 || true
+        else
+            log "WARN: hostnamectl failed — ${code}.local will not resolve"
+        fi
+    fi
+}
+
 net_apply() {
     if [ "${CELL_AGENT_SKIP_NET_APPLY:-0}" = "1" ]; then
         log "SKIP_NET_APPLY=1 — files rendered, wg/compose skipped (test mode)"
@@ -182,13 +199,13 @@ provision_pass() {
         local bundle
         bundle="$(api_claim "$fp")" || { log "claim failed"; return 1; }
         apply_bundle "$bundle"
-        net_apply && mark_enrolled \
+        net_apply && mark_enrolled && set_cell_hostname \
             || { log "net_apply failed — retry next poll (wg0.conf/.env.cell kept)"; return 1; }
         log "ENROLLED — switching to heartbeat mode"
     elif [ "$state" = "Enrolled" ] && [ ! -f "$ENROLLED_MARKER" ]; then
         # Recovery: bundle was claimed but net_apply failed earlier — files are
         # already rendered on disk; retry the apply (bundle itself is claim-once).
-        net_apply && mark_enrolled \
+        net_apply && mark_enrolled && set_cell_hostname \
             || { log "net_apply retry failed"; return 1; }
         log "ENROLLED (recovered) — switching to heartbeat mode"
     fi
@@ -196,6 +213,9 @@ provision_pass() {
 
 main() {
     log "starting (provision_url=$PROVISION_URL image=$IMAGE_VERSION)"
+    # One-shot on start: enrolled boxes also get mDNS hostname (covers fleet
+    # enrolled before PA-6 — heartbeat mode never re-enters provision_pass).
+    [ -f "$ENROLLED_MARKER" ] && set_cell_hostname || true
     while true; do
         if [ -f "$ENROLLED_MARKER" ]; then
             api_announce "$(fingerprint)" "$(wg pubkey < "$WG_DIR/cell-private.key" | tr -d '\r\n')" >/dev/null 2>&1 \
