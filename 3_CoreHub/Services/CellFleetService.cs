@@ -321,8 +321,9 @@ namespace VanAn.CoreHub.Services
                 {
                     resticPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)),
                     // Shared JWT secret — cell ShopERP validates staff JWTs locally (offline auth).
-                    // Sourced from gateway env; empty when not configured (Phase B: fetch post-WG).
-                    jwtSecretKey = _configuration?["EdgeCell:JwtSecretKey"] ?? _configuration?["JWT_SECRET_KEY"] ?? "",
+                    // Gateway config key is Jwt:Secret (env JWT_SECRET_KEY maps to it inside the
+                    // container — the raw env name is NOT visible to Configuration).
+                    jwtSecretKey = _configuration?["EdgeCell:JwtSecretKey"] ?? _configuration?["Jwt:Secret"] ?? "",
                     // Backup SA — fleet-shared for v1 (retention lock protects snapshots);
                     // per-cell SA automation = Phase B hardening. Empty when not configured.
                     saJson = _configuration?["EdgeCell:BackupSaJson"] ?? ""
