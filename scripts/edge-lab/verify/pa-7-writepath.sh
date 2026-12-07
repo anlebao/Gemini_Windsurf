@@ -25,10 +25,13 @@ command -v cygpath >/dev/null 2>&1 && CELLS_JSON="$(cygpath -w "$CELLS_JSON")"
 CELL_VM=$(python -c "import json; print(json.load(open('$CELLS_JSON'))['cells'][0]['gcpInstance'])")
 CELL_ZONE=$(python -c "import json; print(json.load(open('$CELLS_JSON'))['cells'][0]['gcpZone'])")
 GW_VM="${GW_VM:-vanan-gateway}"
-GW_ZONE="${GW_ZONE:-asia-southeast2-a}"
+GW_ZONE="${GW_ZONE:-asia-southeast1-a}"
 TIMEOUT="${PA7_TIMEOUT:-240}"
 
-gssh() { echo y | gcloud compute ssh "$1" --zone="$2" --quiet --command="$3"; }
+SSH_ERRLOG="${PA7_SSH_ERRLOG:-/tmp/pa7-ssh-errors.log}"
+gssh() { echo y | gcloud compute ssh "$1" --zone="$2" --quiet --command="$3" 2>>"$SSH_ERRLOG"; }
+# Gateway SSH flakes heavily via direct path — IAP tunnel is reliable.
+gssh_gw() { echo y | gcloud compute ssh "$1" --zone="$2" --tunnel-through-iap --quiet --command="$3" 2>>"$SSH_ERRLOG"; }
 pass() { echo "  ✅ $1"; }
 fail() { echo "  ❌ $1"; exit 1; }
 
@@ -58,10 +61,10 @@ sql_cell() { gssh "$CELL_VM" "$CELL_ZONE" "sudo sqlite3 '$DB_PATH' \"$1\""; }
 # gateway are common — retry up to 3 times before returning empty.
 sql_central() {
   local i out
-  for i in 1 2 3; do
-    out=$(gssh "$GW_VM" "$GW_ZONE" "sudo docker exec vanan-postgres-1 psql -U vanan_admin -d VanAnCoreHub -tAc \"$1\" 2>/dev/null" | tr -d '[:space:]')
+  for i in 1 2 3 4 5 6 7 8; do
+    out=$(gssh_gw "$GW_VM" "$GW_ZONE" "sudo docker exec vanan-postgres-1 psql -U vanan_admin -d VanAnCoreHub -tAc \"$1\" 2>/dev/null" | tr -d '[:space:]')
     [ -n "$out" ] && { echo "$out"; return 0; }
-    sleep 15
+    sleep 20
   done
   echo ""
 }
