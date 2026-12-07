@@ -33,6 +33,12 @@ log() { echo "[cell-agent $(date '+%H:%M:%S')] $*" >&2; } # stderr — stdout is
 # Fingerprint = machine-id + primary NIC MAC — composite so a cloned golden image
 # (identical /etc/machine-id) still yields unique fingerprints per box.
 fingerprint() {
+    # Test hook: CELL_AGENT_FINGERPRINT override (drill-pnp repeats on same box —
+    # machine-id is stable so each drill run needs a fresh synthetic fingerprint).
+    if [ -n "${CELL_AGENT_FINGERPRINT:-}" ]; then
+        echo "$CELL_AGENT_FINGERPRINT" | tr -d '\r\n \t'
+        return
+    fi
     local mid mac
     mid="$(cat /etc/machine-id 2>/dev/null | tr -d '\r\n \t' || echo nomid)"
     local nic
@@ -111,6 +117,7 @@ existing.update({
     "JWT_SECRET_KEY": s.get("jwtSecretKey") or existing.get("JWT_SECRET_KEY", ""),
     "RESTIC_REPOSITORY": b["resticRepository"],
     "RESTIC_PASSWORD": s["resticPassword"],
+    "GATEWAY_BASE_URL": b.get("gatewayBaseUrl") or existing.get("GATEWAY_BASE_URL", ""),
 })
 with open(env_path, "w") as f:
     for k, v in existing.items():
