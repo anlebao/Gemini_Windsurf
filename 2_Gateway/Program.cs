@@ -2728,10 +2728,13 @@ namespace VanAn.Gateway
                 if (htxTenantIds.Count == 0)
                     return;
 
-                var tenantsToFix = await db.Tenants
+                // .Value trên TenantId VO không translate được trong Contains — lọc Type ở SQL,
+                // membership check in-memory (Known Error #1 pattern).
+                var candidates = await db.Tenants
                     .IgnoreQueryFilters()
-                    .Where(t => htxTenantIds.Contains(t.Id.Value) && t.Type != VanAn.Shared.Domain.TenantType.HTX)
+                    .Where(t => t.Type != VanAn.Shared.Domain.TenantType.HTX)
                     .ToListAsync();
+                var tenantsToFix = candidates.Where(t => htxTenantIds.Contains(t.Id.Value)).ToList();
 
                 int updated = 0;
                 foreach (var tenant in tenantsToFix)
