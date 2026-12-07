@@ -128,21 +128,36 @@ gcloud compute ssh vanan-cell-lab --zone=asia-southeast2-a --quiet --command="
 
 `pending=0` = sync đã hết. Resend loop mặc định 60s × 720 lần (`Sync:AwaitAck`).
 
-### 3.4 Accounting posting toggle (PA-11)
+### 3.4 Chức năng người dùng — đường vào QUA UI (không cần API)
+
+| Chức năng | Ai dùng | Đường vào |
+|---|---|---|
+| Duyệt/từ chối cell mới | SystemAdmin | **Sitemap → `/admin/cells`** → bảng "Chờ duyệt" → nút **Approve** (nhập code + siteId) / **Reject** |
+| Health-check cell | SystemAdmin | `/admin/cells` → nút **Health check** trên từng dòng cell |
+| Xem tenant bound vào cell | SystemAdmin | `/admin/cells` → cột **Bound tenants** |
+| Bật/tắt đăng bút toán (PA-11) | SystemAdmin | **Sitemap → `/admin/tenants`** → Edit tenant → checkbox **"Cho phép đẩy dữ liệu sang kế toán (bút toán)"** |
+| Bật/tắt đồng bộ kế toán (owner tự toggle) | Shop owner | **`/settings/shop-features`** → checkbox **"Đồng bộ kế toán"** |
+| Đổi mật khẩu (PA-9) | Mọi user | Icon 🔑 trên `UserHeader` → **`/account/change-password`** |
+| Số biên lai `RC-<cell>-<seq>` (PA-10) | Staff | Tự động trên **`PrintBill`** khi order paid |
+| Offline indicator (PA-9) | Mọi user | **Banner vàng tự hiện** trong MainLayout khi cell mất WAN |
+
+### 3.5 Accounting posting toggle (PA-11) — chi tiết
 
 Flag canonical: `ShopFeatureSettings.Accounting_Sync_Enabled` — per-tenant, default `true`.
 
-- **SystemAdmin**: `PUT /api/v1/tenants/{id}/accounting-posting` body `{"enabled":false}` → outbox `vanan.cloud.shop.feature.settings.changed` → cell tự cập nhật SQLite trong ~10s.
-- **Shop owner**: checkbox "Đồng bộ kế toán" trong `ShopFeatures` (cell hoặc central — hai chiều đều sync).
+- **UI SystemAdmin**: `/admin/tenants` → Edit → checkbox → lưu → outbox `vanan.cloud.shop.feature.settings.changed` → cell tự cập nhật SQLite trong ~10s.
+- **UI shop owner**: `/settings/shop-features` → checkbox "Đồng bộ kế toán" (hai chiều đều sync).
+- **API (scripting)**: `PUT /api/v1/tenants/{id}/accounting-posting` body `{"enabled":false}`.
 - OFF → order/completion/loyalty **vẫn ghi nhận + sync bình thường**, chỉ **0 `AccountingEntry` mới**. Bật lại **không đăng bù** backlog (documented policy).
 - **Caveat**: cell đang offline lúc toggle thì miss event (core NATS leaf không buffer cloud→cell) — flag sẽ cập nhật ở lần up-sync settings tiếp theo hoặc restart cell.
 
-### 3.5 Biên lai local (PA-10)
+### 3.6 Biên lai local (PA-10)
 
-Format: `RC-<cellcode>-<seq>` — cấp trong cùng transaction `MarkPaidAsync` → **gap-free** (rollback không đốt số). Hiển thị trên `PrintBill`.
+Format: `RC-<cellcode>-<seq>` — cấp trong cùng transaction `MarkPaidAsync` → **gap-free** (rollback không đốt số). Staff thấy trên `PrintBill`.
+
+**Reconcile receipt ↔ voucher — hiện chỉ có API** (gap UI đã ghi nhận — có thể thêm tab vào `/admin/cells` Phase B):
 
 ```bash
-# Reconcile receipt ↔ voucher trên central
 curl -s -H "Authorization: Bearer $ADMIN_JWT" \
   https://api2.khachvip.online/api/v1/cells/cell-lab/receipts
 # → {"cellCode":"cell-lab","totalReceipts":N,"linkedCount":M,"pendingCount":K,"rows":[...]}
