@@ -1,0 +1,148 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Components.Authorization;
+using VanAn.CoreHub.Services;
+
+namespace VanAn.ShopERP.Services;
+
+/// <summary>
+/// Cooperative Economic Engine CE-1.1 (2026-12-20): ShopERP client cho /api/admin/htx/*
+/// (SystemAdmin JWT) — sổ vốn góp + nhiệm kỳ/chức danh quản trị + point-in-time membership.
+/// </summary>
+public sealed class HtxAdminApiClient : GatewayAdminApiClientBase
+{
+    public HtxAdminApiClient(
+        IHttpClientFactory httpClientFactory,
+        IConfiguration configuration,
+        IJwtTokenService jwtTokenService,
+        AuthenticationStateProvider authStateProvider,
+        ILogger<HtxAdminApiClient> logger)
+        : base(httpClientFactory, configuration, jwtTokenService, authStateProvider, logger) { }
+
+    protected override string GatewayRole => "SystemAdmin";
+
+    // ── Capital ledger ──
+
+    public async Task<List<CoopCapitalEntryApiDto>> ListCapitalEntriesAsync(
+        Guid htxTenantId, Guid? memberId = null, DateTime? asOf = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/capital?htxTenantId={htxTenantId}";
+        if (memberId is not null) uri += $"&memberId={memberId}";
+        if (asOf is not null) uri += $"&asOf={asOf.Value:O}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<List<CoopCapitalEntryApiDto>>(HttpClient, req, ct) ?? new();
+    }
+
+    public async Task<List<MemberCapitalSummaryApiDto>> CapitalSummaryAsync(
+        Guid htxTenantId, DateTime? asOf = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/capital/summary?htxTenantId={htxTenantId}";
+        if (asOf is not null) uri += $"&asOf={asOf.Value:O}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<List<MemberCapitalSummaryApiDto>>(HttpClient, req, ct) ?? new();
+    }
+
+    public async Task<CoopCapitalMutationApiResult> RecordCapitalEntryAsync(
+        Guid htxTenantId, Guid memberId, string kind, decimal amount, string assetType,
+        DateTime effectiveAt, string? certificateRef = null, string? note = null,
+        CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/capital",
+            new
+            {
+                HtxTenantId = htxTenantId,
+                MemberId = memberId,
+                Kind = kind,
+                Amount = amount,
+                AssetType = assetType,
+                EffectiveAt = effectiveAt,
+                CertificateRef = certificateRef,
+                Note = note
+            });
+        return await SendAndReadAsync<CoopCapitalMutationApiResult>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("RecordCapitalEntry returned empty response.");
+    }
+
+    // ── Governance ──
+
+    public async Task<List<CoopTermApiDto>> ListTermsAsync(Guid htxTenantId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get, $"api/admin/htx/governance/terms?htxTenantId={htxTenantId}");
+        return await SendAndReadAsync<List<CoopTermApiDto>>(HttpClient, req, ct) ?? new();
+    }
+
+    public async Task<Guid> CreateTermAsync(
+        Guid htxTenantId, string name, DateTime startDate, DateTime? endDate = null,
+        string? resolutionRef = null, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/governance/terms",
+            new { HtxTenantId = htxTenantId, Name = name, StartDate = startDate, EndDate = endDate, ResolutionRef = resolutionRef });
+        var result = await SendAndReadAsync<CreatedIdApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("CreateTerm returned empty response.");
+        return result.TermId;
+    }
+
+    public async Task CloseTermAsync(Guid termId, string? resolutionRef = null, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, $"api/admin/htx/governance/terms/{termId}/close",
+            new { ResolutionRef = resolutionRef });
+        _ = await SendAndReadAsync<object>(HttpClient, req, ct);
+    }
+
+    public async Task<List<CoopPositionApiDto>> ListPositionsAsync(
+        Guid htxTenantId, Guid? termId = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/governance/positions?htxTenantId={htxTenantId}";
+        if (termId is not null) uri += $"&termId={termId}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<List<CoopPositionApiDto>>(HttpClient, req, ct) ?? new();
+    }
+
+    public async Task<CoopPositionMutationApiResult> AppointAsync(
+        Guid htxTenantId, Guid termId, string role, Guid? memberId, string? externalName,
+        DateTime appointedAt, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/governance/positions",
+            new
+            {
+                HtxTenantId = htxTenantId,
+                TermId = termId,
+                Role = role,
+                MemberId = memberId,
+                ExternalName = externalName,
+                AppointedAt = appointedAt
+            });
+        return await SendAndReadAsync<CoopPositionMutationApiResult>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("Appoint returned empty response.");
+    }
+
+    public async Task EndPositionAsync(Guid positionId, DateTime? endedAt = null, string? reason = null, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, $"api/admin/htx/governance/positions/{positionId}/end",
+            new { EndedAt = endedAt, Reason = reason });
+        _ = await SendAndReadAsync<object>(HttpClient, req, ct);
+    }
+}
+
+// ── API DTOs (camelCase JSON — System.Text.Json default) ────────────────────
+
+public sealed record CoopCapitalEntryApiDto(
+    Guid Id, Guid MemberId, string? MemberNumber, string Kind, decimal Amount,
+    string AssetType, DateTime EffectiveAt, string? CertificateRef, string? Note,
+    Guid RecordedByUserId, DateTime CreatedAt);
+
+public sealed record MemberCapitalSummaryApiDto(Guid MemberId, string? MemberNumber, decimal TotalAmount, int EntryCount);
+
+public sealed record CoopCapitalMutationApiResult(CoopCapitalEntryApiDto Entry, List<string> Warnings);
+
+public sealed record CoopTermApiDto(
+    Guid Id, string Name, DateTime StartDate, DateTime? EndDate,
+    string? ResolutionRef, bool IsClosed, int ActivePositionCount);
+
+public sealed record CoopPositionApiDto(
+    Guid Id, Guid TermId, string Role, Guid? MemberId, string? MemberNumber,
+    string? ExternalName, DateTime AppointedAt, DateTime? EndedAt, string? EndReason, bool IsActive);
+
+public sealed record CoopPositionMutationApiResult(CoopPositionApiDto Position, List<string> Warnings);
+
+public sealed record CreatedIdApiDto(Guid TermId);

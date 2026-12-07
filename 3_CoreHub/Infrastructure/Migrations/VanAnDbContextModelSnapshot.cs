@@ -1945,6 +1945,191 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("CommunityFundSpendRecords");
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate.CoopCapitalEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("AssetType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CertificateRef")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("EffectiveAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MemberId");
+
+                    b.HasIndex("TenantId", "EffectiveAt")
+                        .HasDatabaseName("IX_CoopCapitalEntries_TenantEffective");
+
+                    b.HasIndex("TenantId", "MemberId")
+                        .HasDatabaseName("IX_CoopCapitalEntries_TenantMember");
+
+                    b.ToTable("CoopCapitalEntries", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CoopCapitalEntries_Amount", "\"Amount\" <> 0");
+                        });
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate.CoopGovernancePosition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AppointedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("EndReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ExternalName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("MemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TermId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MemberId");
+
+                    b.HasIndex("TermId")
+                        .HasDatabaseName("IX_CoopPositions_TermId");
+
+                    b.HasIndex("TenantId", "MemberId")
+                        .HasDatabaseName("IX_CoopPositions_TenantMember");
+
+                    b.ToTable("CoopGovernancePositions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CoopPositions_ExternalOnlyDirector", "\"Role\" = 3 OR \"ExternalName\" IS NULL");
+
+                            t.HasCheckConstraint("CK_CoopPositions_SingleParty", "(\"MemberId\" IS NULL) <> (\"ExternalName\" IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate.CoopGovernanceTerm", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("EndDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ResolutionRef")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("StartDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_CoopGovernanceTerms_TenantId");
+
+                    b.ToTable("CoopGovernanceTerms", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CoopGovernanceTerms_Dates", "\"EndDate\" IS NULL OR \"EndDate\" > \"StartDate\"");
+                        });
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.DomainResellerAggregate.TenantDomain", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2179,6 +2364,10 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<decimal?>("CharterCapital")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<string>("CharterUrl")
                         .HasMaxLength(1000)
@@ -9322,6 +9511,50 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ReversalEntryId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate.CoopCapitalEntry", b =>
+                {
+                    b.HasOne("VanAn.Shared.Domain.Aggregates.MembershipAggregate.Member", null)
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate.CoopGovernancePosition", b =>
+                {
+                    b.HasOne("VanAn.Shared.Domain.Aggregates.MembershipAggregate.Member", null)
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate.CoopGovernanceTerm", null)
+                        .WithMany()
+                        .HasForeignKey("TermId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate.CoopGovernanceTerm", b =>
+                {
+                    b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.KhachLinkAggregate.KhachLinkInstance", b =>

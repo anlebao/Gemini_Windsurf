@@ -10,6 +10,7 @@ using VanAn.Shared.Domain.Aggregates.CommunityFundAggregate;
 using VanAn.Shared.Domain.Aggregates.KhachLinkAggregate;
 using VanAn.Shared.Domain.Aggregates.TenantAggregate;
 using VanAn.Shared.Domain.Aggregates.MembershipAggregate;
+using VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate;
 using VanAn.CoreHub.Domain;
 using VanAn.CoreHub.Infrastructure.DataProtection;
 using VanAn.CoreHub.Infrastructure.Messaging;
@@ -278,6 +279,13 @@ namespace VanAn.CoreHub.Infrastructure
         // Membership Infrastructure (2026-09-29): Tài liệu đính kèm hồ sơ (SRS §17.2 — chữ ký online,
         // form giấy scan). PG-only. Append-only evidence.
         public DbSet<MembershipDocument> MembershipDocuments { get; set; }
+
+        // Cooperative Economic Engine CE-1.1 (2026-12-20): sổ vốn góp append-only + nhiệm kỳ/chức danh
+        // quản trị HTX (Luật HTX 2023 Đ62, Đ74–Đ75). PG-only — KHÔNG thêm vào IVanAnDbContext
+        // (tránh ShopERPDbContext SQLite), pattern giống Booking*.
+        public DbSet<CoopCapitalEntry> CoopCapitalEntries { get; set; }
+        public DbSet<CoopGovernanceTerm> CoopGovernanceTerms { get; set; }
+        public DbSet<CoopGovernancePosition> CoopGovernancePositions { get; set; }
 
         // Booking & Staff Scheduling (SRS v1.1 MVP — 2026-10-05, plan booking-scheduling-master-plan.md).
         // PG-ONLY (D1 — Gateway source of truth). KHÔNG thêm vào IVanAnDbContext (tránh ShopERPDbContext SQLite).

@@ -16,6 +16,11 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
         public string TermsVersion { get; private set; } = string.Empty;     // Phiên bản điều kiện gia nhập
         public string? CharterUrl { get; private set; }                      // Link/ref tài liệu Điều lệ
 
+        // CEE CE-1.1 (2026-12-20): Vốn điều lệ kê khai — cần cho kiểm tra trần 30%/member (Đ74.1
+        // Luật HTX 2023: vốn góp 1 thành viên ≤ 30% vốn điều lệ). Nullable — HTX chưa kê khai thì
+        // service bỏ qua warn-check (không block).
+        public decimal? CharterCapital { get; private set; }
+
         // EF Core requires parameterless constructor
         private HtxProfile() { }
 
@@ -47,6 +52,15 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
             ArgumentException.ThrowIfNullOrWhiteSpace(charterVersion);
             CharterVersion = charterVersion;
             CharterUrl = charterUrl;
+            UpdateAudit();
+        }
+
+        /// <summary>Kê khai vốn điều lệ (Đ74.1 — theo Điều lệ/đăng ký thành lập). Null = chưa kê khai.</summary>
+        public void SetCharterCapital(decimal? charterCapital)
+        {
+            if (charterCapital is not null && charterCapital.Value < 0)
+                throw new ArgumentException("Charter capital cannot be negative.", nameof(charterCapital));
+            CharterCapital = charterCapital;
             UpdateAudit();
         }
 

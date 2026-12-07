@@ -445,6 +445,9 @@ public sealed class ShopErpMenuService : IShopErpMenuService
                     new() { Title = "Tenants", Icon = "building", Url = "/admin/tenants" },
                     // 2026-10-02 (Luồng 2 — user directive): quản lý thành viên HTX (SystemAdmin add tenant/nâng cấp CTV)
                     new() { Title = "Thành viên HTX", Icon = "people", Url = "/admin/membership/members" },
+                    // CEE CE-1.1 (2026-12-20): sổ vốn góp + roster quản trị HTX (ghi hộ trong pilot).
+                    new() { Title = "Sổ vốn góp HTX", Icon = "cash-stack", Url = "/admin/htx/capital" },
+                    new() { Title = "Quản trị HTX", Icon = "diagram-3", Url = "/admin/htx/governance" },
                     new() { Title = "Hàng đợi Claim", Icon = "shield-check", Url = "/admin/claims" },
                     new() { Title = "Kích hoạt Crawl", Icon = "download", Url = "/admin/crawl-trigger" },
                     new() { Title = "Tenant Registrations", Icon = "person-plus", Url = "/admin/tenant-registrations" },

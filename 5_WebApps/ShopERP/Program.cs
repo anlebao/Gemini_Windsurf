@@ -1018,6 +1018,8 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<Services.MembershipApiClient>();
             // 2026-10-02 (user directive): 2 luồng admin — tenant→HTX + member add/nâng cấp CTV (SystemAdmin JWT).
             _ = builder.Services.AddScoped<Services.MembershipAdminApiClient>();
+            // CEE CE-1.1 (2026-12-20): sổ vốn góp + roster quản trị HTX (SystemAdmin JWT).
+            _ = builder.Services.AddScoped<Services.HtxAdminApiClient>();
             // REQ-1.2: Background service toggle — admin UI + service runtime check
             _ = builder.Services.AddScoped<CoreHub.Services.IBackgroundServiceToggleService, Services.BackgroundServiceToggleApiClient>();
             // VALCN v2.0 Phase 1: Feature flag toggle — admin UI + service runtime check (default OFF)

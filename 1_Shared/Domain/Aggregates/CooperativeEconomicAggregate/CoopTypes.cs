@@ -1,0 +1,49 @@
+namespace VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate
+{
+    /// <summary>
+    /// Cooperative Economic Engine CE-1.1 (2026-12-20): Loại bút toán sổ vốn góp.
+    /// Sổ append-only — mọi thay đổi vốn góp là 1 entry mới (Luật HTX 2023 Đ74–Đ75).
+    /// </summary>
+    public enum CoopCapitalEntryKind
+    {
+        /// <summary>Góp vốn (tiền/tài sản vào) — Amount lưu dương.</summary>
+        Contribution = 1,
+        /// <summary>Hoàn trả vốn (rút/thôi thành viên) — Amount lưu ÂM (service truyền dương, factory đảo dấu).</summary>
+        Return = 2,
+        /// <summary>Điều chỉnh sổ (sai sót kế toán) — Amount signed tự do, khác 0.</summary>
+        Adjustment = 3,
+    }
+
+    /// <summary>Loại tài sản góp vốn — Luật HTX 2023 Đ75 (giấy chứng nhận phần vốn góp ghi loại tài sản).</summary>
+    public enum CoopAssetType
+    {
+        /// <summary>Tiền (VNĐ) — phổ biến nhất.</summary>
+        Cash = 1,
+        /// <summary>Hiện vật (tài sản hữu hình: đất, máy móc, hàng hóa...).</summary>
+        InKind = 2,
+        /// <summary>Quyền sở hữu trí tuệ / tài sản vô hình có định giá.</summary>
+        IntellectualProperty = 3,
+        /// <summary>Tài sản khác theo Điều lệ.</summary>
+        Other = 4,
+    }
+
+    /// <summary>
+    /// Chức danh quản trị HTX — Luật HTX 2023 Đ62.
+    /// Ràng buộc pháp lý (enforce ở domain factory + service):
+    /// - Chỉ <see cref="Director"/> được phép thuê ngoài (ExternalName, không MemberId) — Đ62.2a.
+    /// - BoardMember/Controller/Chairperson BẮT BUỘC là thành viên chính thức — Đ62.1a, Đ62.3a.
+    /// - Kiêm nhiệm cấm: HĐQT ≠ BKS/kế toán trưởng/thủ quỹ; kiểm soát viên ≠ chức danh quản lý —
+    ///   Đ62.1b/Đ62.2b/Đ62.3b — validate ở service (cần query roster).
+    /// </summary>
+    public enum CoopGovernanceRole
+    {
+        /// <summary>Chủ tịch Hội đồng quản trị — bắt buộc OfficialMember.</summary>
+        Chairperson = 1,
+        /// <summary>Thành viên Hội đồng quản trị — bắt buộc OfficialMember.</summary>
+        BoardMember = 2,
+        /// <summary>Giám đốc — CHỈ chức danh này được thuê ngoài (Đ62.2a).</summary>
+        Director = 3,
+        /// <summary>Kiểm soát viên / thành viên Ban kiểm soát — bắt buộc OfficialMember (Đ62.3a).</summary>
+        Controller = 4,
+    }
+}

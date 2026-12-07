@@ -1,0 +1,461 @@
+@page "/admin/htx/governance"
+@rendermode InteractiveServer
+@layout AdminLayout
+@attribute [Authorize(Policy = "SystemAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@using VanAn.UI.Platform.Components.Data
+@using VanAn.Shared.Services
+@inject HtxAdminApiClient HtxAdminApi
+@inject MembershipAdminApiClient MembershipAdminApi
+@inject IThemeProvider ThemeProvider
+@inject ILogger<HtxGovernance> Logger
+
+@* CEE CE-1.1 (2026-12-20): Roster quản trị HTX — nhiệm kỳ + chức danh (Luật HTX 2023 Đ60–Đ62).
+   Chỉ Director được thuê ngoài (Đ62.2a); chức danh bầu cử = OfficialMember; kiêm nhiệm cấm
+   validate ở service → lỗi hiển thị trên modal. *@
+<div class="report-page @ThemeProvider.CurrentTheme">
+    <header class="page-header">
+        <h1>Quản trị HTX — Nhiệm kỳ &amp; Chức danh</h1>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Type="@_alertType" Message="@_alertMessage" CssClass="mb-3" />
+    }
+    @foreach (var warning in _warnings)
+    {
+        <VanAAlert Type="warning" Message="@warning" CssClass="mb-2" />
+    }
+
+    <VanACard Header="Chọn Hợp tác xã">
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+            <select class="vanan-select" style="min-width:320px;" @bind="_selectedHtxId" @bind:after="LoadAll">
+                <option value="">-- Chọn HTX --</option>
+                @foreach (var htx in _htxList)
+                {
+                    <option value="@htx.HtxTenantId">@htx.TenantName (Điều lệ @htx.CharterVersion)</option>
+                }
+            </select>
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadAll" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <i class="bi bi-arrow-clockwise me-1"></i> Làm mới
+            </VanAButton>
+            <VanAButton Variant="primary" Size="small" OnClick="OpenTermModal" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <i class="bi bi-plus-lg me-1"></i> Tạo nhiệm kỳ
+            </VanAButton>
+            <VanAButton Variant="info" Size="small" OnClick="OpenAppointModal" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <i class="bi bi-person-plus me-1"></i> Bổ nhiệm
+            </VanAButton>
+            <a class="btn btn-sm btn-outline-secondary" href="/admin/htx/capital">Sổ vốn góp →</a>
+        </div>
+    </VanACard>
+
+    @if (_loading)
+    {
+        <VanACard><div class="loading-state"><VanASpinner Size="large" /><p>Đang tải dữ liệu quản trị...</p></div></VanACard>
+    }
+    else if (!string.IsNullOrEmpty(_selectedHtxId))
+    {
+        <VanACard Header="@($"Nhiệm kỳ ({_terms.Count})")">
+            <VanAnDataGrid TItem="CoopTermApiDto" Items="@_terms" EmptyMessage="Chưa có nhiệm kỳ">
+                <Columns>
+                    <VanAnColumn TItem="CoopTermApiDto" Title="Tên nhiệm kỳ" Width="4">
+                        <Template Context="t"><strong>@t.Name</strong></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopTermApiDto" Title="Bắt đầu" Width="2">
+                        <Template Context="t">@t.StartDate.ToString("dd/MM/yyyy")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopTermApiDto" Title="Kết thúc" Width="2">
+                        <Template Context="t">@(t.EndDate?.ToString("dd/MM/yyyy") ?? "—")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopTermApiDto" Title="NQ/BB" Width="2">
+                        <Template Context="t">@(t.ResolutionRef ?? "-")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopTermApiDto" Title="Chức danh" Width="2">
+                        <Template Context="t">@t.ActivePositionCount đang active</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopTermApiDto" Title="Trạng thái" Width="2">
+                        <Template Context="t">
+                            @if (t.IsClosed)
+                            {
+                                <span class="status-badge">Đã đóng</span>
+                            }
+                            else
+                            {
+                                <VanAButton Variant="danger" Size="small" OnClick="() => CloseTerm(t)">Đóng nhiệm kỳ</VanAButton>
+                            }
+                        </Template>
+                    </VanAnColumn>
+                </Columns>
+            </VanAnDataGrid>
+        </VanACard>
+
+        <VanACard Header="@($"Chức danh ({_positions.Count})")">
+            <div class="mb-2">
+                <select class="vanan-select" style="min-width:260px;" @bind="_filterTermId" @bind:after="LoadPositions">
+                    <option value="">-- Tất cả nhiệm kỳ --</option>
+                    @foreach (var t in _terms)
+                    {
+                        <option value="@t.Id">@t.Name</option>
+                    }
+                </select>
+            </div>
+            <VanAnDataGrid TItem="CoopPositionApiDto" Items="@_positions" EmptyMessage="Chưa có chức danh">
+                <Columns>
+                    <VanAnColumn TItem="CoopPositionApiDto" Title="Chức danh" Width="3">
+                        <Template Context="p"><strong>@RoleLabel(p.Role)</strong></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopPositionApiDto" Title="Người giữ" Width="4">
+                        <Template Context="p">
+                            @if (p.MemberId is not null)
+                            {
+                                <code>@p.MemberNumber</code>
+                            }
+                            else
+                            {
+                                <span>@p.ExternalName <span class="badge text-bg-secondary">thuê ngoài</span></span>
+                            }
+                        </Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopPositionApiDto" Title="Bổ nhiệm" Width="2">
+                        <Template Context="p">@p.AppointedAt.ToString("dd/MM/yyyy")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopPositionApiDto" Title="Kết thúc" Width="2">
+                        <Template Context="p">@(p.EndedAt?.ToString("dd/MM/yyyy") ?? "—")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopPositionApiDto" Title="Thao tác" Width="2">
+                        <Template Context="p">
+                            @if (p.IsActive)
+                            {
+                                <VanAButton Variant="secondary" Size="small" OnClick="() => EndPosition(p)">Kết thúc</VanAButton>
+                            }
+                        </Template>
+                    </VanAnColumn>
+                </Columns>
+            </VanAnDataGrid>
+        </VanACard>
+    }
+
+    @* Modal: Tạo nhiệm kỳ *@
+    <VanAnModal IsOpen="@_showTermModal" Title="Tạo nhiệm kỳ mới" Closable="true" OnClose="() => _showTermModal = false">
+        <div class="mb-3">
+            <label class="form-label">Tên nhiệm kỳ <span class="text-danger">*</span></label>
+            <input class="form-control" @bind="_termName" placeholder="VD: Nhiệm kỳ I (2026–2030)" />
+        </div>
+        <div class="row mb-3">
+            <div class="col-md-6">
+                <label class="form-label">Bắt đầu <span class="text-danger">*</span></label>
+                <input class="form-control" type="date" @bind="_termStart" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Kết thúc</label>
+                <input class="form-control" type="date" @bind="_termEnd" />
+                <div class="form-text">Để trống nếu Điều lệ chưa chốt.</div>
+            </div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Nghị quyết/biên bản tham chiếu</label>
+            <input class="form-control" @bind="_termResolutionRef" placeholder="VD: NQ-ĐH-01/2026" />
+        </div>
+        @if (!string.IsNullOrEmpty(_termModalError))
+        {
+            <VanAAlert Type="error" Message="@_termModalError" CssClass="mb-3" />
+        }
+        <VanAButton Variant="primary" OnClick="ConfirmTerm" IsLoading="_saving">
+            <i class="bi bi-check-lg me-1"></i> Tạo nhiệm kỳ
+        </VanAButton>
+    </VanAnModal>
+
+    @* Modal: Bổ nhiệm chức danh *@
+    <VanAnModal IsOpen="@_showAppointModal" Title="Bổ nhiệm chức danh" Closable="true" OnClose="() => _showAppointModal = false">
+        <div class="mb-3">
+            <label class="form-label">Nhiệm kỳ <span class="text-danger">*</span></label>
+            <select class="form-select" @bind="_appointTermId">
+                <option value="">-- Chọn nhiệm kỳ --</option>
+                @foreach (var t in _terms.Where(x => !x.IsClosed))
+                {
+                    <option value="@t.Id">@t.Name</option>
+                }
+            </select>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Chức danh <span class="text-danger">*</span></label>
+            <select class="form-select" @bind="_appointRole">
+                <option value="Chairperson">Chủ tịch HĐQT</option>
+                <option value="BoardMember">Thành viên HĐQT</option>
+                <option value="Director">Giám đốc</option>
+                <option value="Controller">Kiểm soát viên</option>
+            </select>
+        </div>
+        @if (_appointRole == "Director")
+        {
+            <div class="mb-3">
+                <label class="form-label">Thuê ngoài (Đ62.2a — chỉ Giám đốc)?</label>
+                <select class="form-select" @bind="_appointIsExternal">
+                    <option value="false">Thành viên chính thức</option>
+                    <option value="true">Thuê ngoài</option>
+                </select>
+            </div>
+        }
+        @if (_appointRole == "Director" && _appointIsExternal == "true")
+        {
+            <div class="mb-3">
+                <label class="form-label">Họ tên người thuê ngoài <span class="text-danger">*</span></label>
+                <input class="form-control" @bind="_appointExternalName" placeholder="Họ tên đầy đủ" />
+            </div>
+        }
+        else
+        {
+            <div class="mb-3">
+                <label class="form-label">Thành viên chính thức <span class="text-danger">*</span></label>
+                <select class="form-select" @bind="_appointMemberId">
+                    <option value="">-- Chọn thành viên --</option>
+                    @foreach (var m in _members.Where(x => x.MembershipType == "OfficialMember" && x.Status == "Active"))
+                    {
+                        <option value="@m.Id">@m.MemberNumber</option>
+                    }
+                </select>
+                <div class="form-text">Đ62.1a/3a: chức danh bầu cử bắt buộc là thành viên chính thức tại ngày bổ nhiệm.</div>
+            </div>
+        }
+        <div class="mb-3">
+            <label class="form-label">Ngày bổ nhiệm <span class="text-danger">*</span></label>
+            <input class="form-control" type="date" @bind="_appointDate" />
+        </div>
+        @if (!string.IsNullOrEmpty(_appointModalError))
+        {
+            <VanAAlert Type="error" Message="@_appointModalError" CssClass="mb-3" />
+        }
+        <VanAButton Variant="primary" OnClick="ConfirmAppoint" IsLoading="_saving">
+            <i class="bi bi-check-lg me-1"></i> Bổ nhiệm
+        </VanAButton>
+    </VanAnModal>
+</div>
+
+@code {
+    private List<HtxProfileSummaryApiDto> _htxList = new();
+    private List<MemberApiDto> _members = new();
+    private List<CoopTermApiDto> _terms = new();
+    private List<CoopPositionApiDto> _positions = new();
+    private List<string> _warnings = new();
+
+    private string _selectedHtxId = string.Empty;
+    private string _filterTermId = string.Empty;
+    private bool _loading;
+    private string _alertMessage = string.Empty;
+    private string _alertType = "info";
+
+    private bool _showTermModal;
+    private bool _showAppointModal;
+    private bool _saving;
+    private string _termModalError = string.Empty;
+    private string _appointModalError = string.Empty;
+
+    private string _termName = string.Empty;
+    private DateTime _termStart = DateTime.Today;
+    private DateTime? _termEnd;
+    private string? _termResolutionRef;
+
+    private string _appointTermId = string.Empty;
+    private string _appointRole = "BoardMember";
+    private string _appointIsExternal = "false";
+    private string _appointMemberId = string.Empty;
+    private string? _appointExternalName;
+    private DateTime _appointDate = DateTime.Today;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _htxList = await MembershipAdminApi.ListHtxProfilesAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load HTX list");
+            _alertType = "error";
+            _alertMessage = $"Không tải được danh sách HTX: {ex.Message}";
+        }
+    }
+
+    private async Task LoadAll()
+    {
+        _terms = new();
+        _positions = new();
+        _warnings = new();
+        if (string.IsNullOrEmpty(_selectedHtxId) || !Guid.TryParse(_selectedHtxId, out var htxId)) return;
+
+        _loading = true;
+        try
+        {
+            _members = await MembershipAdminApi.ListMembersAsync(htxId);
+            _terms = await HtxAdminApi.ListTermsAsync(htxId);
+            await LoadPositions();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load governance data for HTX {HtxId}", htxId);
+            _alertType = "error";
+            _alertMessage = $"Không tải được dữ liệu quản trị: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadPositions()
+    {
+        if (!Guid.TryParse(_selectedHtxId, out var htxId)) return;
+        Guid? termId = Guid.TryParse(_filterTermId, out var tid) ? tid : null;
+        _positions = await HtxAdminApi.ListPositionsAsync(htxId, termId);
+    }
+
+    private void OpenTermModal()
+    {
+        _termModalError = string.Empty;
+        _termName = string.Empty;
+        _termStart = DateTime.Today;
+        _termEnd = null;
+        _termResolutionRef = null;
+        _showTermModal = true;
+    }
+
+    private void OpenAppointModal()
+    {
+        _appointModalError = string.Empty;
+        _appointTermId = string.Empty;
+        _appointRole = "BoardMember";
+        _appointIsExternal = "false";
+        _appointMemberId = string.Empty;
+        _appointExternalName = null;
+        _appointDate = DateTime.Today;
+        _showAppointModal = true;
+    }
+
+    private async Task ConfirmTerm()
+    {
+        _termModalError = string.Empty;
+        if (!Guid.TryParse(_selectedHtxId, out var htxId)) return;
+        if (string.IsNullOrWhiteSpace(_termName))
+        {
+            _termModalError = "Nhập tên nhiệm kỳ.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            await HtxAdminApi.CreateTermAsync(htxId, _termName.Trim(), _termStart, _termEnd, _termResolutionRef);
+            _showTermModal = false;
+            _alertType = "success";
+            _alertMessage = $"Đã tạo nhiệm kỳ '{_termName.Trim()}'.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Create term failed");
+            _termModalError = $"Lỗi: {ex.Message}";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ConfirmAppoint()
+    {
+        _appointModalError = string.Empty;
+        if (!Guid.TryParse(_selectedHtxId, out var htxId)) return;
+        if (!Guid.TryParse(_appointTermId, out var termId))
+        {
+            _appointModalError = "Chọn nhiệm kỳ.";
+            return;
+        }
+
+        var isExternal = _appointRole == "Director" && _appointIsExternal == "true";
+        Guid? memberId = null;
+        string? externalName = null;
+        if (isExternal)
+        {
+            if (string.IsNullOrWhiteSpace(_appointExternalName))
+            {
+                _appointModalError = "Nhập họ tên người thuê ngoài.";
+                return;
+            }
+            externalName = _appointExternalName.Trim();
+        }
+        else
+        {
+            if (!Guid.TryParse(_appointMemberId, out var mid))
+            {
+                _appointModalError = "Chọn thành viên chính thức.";
+                return;
+            }
+            memberId = mid;
+        }
+
+        _saving = true;
+        try
+        {
+            var result = await HtxAdminApi.AppointAsync(htxId, termId, _appointRole, memberId, externalName, _appointDate);
+            _showAppointModal = false;
+            _alertType = "success";
+            _alertMessage = $"Đã bổ nhiệm {RoleLabel(_appointRole)}.";
+            _warnings = result.Warnings;
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Appoint failed");
+            _appointModalError = $"Lỗi: {ex.Message}";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CloseTerm(CoopTermApiDto term)
+    {
+        try
+        {
+            await HtxAdminApi.CloseTermAsync(term.Id);
+            _alertType = "success";
+            _alertMessage = $"Đã đóng nhiệm kỳ '{term.Name}' — các chức danh active đã kết thúc.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Close term failed");
+            _alertType = "error";
+            _alertMessage = $"Lỗi: {ex.Message}";
+        }
+    }
+
+    private async Task EndPosition(CoopPositionApiDto position)
+    {
+        try
+        {
+            await HtxAdminApi.EndPositionAsync(position.Id, DateTime.Today, "Kết thúc thủ công (admin)");
+            _alertType = "success";
+            _alertMessage = $"Đã kết thúc chức danh {RoleLabel(position.Role)}.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "End position failed");
+            _alertType = "error";
+            _alertMessage = $"Lỗi: {ex.Message}";
+        }
+    }
+
+    private static string RoleLabel(string role) => role switch
+    {
+        "Chairperson" => "Chủ tịch HĐQT",
+        "BoardMember" => "TV HĐQT",
+        "Director" => "Giám đốc",
+        "Controller" => "Kiểm soát viên",
+        _ => role
+    };
+}
