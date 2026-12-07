@@ -109,6 +109,11 @@ namespace VanAn.Gateway.Services
                 string eventType = subject.StartsWith("vanan.shoperp.", StringComparison.Ordinal)
                     ? subject["vanan.shoperp.".Length..]
                     : subject;
+                // PA-7: subjects may carry a trailing routingKey segment (".{guid}") —
+                // strip it so the type still matches switch cases.
+                var lastDot = eventType.LastIndexOf('.');
+                if (lastDot > 0 && Guid.TryParse(eventType[(lastDot + 1)..], out _))
+                    eventType = eventType[..lastDot];
 
                 using IServiceScope scope = _serviceProvider.CreateScope();
                 var dbContext = scope.ServiceProvider.GetRequiredService<IVanAnDbContext>();

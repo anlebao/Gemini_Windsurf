@@ -31,6 +31,7 @@ public sealed class NatsSyncWorker : BackgroundService
     private readonly bool _awaitAck;
     private readonly TimeSpan _resendAfter;
     private readonly int _maxResends;
+    private readonly string? _selfRoutingKey;
 
     /// <summary>NATS header carrying the outbox eventId (envelope idempotency key).</summary>
     public const string HeaderEventId = "X-Outbox-Event-Id";
@@ -59,6 +60,13 @@ public sealed class NatsSyncWorker : BackgroundService
         _resendAfter = TimeSpan.FromSeconds(
             configuration.GetValue<int>("Sync__ResendUnackedAfterSeconds", 120));
         _maxResends = configuration.GetValue<int>("Sync__MaxResends", 720); // ~24h at 2min cadence
+        // PA-7: ACK addressing for cell-side events. Cloud→shoperp events carry
+        // domain RoutingKey (ShopInstanceId). Cell→central events have NULL rk —
+        // stamp the publishing box's own ShopInstanceId so the central ingest
+        // knows where to return the durable ACK.
+        _selfRoutingKey = configuration.GetValue<string>("ShopInstance:Id")
+            ?? configuration.GetValue<string>("SHOP_INSTANCE_ID")
+            ?? Environment.GetEnvironmentVariable("SHOP_INSTANCE_ID");
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -196,15 +204,17 @@ public sealed class NatsSyncWorker : BackgroundService
         }
     }
 
-    /// <summary>Envelope headers — eventId for ingest dedup, routingKey for ACK addressing.</summary>
-    private static Dictionary<string, string> BuildHeaders(OutboxEvent ev)
+    /// <summary>Envelope headers — eventId for ingest dedup, routingKey for ACK addressing.
+    /// Falls back to the box's own ShopInstanceId when the event carries no domain rk.</summary>
+    private Dictionary<string, string> BuildHeaders(OutboxEvent ev)
     {
         var headers = new Dictionary<string, string>
         {
             [HeaderEventId] = ev.OutboxEventId.ToString()
         };
-        if (!string.IsNullOrEmpty(ev.RoutingKey))
-            headers[HeaderRoutingKey] = ev.RoutingKey!;
+        var rk = !string.IsNullOrEmpty(ev.RoutingKey) ? ev.RoutingKey! : _selfRoutingKey;
+        if (!string.IsNullOrEmpty(rk))
+            headers[HeaderRoutingKey] = rk;
         return headers;
     }
 

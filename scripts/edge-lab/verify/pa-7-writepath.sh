@@ -35,7 +35,7 @@ fail() { echo "  ❌ $1"; exit 1; }
 echo "== pa-7-writepath: cell=$CELL_VM@$CELL_ZONE gw=$GW_VM@$GW_ZONE =="
 
 # ── 0. Prerequisites ────────────────────────────────────────────────────────
-SHOP_INSTANCE_ID=$(gssh "$CELL_VM" "$CELL_ZONE" 'grep -E "^SHOP_INSTANCE_ID=" /opt/vanan-cell/.env.cell | cut -d= -f2' | tr -d '[:space:]')
+SHOP_INSTANCE_ID=$(gssh "$CELL_VM" "$CELL_ZONE" 'sudo grep -E "^SHOP_INSTANCE_ID=" /opt/vanan-cell/.env.cell | cut -d= -f2' | tr -d '[:space:]')
 [ -n "$SHOP_INSTANCE_ID" ] || fail "no SHOP_INSTANCE_ID in .env.cell — cell not enrolled?"
 echo "  shopInstanceId=$SHOP_INSTANCE_ID"
 
@@ -49,7 +49,9 @@ TENANT_ID=$(gssh "$CELL_VM" "$CELL_ZONE" "sudo sqlite3 '$DB_PATH' \"SELECT Tenan
 [ -n "$TENANT_ID" ] || TENANT_ID="00000000-0000-0000-0000-000000000000"
 echo "  tenantId=$TENANT_ID"
 
-new_guid() { python -c "import uuid; print(uuid.uuid4())" 2>/dev/null || cat /proc/sys/kernel/random/uuid; }
+# EF Core SqliteGuidTypeMapping stores Guid as UPPERCASE TEXT — comparisons are
+# case-sensitive, so probe rows must use uppercase ids to be seen by EF queries.
+new_guid() { { python -c "import uuid; print(uuid.uuid4())" 2>/dev/null || cat /proc/sys/kernel/random/uuid; } | tr '[:lower:]' '[:upper:]'; }
 
 sql_cell() { gssh "$CELL_VM" "$CELL_ZONE" "sudo sqlite3 '$DB_PATH' \"$1\""; }
 sql_central() { gssh "$GW_VM" "$GW_ZONE" "sudo docker exec vanan-postgres psql -U vanan_admin -d VanAn -tAc \"$1\" 2>/dev/null" | tr -d '[:space:]'; }
@@ -68,8 +70,10 @@ wait_synced() {  # $1=eventId → echoes SyncedAt value; fails on timeout
 # ── 1. Probe → end-to-end ACK ───────────────────────────────────────────────
 EVENT_ID=$(new_guid)
 echo "== step1: probe eventId=$EVENT_ID =="
+# RoutingKey NULL = production-real cell events (rk is a cloud→shoperp field;
+# the worker stamps X-Routing-Key from the box's own ShopInstance:Id config).
 sql_cell "INSERT INTO OutboxMessages (Id, EventType, EventData, CreatedAt, Status, RetryCount, RoutingKey, TenantId, SyncResendCount)
-          VALUES ('$EVENT_ID', 'pa7.probe', '{\"probe\":\"$(date +%s)\"}', datetime('now'), 0, 0, '$SHOP_INSTANCE_ID', '$TENANT_ID', 0);"
+          VALUES ('$EVENT_ID', 'pa7.probe', '{}', datetime('now'), 0, 0, NULL, '$TENANT_ID', 0);"
 if SYNCED_AT=$(wait_synced "$EVENT_ID"); then
   pass "SyncedAt stamped ($SYNCED_AT) — outbox→headers→central→ACK loop closed"
 else
