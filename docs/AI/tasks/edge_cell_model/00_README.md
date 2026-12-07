@@ -1,6 +1,6 @@
 # EDGE-CELL MODEL — Task Index
 
-> **Trạng thái:** DRAFT — chờ PO approve (SRS + master plan). CHƯA implement.
+> **Trạng thái:** ACTIVE — S0 closed (PASSED WITH CARRY-OVERS); S1 ready có execution card riêng.
 > **Ngày:** 2026-12-05 · **Policy:** LOCAL-ONLY — commit local, không push.
 
 ## Tài liệu nền
@@ -14,7 +14,9 @@
 
 | Card | Phase | Trạng thái |
 |---|---|---|
-| `task_edge_cell_p0_foundation.md` | S0–S2 (decisions + TDD red → accounting resilience → virtual edge lab) — trước khi mua box | PLANNED — await approval |
+| `task_edge_cell_p0_foundation.md` | S0–S2 (decisions + TDD red → accounting resilience → virtual edge lab) — trước khi mua box | ACTIVE — S0 closed; S1 ready |
+| `task_edge_cell_s0_tdd_scaffolding.md` | S0 TDD scaffolding execution card | CLOSED — PASSED WITH CARRY-OVERS 2026-12-05 |
+| `task_edge_cell_s1_accounting_resilience.md` | S1 accounting posting resilience execution card | READY — implementation chưa bắt đầu |
 
 ## Gate tổng
 

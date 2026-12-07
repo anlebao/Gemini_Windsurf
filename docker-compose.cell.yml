@@ -95,6 +95,11 @@ services:
       - Nats__Url=nats://nats:4222
       - ConnectionStrings__Nats=nats://nats:4222
       - Sync__PollIntervalMs=10000
+      # PA-7: resend-until-ACK — republish processed-but-unacked outbox events until
+      # central ingest ACKs (vanan.cloud.cell.synced.{shopInstanceId} → SyncedAt)
+      - Sync__AwaitAck=true
+      - Sync__ResendUnackedAfterSeconds=120
+      - Sync__MaxResends=720
       # Cell-local postgres — cell autonomy (WAN loss: order vẫn ghi local PG)
       - ConnectionStrings__BusinessConnection=Host=postgres;Port=5432;Database=${POSTGRES_DB:-VanAnCell};Username=${POSTGRES_USER:-vanan_admin};Password=${POSTGRES_PASSWORD}
       - ConnectionStrings__AccountingConnection=Host=postgres;Port=5432;Database=${POSTGRES_DB:-VanAnCell};Username=${POSTGRES_USER:-vanan_admin};Password=${POSTGRES_PASSWORD}

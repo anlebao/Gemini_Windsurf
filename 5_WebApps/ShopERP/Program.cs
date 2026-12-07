@@ -836,6 +836,11 @@ namespace VanAn.ShopERP
             // (login đọc SQLite Users; user tạo ở PG cần sync giống tenant).
             _ = builder.Services.AddHostedService<VanAn.ShopERP.Services.UserSyncSubscriber>();
 
+            // PA-7 (edge cell write-path): Subscribe vanan.cloud.cell.synced.{shopInstanceId}
+            // → stamp OutboxMessage.SyncedAt on central-ingest ACK. Resend-until-ACK
+            // (Sync__AwaitAck) makes delivery end-to-end durable; this subscriber closes the loop.
+            _ = builder.Services.AddHostedService<VanAn.ShopERP.Services.CellSyncAckSubscriber>();
+
             // Wave 7: Conditional distributed cache — Redis if configured, otherwise memory fallback
             string? redisConnection = builder.Configuration.GetConnectionString("Redis");
             if (!string.IsNullOrWhiteSpace(redisConnection))

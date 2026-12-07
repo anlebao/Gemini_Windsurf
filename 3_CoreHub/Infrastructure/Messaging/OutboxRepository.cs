@@ -121,6 +121,54 @@ public class OutboxRepository : IOutboxRepository
                 cancellationToken);
     }
 
+    public async Task<List<OutboxEvent>> GetUnackedEventsAsync(
+        DateTime processedBefore, int maxResends, int batchSize = 50, CancellationToken cancellationToken = default)
+    {
+        var messages = await _dbContext.OutboxMessages
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(m => m.Status == OutboxMessageStatus.Processed
+                && m.SyncedAt == null
+                && m.ProcessedAt != null
+                && m.ProcessedAt <= processedBefore
+                && m.SyncResendCount < maxResends)
+            .OrderBy(m => m.ProcessedAt)
+            .Take(batchSize)
+            .ToListAsync(cancellationToken);
+
+        return messages.Select(ToDomain).ToList();
+    }
+
+    public async Task MarkSyncedAsync(Guid outboxEventId, CancellationToken cancellationToken = default)
+    {
+        if (_dbContext is not DbContext efCtx)
+        {
+            _logger?.LogError("MarkSyncedAsync: DbContext is not EF Core DbContext");
+            return;
+        }
+
+        await efCtx.Set<OutboxMessage>()
+            .IgnoreQueryFilters()
+            .Where(m => m.Id == outboxEventId && m.SyncedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.SyncedAt, DateTime.UtcNow),
+                cancellationToken);
+    }
+
+    public async Task BumpSyncResendAsync(Guid outboxEventId, CancellationToken cancellationToken = default)
+    {
+        if (_dbContext is not DbContext efCtx)
+        {
+            _logger?.LogError("BumpSyncResendAsync: DbContext is not EF Core DbContext");
+            return;
+        }
+
+        await efCtx.Set<OutboxMessage>()
+            .IgnoreQueryFilters()
+            .Where(m => m.Id == outboxEventId)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.SyncResendCount, m => m.SyncResendCount + 1),
+                cancellationToken);
+    }
+
     public async Task<OutboxEvent?> GetByIdAsync(Guid outboxEventId, CancellationToken cancellationToken = default)
     {
         if (_dbContext is not DbContext efCtx)

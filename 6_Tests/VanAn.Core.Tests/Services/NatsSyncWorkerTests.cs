@@ -16,15 +16,20 @@ namespace VanAn.Core.Tests.Services;
 internal sealed class FakeNatsEventPublisher : INatsEventPublisher
 {
     public bool IsConnected { get; set; } = true;
-    public List<(string Subject, byte[] Payload)> Published { get; } = [];
+    public List<(string Subject, byte[] Payload, IReadOnlyDictionary<string, string>? Headers)> Published { get; } = [];
     public bool ThrowOnPublish { get; set; } = false;
 
     public Task PublishAsync(string subject, byte[] payload, CancellationToken cancellationToken = default)
+        => PublishAsync(subject, payload, null, cancellationToken);
+
+    public Task PublishAsync(string subject, byte[] payload,
+        IReadOnlyDictionary<string, string>? headers,
+        CancellationToken cancellationToken = default)
     {
         if (ThrowOnPublish)
             throw new InvalidOperationException("Simulated NATS publish failure");
 
-        Published.Add((subject, payload));
+        Published.Add((subject, payload, headers));
         return Task.CompletedTask;
     }
 
@@ -37,25 +42,30 @@ internal sealed class FakeNatsEventPublisher : INatsEventPublisher
 
 public class NatsSyncWorkerTests
 {
-    private static IConfiguration BuildConfig(int pollMs = 50) =>
+    private static IConfiguration BuildConfig(int pollMs = 50, bool awaitAck = false) =>
         new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Sync__PollIntervalMs"] = pollMs.ToString(),
-                ["Sync__BatchSize"] = "50"
+                ["Sync__BatchSize"] = "50",
+                ["Sync__AwaitAck"] = awaitAck.ToString(),
+                ["Sync__ResendUnackedAfterSeconds"] = "0",
+                ["Sync__MaxResends"] = "720"
             })
             .Build();
 
-    private static OutboxEvent BuildOutboxEvent(string eventType = "order.created") =>
+    private static OutboxEvent BuildOutboxEvent(string eventType = "order.created", string? routingKey = null) =>
         new(new TenantId(Guid.NewGuid()),
             new ElectronicInvoiceId(Guid.NewGuid()),
             eventType,
-            $"{{\"id\":\"{Guid.NewGuid()}\"}}");
+            $"{{\"id\":\"{Guid.NewGuid()}\"}}",
+            routingKey);
 
     private static NatsSyncWorker BuildWorker(
         Mock<IOutboxRepository> outboxMock,
         INatsEventPublisher publisher,
-        int pollMs = 50)
+        int pollMs = 50,
+        bool awaitAck = false)
     {
         var serviceCollection = new ServiceCollection();
         serviceCollection.AddScoped<IOutboxRepository>(_ => outboxMock.Object);
@@ -65,7 +75,7 @@ public class NatsSyncWorkerTests
             sp,
             publisher,
             new Mock<ILogger<NatsSyncWorker>>().Object,
-            BuildConfig(pollMs));
+            BuildConfig(pollMs, awaitAck));
     }
 
     // ──────────────────────────────────────────────────────────
@@ -215,5 +225,99 @@ public class NatsSyncWorkerTests
         // StopAsync must complete without throwing
         var ex = await Record.ExceptionAsync(() => worker.StopAsync(CancellationToken.None));
         Assert.Null(ex);
+    }
+
+    // ──────────────────────────────────────────────────────────
+    // Test 6 (PA-7): pending events published WITH envelope headers
+    // (X-Outbox-Event-Id for ingest dedup, X-Routing-Key for ACK addressing)
+    // ──────────────────────────────────────────────────────────
+
+    [Fact(DisplayName = "PA-7: publish carries X-Outbox-Event-Id + X-Routing-Key headers")]
+    public async Task ExecuteAsync_PublishesWithEnvelopeHeaders()
+    {
+        var routingKey = Guid.NewGuid().ToString();
+        var ev = BuildOutboxEvent("order.created", routingKey);
+
+        var outboxMock = new Mock<IOutboxRepository>();
+        outboxMock
+            .SetupSequence(o => o.GetPendingEventsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([ev])
+            .ReturnsAsync([]);
+
+        var publisher = new FakeNatsEventPublisher();
+        var worker = BuildWorker(outboxMock, publisher);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        await worker.StartAsync(cts.Token);
+        await Task.Delay(120, CancellationToken.None);
+        await worker.StopAsync(CancellationToken.None);
+
+        var published = Assert.Single(publisher.Published);
+        Assert.NotNull(published.Headers);
+        Assert.Equal(ev.OutboxEventId.ToString(), published.Headers[NatsSyncWorker.HeaderEventId]);
+        Assert.Equal(routingKey, published.Headers[NatsSyncWorker.HeaderRoutingKey]);
+    }
+
+    // ──────────────────────────────────────────────────────────
+    // Test 7 (PA-7): AwaitAck=true → processed-but-unacked events resent,
+    // SyncResendCount bumped; AwaitAck=false → no resend queries at all
+    // ──────────────────────────────────────────────────────────
+
+    [Fact(DisplayName = "PA-7: AwaitAck → unacked event republished + resend bumped")]
+    public async Task ExecuteAsync_AwaitAck_ResendsUnacked()
+    {
+        var unacked = BuildOutboxEvent("order.created");
+        unacked.MarkAsProcessed(); // simulate: published earlier, never ACKed
+
+        var outboxMock = new Mock<IOutboxRepository>();
+        outboxMock
+            .Setup(o => o.GetPendingEventsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        outboxMock
+            .Setup(o => o.GetUnackedEventsAsync(
+                It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([unacked]);
+
+        var publisher = new FakeNatsEventPublisher();
+        var worker = BuildWorker(outboxMock, publisher, awaitAck: true);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        await worker.StartAsync(cts.Token);
+        await Task.Delay(150, CancellationToken.None);
+        await worker.StopAsync(CancellationToken.None);
+
+        // Resent at least once with the SAME eventId header (ingest dedup key)
+        Assert.NotEmpty(publisher.Published);
+        Assert.All(publisher.Published, p =>
+        {
+            Assert.Equal("vanan.shoperp.order.created", p.Subject);
+            Assert.Equal(unacked.OutboxEventId.ToString(),
+                p.Headers![NatsSyncWorker.HeaderEventId]);
+        });
+        outboxMock.Verify(
+            o => o.BumpSyncResendAsync(unacked.OutboxEventId, It.IsAny<CancellationToken>()),
+            Times.AtLeastOnce);
+    }
+
+    [Fact(DisplayName = "PA-7: AwaitAck=false → unacked resend path never queried")]
+    public async Task ExecuteAsync_NoAwaitAck_SkipsResend()
+    {
+        var outboxMock = new Mock<IOutboxRepository>();
+        outboxMock
+            .Setup(o => o.GetPendingEventsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        var publisher = new FakeNatsEventPublisher();
+        var worker = BuildWorker(outboxMock, publisher, awaitAck: false);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        await worker.StartAsync(cts.Token);
+        await Task.Delay(120, CancellationToken.None);
+        await worker.StopAsync(CancellationToken.None);
+
+        outboxMock.Verify(
+            o => o.GetUnackedEventsAsync(
+                It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 }

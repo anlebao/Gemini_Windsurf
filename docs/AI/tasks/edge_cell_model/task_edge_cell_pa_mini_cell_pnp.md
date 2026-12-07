@@ -16,6 +16,7 @@ Biến cell từ "engineer provision bằng tay" (S2 đã làm trên lab) thành
 3. Mini cell **không public ingress mặc định** (D-INGRESS): staff=LAN, admin=WG, buyers=Cloud. Relay opt-in.
 4. Cell write-path (F2) wire end-to-end: order tạo trên cell → outbox → leaf → hub → central ingest + durable ACK (S1 assets carry-over vào cell context).
 5. Offline staff auth + local receipt numbering — giữ USP "mất mạng vẫn bán".
+6. **Accounting posting toggle** — SystemAdmin/shop owner bật-tắt việc sinh bút toán; tắt vẫn ghi nhận nghiệp vụ (order/loyalty), bật = hiện trạng.
 
 ## 2. Decisions LOCKED (từ SRS v3.0 §15 — PO approve khi approve card này)
 
@@ -50,6 +51,7 @@ Biến cell từ "engineer provision bằng tay" (S2 đã làm trên lab) thành
 | PA-8 | **T1–T6 matrix trên cell stack** (`VanAn.Integration.Tests/EdgeCell/`): pending/posted/status/reconcile paths chạy trên compose cell | T1–T6 green trên cell stack (không chỉ unit-level) |
 | PA-9 | **Offline staff auth** (FR-8): session hiện hữu sống tiếp khi WAN down; login fallback bằng cached credential trong cell DB | Test: WAN down → existing session thao tác POS được; staff login bằng credential đã sync |
 | PA-10 | **Local receipt numbering** (FR-9): sequence `RC-<cellcode>-<seq>` trong cell PG, tách khỏi voucher sequence; reconcile map receipt↔voucher sau heal | Receipts offline có số local unique, không gap; sau heal voucher cấp đúng (AC-2) |
+| PA-11 | **Accounting posting toggle** (yêu cầu bổ sung PO 2026-12-07): flag `Tenant.AccountingPostingEnabled` (default `true`, additive migration). OFF → order/completion/loyalty-point events **vẫn ghi nhận** nhưng posting strategy skip → **0 `AccountingEntry` mới** (cả cell lẫn central ingest); ON → hiện trạng. Toggle bởi SystemAdmin (`/admin` API+UI) và shop owner (tenant settings qua gateway) | xunit/integration: flag OFF → order hoàn tất + loyalty issued + 0 entry; flag ON → entry như cũ; off→on **không retro-post** backlog (documented policy); unauthorized role không toggle được |
 
 ## 5. TDD adaptation
 
@@ -74,6 +76,8 @@ Biến cell từ "engineer provision bằng tay" (S2 đã làm trên lab) thành
 - Không resource prod mới ngoài: Cell fields migration + API endpoints.
 
 ## 8. Notes / learnings log
+
+- **PA-11 design LOCKED (PO approve 2026-12-07):** (a) scope = **per-tenant flag** `Tenant.AccountingPostingEnabled` (default true, additive); (b) **KHÔNG retro-post** backlog khi bật lại (documented policy); (c) flag propagate xuống cell qua **tenant-settings sync hiện có**. Enforcement = gate tại điểm gọi posting strategy — events (order/completion/loyalty) vẫn persist + sync, chỉ `AccountingEntry` không sinh.
 
 - **Tenancy visibility DONE 2026-12-07 (commit f31acad4):** `GetBoundTenantsAsync` + `CellDto.BoundTenants` + Tenants column `/admin/cells` — admin thấy tenant→cell→instance.
 - **Tenant migration analysis (2026-12-07):** placement = `Tenant.CellId`+`ShopInstanceId` trên gateway PG; cell data = TenantId-scoped rows trong PG chung `VanAnCell`. **Case A (chưa kế toán): dễ** — `AssignCell`+`AssignToShopInstance`, chỉ thiếu endpoint `POST /tenants/{id}/move-cell` (~nửa session, backlog). **Case B (đã kế toán): khó** — outbox drain theo ShopInstanceId routing, tenant-scoped export (chung DB), RC sequence collision, freeze window; tooling ~1–2 session, Phase B/C. **Khuyến nghị:** Case B dùng SUCCESSOR pattern (`Tenant.CreateFromConversion` + `Predecessor/SuccessorTenantId` đã có sẵn) — đóng tenant cũ read-only, mở tenant mới trên cell mới theo period-close boundary; rẻ + đúng nghiệp vụ hơn in-place move.

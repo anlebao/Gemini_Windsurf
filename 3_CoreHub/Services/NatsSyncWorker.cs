@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Infrastructure.Messaging;
+using VanAn.Shared.Domain;
 
 namespace VanAn.CoreHub.Services;
 
@@ -27,6 +28,14 @@ public sealed class NatsSyncWorker : BackgroundService
     private readonly TimeSpan _pollInterval;
     private readonly int _batchSize;
     private readonly string _subjectPrefix;
+    private readonly bool _awaitAck;
+    private readonly TimeSpan _resendAfter;
+    private readonly int _maxResends;
+
+    /// <summary>NATS header carrying the outbox eventId (envelope idempotency key).</summary>
+    public const string HeaderEventId = "X-Outbox-Event-Id";
+    /// <summary>NATS header carrying the routing key (ShopInstanceId) — ACK addressing.</summary>
+    public const string HeaderRoutingKey = "X-Routing-Key";
 
     public NatsSyncWorker(
         IServiceProvider serviceProvider,
@@ -43,6 +52,13 @@ public sealed class NatsSyncWorker : BackgroundService
         // RC-2 fix: subject prefix separates PG→SQLite (vanan.cloud.*) from SQLite→PG (vanan.shoperp.*).
         // Gateway sets Sync:SubjectPrefix=cloud in appsettings.json; ShopERP (Edge) keeps default shoperp.
         _subjectPrefix = configuration.GetValue<string>("Sync:SubjectPrefix") ?? "shoperp";
+        // PA-7: resend-until-ACK — only cells opt in (Sync__AwaitAck=true in .env.cell).
+        // Resending processed-but-unacked events is what makes delivery truly end-to-end
+        // durable: the outbox is the store, NATS hops are just transport.
+        _awaitAck = configuration.GetValue<bool>("Sync__AwaitAck", false);
+        _resendAfter = TimeSpan.FromSeconds(
+            configuration.GetValue<int>("Sync__ResendUnackedAfterSeconds", 120));
+        _maxResends = configuration.GetValue<int>("Sync__MaxResends", 720); // ~24h at 2min cadence
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -105,7 +121,14 @@ public sealed class NatsSyncWorker : BackgroundService
 
         var pendingEvents = await outbox.GetPendingEventsAsync(_batchSize, cancellationToken);
 
-        if (pendingEvents.Count == 0) return;
+        if (pendingEvents.Count == 0)
+        {
+            // PA-7: resend path must run even when the pending queue is empty —
+            // unacked events are already Processed, they never reappear as pending.
+            if (_awaitAck)
+                await ResendUnackedAsync(outbox, cancellationToken);
+            return;
+        }
 
         _logger.LogInformation("NatsSyncWorker: processing {Count} pending event(s)", pendingEvents.Count);
 
@@ -124,7 +147,7 @@ public sealed class NatsSyncWorker : BackgroundService
                 var subject = BuildSubject(ev.EventType, _subjectPrefix, ev.RoutingKey);
                 var payload = Encoding.UTF8.GetBytes(ev.EventData);
 
-                await _publisher.PublishAsync(subject, payload, cancellationToken);
+                await _publisher.PublishAsync(subject, payload, BuildHeaders(ev), cancellationToken);
                 await outbox.MarkAsProcessedAsync(ev.OutboxEventId, cancellationToken);
 
                 _logger.LogInformation(
@@ -139,6 +162,50 @@ public sealed class NatsSyncWorker : BackgroundService
                 await outbox.MarkAsFailedAsync(ev.OutboxEventId, ex.Message, cancellationToken);
             }
         }
+
+        if (_awaitAck)
+            await ResendUnackedAsync(outbox, cancellationToken);
+    }
+
+    /// <summary>
+    /// PA-7: republish events that were sent but never central-ACKed. Dedup on the
+    /// ingest side (ProcessedSyncEvents by eventId) makes republish safe.
+    /// </summary>
+    private async Task ResendUnackedAsync(IOutboxRepository outbox, CancellationToken cancellationToken)
+    {
+        var cutoff = DateTime.UtcNow - _resendAfter;
+        var unacked = await outbox.GetUnackedEventsAsync(cutoff, _maxResends, _batchSize, cancellationToken);
+        if (unacked.Count == 0) return;
+
+        _logger.LogInformation("NatsSyncWorker: resending {Count} unacked event(s)", unacked.Count);
+
+        foreach (var ev in unacked)
+        {
+            try
+            {
+                var subject = BuildSubject(ev.EventType, _subjectPrefix, ev.RoutingKey);
+                await _publisher.PublishAsync(subject, Encoding.UTF8.GetBytes(ev.EventData),
+                    BuildHeaders(ev), cancellationToken);
+                await outbox.BumpSyncResendAsync(ev.OutboxEventId, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                // Leave for next poll — event already Processed, do NOT MarkAsFailed
+                _logger.LogWarning(ex, "NatsSyncWorker: resend failed for {EventId}", ev.OutboxEventId);
+            }
+        }
+    }
+
+    /// <summary>Envelope headers — eventId for ingest dedup, routingKey for ACK addressing.</summary>
+    private static Dictionary<string, string> BuildHeaders(OutboxEvent ev)
+    {
+        var headers = new Dictionary<string, string>
+        {
+            [HeaderEventId] = ev.OutboxEventId.ToString()
+        };
+        if (!string.IsNullOrEmpty(ev.RoutingKey))
+            headers[HeaderRoutingKey] = ev.RoutingKey!;
+        return headers;
     }
 
     /// <summary>

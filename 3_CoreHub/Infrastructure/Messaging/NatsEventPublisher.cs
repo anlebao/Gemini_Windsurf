@@ -43,6 +43,12 @@ public sealed class NatsEventPublisher : INatsEventPublisher
 
     /// <inheritdoc/>
     public Task PublishAsync(string subject, byte[] payload, CancellationToken cancellationToken = default)
+        => PublishAsync(subject, payload, null, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task PublishAsync(string subject, byte[] payload,
+        IReadOnlyDictionary<string, string>? headers,
+        CancellationToken cancellationToken = default)
     {
         // E9: if the initial connect failed (or reconnects were exhausted), the publisher used to
         // stay dead forever. Try a throttled reconnect at publish-time instead of skipping silently.
@@ -55,7 +61,17 @@ public sealed class NatsEventPublisher : INatsEventPublisher
             return Task.CompletedTask;
         }
 
-        _connection!.Publish(subject, payload);
+        if (headers is { Count: > 0 })
+        {
+            var msgHeader = new MsgHeader();
+            foreach (var kv in headers)
+                msgHeader[kv.Key] = kv.Value;
+            _connection!.Publish(subject, msgHeader, payload);
+        }
+        else
+        {
+            _connection!.Publish(subject, payload);
+        }
         _logger.LogDebug("Published {Bytes} bytes to NATS subject {Subject}", payload.Length, subject);
         return Task.CompletedTask;
     }

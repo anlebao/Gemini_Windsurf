@@ -98,6 +98,7 @@ namespace VanAn.CoreHub.Infrastructure
 
         // Outbox Pattern for Event Sourcing
         public DbSet<OutboxMessage> OutboxMessages { get; set; }
+        public DbSet<ProcessedSyncEvent> ProcessedSyncEvents { get; set; }
         public DbSet<JournalTemplate> JournalTemplates { get; set; }
         public DbSet<JournalEntry> JournalEntries { get; set; }
         public DbSet<Infrastructure.Entities.EntryPostingStatusEntity> EntryPostingStatuses { get; set; }

@@ -25,6 +25,14 @@ namespace VanAn.CoreHub.Infrastructure
         // VALCN v2.0 Phase 1 — CorrelationId for event traceability (Order.Id). Null = legacy.
         public Guid? CorrelationId { get; set; }
 
+        // PA-7 (edge cell write-path): end-to-end durable ACK — set when the central
+        // ingest confirms the event committed (not just NATS-published). Null = pending
+        // central confirmation → eligible for resend-unacked in NatsSyncWorker.
+        public DateTime? SyncedAt { get; set; }
+
+        // PA-7: number of resend attempts for processed-but-unacked events (bounded).
+        public int SyncResendCount { get; set; }
+
         // IMustHaveTenant implementation
         public TenantId TenantId { get; set; } = new TenantId(Guid.Empty);
 

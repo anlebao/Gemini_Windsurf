@@ -63,7 +63,7 @@ namespace VanAn.Gateway.Services
                 // Subscribe to all ShopERP sync events (subject prefix matches NatsSyncWorker.BuildSubject)
                 _ = _subscriptionConnection.SubscribeAsync("vanan.shoperp.>", async (sender, args) =>
                 {
-                    await HandleSyncEventAsync(args.Message.Data, args.Message.Subject, stoppingToken);
+                    await HandleSyncEventAsync(args.Message.Data, args.Message.Subject, args.Message.Header, stoppingToken);
                 });
 
                 _logger.LogInformation(
@@ -85,8 +85,21 @@ namespace VanAn.Gateway.Services
         /// Subjects follow NatsSyncWorker.BuildSubject convention: "vanan.shoperp.{eventtype}"
         /// where eventtype is lowercased and underscores replaced with dots.
         /// </summary>
-        private async Task HandleSyncEventAsync(byte[] data, string subject, CancellationToken cancellationToken)
+        private async Task HandleSyncEventAsync(byte[] data, string subject, MsgHeader? header, CancellationToken cancellationToken)
         {
+            // PA-7: envelope metadata via NATS headers (payload format unchanged).
+            // eventId → ingest idempotency (ProcessedSyncEvents); routingKey → ACK addressing.
+            Guid? eventId = null;
+            string? routingKey = null;
+            if (header is not null)
+            {
+                if (Guid.TryParse(header[VanAn.CoreHub.Services.NatsSyncWorker.HeaderEventId], out var eid))
+                    eventId = eid;
+                var rk = header[VanAn.CoreHub.Services.NatsSyncWorker.HeaderRoutingKey];
+                if (!string.IsNullOrEmpty(rk))
+                    routingKey = rk;
+            }
+
             try
             {
                 string json = Encoding.UTF8.GetString(data);
@@ -100,6 +113,18 @@ namespace VanAn.Gateway.Services
                 using IServiceScope scope = _serviceProvider.CreateScope();
                 var dbContext = scope.ServiceProvider.GetRequiredService<IVanAnDbContext>();
                 var scopeSp = scope.ServiceProvider;
+
+                // PA-7 dedup: same outbox eventId already ingested → skip work, but re-ACK
+                // (the first ACK may have been lost — the cell resends until it gets one).
+                if (eventId.HasValue
+                    && await dbContext.ProcessedSyncEvents
+                        .IgnoreQueryFilters()
+                        .AnyAsync(e => e.EventId == eventId.Value, cancellationToken))
+                {
+                    _logger.LogDebug("DataSyncSubscriber: duplicate event {EventId} — skip + re-ack", eventId);
+                    await PublishSyncAckAsync(eventId.Value, eventType, routingKey, scopeSp, cancellationToken);
+                    return;
+                }
 
                 switch (eventType)
                 {
@@ -157,11 +182,67 @@ namespace VanAn.Gateway.Services
                             eventType, subject);
                         break;
                 }
+
+                // PA-7: record ingest → dedup future redeliveries; then ACK so the cell
+                // can stamp SyncedAt. Concurrent duplicate insert hits the PK → treated
+                // as a dup (handler work already committed by the other delivery).
+                if (eventId.HasValue)
+                {
+                    try
+                    {
+                        dbContext.ProcessedSyncEvents.Add(new ProcessedSyncEvent
+                        {
+                            EventId = eventId.Value,
+                            Subject = subject,
+                            EventType = eventType,
+                            RoutingKey = routingKey,
+                            ProcessedAt = DateTime.UtcNow
+                        });
+                        await dbContext.SaveChangesAsync(cancellationToken);
+                    }
+                    catch (DbUpdateException dbEx) when (dbEx.InnerException?.Message.Contains("duplicate", StringComparison.OrdinalIgnoreCase) == true
+                        || dbEx.InnerException?.Message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase) == true)
+                    {
+                        _logger.LogDebug("DataSyncSubscriber: concurrent dup insert for {EventId} — treated as processed", eventId);
+                    }
+                    await PublishSyncAckAsync(eventId.Value, eventType, routingKey, scopeSp, cancellationToken);
+                }
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "DataSyncSubscriber: failed to process sync event (subject={Subject})", subject);
                 // Do not ack — NATS will redeliver (if queue group configured)
+            }
+        }
+
+        /// <summary>
+        /// PA-7: end-to-end durable ACK — after the event committed to central PG,
+        /// publish vanan.cloud.cell.synced.{routingKey} so the cell's
+        /// CellSyncAckSubscriber can stamp OutboxMessage.SyncedAt.
+        /// </summary>
+        private async Task PublishSyncAckAsync(
+            Guid eventId, string eventType, string? routingKey,
+            IServiceProvider scopeSp, CancellationToken ct)
+        {
+            if (string.IsNullOrEmpty(routingKey))
+                return; // no return address — keyless legacy events just get dedup'd
+
+            try
+            {
+                var publisher = scopeSp.GetService<VanAn.CoreHub.Infrastructure.Messaging.INatsEventPublisher>();
+                if (publisher is null)
+                    return;
+                var payload = JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    outboxEventId = eventId,
+                    eventType,
+                    syncedAt = DateTime.UtcNow
+                });
+                await publisher.PublishAsync($"vanan.cloud.cell.synced.{routingKey}", payload, ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "DataSyncSubscriber: ACK publish failed for {EventId} — cell will resend", eventId);
             }
         }
 

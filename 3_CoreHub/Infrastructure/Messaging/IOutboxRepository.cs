@@ -42,4 +42,22 @@ public interface IOutboxRepository
     Task<OutboxEvent?> GetByIdAsync(
         Guid outboxEventId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// PA-7: events published (Status=Processed) but not yet central-ACKed
+    /// (SyncedAt == null) and older than <paramref name="processedBefore"/>.
+    /// Resend-until-ACK is the real end-to-end durability mechanism — NATS hops
+    /// are transport; the outbox is the store of record.
+    /// </summary>
+    Task<List<OutboxEvent>> GetUnackedEventsAsync(
+        DateTime processedBefore,
+        int maxResends,
+        int batchSize = 50,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>PA-7: central ingest confirmed — stamp SyncedAt (idempotent).</summary>
+    Task MarkSyncedAsync(Guid outboxEventId, CancellationToken cancellationToken = default);
+
+    /// <summary>PA-7: bump resend counter after a republish attempt.</summary>
+    Task BumpSyncResendAsync(Guid outboxEventId, CancellationToken cancellationToken = default);
 }

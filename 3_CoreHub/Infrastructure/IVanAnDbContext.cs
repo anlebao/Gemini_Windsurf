@@ -42,6 +42,7 @@ namespace VanAn.CoreHub.Infrastructure
         DbSet<LoyaltyIssuanceRecord> LoyaltyIssuanceRecords { get; }  // VALCN v2.0 Phase 1 — per-order loyalty tracking
         DbSet<SocialCampaign> SocialCampaigns { get; }
         DbSet<OutboxMessage> OutboxMessages { get; }
+        DbSet<ProcessedSyncEvent> ProcessedSyncEvents { get; }
 
         // Wave 0: Demo users for BCrypt authentication
         DbSet<DemoUser> Users { get; }

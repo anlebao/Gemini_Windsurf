@@ -38,12 +38,15 @@ services:
 
   nats:
     image: nats:2.10-alpine
-    command: ["-js", "-sd", "/data/jetstream", "-m", "8222"]
+    command: ["-c", "/etc/nats/nats-central.conf"]
     ports:
       - "4222:4222"
       - "127.0.0.1:8222:8222"
+      # PA-7: leafnode listen — hub NATS connects in qua WG subnet only
+      - "10.99.0.2:7422:7422"
     volumes:
       - nats_data:/data/jetstream
+      - ./deploy/gateway/nats-central.conf:/etc/nats/nats-central.conf:ro
     networks:
       - vanan-network
     healthcheck:

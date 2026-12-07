@@ -36,6 +36,8 @@ namespace VanAn.ShopERP.Infrastructure
 
         // Outbox pattern tables
         public DbSet<CoreOutboxMessage> OutboxMessages { get; set; }
+        // PA-7: interface contract only — Ignored in SQLite model below (central PG-only).
+        public DbSet<VanAn.CoreHub.Infrastructure.ProcessedSyncEvent> ProcessedSyncEvents { get; set; }
 
         // Local business tables
         public DbSet<Customer> Customers { get; set; }
@@ -412,6 +414,7 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<BookingTenantConfig>(); // I4.5 — PG-only (Gateway)
             _ = modelBuilder.Ignore<AppointmentOffering>(); // I4.5 — PG-only (Gateway)
             _ = modelBuilder.Ignore<Cell>(); // Edge-Cell S2-9 — fleet registry is PG-only (Gateway)
+            _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.ProcessedSyncEvent>(); // PA-7 — ingest dedup ledger is central PG-only
             // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ — PG-only (Gateway), không tạo bảng SQLite
             _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.Entities.PickupCodeCounterEntity>();
             _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.Entities.PickupCodeRecordEntity>();

@@ -29,12 +29,12 @@ Chứng minh edge-cell recipe end-to-end **trong virtual lab** (không hardware)
 
 ### 3.1 S0 — Decisions + TDD scaffolding (KHÔNG production code)
 
-- [ ] S0-1 PO chốt decisions — D-1/D-2/D-4/D-5 đã chốt 2026-12-05 (SRS §9.1); **còn D-6 (Gate 5)** — D-3 quyết sau probe S0-2, không block S0/S1
-- [ ] S0-2 Latency probe (~2h): WG tunnel internet VN → GCP Singapore, đo RTT/loss/jitter giờ cao điểm → data cho D-3
-- [ ] S0-3 **Test RED**: WAN-down matrix T1–T6 (§4) với toxiproxy/network-control trước accounting connection — suite đỏ, commit CI
-- [ ] S0-4 Gate 5 ask tối thiểu: `Cell` + `Tenant.CellId` + `ShopInstance.CellId` nullable — additive-only
+- [x] S0-1 PO chốt decisions — D-1/D-2/D-4/D-5 đã chốt 2026-12-05 (SRS §9.1); **D-6/Gate 5 đã chốt 2026-12-05** — D-3 quyết sau probe, không block S0/S1
+- [ ] S0-2 Latency probe (~2h): WG tunnel internet VN → GCP Singapore, đo RTT/loss/jitter giờ cao điểm → data cho D-3 — **CARRY-OVER pre-S2, không block S1**
+- [x] S0-3 **Test RED/scaffolding**: WAN-down matrix T1–T6 trong `6_Tests/VanAn.Integration.Tests/EdgeCell/` — commit local `9effb280`; T1/T3/T4/T5/T6 RED local đúng, T2 runtime carry-over. PO waived CI artifact 2026-12-05
+- [x] S0-4 Gate 5 approved 2026-12-05: `Cell` + `Tenant.CellId` + `ShopInstance.CellId` nullable additive-only **và** invoice additive `PendingInvoiceQueue.IssuedAt`/`SubmittedAt` cho T4
 
-**Gate S0:** decisions signed + suite đỏ trong CI.
+**Gate S0:** ✅ PASSED WITH CARRY-OVERS 2026-12-05 — decisions signed + local RED evidence accepted by PO; CI artifact waived; T2 runtime + latency probe carried forward.
 
 ### 3.2 S1 — Accounting posting resilience (TDD — zero infra dependency)
 
@@ -114,6 +114,6 @@ Chứng minh edge-cell recipe end-to-end **trong virtual lab** (không hardware)
 | D-3 | Relay placement | ⏳ OPEN — quyết SAU probe S0-2 |
 | D-4 | Remote-recovery | ✅ CHỐT cho pilot (vPro/AMT — theo BOM D-1); fleet defer |
 | D-5 | Retry policy | ✅ CHỐT: **periodic requeue** (S1-2); connectivity-watchdog chỉ là optimization S4 |
-| D-6 | Gate 5 approve R-DOM tối thiểu | ⏳ OPEN — cần PO approve trước khi đụng Domain |
+| D-6 | Gate 5 approve R-DOM additive | ✅ CHỐT 2026-12-05: approve `Cell` + nullable `Tenant.CellId`/`ShopInstance.CellId` + invoice additive `PendingInvoiceQueue.IssuedAt`/`SubmittedAt`; vẫn cấm sửa AccountingEntry immutability và cấm destructive migration |
 
-**Block start còn lại:** chỉ D-6 (Gate 5). D-3 không block S0/S1 — probe S0-2 chạy được ngay; chỉ block chốt relay architecture ở S2.
+**Block start:** không còn blocker cho S1. D-3 không block S0/S1 — probe latency chạy pre-S2; chỉ block chốt relay architecture ở S2.

@@ -78,6 +78,10 @@ public class PickupCodeStoreServiceTests : IDisposable
         public Task MarkAsFailedAsync(Guid id, string errorDetails, CancellationToken ct = default) => Task.CompletedTask;
         public Task<VanAn.Shared.Domain.OutboxEvent?> GetByIdAsync(Guid id, CancellationToken ct = default)
             => Task.FromResult<VanAn.Shared.Domain.OutboxEvent?>(null);
+        public Task<List<VanAn.Shared.Domain.OutboxEvent>> GetUnackedEventsAsync(DateTime resendAfterUtc, int maxResends, int batchSize = 50, CancellationToken ct = default)
+            => Task.FromResult(new List<VanAn.Shared.Domain.OutboxEvent>());
+        public Task MarkSyncedAsync(Guid id, CancellationToken ct = default) => Task.CompletedTask;
+        public Task BumpSyncResendAsync(Guid id, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     [Fact(DisplayName = "FR-S3: EnqueueEtaAsync đẩy outbox OrderEtaSet {orderId, tenantId, etaMinutes}")]

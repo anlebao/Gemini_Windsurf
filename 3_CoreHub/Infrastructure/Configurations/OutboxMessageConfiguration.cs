@@ -49,6 +49,12 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
                 .HasMaxLength(100)
                 .IsRequired(false);
 
+            // PA-7: durable-ACK bookkeeping (nullable, additive)
+            _ = builder.Property(e => e.SyncedAt)
+                .IsRequired(false);
+            _ = builder.Property(e => e.SyncResendCount)
+                .HasDefaultValue(0);
+
             // Indexes for performance
             _ = builder.HasIndex(e => e.Status);
             _ = builder.HasIndex(e => e.CreatedAt);
