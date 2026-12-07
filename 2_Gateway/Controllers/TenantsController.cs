@@ -76,7 +76,8 @@ namespace VanAn.Gateway.Controllers
                 var items = result.Items.Select(t => MapToDto(t) with
                 {
                     AccountingPostingEnabled = flags is null ? null : flags.GetValueOrDefault(t.Id.Value, true),
-                    LastOrderAt = lastOrders?.GetValueOrDefault(t.Id)
+                    // TryGetValue — GetValueOrDefault trả DateTime.MinValue (không phải null) → serialize 0001-01-01
+                    LastOrderAt = lastOrders is not null && lastOrders.TryGetValue(t.Id, out var lo) ? lo : (DateTime?)null
                 }).ToList();
                 return Ok(new TenantPageDto(items, result.Total, result.Page, result.PageSize));
             }
