@@ -1,0 +1,44 @@
+@* PA-9 (FR-8): sticky WAN-offline banner — staff thấy rõ chế độ cục bộ,
+   không phải đoán tại sao đồng bộ chậm. Mount interactive trong MainLayout
+   (layout static → cần boundary riêng, giống VoicePresenceHost). *@
+@inject VanAn.ShopERP.Services.ICellConnectivity Connectivity
+@implements IDisposable
+
+@if (!Connectivity.IsOnline)
+{
+    <div class="offline-banner" data-testid="offline-banner" role="alert">
+        <i class="bi bi-wifi-off"></i>
+        <span>
+            <strong>Mất kết nối trung tâm</strong> — cửa hàng đang chạy chế độ cục bộ.
+            Bán hàng & đăng nhập vẫn bình thường; dữ liệu sẽ tự đồng bộ khi có mạng lại.
+        </span>
+    </div>
+}
+
+<style>
+    .offline-banner {
+        display: flex;
+        align-items: center;
+        gap: .6rem;
+        background: #fff3cd;
+        border-bottom: 1px solid #ffe69c;
+        color: #664d03;
+        padding: .5rem 1rem;
+        font-size: .9rem;
+    }
+    .offline-banner i { font-size: 1.1rem; }
+</style>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Connectivity.Changed += OnConnectivityChanged;
+    }
+
+    private void OnConnectivityChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Connectivity.Changed -= OnConnectivityChanged;
+    }
+}

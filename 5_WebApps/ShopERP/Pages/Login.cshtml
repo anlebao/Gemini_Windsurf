@@ -202,6 +202,15 @@
         <form method="post" aria-label="Đăng nhập ShopAI">
             @Html.AntiForgeryToken()
 
+            @* PA-9 (FR-8): WAN-offline notice — login vẫn được bằng credential đã sync về cell *@
+            @if (Model!.IsOffline)
+            {
+                <div class="alert alert-warning mb-3" role="alert" data-testid="login-offline-notice">
+                    <i class="bi bi-wifi-off me-1"></i>
+                    <strong>Đang offline</strong> — đăng nhập bằng tài khoản đã đồng bộ về máy chủ cửa hàng.
+                </div>
+            }
+
             <div class="mb-3">
                 <label for="username" class="form-label fw-semibold">Tên đăng nhập</label>
                 <div class="input-group">

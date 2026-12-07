@@ -158,5 +158,30 @@ namespace VanAn.Tests.Services
             var updated = await _sut.GetUserByIdAsync(user.Id, _tenantId);
             updated!.IsActive.Should().BeTrue();
         }
+
+        [Fact(DisplayName = "PA-9: admin ChangePassword enqueues UserPasswordChanged + republishes vanan.cloud.user.upserted")]
+        public async Task ChangePassword_Propagates_ViaOutboxAndPublish()
+        {
+            var outbox = new Mock<VanAn.CoreHub.Infrastructure.Messaging.IOutboxRepository>();
+            var publisher = new Mock<VanAn.CoreHub.Infrastructure.Messaging.INatsEventPublisher>();
+            var sut = new UserManagementService(_db, _notificationMock.Object,
+                NullLogger<UserManagementService>.Instance,
+                outbox.Object, publisher.Object);
+            var user = await sut.CreateUserAsync(_tenantId, "prop@vanan.vn", "pwd", "P", UserRole.Staff);
+
+            await sut.ChangePasswordAsync(user.Id, _tenantId, "NewPwd@999");
+
+            // Cell→central path: outbox event carries the NEW bcrypt hash.
+            outbox.Verify(o => o.EnqueueAsync(
+                It.Is<OutboxEvent>(e => e.EventType == "UserPasswordChanged"),
+                It.IsAny<CancellationToken>()), Times.Once);
+
+            // Central→cells path: full upsert payload so mirrors refresh instantly.
+            publisher.Verify(p => p.PublishAsync(
+                "vanan.cloud.user.upserted",
+                It.Is<byte[]>(b => System.Text.Encoding.UTF8.GetString(b).Contains(user.Id.ToString())),
+                It.IsAny<IReadOnlyDictionary<string, string>?>(),
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
     }
 }

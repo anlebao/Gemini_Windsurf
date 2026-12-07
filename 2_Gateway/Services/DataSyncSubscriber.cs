@@ -182,6 +182,10 @@ namespace VanAn.Gateway.Services
                     case "userstatuschanged":
                         await SyncUserStatusToAtrsAsync(doc.RootElement, cancellationToken);
                         break;
+                    case "user.password.changed":
+                    case "userpasswordchanged":
+                        await SyncUserPasswordChangedAsync(doc.RootElement, dbContext, scopeSp, cancellationToken);
+                        break;
                     default:
                         _logger.LogDebug("DataSyncSubscriber: unhandled event type {EventType} (subject={Subject})",
                             eventType, subject);
@@ -952,6 +956,71 @@ namespace VanAn.Gateway.Services
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "DataSyncSubscriber: atrs account-status sync fail (best-effort)");
+            }
+        }
+
+        /// <summary>
+        /// PA-9: cell-originated password change (offline-capable self-service).
+        /// Applies the new bcrypt hash to central PG + bumps TokenVersion (revokes
+        /// outstanding JWTs minted with old credentials) + republishes
+        /// vanan.cloud.user.upserted so EVERY cell mirror refreshes — including
+        /// cells other than the origin (same payload shape as TenantOnboardingService).
+        /// </summary>
+        internal async Task SyncUserPasswordChangedAsync(
+            JsonElement data, IVanAnDbContext dbContext, IServiceProvider scopeSp, CancellationToken ct)
+        {
+            if (!data.TryGetProperty("UserId", out var uidProp) || !uidProp.TryGetGuid(out var userId) || userId == Guid.Empty)
+            {
+                _logger.LogWarning("SyncUserPasswordChangedAsync: missing/invalid UserId — skip");
+                return;
+            }
+            var passwordHash = data.TryGetProperty("PasswordHash", out var phProp) ? phProp.GetString() : null;
+            if (string.IsNullOrWhiteSpace(passwordHash))
+            {
+                _logger.LogWarning("SyncUserPasswordChangedAsync: missing PasswordHash for {UserId} — skip", userId);
+                return;
+            }
+
+            var user = await dbContext.Users
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(u => u.Id == userId, ct);
+            if (user is null)
+            {
+                _logger.LogWarning("SyncUserPasswordChangedAsync: user {UserId} not in central PG — skip", userId);
+                return;
+            }
+
+            user.ChangePassword(passwordHash);
+            user.BumpTokenVersion();
+            await dbContext.SaveChangesAsync(ct);
+            _logger.LogInformation("SyncUserPasswordChangedAsync: user {UserId} hash updated + tv={Tv}", userId, user.TokenVersion);
+
+            // Republish the full upsert contract → every cell SQLite mirror refreshes.
+            var publisher = scopeSp.GetService<VanAn.CoreHub.Infrastructure.Messaging.INatsEventPublisher>();
+            if (publisher is null)
+            {
+                _logger.LogWarning("SyncUserPasswordChangedAsync: no INatsEventPublisher — mirrors will converge via next sync");
+                return;
+            }
+            try
+            {
+                var upsert = new
+                {
+                    UserId = user.Id,
+                    TenantId = user.TenantId.Value,
+                    Username = user.Username,
+                    PasswordHash = user.PasswordHash,
+                    DisplayName = user.DisplayName,
+                    Role = (int)user.Role,
+                    IsActive = user.IsActive,
+                    TrustLevel = (int)user.TrustLevel
+                };
+                await publisher.PublishAsync("vanan.cloud.user.upserted",
+                    JsonSerializer.SerializeToUtf8Bytes(upsert), headers: null, ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "SyncUserPasswordChangedAsync: upserted republish failed for {UserId} (PG already updated)", userId);
             }
         }
 

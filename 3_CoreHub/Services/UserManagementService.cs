@@ -15,7 +15,9 @@ namespace VanAn.CoreHub.Services
     public class UserManagementService(
         IVanAnDbContext dbContext,
         INotificationService notificationService,
-        ILogger<UserManagementService> logger) : IUserManagementService
+        ILogger<UserManagementService> logger,
+        VanAn.CoreHub.Infrastructure.Messaging.IOutboxRepository? outboxRepository = null,
+        VanAn.CoreHub.Infrastructure.Messaging.INatsEventPublisher? natsPublisher = null) : IUserManagementService
     {
         public async Task<DemoUser> CreateUserAsync(
             TenantId tenantId,
@@ -127,6 +129,11 @@ namespace VanAn.CoreHub.Services
             user.ChangePassword(passwordHash);
             await dbContext.SaveChangesAsync(ct);
             logger.LogInformation("User password changed: {UserId}", userId);
+
+            // PA-9: propagate to the other side — admin reset on gateway previously
+            // never reached cell mirrors (offline login kept the stale hash).
+            await UserSelfService.PropagatePasswordChangedAsync(
+                user, outboxRepository, natsPublisher, logger, ct);
         }
 
         public async Task DeactivateUserAsync(Guid userId, TenantId tenantId, CancellationToken ct = default)

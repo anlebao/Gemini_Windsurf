@@ -34,6 +34,7 @@ using UserRole = VanAn.Shared.Domain.Aggregates.UserAggregate.UserRole;
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("VanAn.Tests")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("VanAn.Core.Tests")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("VanAn.Integration.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("VanAn.ShopERP.Tests")]
 
 namespace VanAn.ShopERP
 {
@@ -841,6 +842,15 @@ namespace VanAn.ShopERP
             // (Sync__AwaitAck) makes delivery end-to-end durable; this subscriber closes the loop.
             _ = builder.Services.AddHostedService<VanAn.ShopERP.Services.CellSyncAckSubscriber>();
 
+            // PA-9 (FR-8): WAN health probe → OfflineBanner + login notice.
+            // Always-online (no probe) when Gateway:BaseUrl is absent.
+            _ = builder.Services.AddSingleton<VanAn.ShopERP.Services.CellConnectivityService>();
+            _ = builder.Services.AddSingleton<VanAn.ShopERP.Services.ICellConnectivity>(
+                sp => sp.GetRequiredService<VanAn.ShopERP.Services.CellConnectivityService>());
+            _ = builder.Services.AddHostedService(
+                sp => sp.GetRequiredService<VanAn.ShopERP.Services.CellConnectivityService>());
+            _ = builder.Services.AddHttpClient("CellConnectivityProbe");
+
             // Wave 7: Conditional distributed cache — Redis if configured, otherwise memory fallback
             string? redisConnection = builder.Configuration.GetConnectionString("Redis");
             if (!string.IsNullOrWhiteSpace(redisConnection))
@@ -900,6 +910,8 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddHttpClient<CoreHub.Services.IShopInstanceService, CoreHub.Services.ShopInstanceService>();
             // Wave 6: User & permission group management
             _ = builder.Services.AddScoped<CoreHub.Services.IUserManagementService, CoreHub.Services.UserManagementService>();
+            // PA-9: self-service operations — offline-capable (SQLite on cell, PG on gateway)
+            _ = builder.Services.AddScoped<CoreHub.Services.IUserSelfService, CoreHub.Services.UserSelfService>();
             _ = builder.Services.AddScoped<CoreHub.Services.IRoleAssignmentService, CoreHub.Services.RoleAssignmentService>();
             _ = builder.Services.AddScoped<CoreHub.Services.IPermissionGroupService, CoreHub.Services.PermissionGroupService>();
             // W3: VAS Account Chart service + HKD→DN account mapper (D9)

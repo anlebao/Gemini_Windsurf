@@ -46,6 +46,10 @@
     <a href="/account/mfa" class="user-header__mfa" aria-label="Bảo mật tài khoản" title="Bảo mật tài khoản (MFA)">
             <i class="bi bi-shield-lock"></i>
         </a>
+        @* PA-9: self-service đổi mật khẩu — offline-capable trên cell *@
+        <a href="/account/change-password" class="user-header__mfa" aria-label="Đổi mật khẩu" title="Đổi mật khẩu" data-testid="change-password-link">
+            <i class="bi bi-key"></i>
+        </a>
         @* VOICE PRESENCE (2026-11-21): toggle "sẵn sàng nhận cuộc gọi" + presence
            connection — mount 1 lần ở header cover mọi layout. Tự ẩn khi flag off.
            @rendermode: layout render STATIC (Routes không có rendermode) → component

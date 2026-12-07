@@ -16,6 +16,7 @@ namespace VanAn.ShopERP.Controllers
     public class UserController(
         IUserManagementService userService,
         IRoleAssignmentService roleService,
+        IUserSelfService userSelfService,
         ILogger<UserController> logger) : ControllerBase
     {
         // ── Create ─────────────────────────────────────────────────────────────
@@ -115,6 +116,33 @@ namespace VanAn.ShopERP.Controllers
             catch (KeyNotFoundException) { return NotFound(); }
             catch (InvalidOperationException ex) { return UnprocessableEntity(new { error = ex.Message }); }
             catch (UnauthorizedAccessException) { return Forbid(); }
+        }
+
+        // ── PA-9: self-service password change (offline-capable — local store + outbox sync) ──
+
+        [HttpPost("me/password")]
+        [Authorize]
+        public async Task<IActionResult> ChangeOwnPassword(
+            [FromBody] ChangeOwnPasswordRequest request,
+            CancellationToken ct = default)
+        {
+            var sub = User.FindFirst("sub")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrWhiteSpace(sub) || !Guid.TryParse(sub, out var userId))
+                return Unauthorized(new { error = "Missing user identity claim." });
+
+            var result = await userSelfService.ChangeOwnPasswordAsync(
+                userId, request.CurrentPassword, request.NewPassword, ct);
+
+            return result switch
+            {
+                ChangeOwnPasswordResult.Success => NoContent(),
+                ChangeOwnPasswordResult.InvalidCurrentPassword =>
+                    UnprocessableEntity(new { error = "Mật khẩu hiện tại không đúng." }),
+                ChangeOwnPasswordResult.WeakPassword =>
+                    UnprocessableEntity(new { error = $"Mật khẩu mới phải có ít nhất {UserSelfService.MinPasswordLength} ký tự." }),
+                ChangeOwnPasswordResult.UserNotFound => NotFound(new { error = "Tài khoản không tồn tại." }),
+                _ => StatusCode(500)
+            };
         }
 
         // ── Lifecycle ───────────────────────────────────────────────────────────
@@ -222,6 +250,8 @@ namespace VanAn.ShopERP.Controllers
     public record UpdateUserProfileRequest(string DisplayName);
 
     public record ChangePasswordRequest(string Password);
+
+    public record ChangeOwnPasswordRequest(string CurrentPassword, string NewPassword);
 
     public record AssignRoleRequest(UserRole Role);
 }

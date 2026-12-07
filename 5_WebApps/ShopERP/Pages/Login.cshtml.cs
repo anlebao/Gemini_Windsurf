@@ -28,13 +28,18 @@ namespace VanAn.ShopERP.Pages
         IVanAnDbContext dbContext,
         IJwtTokenService jwtTokenService,
         IMfaService mfaService,
-        ITokenVersionApiClient tokenVersionApiClient) : PageModel
+        ITokenVersionApiClient tokenVersionApiClient,
+        CellConnectivityService connectivity) : PageModel
     {
         private readonly IAntiforgery _antiforgery = antiforgery;
         private readonly IVanAnDbContext _dbContext = dbContext;
         private readonly IJwtTokenService _jwtTokenService = jwtTokenService;
         private readonly IMfaService _mfaService = mfaService;
         private readonly ITokenVersionApiClient _tokenVersionApiClient = tokenVersionApiClient;
+        private readonly CellConnectivityService _connectivity = connectivity;
+
+        /// <summary>PA-9 (FR-8): WAN offline — login vẫn chạy qua credential đã sync về SQLite cell.</summary>
+        public bool IsOffline => !_connectivity.IsOnline;
 
         // MFA-1 (2026-11-10): tên cookie trusted device + config
         public const string TrustedMfaCookie = "va_mfa_trust";

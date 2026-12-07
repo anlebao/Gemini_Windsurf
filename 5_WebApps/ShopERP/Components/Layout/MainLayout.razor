@@ -9,6 +9,8 @@
         </div>
 
         <main>
+            @* PA-9 (FR-8): WAN-offline banner — layout static nên cần boundary riêng *@
+            <OfflineBanner @rendermode="new InteractiveServerRenderMode(prerender: false)" />
             <div class="top-row px-4">
                 <AuthorizeView>
                     <Authorized>
