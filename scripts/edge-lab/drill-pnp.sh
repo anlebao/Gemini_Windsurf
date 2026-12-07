@@ -58,7 +58,7 @@ gssh "$CELL_VM" "$CELL_ZONE" '
     sudo systemctl stop cell-agent-drill 2>/dev/null || true
     sudo pkill -f '[c]ell-agent.sh' 2>/dev/null || true   # [c] trick — pattern must not match its own cmdline
     sudo wg-quick down wg0 2>/dev/null || true
-    cd /opt/vanan-cell && sudo docker compose -f docker-compose.cell.yml --env-file .env.cell down 2>/dev/null || true
+    cd /opt/vanan-cell && sudo docker compose -f docker-compose.cell.yml --env-file .env.cell down -v 2>/dev/null || true
     sudo rm -f /opt/vanan-cell/.enrolled /opt/vanan-cell/.env.cell /etc/wireguard/wg0.conf /etc/wireguard/cell-private.key
     echo reset-ok'
 pass "cell reset (no identity, no config, stack down)"
