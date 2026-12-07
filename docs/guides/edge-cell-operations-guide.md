@@ -1,6 +1,6 @@
 # Edge Cell — Hướng dẫn sử dụng, vận hành & mở rộng
 
-> Phiên bản: v1.0 (2026-12-07) · Trạng thái: Phase A (PA-1→11) hoàn tất, cell-lab đang chạy production-verified
+> Phiên bản: v1.1 (2026-12-08) · Trạng thái: Phase A (PA-1→11) hoàn tất, cell-lab đang chạy production-verified
 > Audience: ops/deploy engineer + SystemAdmin · Tài liệu nguồn: SRS `docs/requirements/SRS_VanAn_EdgeCell_Model_v1.0.md`, master plan `docs/AI/plans/edge-cell-model-master-plan.md`, task cards `docs/AI/tasks/edge_cell_model/`
 
 ---
@@ -40,6 +40,36 @@ Một **cell** = 1 deployment unit độc lập (mini PC Proxmox VE tại site, 
 - SQLite trên cell = source of truth nghiệp vụ local; PG central = source of truth tổng.
 - Cell **không expose public port** — chỉ reachable qua WG IP `10.99.0.x`; ingress public đi qua relay.
 - Accounting giữ **centralized** (SRS §16.9) — cell sinh `AccountingEntry` local trên SQLite rồi sync; KHÔNG shard PG accounting xuống box.
+
+### Cơ chế: Edge cell + Full GCP sống chung (hybrid fleet)
+
+Hệ thống vận hành **hai chế độ tenant song song** trên cùng một control plane — không phải "toàn bộ cloud" hay "toàn bộ edge", mà từng tenant chọn chế độ theo nhu cầu site:
+
+| | **Full GCP (cloud-only)** | **Edge cell (cell-bound)** |
+|---|---|---|
+| Điều kiện | `Tenant.CellId = null` (mặc định tenant mới) | `Tenant.CellId = {cell}` + `Tenant.ShopInstanceId = {instance của cell}` |
+| Nghiệp vụ chạy | 100% trên GCP — PG central + ShopERP VPS | Tại site trên mini PC — SQLite local = source of truth nghiệp vụ local |
+| Khi mất WAN | Gián đoạn (như mô hình cũ) | **Tiếp tục bán hàng** — POS offline, auth cached, biên lai `RC-*` local, outbox buffer rồi resend khi có mạng (verified PA-7) |
+| Phần cứng | Không cần | 1 mini PC Proxmox VE tại site (~18tr pilot BOM) |
+| Ingress public | ShopERP VPS có URL trực tiếp | Không có public IP — qua `Cell.IngressRelayRoute` (relay tại hub); `ShopInstance.BaseUrl` = `https://{relay-route}` |
+| Accounting | Entry trực tiếp trên PG | Entry sinh local → sync về cùng PG (centralized, không shard) |
+
+**Binding model (đã enforce trong code):**
+- `1 cell = 1 ShopInstance` — `EnrollShopInstanceAsync` throw nếu cell đã có instance (pilot invariant).
+- `1 instance ≤ MaxTenants` (default 50; owner directive ~100 tenants/box) — nhiều tenant bound cùng cell qua `Tenant.CellId` + `Tenant.ShopInstanceId`.
+- `Tenant.CellId` có thể null ngay cả khi tenant đã gán `ShopInstanceId` thuộc cell — UI `/admin/tenants` fallback qua `ShopInstance.CellId` (cột Cell) khi trường Tenant chưa set.
+
+**Điểm chia đường duy nhất = order routing.** Khách/KhachLink luôn vào `api2.khachvip.online` (gateway) — không phân biệt chế độ. Gateway tạo order trên PG (Order Creator mode) rồi publish `vanan.cloud.order.created.{shopInstanceId}`:
+- Instance **cloud** (`CellId=null`) → ShopERP VPS nhận NATS trực tiếp.
+- Instance **cell** (`CellId={id}`) → NATS leaf qua tunnel WG → cell nhận.
+
+Từ góc nhìn routing code, 2 loại instance chỉ khác `CellId`/`BaseUrl` — **cùng một subject convention, cùng một subscriber path**; cloud ShopERP và cell ShopERP chạy cùng image (cd-cell deploy cùng commit với gateway).
+
+**Failure domain tách biệt:** cell down → chỉ tenants bound cell đó bị ảnh hưởng, fleet cloud-only không động chạm; central down → cell tự chủ + resync sau (outbox + `ProcessedSyncEvents` dedup); WAN flap → cell-buffered, không mất event (khác với down-sync cloud→cell là fire-and-forget — caveat §9).
+
+**Quyết định đặt tenant lên cell:** site cần offline-resilience (quán ăn/cafe, khu vực WAN không ổn định, yêu cầu không gián đoạn bán hàng) → đặt box tại site; tenant online-only/nhỏ → giữ full GCP, không tốn phần cứng. Chuyển tenant cloud→cell hiện là thao tác ops (set `Tenant.CellId` + `ShopInstanceId` khi enroll) — tool migrate dữ liệu tenant giữa hai chế độ nằm trong roadmap (§9).
+
+**Số hiện tại (prod, 2026-12-08):** 163 tenants — phần lớn cloud-only; cell-lab là cell duy nhất live (lab verification), pilot site thật (Vạn An Cafe) theo S2 gate decisions.
 
 ---
 
@@ -353,5 +383,6 @@ sudo docker exec -it vanan-postgres-1 psql -U vanan_admin -d VanAnCoreHub
 | NATS TLS giữa leaf↔hub | Deferred S4 — đã encrypted trong WG tunnel |
 | Loyalty roaming cross-cell | Pilot limitation documented |
 | Cell-2 physical box | Phase B/C — S5 factory installer (USB zero-touch) là enabler |
+| Tool migrate tenant cloud↔cell (move dữ liệu giữa 2 chế độ) | Chưa có — hiện chỉ bind lúc enroll (§1 hybrid fleet) |
 
 **Trạng thái triển khai hiện tại (2026-12-07):** `cell-lab` (VM Jakarta `10.99.0.17`) chạy image `3cabe9b4`+ — toàn bộ PA-1→11 verified live: PnP 122s, WAN matrix T1–T6 green trên compose thật, sync chain dedup-proof, receipt numbering, posting toggle E2E.
