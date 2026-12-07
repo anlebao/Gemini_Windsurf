@@ -183,12 +183,71 @@
                                         Ngừng
                                     </VanAButton>
                                 }
+                                <VanAButton Variant="outline" Size="small" OnClick="() => ShowReceipts(item)"
+                                            IsLoading="@(_receiptsFor == item.Code && _receiptsLoading)"
+                                            data-testid="btn-receipts-cell">
+                                    Biên lai
+                                </VanAButton>
                             </td>
                         </tr>
                     }
                 </tbody>
             </table>
           </div>
+        </VanACard>
+    }
+
+    @* PA-10 UI: receipt↔voucher reconcile report (on-demand per cell — endpoint relinks server-side) *@
+    @if (_receiptsReport is not null)
+    {
+        <VanACard data-testid="receipts-card">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <strong>Biên lai @(_receiptsReport.CellCode)</strong>
+                <span>
+                    <span class="status-badge status-active">@_receiptsReport.LinkedCount linked</span>
+                    <span class="status-badge status-unknown">@_receiptsReport.PendingCount pending</span>
+                    <small class="text-muted">/ @_receiptsReport.TotalReceipts</small>
+                </span>
+            </div>
+            @if (_receiptsReport.Rows.Count == 0)
+            {
+                <div class="empty-state"><p>Chưa có biên lai nào được cấp trên cell này.</p></div>
+            }
+            else
+            {
+              <div class="table-responsive">
+                <table class="vanan-table">
+                    <thead>
+                        <tr>
+                            <th>Biên lai</th>
+                            <th>Order</th>
+                            <th>Cấp lúc</th>
+                            <th>Chứng từ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in _receiptsReport.Rows)
+                        {
+                            <tr data-testid="receipt-row-@r.LocalReceiptNumber">
+                                <td><code>@r.LocalReceiptNumber</code></td>
+                                <td><code title="@r.OrderId">@r.OrderId.ToString()[..8]</code></td>
+                                <td>@r.IssuedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                                <td>
+                                    @if (r.VoucherNumber is not null)
+                                    {
+                                        <code>@r.VoucherNumber</code>
+                                    }
+                                    else
+                                    {
+                                        <span class="status-badge status-unknown">pending</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+              </div>
+            }
         </VanACard>
     }
 </div>
@@ -200,6 +259,9 @@
     private string _alertType = "info";
     private Guid? _healthCheckingId;
     private Guid? _actingId;
+    private CellReceiptReportDto? _receiptsReport;
+    private string? _receiptsFor;
+    private bool _receiptsLoading;
     private readonly Dictionary<Guid, PendingForm> _pendingForms = new();
 
     private List<CellDto> _pendingDevices => _items
@@ -327,6 +389,40 @@
             Logger.LogError(ex, "Failed to decommission cell {Id}", item.Id);
             _alertMessage = $"Lỗi ngừng cell: {ex.Message}";
             _alertType = "danger";
+        }
+    }
+
+    private async Task ShowReceipts(CellDto item)
+    {
+        if (_receiptsFor == item.Code && _receiptsReport is not null)
+        {
+            // Toggle off — bấm lại để đóng card
+            _receiptsReport = null;
+            _receiptsFor = null;
+            return;
+        }
+        _receiptsFor = item.Code;
+        _receiptsLoading = true;
+        try
+        {
+            _receiptsReport = await CellApi.GetReceiptsAsync(item.Code);
+            if (_receiptsReport is null)
+            {
+                _alertMessage = $"Không đọc được reconcile report cho cell '{item.Code}'.";
+                _alertType = "warning";
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load receipts for cell {Code}", item.Code);
+            _alertMessage = $"Lỗi tải biên lai: {ex.Message}";
+            _alertType = "danger";
+            _receiptsReport = null;
+            _receiptsFor = null;
+        }
+        finally
+        {
+            _receiptsLoading = false;
         }
     }
 

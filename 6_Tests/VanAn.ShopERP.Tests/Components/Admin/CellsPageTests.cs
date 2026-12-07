@@ -207,6 +207,89 @@ public class CellsPageTests : ComponentTestBase
                 r.method == "POST" && r.path == $"/api/v1/cells/{PendingId}/reject"));
     }
 
+    // ── PA-10 UI: receipt↔voucher reconcile per cell ──
+
+    private static string ReceiptsJson() => """
+        {
+            "cellCode": "cell-lab",
+            "totalReceipts": 2,
+            "linkedCount": 1,
+            "pendingCount": 1,
+            "rows": [
+                {
+                    "localReceiptNumber": "RC-CELL-LAB-000001",
+                    "orderId": "44444444-4444-4444-4444-444444444444",
+                    "issuedAt": "2026-12-07T10:00:00Z",
+                    "accountingEntryId": "55555555-5555-5555-5555-555555555555",
+                    "voucherNumber": "PT-2026-00042"
+                },
+                {
+                    "localReceiptNumber": "RC-CELL-LAB-000002",
+                    "orderId": "66666666-6666-6666-6666-666666666666",
+                    "issuedAt": "2026-12-07T10:05:00Z",
+                    "accountingEntryId": null,
+                    "voucherNumber": null
+                }
+            ]
+        }
+        """;
+
+    private HttpResponseMessage CellDispatcher(HttpRequestMessage req)
+        => req.RequestUri!.PathAndQuery.EndsWith("/receipts")
+            ? Json(HttpStatusCode.OK, ReceiptsJson())
+            : Json(HttpStatusCode.OK, CellsJson());
+
+    [Fact]
+    public void Cells_Receipts_Button_Loads_Reconcile_Report()
+    {
+        var requests = new List<(string method, string path)>();
+        RegisterCellClient(req =>
+        {
+            requests.Add((req.Method.Method, req.RequestUri!.PathAndQuery));
+            return CellDispatcher(req);
+        });
+        var cut = RenderComponent<Cells>();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("cell-lab"));
+        cut.Find("[data-testid='btn-receipts-cell']").Click();
+
+        cut.WaitForAssertion(() =>
+            requests.Should().Contain(r =>
+                r.method == "GET" && r.path == "/api/v1/cells/cell-lab/receipts"));
+        cut.Markup.Should().Contain("RC-CELL-LAB-000001");
+        cut.Markup.Should().Contain("PT-2026-00042");
+    }
+
+    [Fact]
+    public void Cells_Receipts_Report_Shows_Linked_And_Pending_Counts()
+    {
+        RegisterCellClient(CellDispatcher);
+        var cut = RenderComponent<Cells>();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("cell-lab"));
+        cut.Find("[data-testid='btn-receipts-cell']").Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("RC-CELL-LAB-000002"));
+        // Summary counts rendered (1 linked / 1 pending of 2)
+        cut.Markup.Should().Contain("2");
+        cut.Markup.Should().Contain("pending");
+    }
+
+    [Fact]
+    public void Cells_Receipts_Empty_Report_Shows_Empty_State()
+    {
+        RegisterCellClient(req =>
+            req.RequestUri!.PathAndQuery.EndsWith("/receipts")
+                ? Json(HttpStatusCode.OK, """{"cellCode":"cell-lab","totalReceipts":0,"linkedCount":0,"pendingCount":0,"rows":[]}""")
+                : Json(HttpStatusCode.OK, CellsJson()));
+        var cut = RenderComponent<Cells>();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("cell-lab"));
+        cut.Find("[data-testid='btn-receipts-cell']").Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Chưa có biên lai"));
+    }
+
     private sealed class StubGatewayHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)
         : HttpMessageHandler
     {

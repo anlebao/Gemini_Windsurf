@@ -66,6 +66,13 @@ namespace VanAn.ShopERP.Services
             return await SendAndReadAsync<CellDto>(HttpClient, req, ct)
                 ?? throw new InvalidOperationException("Gateway returned an empty Cell response.");
         }
+
+        /// <summary>PA-10 UI: receipt↔voucher reconcile report for a cell (relink-on-read server-side).</summary>
+        public async Task<CellReceiptReportDto?> GetReceiptsAsync(string code, CancellationToken ct = default)
+        {
+            var req = await CreateRequestAsync(HttpMethod.Get, $"api/v1/cells/{code}/receipts");
+            return await SendAndReadAsync<CellReceiptReportDto>(HttpClient, req, ct);
+        }
     }
 
     // DTOs mirror Gateway CellsController DTOs
@@ -105,5 +112,23 @@ namespace VanAn.ShopERP.Services
         public Guid TenantId { get; set; }
         public string Name { get; set; } = string.Empty;
         public Guid? ShopInstanceId { get; set; }
+    }
+
+    public sealed class CellReceiptReportDto
+    {
+        public string CellCode { get; set; } = string.Empty;
+        public int TotalReceipts { get; set; }
+        public int LinkedCount { get; set; }
+        public int PendingCount { get; set; }
+        public List<CellReceiptRowDto> Rows { get; set; } = new();
+    }
+
+    public sealed class CellReceiptRowDto
+    {
+        public string LocalReceiptNumber { get; set; } = string.Empty;
+        public Guid OrderId { get; set; }
+        public DateTime IssuedAt { get; set; }
+        public Guid? AccountingEntryId { get; set; }
+        public string? VoucherNumber { get; set; }
     }
 }
