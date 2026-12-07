@@ -448,6 +448,7 @@ public sealed class ShopErpMenuService : IShopErpMenuService
                     // CEE CE-1.1 (2026-12-20): sổ vốn góp + roster quản trị HTX (ghi hộ trong pilot).
                     new() { Title = "Sổ vốn góp HTX", Icon = "cash-stack", Url = "/admin/htx/capital" },
                     new() { Title = "Quản trị HTX", Icon = "diagram-3", Url = "/admin/htx/governance" },
+                    new() { Title = "Nghị quyết phân phối HTX", Icon = "clipboard-check", Url = "/admin/htx/resolutions" },
                     new() { Title = "Hàng đợi Claim", Icon = "shield-check", Url = "/admin/claims" },
                     new() { Title = "Kích hoạt Crawl", Icon = "download", Url = "/admin/crawl-trigger" },
                     new() { Title = "Tenant Registrations", Icon = "person-plus", Url = "/admin/tenant-registrations" },

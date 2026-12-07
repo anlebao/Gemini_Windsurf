@@ -122,6 +122,99 @@ public sealed class HtxAdminApiClient : GatewayAdminApiClientBase
             new { EndedAt = endedAt, Reason = reason });
         _ = await SendAndReadAsync<object>(HttpClient, req, ct);
     }
+
+    // ── Distribution resolutions + charter config (CE-1.2) ──
+
+    public async Task<List<DistributionResolutionApiDto>> ListResolutionsAsync(
+        Guid htxTenantId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get, $"api/admin/htx/resolutions?htxTenantId={htxTenantId}");
+        return await SendAndReadAsync<List<DistributionResolutionApiDto>>(HttpClient, req, ct) ?? new();
+    }
+
+    public async Task<DistributionResolutionApiDto?> GetApprovedResolutionAsync(
+        Guid htxTenantId, string period, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get,
+            $"api/admin/htx/resolutions/approved?htxTenantId={htxTenantId}&period={Uri.EscapeDataString(period)}");
+        var dto = await SendAndReadAsync<DistributionResolutionApiDto>(HttpClient, req, ct);
+        // Gateway trả { found:false } khi chưa có Approved — deserialize thành DTO rỗng (Id = Empty).
+        return dto is null || dto.Id == Guid.Empty ? null : dto;
+    }
+
+    public async Task<DistributionResolutionApiDto> CreateResolutionDraftAsync(
+        Guid htxTenantId, string period, decimal totalDistributable,
+        decimal fundAllocationPct, decimal otherFundPct,
+        decimal patronagePoolPct, decimal capitalPoolPct,
+        string? resolutionRef, DateTime effectiveDate,
+        decimal? quorumPct, decimal? approvalPct, string? minutesRef,
+        CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/resolutions",
+            new
+            {
+                HtxTenantId = htxTenantId,
+                Period = period,
+                TotalDistributable = totalDistributable,
+                FundAllocationPct = fundAllocationPct,
+                OtherFundPct = otherFundPct,
+                PatronagePoolPct = patronagePoolPct,
+                CapitalPoolPct = capitalPoolPct,
+                ResolutionRef = resolutionRef,
+                EffectiveDate = effectiveDate,
+                QuorumPct = quorumPct,
+                ApprovalPct = approvalPct,
+                MinutesRef = minutesRef
+            });
+        return await SendAndReadAsync<DistributionResolutionApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("CreateResolutionDraft returned empty response.");
+    }
+
+    public async Task<ResolutionValidationApiResult> ValidateResolutionAsync(
+        Guid resolutionId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get, $"api/admin/htx/resolutions/{resolutionId}/validation");
+        return await SendAndReadAsync<ResolutionValidationApiResult>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("ValidateResolution returned empty response.");
+    }
+
+    public async Task<ResolutionMutationApiResult> ApproveResolutionAsync(
+        Guid resolutionId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, $"api/admin/htx/resolutions/{resolutionId}/approve",
+            body: (object?)null);
+        return await SendAndReadAsync<ResolutionMutationApiResult>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("ApproveResolution returned empty response.");
+    }
+
+    public async Task<CoopDistributionConfigApiDto> GetDistributionConfigAsync(
+        Guid htxTenantId, DateTime? asOf = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/resolutions/config?htxTenantId={htxTenantId}";
+        if (asOf is not null) uri += $"&asOf={asOf.Value:O}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<CoopDistributionConfigApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("GetDistributionConfig returned empty response.");
+    }
+
+    public async Task<CoopDistributionConfigApiDto> SaveDistributionConfigAsync(
+        Guid htxTenantId, decimal patronagePoolMinPct, decimal fundMinPctExternal,
+        decimal usageWeight, decimal laborWeight, DateTime effectiveFrom,
+        CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/resolutions/config",
+            new
+            {
+                HtxTenantId = htxTenantId,
+                PatronagePoolMinPct = patronagePoolMinPct,
+                FundMinPctExternal = fundMinPctExternal,
+                UsageWeight = usageWeight,
+                LaborWeight = laborWeight,
+                EffectiveFrom = effectiveFrom
+            });
+        return await SendAndReadAsync<CoopDistributionConfigApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("SaveDistributionConfig returned empty response.");
+    }
 }
 
 // ── API DTOs (camelCase JSON — System.Text.Json default) ────────────────────
@@ -146,3 +239,25 @@ public sealed record CoopPositionApiDto(
 public sealed record CoopPositionMutationApiResult(CoopPositionApiDto Position, List<string> Warnings);
 
 public sealed record CreatedIdApiDto(Guid TermId);
+
+// ── CE-1.2: Distribution resolution DTOs ──
+
+public sealed record DistributionResolutionApiDto(
+    Guid Id, string Period, decimal TotalDistributable,
+    decimal FundAllocationPct, decimal OtherFundPct,
+    decimal PatronagePoolPct, decimal CapitalPoolPct,
+    string? ResolutionRef, DateTime EffectiveDate,
+    decimal? QuorumPct, decimal? ApprovalPct, string? MinutesRef,
+    string Status, Guid EnteredByUserId, Guid? ApprovedByUserId, DateTime? ApprovedAt,
+    DateTime CreatedAt);
+
+public sealed record ResolutionValidationApiResult(
+    bool PatronagePoolOk, bool QuorumOk, bool ApprovalOk, bool PoolsSumOk,
+    List<string> Warnings);
+
+public sealed record ResolutionMutationApiResult(DistributionResolutionApiDto Resolution, List<string> Warnings);
+
+public sealed record CoopDistributionConfigApiDto(
+    decimal PatronagePoolMinPct, decimal FundMinPctExternal,
+    decimal UsageWeight, decimal LaborWeight,
+    DateTime? EffectiveFrom, bool IsCustom);

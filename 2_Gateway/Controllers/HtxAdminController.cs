@@ -18,6 +18,7 @@ namespace VanAn.Gateway.Controllers
         ICoopCapitalLedgerService capitalLedger,
         ICoopGovernanceService governanceService,
         IMembershipStatusLookup membershipLookup,
+        IDistributionResolutionService resolutionService,
         ILogger<HtxAdminController> logger) : ControllerBase
     {
         // ── Capital ledger (Đ74–Đ75) ────────────────────────────────────────
@@ -200,6 +201,127 @@ namespace VanAn.Gateway.Controllers
             });
         }
 
+        // ── Distribution resolutions + charter config (CE-1.2 — Đ59.7/Đ61.3/Đ61.6/Đ86) ──
+
+        /// <summary>Danh sách nghị quyết phân phối của HTX (mọi status, mới nhất trước).</summary>
+        [HttpGet("resolutions")]
+        public async Task<IActionResult> ListResolutions([FromQuery] Guid htxTenantId)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await resolutionService.ListAsync(htxTenantId, HttpContext.RequestAborted));
+        }
+
+        /// <summary>Resolution Approved của kỳ (input CE-3). 404 → { found:false } khi chưa có.</summary>
+        [HttpGet("resolutions/approved")]
+        public async Task<IActionResult> GetApprovedResolution([FromQuery] Guid htxTenantId, [FromQuery] string period)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            if (string.IsNullOrWhiteSpace(period))
+                return BadRequest(new { error = "period is required." });
+            var r = await resolutionService.GetByPeriodAsync(htxTenantId, period, HttpContext.RequestAborted);
+            return r is null ? Ok(new { found = false }) : Ok(r);
+        }
+
+        /// <summary>Tạo draft nghị quyết — idempotent per (HTX, Period): còn Draft → trả draft hiện có.</summary>
+        [HttpPost("resolutions")]
+        public async Task<IActionResult> CreateResolutionDraft([FromBody] CreateResolutionDraftRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            var adminId = GetAdminUserId();
+
+            try
+            {
+                var dto = await resolutionService.CreateDraftAsync(
+                    request.HtxTenantId, request.Period, request.TotalDistributable,
+                    request.FundAllocationPct, request.OtherFundPct,
+                    request.PatronagePoolPct, request.CapitalPoolPct,
+                    request.ResolutionRef, request.EffectiveDate,
+                    request.QuorumPct, request.ApprovalPct, request.MinutesRef,
+                    adminId, HttpContext.RequestAborted);
+                return Ok(dto);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { error = ex.Message });
+            }
+        }
+
+        /// <summary>Validate draft — WARN-not-block (Đ86.3a ≥51% · Đ59.7 · Đ61.3 · Đ61.6 evidence).</summary>
+        [HttpGet("resolutions/{resolutionId:guid}/validation")]
+        public async Task<IActionResult> ValidateResolution(Guid resolutionId)
+        {
+            try
+            {
+                return Ok(await resolutionService.ValidateAsync(resolutionId, HttpContext.RequestAborted));
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+        }
+
+        /// <summary>Draft → Approved. Block nếu kỳ đã có Approved khác; maker=checker → warn.</summary>
+        [HttpPost("resolutions/{resolutionId:guid}/approve")]
+        public async Task<IActionResult> ApproveResolution(Guid resolutionId)
+        {
+            var adminId = GetAdminUserId();
+            try
+            {
+                var result = await resolutionService.ApproveAsync(resolutionId, adminId, HttpContext.RequestAborted);
+                return Ok(result);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { error = ex.Message });
+            }
+        }
+
+        /// <summary>Config tỷ lệ Điều lệ hiệu lực tại asOf (defaults khi chưa cấu hình).</summary>
+        [HttpGet("resolutions/config")]
+        public async Task<IActionResult> GetDistributionConfig([FromQuery] Guid htxTenantId, [FromQuery] DateTime? asOf = null)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await resolutionService.GetConfigAsync(htxTenantId, asOf, HttpContext.RequestAborted));
+        }
+
+        /// <summary>Lưu version config Điều lệ mới (append-only per EffectiveFrom).</summary>
+        [HttpPost("resolutions/config")]
+        public async Task<IActionResult> SaveDistributionConfig([FromBody] SaveDistributionConfigRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            var adminId = GetAdminUserId();
+
+            try
+            {
+                var dto = await resolutionService.SaveConfigAsync(
+                    request.HtxTenantId, request.PatronagePoolMinPct, request.FundMinPctExternal,
+                    request.UsageWeight, request.LaborWeight, request.EffectiveFrom,
+                    adminId, HttpContext.RequestAborted);
+                return Ok(dto);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { error = ex.Message });
+            }
+        }
+
         private Guid GetAdminUserId()
         {
             var claim = User.FindFirst("sub")?.Value
@@ -238,4 +360,26 @@ namespace VanAn.Gateway.Controllers
         DateTime AppointedAt);
 
     public sealed record EndPositionRequest(DateTime? EndedAt, string? Reason);
+
+    public sealed record CreateResolutionDraftRequest(
+        Guid HtxTenantId,
+        string Period,
+        decimal TotalDistributable,
+        decimal FundAllocationPct,
+        decimal OtherFundPct,
+        decimal PatronagePoolPct,
+        decimal CapitalPoolPct,
+        string? ResolutionRef,
+        DateTime EffectiveDate,
+        decimal? QuorumPct,
+        decimal? ApprovalPct,
+        string? MinutesRef);
+
+    public sealed record SaveDistributionConfigRequest(
+        Guid HtxTenantId,
+        decimal PatronagePoolMinPct,
+        decimal FundMinPctExternal,
+        decimal UsageWeight,
+        decimal LaborWeight,
+        DateTime EffectiveFrom);
 }

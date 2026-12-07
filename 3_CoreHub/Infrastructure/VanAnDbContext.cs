@@ -287,6 +287,11 @@ namespace VanAn.CoreHub.Infrastructure
         public DbSet<CoopGovernanceTerm> CoopGovernanceTerms { get; set; }
         public DbSet<CoopGovernancePosition> CoopGovernancePositions { get; set; }
 
+        // CEE CE-1.2 (2026-12-08): nghị quyết phân phối + config tỷ lệ versioned per Điều lệ
+        // (Đ59.7/Đ61.3/Đ61.6/Đ86). PG-only.
+        public DbSet<DistributionResolution> DistributionResolutions { get; set; }
+        public DbSet<HtxDistributionConfig> HtxDistributionConfigs { get; set; }
+
         // Booking & Staff Scheduling (SRS v1.1 MVP — 2026-10-05, plan booking-scheduling-master-plan.md).
         // PG-ONLY (D1 — Gateway source of truth). KHÔNG thêm vào IVanAnDbContext (tránh ShopERPDbContext SQLite).
         public DbSet<BookingTenantConfig> BookingTenantConfigs { get; set; }

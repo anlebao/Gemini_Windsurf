@@ -46,4 +46,16 @@ namespace VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate
         /// <summary>Kiểm soát viên / thành viên Ban kiểm soát — bắt buộc OfficialMember (Đ62.3a).</summary>
         Controller = 4,
     }
+
+    /// <summary>
+    /// Cooperative Economic Engine CE-1.2 (2026-12-08): Lifecycle nghị quyết phân phối.
+    /// Approved = input bất biến cho CE-3 (sửa = draft mới + approve lại — không update chỗ).
+    /// Applied = đã đưa vào 1 distribution run (CE-3 ghi nhận).
+    /// </summary>
+    public enum DistributionResolutionStatus
+    {
+        Draft = 1,
+        Approved = 2,
+        Applied = 3,
+    }
 }

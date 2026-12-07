@@ -1569,6 +1569,7 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.IMembershipStatusLookup, VanAn.CoreHub.Services.Cooperative.MembershipStatusLookup>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.ICoopCapitalLedgerService, VanAn.CoreHub.Services.Cooperative.CoopCapitalLedgerService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.ICoopGovernanceService, VanAn.CoreHub.Services.Cooperative.CoopGovernanceService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.IDistributionResolutionService, VanAn.CoreHub.Services.Cooperative.DistributionResolutionService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IConsentService, VanAn.CoreHub.Services.Membership.ConsentService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IHtxProfileService, VanAn.CoreHub.Services.Membership.HtxProfileService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IMembershipDocumentService, VanAn.CoreHub.Services.Membership.MembershipDocumentService>();
