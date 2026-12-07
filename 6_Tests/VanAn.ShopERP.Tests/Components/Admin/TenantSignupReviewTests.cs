@@ -52,6 +52,9 @@ public class TenantSignupReviewTests : ComponentTestBase
         Services.AddSingleton(new OcrOnboardingApiClient(
             httpFactory.Object, new ConfigurationBuilder().Build(), Mock.Of<IJwtTokenService>(),
             authProvider, NullLogger<OcrOnboardingApiClient>.Instance));
+        Services.AddSingleton(new CellApiClient(
+            httpFactory.Object, new ConfigurationBuilder().Build(), Mock.Of<IJwtTokenService>(),
+            authProvider, NullLogger<CellApiClient>.Instance));
     }
 
     private static string PendingJson(bool selfServe = true) => $$"""

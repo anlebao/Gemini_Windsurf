@@ -18,25 +18,50 @@ namespace VanAn.Gateway.Controllers
     public class TenantsController(
         ITenantManagementService tenantService,
         VanAn.Shared.Services.IShopFeatureSettingsService featureSettings,
-        ILogger<TenantsController> logger) : ControllerBase
+        ILogger<TenantsController> logger,
+        VanAn.CoreHub.Infrastructure.IVanAnDbContext? db = null) : ControllerBase
     {
         private readonly ITenantManagementService _tenantService = tenantService;
         private readonly VanAn.Shared.Services.IShopFeatureSettingsService _featureSettings = featureSettings;
         private readonly ILogger<TenantsController> _logger = logger;
+        private readonly VanAn.CoreHub.Infrastructure.IVanAnDbContext? _db = db;
 
         [HttpGet]
-        public async Task<ActionResult<List<TenantDto>>> ListAll()
+        public async Task<ActionResult<List<TenantDto>>> ListAll(CancellationToken ct)
         {
             try
             {
                 var tenants = await _tenantService.ListTenantsAsync();
-                return Ok(tenants.Select(MapToDto).ToList());
+                var flags = await LoadAccountingPostingFlagsAsync(ct);
+                return Ok(tenants.Select(t =>
+                {
+                    var dto = MapToDto(t);
+                    return dto with
+                    {
+                        AccountingPostingEnabled = flags is null ? null : flags.GetValueOrDefault(t.Id.Value, true)
+                    };
+                }).ToList());
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error listing tenants");
                 return StatusCode(500, new { error = "Internal server error" });
             }
+        }
+
+        /// <summary>
+        /// Batch-read Accounting_Sync_Enabled cho toàn bộ tenants — 1 query thay vì
+        /// N×GetSettingsAsync (tenant-admin list page hiển thị badge posting).
+        /// .Value trên TenantId VO không translate trong Contains → project + filter in-memory
+        /// (bảng 1 row/tenant, nhỏ — Known Error #1 pattern).
+        /// </summary>
+        private async Task<Dictionary<Guid, bool>?> LoadAccountingPostingFlagsAsync(CancellationToken ct)
+        {
+            if (_db is null) return null;
+            var rows = await _db.ShopFeatureSettings
+                .Select(s => new { TenantGuid = s.TenantId.Value, s.Accounting_Sync_Enabled })
+                .ToListAsync(ct);
+            return rows.ToDictionary(r => r.TenantGuid, r => r.Accounting_Sync_Enabled);
         }
 
         /// <summary>
@@ -422,6 +447,7 @@ namespace VanAn.Gateway.Controllers
             DnsnTaxMethod = t.Settings?.DnsnTaxMethod,
             Status = t.Status,
             ShopInstanceId = t.ShopInstanceId,
+            CellId = t.CellId,
             ContactEmail = t.Settings?.ContactEmail,
             ContactPhone = t.Settings?.ContactPhone,
             Address = t.Settings?.Address,
@@ -458,6 +484,10 @@ namespace VanAn.Gateway.Controllers
         public DnsnTaxMethod? DnsnTaxMethod { get; init; }
         public TenantStatus Status { get; init; }
         public Guid? ShopInstanceId { get; init; }
+        /// <summary>Edge-cell: cell binding (null = không thuộc cell nào — central-hosted).</summary>
+        public Guid? CellId { get; init; }
+        /// <summary>PA-11: Accounting_Sync_Enabled batch-read (null khi service không khả dụng — treat as enabled).</summary>
+        public bool? AccountingPostingEnabled { get; init; }
         public string? ContactEmail { get; init; }
         public string? ContactPhone { get; init; }
         public string? Address { get; init; }

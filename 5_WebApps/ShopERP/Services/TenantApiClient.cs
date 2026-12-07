@@ -143,6 +143,10 @@ namespace VanAn.ShopERP.Services
         public DnsnTaxMethod? DnsnTaxMethod { get; init; }
         public TenantStatus Status { get; init; }
         public Guid? ShopInstanceId { get; init; }
+        /// <summary>Edge-cell: cell binding (null = không thuộc cell nào).</summary>
+        public Guid? CellId { get; init; }
+        /// <summary>PA-11: Accounting_Sync_Enabled — null khi gateway cũ/service không khả dụng (treat as ON).</summary>
+        public bool? AccountingPostingEnabled { get; init; }
         public string? ContactEmail { get; init; }
         public string? ContactPhone { get; init; }
         public string? Address { get; init; }

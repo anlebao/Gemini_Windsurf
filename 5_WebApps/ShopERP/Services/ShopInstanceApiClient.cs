@@ -79,6 +79,8 @@ namespace VanAn.ShopERP.Services
         public DateTime? LastHealthCheck { get; set; }
         public string HealthStatus { get; set; } = "Unknown";
         public int TenantCount { get; set; }
+        /// <summary>Edge-cell: cell sở hữu instance này (null = central VPS instance).</summary>
+        public Guid? CellId { get; set; }
         public DateTime CreatedAt { get; set; }
     }
 

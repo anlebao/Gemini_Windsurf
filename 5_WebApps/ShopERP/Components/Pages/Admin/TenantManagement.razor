@@ -20,6 +20,7 @@
 @inject ShopInstanceApiClient ShopInstanceApi
 @inject TenantApiClient TenantApi
 @inject TenantClaimApiClient ClaimApi
+@inject CellApiClient CellApi
 @inject OcrOnboardingApiClient OcrOnboardingApi
 @inject VanAn.ShopERP.Services.IOcrMenuKnowledgeService OcrMenuKnowledge
 @inject IHttpClientFactory HttpFactory
@@ -106,6 +107,18 @@
                 <option value="">Tất cả</option>
                 <option value="verified">Đã verify</option>
                 <option value="unverified">Chưa</option>
+                <option value="active">Active</option>
+                <option value="suspended">Suspended</option>
+                <option value="inactive">Inactive</option>
+                <option value="pending">Pending</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label for="filter-postingoff">Bút toán</label>
+            <select id="filter-postingoff" class="vanan-select" @bind="_filterPosting" aria-label="Lọc theo cờ đăng bút toán">
+                <option value="">Tất cả</option>
+                <option value="off">Đang tắt posting</option>
+                <option value="on">Đang bật posting</option>
             </select>
         </div>
         <div class="filter-group">
@@ -118,7 +131,7 @@
                 }
             </select>
         </div>
-        @if (_filterBusinessType != "" || _filterVerifyStatus != "" || _filterShopInstanceId != "" || !string.IsNullOrWhiteSpace(_filterSearch))
+        @if (_filterBusinessType != "" || _filterVerifyStatus != "" || _filterShopInstanceId != "" || _filterPosting != "" || !string.IsNullOrWhiteSpace(_filterSearch))
         {
             <VanAButton Variant="outline" Size="small" OnClick="ClearFilters">
                 <i class="bi bi-x-circle me-1"></i> Xoá bộ lọc
@@ -161,6 +174,7 @@
                         <th>Trạng thái</th>
                         <th>Email liên hệ</th>
                         <th>ShopERP Instance</th>
+                        <th>Cell</th>
                         <th>Ngày tạo</th>
                         <th class="action-header">Hành động</th>
                     </tr>
@@ -175,6 +189,12 @@
                                 <span class="status-badge status-@t.Status.ToString().ToLower()">
                                     @StatusLabel(t.Status)
                                 </span>
+                                @if (t.AccountingPostingEnabled == false)
+                                {
+                                    <small class="d-block" data-testid="posting-off-@t.Id">
+                                        <span class="status-badge status-inactive" title="Accounting_Sync_Enabled=false — order vẫn ghi nhận, không sinh AccountingEntry">posting off</span>
+                                    </small>
+                                }
                             </td>
                             <td>@(t.ContactEmail ?? "-")</td>
                             <td>
@@ -194,6 +214,19 @@
                                 else
                                 {
                                     <span class="status-badge status-inactive">Chưa gán</span>
+                                }
+                            </td>
+                            <td data-testid="cell-col-@t.Id">
+                                @{
+                                    var cellCode = CellCodeFor(t);
+                                }
+                                @if (cellCode is not null)
+                                {
+                                    <a href="/admin/cells" title="Xem cell trong fleet"><code>@cellCode</code></a>
+                                }
+                                else
+                                {
+                                    <small class="text-muted">—</small>
                                 }
                             </td>
                             <td>@t.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd")</td>
@@ -1746,7 +1779,9 @@
 
     // ── 2026-10-03: Bộ lọc nhanh (Loại hình + Tình trạng verify) ──
     private string _filterBusinessType = ""; // "" | hkd | dn | htx | khac
-    private string _filterVerifyStatus = ""; // "" | verified | unverified
+    private string _filterVerifyStatus = ""; // "" | verified | unverified | active | suspended | inactive | pending
+    private string _filterPosting = ""; // "" | on | off — PA-11 badge filter
+    private List<CellDto> _cells = [];
     // ── 2026-10-09: Search tên/MST + Filter ShopERP Instance ──
     private string _filterSearch = "";
     private string _filterShopInstanceId = ""; // "" | Guid
@@ -1782,13 +1817,37 @@
                 case "unverified":
                     q = q.Where(t => t.Status == TenantStatus.Pending);
                     break;
+                case "active":
+                    q = q.Where(t => t.Status == TenantStatus.Active);
+                    break;
+                case "suspended":
+                    q = q.Where(t => t.Status == TenantStatus.Suspended);
+                    break;
+                case "inactive":
+                    q = q.Where(t => t.Status == TenantStatus.Inactive);
+                    break;
+                case "pending":
+                    q = q.Where(t => t.Status == TenantStatus.Pending);
+                    break;
+            }
+            switch (_filterPosting)
+            {
+                case "off":
+                    q = q.Where(t => t.AccountingPostingEnabled == false);
+                    break;
+                case "on":
+                    q = q.Where(t => t.AccountingPostingEnabled != false);
+                    break;
             }
             if (!string.IsNullOrWhiteSpace(_filterSearch))
             {
                 var term = _filterSearch.Trim();
                 q = q.Where(t =>
                     t.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
-                    || (t.TaxCode?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false));
+                    || (t.TaxCode?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || (t.Slug?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || (t.ContactEmail?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || (t.ContactPhone?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false));
             }
             if (Guid.TryParse(_filterShopInstanceId, out var shopInstanceId) && shopInstanceId != Guid.Empty)
             {
@@ -1802,6 +1861,7 @@
     {
         _filterBusinessType = "";
         _filterVerifyStatus = "";
+        _filterPosting = "";
         _filterSearch = "";
         _filterShopInstanceId = "";
     }
@@ -1875,6 +1935,7 @@
         }
         await LoadTenants();
         await LoadShopInstances();
+        await LoadCells();
         // Badge counts phải đúng ngay khi load — trước đây chỉ load khi click tab → hiển thị 0 sai
         await LoadPendingTenants();
         await LoadDuplicates();
@@ -1911,6 +1972,34 @@
             Logger.LogWarning(ex, "Failed to load ShopInstances — column will show 'Chưa gán'");
             _shopInstances = [];
         }
+    }
+
+    // Edge-cell: fleet list for the Cell column (best-effort — cột hiện "—" khi gateway thiếu cells API)
+    private async Task LoadCells()
+    {
+        try
+        {
+            _cells = await CellApi.ListAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to load cells — Cell column will show '—'");
+            _cells = [];
+        }
+    }
+
+    /// <summary>
+    /// Tenant → cell code. Ưu tiên Tenant.CellId (binding trực tiếp); fallback
+    /// ShopInstance.CellId (tenant gán vào instance của cell). Null = central-hosted.
+    /// </summary>
+    private string? CellCodeFor(TenantApiDto t)
+    {
+        var cellId = t.CellId
+            ?? (t.ShopInstanceId.HasValue
+                ? _shopInstances.FirstOrDefault(i => i.Id == t.ShopInstanceId.Value)?.CellId
+                : null);
+        if (cellId is null) return null;
+        return _cells.FirstOrDefault(c => c.Id == cellId)?.Code;
     }
 
     // ── Crawl-to-Onboard Phase 7: Tabs + Pending + Duplicates ──────────────
