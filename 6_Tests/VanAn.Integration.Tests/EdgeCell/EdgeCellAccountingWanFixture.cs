@@ -29,6 +29,22 @@ public sealed class EdgeCellAccountingWanFixture : IAsyncLifetime
     private const string PostgresPassword = "edgecell";
     private const string PostgresDatabase = "edgecell_accounting";
 
+    // PA-8 cell-stack mode: when EDGECELL_TOXIPROXY_API + EDGECELL_ACCOUNTING_CS are set,
+    // the fixture targets the REAL cell compose stack (toxiproxy container on
+    // vanan-cell-network → vanan-cell-postgres) instead of spinning Testcontainers.
+    // EDGECELL_TOXIPROXY_UPSTREAM names the upstream as the toxiproxy container sees it
+    // (default "postgres" = the compose service name on vanan-cell-network).
+    private static readonly string? ExternalToxiproxyApi =
+        Environment.GetEnvironmentVariable("EDGECELL_TOXIPROXY_API");
+    private static readonly string? ExternalAccountingCs =
+        Environment.GetEnvironmentVariable("EDGECELL_ACCOUNTING_CS");
+    private static readonly string ExternalUpstream =
+        Environment.GetEnvironmentVariable("EDGECELL_TOXIPROXY_UPSTREAM") ?? "postgres:5432";
+
+    private static bool UseExternalStack =>
+        !string.IsNullOrWhiteSpace(ExternalToxiproxyApi) &&
+        !string.IsNullOrWhiteSpace(ExternalAccountingCs);
+
     private readonly INetwork _network = new NetworkBuilder()
         .WithName($"edgecell-wan-{Guid.NewGuid():N}")
         .Build();
@@ -72,6 +88,11 @@ public sealed class EdgeCellAccountingWanFixture : IAsyncLifetime
     {
         get
         {
+            if (UseExternalStack)
+            {
+                return ExternalAccountingCs!;
+            }
+
             ushort port = _toxiproxy.GetMappedPublicPort(5432);
             return $"Host=127.0.0.1;Port={port};Database={PostgresDatabase};Username={PostgresUser};Password={PostgresPassword};Pooling=false;Timeout=2;Command Timeout=2";
         }
@@ -79,6 +100,19 @@ public sealed class EdgeCellAccountingWanFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
+        if (UseExternalStack)
+        {
+            LogStep($"cell-stack mode: toxiproxy api {ExternalToxiproxyApi}");
+            _toxiproxyClient.BaseAddress = new Uri(ExternalToxiproxyApi!);
+            await CreateAccountingProxyWithRetryAsync(ExternalUpstream);
+            LogStep("accounting migrate begin");
+            await using AccountingDbContext externalContext = CreateAccountingDbContext(Guid.NewGuid());
+            externalContext.Database.SetCommandTimeout(60);
+            await externalContext.Database.MigrateAsync();
+            LogStep("accounting migrate end — fixture ready (cell stack)");
+            return;
+        }
+
         LogStep("network create");
         await _network.CreateAsync();
         LogStep("postgres start");
@@ -90,7 +124,7 @@ public sealed class EdgeCellAccountingWanFixture : IAsyncLifetime
         _toxiproxyClient.BaseAddress = new Uri($"http://127.0.0.1:{apiPort}");
 
         LogStep("proxy create");
-        await CreateAccountingProxyWithRetryAsync();
+        await CreateAccountingProxyWithRetryAsync($"{PostgresNetworkAlias}:5432");
 
         // Schema for the disposable accounting database uses the existing AccountingDbContext
         // migrations. S0 does not create or modify migrations; it only applies what production already has.
@@ -110,13 +144,29 @@ public sealed class EdgeCellAccountingWanFixture : IAsyncLifetime
     public async Task DisposeAsync()
     {
         _toxiproxyClient.Dispose();
+        if (UseExternalStack)
+        {
+            return;
+        }
+
         await _toxiproxy.DisposeAsync();
         await _postgres.DisposeAsync();
         await _network.DeleteAsync();
     }
 
-    private async Task CreateAccountingProxyWithRetryAsync()
+    private async Task CreateAccountingProxyWithRetryAsync(string upstream)
     {
+        // Idempotent for external-mode reruns: drop a stale proxy of the same name
+        // (fresh testcontainers just 404 here).
+        try
+        {
+            using HttpResponseMessage _ = await _toxiproxyClient.DeleteAsync(
+                $"/proxies/{AccountingProxyName}");
+        }
+        catch (HttpRequestException)
+        {
+        }
+
         Exception? lastError = null;
         for (int attempt = 1; attempt <= 10; attempt++)
         {
@@ -128,7 +178,7 @@ public sealed class EdgeCellAccountingWanFixture : IAsyncLifetime
                     {
                         name = AccountingProxyName,
                         listen = "0.0.0.0:5432",
-                        upstream = $"{PostgresNetworkAlias}:5432",
+                        upstream,
                         enabled = true
                     });
 
