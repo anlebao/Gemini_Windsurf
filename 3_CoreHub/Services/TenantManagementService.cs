@@ -84,6 +84,36 @@ namespace VanAn.CoreHub.Services
         {
             var page = Math.Max(1, query.Page);
             var pageSize = Math.Clamp(query.PageSize, 1, 200);
+            var q = await BuildFilteredQueryAsync(query, ct);
+
+            var total = await q.CountAsync(ct);
+            var items = await ApplySort(q, query)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(ct);
+            return new TenantPage(items, total, page, pageSize);
+        }
+
+        /// <inheritdoc cref="ITenantManagementService.ListTenantsFilteredAsync"/>
+        public async Task<IReadOnlyList<Tenant>> ListTenantsFilteredAsync(TenantListQuery query, CancellationToken ct = default)
+            => await ApplySort(await BuildFilteredQueryAsync(query, ct), query)
+                .Take(10_000)
+                .ToListAsync(ct);
+
+        private static IOrderedQueryable<Tenant> ApplySort(IQueryable<Tenant> q, TenantListQuery query)
+        {
+            var desc = string.Equals(query.SortDir, "desc", StringComparison.OrdinalIgnoreCase);
+            return (query.Sort, desc) switch
+            {
+                ("createdat", true) => q.OrderByDescending(t => t.CreatedAt),
+                ("createdat", false) => q.OrderBy(t => t.CreatedAt),
+                (_, true) => q.OrderByDescending(t => t.Name),
+                _ => q.OrderBy(t => t.Name),
+            };
+        }
+
+        private async Task<IQueryable<Tenant>> BuildFilteredQueryAsync(TenantListQuery query, CancellationToken ct)
+        {
             var q = dbContext.Tenants.IgnoreQueryFilters().AsQueryable();
 
             switch (query.BusinessType)
@@ -156,13 +186,7 @@ namespace VanAn.CoreHub.Services
                 q = q.Where(t => t.ShopInstanceId == instId);
             }
 
-            var total = await q.CountAsync(ct);
-            var items = await q
-                .OrderBy(t => t.Name)
-                .Skip((page - 1) * pageSize)
-                .Take(pageSize)
-                .ToListAsync(ct);
-            return new TenantPage(items, total, page, pageSize);
+            return q;
         }
 
         public async Task UpdateProfileAsync(TenantId id, UpdateTenantProfileRequest request, CancellationToken ct = default)

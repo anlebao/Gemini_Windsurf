@@ -1,4 +1,5 @@
 ﻿@page "/admin/tenants"
+@* Đợt-3: deep-link ?edit={guid} → mở edit modal trực tiếp (từ /admin/tenants/{id}) *@
 @rendermode InteractiveServer
 @layout AdminLayout
 @using Microsoft.AspNetCore.Components.Web
@@ -43,6 +44,10 @@
             </VanAButton>
             <VanAButton Variant="success" Size="small" OnClick="OpenOnboardingModal">
                 + Tạo Tenant + Onboarding
+            </VanAButton>
+            <VanAButton Variant="outline" Size="small" OnClick="ExportCsv" IsLoading="@_isExporting"
+                        data-testid="export-csv-btn">
+                <i class="bi bi-file-earmark-spreadsheet"></i> Xuất CSV
             </VanAButton>
             <VanAButton Variant="secondary" Size="small" OnClick="LoadTenants">
                 Làm mới
@@ -169,13 +174,14 @@
             <table class="vanan-table">
                 <thead>
                     <tr>
-                        <th>Tên</th>
+                        <th class="sortable-th" @onclick='() => ToggleSort("name")' data-testid="sort-name">Tên@SortIcon("name")</th>
                         <th>Loại hình</th>
                         <th>Trạng thái</th>
                         <th>Email liên hệ</th>
                         <th>ShopERP Instance</th>
                         <th>Cell</th>
-                        <th>Ngày tạo</th>
+                        <th class="sortable-th" @onclick='() => ToggleSort("createdat")' data-testid="sort-createdat">Ngày tạo@SortIcon("createdat")</th>
+                        <th>Hoạt động gần nhất</th>
                         <th class="action-header">Hành động</th>
                     </tr>
                 </thead>
@@ -183,7 +189,7 @@
                     @foreach (var t in _tenants)
                     {
                         <tr>
-                            <td><strong>@t.Name</strong></td>
+                            <td><a href="/admin/tenants/@t.Id" class="tenant-name-link" data-testid="tenant-link-@t.Id"><strong>@t.Name</strong></a></td>
                             <td>@BusinessTypeLabel(t)</td>
                             <td>
                                 <span class="status-badge status-@t.Status.ToString().ToLower()">
@@ -230,6 +236,16 @@
                                 }
                             </td>
                             <td>@t.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd")</td>
+                            <td data-testid="last-order-@t.Id">
+                                @if (t.LastOrderAt.HasValue)
+                                {
+                                    @t.LastOrderAt.Value.ToLocalTime().ToString("yyyy-MM-dd")
+                                }
+                                else
+                                {
+                                    <small class="text-muted">—</small>
+                                }
+                            </td>
                             <td class="action-cell">
                                 <VanAButton Variant="primary" Size="small" title="Sửa tenant" OnClick="() => OpenEditModal(t)">
                                     <i class="bi bi-pencil-square"></i>
@@ -1406,6 +1422,12 @@
 
     .tenant-pager { display: flex; align-items: center; justify-content: center; gap: 1rem; padding: 0.75rem 0 0.25rem; }
     .tenant-pager-info { font-size: 0.875rem; color: var(--vanan-text-muted, #6c757d); }
+
+    /* Đợt-3: sortable headers + tenant name link */
+    .sortable-th { cursor: pointer; user-select: none; white-space: nowrap; }
+    .sortable-th:hover { color: var(--vanan-primary, #0d6efd); }
+    .tenant-name-link { color: inherit; text-decoration: none; }
+    .tenant-name-link:hover strong { color: var(--vanan-primary, #0d6efd); text-decoration: underline; }
     /* Self-Serve Onboarding P2 (2026-11-09): pending badges + signup detail modal */
     .signup-flag-warn { color: #b88600; margin-left: 4px; cursor: help; }
     .signup-flag-ok { color: #198754; margin-left: 4px; cursor: help; }
@@ -1527,6 +1549,8 @@
 
 @code {
 #pragma warning disable CS0618 // Tenant obsolete — using new TenantAggregate.Tenant explicitly below
+    /// <summary>Đợt-3: deep-link query param ?edit={guid} → mở edit modal.</summary>
+    [Parameter, SupplyParameterFromQuery(Name = "edit")] public string? Edit { get; set; }
     // Tenants loaded from Gateway API (PostgreSQL) — NOT local SQLite
     private List<TenantApiDto> _tenants = [];
     // Phase 6: ShopInstance list for dropdown + column display
@@ -1830,6 +1854,10 @@
     private int _page = 1;
     private int _pageSize = 25;
     private int _totalTenants;
+    // Đợt-3: server-side sort (name|createdat + asc|desc)
+    private string _sort = "name";
+    private string _sortDir = "asc";
+    private bool _isExporting;
     private CancellationTokenSource? _searchDebounce;
     private Guid? _openActionMenuTenantId;
     private int TotalPages => Math.Max(1, (int)Math.Ceiling(_totalTenants / (double)_pageSize));
@@ -1861,6 +1889,49 @@
         if (page < 1 || page > TotalPages || page == _page) return;
         _page = page;
         await LoadTenants();
+    }
+
+    private async Task ToggleSort(string column)
+    {
+        if (_sort == column)
+        {
+            _sortDir = _sortDir == "asc" ? "desc" : "asc";
+        }
+        else
+        {
+            _sort = column;
+            _sortDir = "asc";
+        }
+        _page = 1;
+        await LoadTenants();
+    }
+
+    private string SortIcon(string column)
+        => _sort == column ? (_sortDir == "asc" ? " ▲" : " ▼") : "";
+
+    private async Task ExportCsv()
+    {
+        _isExporting = true;
+        try
+        {
+            var shopInstanceId = Guid.TryParse(_filterShopInstanceId, out var si) && si != Guid.Empty ? si : (Guid?)null;
+            var bytes = await TenantApi.ExportCsvAsync(
+                search: _filterSearch, businessType: _filterBusinessType,
+                status: _filterVerifyStatus, posting: _filterPosting,
+                shopInstanceId: shopInstanceId, sort: _sort, sortDir: _sortDir);
+            var base64 = Convert.ToBase64String(bytes);
+            await JSRuntime.InvokeVoidAsync("vanAn.downloadFile", base64,
+                "text/csv", $"tenants-{DateTime.Now:yyyyMMdd-HHmm}.csv");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to export tenants CSV");
+            ShowAlert("error", "Không thể xuất danh sách tenant.");
+        }
+        finally
+        {
+            _isExporting = false;
+        }
     }
 
     private void ToggleActionMenu(Guid tenantId)
@@ -1952,6 +2023,12 @@
         // Badge counts phải đúng ngay khi load — trước đây chỉ load khi click tab → hiển thị 0 sai
         await LoadPendingTenants();
         await LoadDuplicates();
+        // Đợt-3: deep-link /admin/tenants?edit={guid} → mở edit modal trực tiếp
+        if (Guid.TryParse(Edit, out var editId))
+        {
+            var tenant = await TenantApi.GetByIdAsync(editId);
+            if (tenant is not null) await OpenEditModal(tenant);
+        }
     }
 
     private async Task LoadTenants()
@@ -1965,7 +2042,7 @@
                 _page, _pageSize,
                 search: _filterSearch, businessType: _filterBusinessType,
                 status: _filterVerifyStatus, posting: _filterPosting,
-                shopInstanceId: shopInstanceId);
+                shopInstanceId: shopInstanceId, sort: _sort, sortDir: _sortDir);
             _tenants = result.Items;
             _totalTenants = result.Total;
         }

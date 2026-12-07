@@ -74,6 +74,7 @@ public class TenantManagementTableTests : ComponentTestBase
             "contactEmail": "trachanh@example.vn",
             "contactPhone": "0901111222",
             "slug": "tra-chanh",
+            "lastOrderAt": "2026-12-05T10:30:00Z",
             "createdAt": "2026-01-01T00:00:00Z"
         }
         """;
@@ -91,6 +92,7 @@ public class TenantManagementTableTests : ComponentTestBase
             "contactEmail": null,
             "contactPhone": null,
             "slug": "cafe-sang-mai",
+            "lastOrderAt": null,
             "createdAt": "2026-01-02T00:00:00Z"
         }
         """;
@@ -175,6 +177,13 @@ public class TenantManagementTableTests : ComponentTestBase
 
             if (path.EndsWith("/api/v1/tenants"))
                 return Json(HttpStatusCode.OK, $"[{TenantAJson()},{TenantBJson()}]");
+            // đợt-3: detail page endpoints
+            if (path.EndsWith("/accounting-posting"))
+                return Json(HttpStatusCode.OK, "{\"enabled\":false}");
+            if (path.EndsWith($"/api/v1/tenants/{TenantA}"))
+                return Json(HttpStatusCode.OK, TenantAJson());
+            if (path.EndsWith($"/api/v1/tenants/{TenantB}"))
+                return Json(HttpStatusCode.OK, TenantBJson());
             if (path.EndsWith("/api/v1/shop-instances")) return Json(HttpStatusCode.OK, ShopInstancesJson());
             if (path.EndsWith("/api/v1/cells")) return Json(HttpStatusCode.OK, CellsJson());
             return Json(HttpStatusCode.OK, "[]");
@@ -271,6 +280,65 @@ public class TenantManagementTableTests : ComponentTestBase
             {"id":"{{Guid.NewGuid()}}","name":"Tenant {{i}}","businessType":1,"status":1,"accountingPostingEnabled":true,"createdAt":"2026-01-01T00:00:00Z"}
             """));
         return items;
+    }
+
+    [Fact]
+    public void Sort_Header_Click_Sends_Sort_Params()
+    {
+        var (cut, stub) = Render();
+        cut.Find("[data-testid='sort-createdat']").Click();
+        cut.WaitForAssertion(() =>
+            stub.PagedRequests.Should().Contain(r =>
+                r.Contains("sort=createdat") && r.Contains("sortDir=asc")));
+        // Click lần 2 → desc
+        cut.Find("[data-testid='sort-createdat']").Click();
+        cut.WaitForAssertion(() =>
+            stub.PagedRequests.Should().Contain(r =>
+                r.Contains("sort=createdat") && r.Contains("sortDir=desc")));
+    }
+
+    [Fact]
+    public void LastOrderAt_Column_Renders_Date_Or_Dash()
+    {
+        var (cut, _) = Render();
+        // TenantA có lastOrderAt trong stub JSON → render ngày; TenantB null → "—"
+        var tdA = cut.Find($"[data-testid='last-order-{TenantA}']");
+        tdA.TextContent.Should().Contain("2026-");
+        var tdB = cut.Find($"[data-testid='last-order-{TenantB}']");
+        tdB.TextContent.Should().Contain("—");
+    }
+
+    [Fact]
+    public void Tenant_Name_Links_To_Detail_Page()
+    {
+        var (cut, _) = Render();
+        var link = cut.Find($"[data-testid='tenant-link-{TenantA}']");
+        link.GetAttribute("href").Should().Be($"/admin/tenants/{TenantA}");
+    }
+
+    [Fact]
+    public void Detail_Page_Renders_Tenant_Overview()
+    {
+        var stub = new PagedStubHandler();
+        RegisterServices(stub);
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var cut = RenderComponent<TenantDetail>(p => p.Add(x => x.Id, TenantA));
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Quán Trà Chanh"));
+        cut.Markup.Should().Contain("trachanh@example.vn"); // email
+        cut.Markup.Should().Contain("cell-lab");            // cell code resolve
+        cut.Markup.Should().Contain("posting off");         // flag badge (accounting-posting stub=false)
+        cut.Markup.Should().Contain("2026-");               // lastOrderAt
+    }
+
+    [Fact]
+    public void Detail_Page_Shows_NotFound_When_Api_404()
+    {
+        var stub = new PagedStubHandler();
+        RegisterServices(stub);
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var cut = RenderComponent<TenantDetail>(p => p.Add(x => x.Id, Guid.NewGuid()));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Không tìm thấy tenant"));
     }
 
     [Fact]

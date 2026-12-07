@@ -7,6 +7,8 @@ import { TestReporter } from '../utils/test-reporter';
 // đợt-2 (2026-12-07): server-side paging GET /tenants/paged + pager UI +
 // action-cell dropdown ⋯ (8 nút → Sửa + menu). SystemAdmin-only page → render
 // checks accept redirect/empty khi chưa auth (prod RV dùng storageState).
+// đợt-3 (2026-12-08): sortable headers (name/createdat), cột LastOrderAt,
+// tenant name → /admin/tenants/{id} detail page, Export CSV, deep-link ?edit=.
 
 const config = loadEnvConfig();
 const reporter = new TestReporter('TenantManagement Upgrade E2E');
@@ -117,5 +119,58 @@ test.describe('Admin /admin/tenants — đợt-1 upgrade', () => {
       nextBtn.click(),
     ]);
     expect(req.url()).toContain('page=2');
+  });
+
+  // ── đợt-3: sortable headers + LastOrderAt + detail page + export + ?edit= ─
+
+  test('sortable header click gọi sort param lên /paged', async ({ page }) => {
+    const th = page.locator('[data-testid="sort-createdat"]');
+    if (await th.count() === 0) {
+      test.skip(true, 'chưa authenticated — redirect login (production)');
+      return;
+    }
+    const [req] = await Promise.all([
+      page.waitForRequest(r =>
+        r.url().includes('/api/v1/tenants/paged') && r.url().includes('sort=createdat')),
+      th.click(),
+    ]);
+    expect(req.url()).toContain('sortDir=');
+  });
+
+  test('cột LastOrderAt hiện trong bảng', async ({ page }) => {
+    const table = page.locator('table').first();
+    if (await table.count() === 0) {
+      test.skip(true, 'chưa authenticated — redirect login (production)');
+      return;
+    }
+    await expect(page.locator('th', { hasText: 'Hoạt động' }).first()).toBeVisible();
+  });
+
+  test('tenant name link → /admin/tenants/{id} detail page', async ({ page }) => {
+    const link = page.locator('[data-testid^="tenant-link-"]').first();
+    if (await link.count() === 0) {
+      test.skip(true, 'chưa authenticated hoặc bảng rỗng — production');
+      return;
+    }
+    const href = await link.getAttribute('href');
+    expect(href).toMatch(/\/admin\/tenants\/[0-9a-f-]{36}/);
+    await link.click();
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.tenant-detail-page')).toBeVisible();
+    // Nút Sửa deep-link về list + mở modal
+    const editBtn = page.locator('[data-testid="edit-btn"]');
+    await expect(editBtn).toBeVisible();
+    await editBtn.click();
+    await page.waitForLoadState('networkidle');
+    expect(page.url()).toContain('edit=');
+  });
+
+  test('Export CSV button hiện trong header actions', async ({ page }) => {
+    const btn = page.locator('[data-testid="export-csv-btn"]');
+    if (await btn.count() === 0) {
+      test.skip(true, 'chưa authenticated — redirect login (production)');
+      return;
+    }
+    await expect(btn).toBeVisible();
   });
 });

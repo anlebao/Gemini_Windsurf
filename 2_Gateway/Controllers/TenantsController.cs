@@ -52,6 +52,7 @@ namespace VanAn.Gateway.Controllers
         /// <summary>
         /// Admin đợt-2 (2026-12-07): server-side paged tenant list — tất cả filter
         /// chạy SQL, trả { items, total, page, pageSize } cho pager UI.
+        /// đợt-3: sort=name|createdat + sortDir=asc|desc; LastOrderAt batch-load theo trang.
         /// </summary>
         [HttpGet("paged")]
         public async Task<ActionResult<TenantPageDto>> ListPaged(
@@ -62,22 +63,85 @@ namespace VanAn.Gateway.Controllers
             [FromQuery] string? status = null,
             [FromQuery] string? posting = null,
             [FromQuery] Guid? shopInstanceId = null,
+            [FromQuery] string? sort = null,
+            [FromQuery] string? sortDir = null,
             CancellationToken ct = default)
         {
             try
             {
                 var result = await _tenantService.ListTenantsPagedAsync(
-                    new TenantListQuery(page, pageSize, search, businessType, status, posting, shopInstanceId), ct);
+                    new TenantListQuery(page, pageSize, search, businessType, status, posting, shopInstanceId, sort, sortDir), ct);
                 var flags = await LoadAccountingPostingFlagsAsync(ct);
+                var lastOrders = await LoadLastOrderAtAsync(result.Items.Select(t => t.Id).ToList(), ct);
                 var items = result.Items.Select(t => MapToDto(t) with
                 {
-                    AccountingPostingEnabled = flags is null ? null : flags.GetValueOrDefault(t.Id.Value, true)
+                    AccountingPostingEnabled = flags is null ? null : flags.GetValueOrDefault(t.Id.Value, true),
+                    LastOrderAt = lastOrders?.GetValueOrDefault(t.Id)
                 }).ToList();
                 return Ok(new TenantPageDto(items, result.Total, result.Page, result.PageSize));
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error listing tenants (paged)");
+                return StatusCode(500, new { error = "Internal server error" });
+            }
+        }
+
+        /// <summary>
+        /// Admin đợt-3: MAX(Order.OrderDate) per tenant cho các tenant trong trang hiện tại
+        /// — 1 group-by query, chỉ scan orders của ≤pageSize tenant.
+        /// </summary>
+        private async Task<Dictionary<TenantId, DateTime>?> LoadLastOrderAtAsync(List<TenantId> tenantIds, CancellationToken ct)
+        {
+            if (_db is null || tenantIds.Count == 0) return null;
+            var rows = await _db.Orders
+                .IgnoreQueryFilters()
+                .Where(o => tenantIds.Contains(o.TenantId))
+                .GroupBy(o => o.TenantId)
+                .Select(g => new { Tid = g.Key, Last = g.Max(o => o.OrderDate) })
+                .ToListAsync(ct);
+            return rows.ToDictionary(r => r.Tid, r => r.Last);
+        }
+
+        /// <summary>
+        /// Admin đợt-3: CSV export danh sách tenant đã lọc (cùng filter với /paged).
+        /// </summary>
+        [HttpGet("export")]
+        public async Task<IActionResult> ExportCsv(
+            [FromQuery] string? search = null,
+            [FromQuery] string? businessType = null,
+            [FromQuery] string? status = null,
+            [FromQuery] string? posting = null,
+            [FromQuery] Guid? shopInstanceId = null,
+            [FromQuery] string? sort = null,
+            [FromQuery] string? sortDir = null,
+            CancellationToken ct = default)
+        {
+            try
+            {
+                var tenants = await _tenantService.ListTenantsFilteredAsync(
+                    new TenantListQuery(1, 1, search, businessType, status, posting, shopInstanceId, sort, sortDir), ct);
+                var flags = await LoadAccountingPostingFlagsAsync(ct);
+
+                var sb = new System.Text.StringBuilder();
+                sb.AppendLine("Name,Status,BusinessType,Type,TaxCode,Email,Phone,Slug,ShopInstanceId,CellId,PostingEnabled,CreatedAt");
+                static string Csv(string? v) => v is null ? "" : $"\"{v.Replace("\"", "\"\"")}\"";
+                foreach (var t in tenants)
+                {
+                    var postingEnabled = flags is null ? "" : flags.GetValueOrDefault(t.Id.Value, true).ToString();
+                    sb.AppendLine(string.Join(',',
+                        Csv(t.Name), t.Status, t.BusinessType, t.Type?.ToString() ?? "",
+                        Csv(t.Settings?.TaxCode), Csv(t.Settings?.ContactEmail), Csv(t.Settings?.ContactPhone),
+                        Csv(t.Settings?.Slug), t.ShopInstanceId, t.CellId, postingEnabled,
+                        t.CreatedAt.ToString("yyyy-MM-dd")));
+                }
+                var bytes = System.Text.Encoding.UTF8.GetPreamble()
+                    .Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+                return File(bytes, "text/csv", $"tenants-{DateTime.UtcNow:yyyyMMdd-HHmm}.csv");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error exporting tenants CSV");
                 return StatusCode(500, new { error = "Internal server error" });
             }
         }
@@ -521,6 +585,8 @@ namespace VanAn.Gateway.Controllers
         public Guid? CellId { get; init; }
         /// <summary>PA-11: Accounting_Sync_Enabled batch-read (null khi service không khả dụng — treat as enabled).</summary>
         public bool? AccountingPostingEnabled { get; init; }
+        /// <summary>Đợt-3: MAX(Order.OrderDate) — hoạt động gần nhất (null = chưa có order).</summary>
+        public DateTime? LastOrderAt { get; init; }
         public string? ContactEmail { get; init; }
         public string? ContactPhone { get; init; }
         public string? Address { get; init; }

@@ -1,0 +1,184 @@
+@page "/admin/tenants/{Id:guid}"
+@* Đợt-3 (2026-12-07): tenant detail page — deep-link được, thay phần đọc của edit modal.
+   Overview: profile + hạ tầng (instance/cell) + kế toán (posting flag, chuẩn) +
+   hoạt động gần nhất. "Sửa" deep-link về /admin/tenants?edit={id} mở modal hiện hữu. *@
+@rendermode InteractiveServer
+@layout AdminLayout
+@using VanAn.UI.Platform.Components
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.Shared.Domain
+@using VanAn.Shared.Domain.Aggregates.TenantAggregate
+@using VanAn.ShopERP.Services
+@inject TenantApiClient TenantApi
+@inject ShopInstanceApiClient ShopInstanceApi
+@inject CellApiClient CellApi
+@inject NavigationManager NavigationManager
+@inject ILogger<TenantDetail> Logger
+
+@attribute [Authorize(Policy = "SystemAdmin")]
+
+<PageTitle>Chi tiết Tenant — VanAn Admin</PageTitle>
+
+<div class="tenant-detail-page">
+    @if (_isLoading)
+    {
+        <VanACard>
+            <div class="loading-state"><VanASpinner Size="large" /><p>Đang tải tenant...</p></div>
+        </VanACard>
+    }
+    else if (_tenant is null)
+    {
+        <VanACard>
+            <div class="empty-state">
+                <p>Không tìm thấy tenant <code>@Id</code>.</p>
+                <a href="/admin/tenants">← Quay lại danh sách</a>
+            </div>
+        </VanACard>
+    }
+    else
+    {
+        <header class="page-header">
+            <div>
+                <a href="/admin/tenants" class="back-link">← Danh sách tenant</a>
+                <h1>@_tenant.Name</h1>
+                <div class="header-badges">
+                    <span class="status-badge status-@_tenant.Status.ToString().ToLower()">@_tenant.Status</span>
+                    @if (_tenant.Type is not null)
+                    {
+                        <span class="status-badge status-info">@_tenant.Type</span>
+                    }
+                    @if (_postingEnabled == false)
+                    {
+                        <span class="status-badge status-inactive" title="Accounting_Sync_Enabled=false">posting off</span>
+                    }
+                </div>
+            </div>
+            <div class="header-actions">
+                <VanAButton Variant="primary" Size="small" OnClick="NavigateToEdit" data-testid="edit-btn">
+                    <i class="bi bi-pencil-square"></i> Sửa tenant
+                </VanAButton>
+            </div>
+        </header>
+
+        <div class="detail-grid">
+            <VanACard Header="Thông tin">
+                <dl class="detail-list">
+                    <dt>ID</dt><dd><code>@_tenant.Id</code></dd>
+                    <dt>Loại hình</dt><dd>@_tenant.BusinessType</dd>
+                    <dt>Email</dt><dd>@(_tenant.ContactEmail ?? "—")</dd>
+                    <dt>Điện thoại</dt><dd>@(_tenant.ContactPhone ?? "—")</dd>
+                    <dt>Địa chỉ</dt><dd>@(_tenant.Address ?? "—")</dd>
+                    <dt>Mã số thuế</dt><dd>@(_tenant.TaxCode ?? "—")</dd>
+                    <dt>Slug</dt><dd>
+                        @if (!string.IsNullOrEmpty(_tenant.Slug))
+                        {
+                            <a href="/store/@_tenant.Slug" target="_blank"><code>@_tenant.Slug</code></a>
+                        }
+                        else { <span>—</span> }
+                    </dd>
+                    <dt>Ngày tạo</dt><dd>@_tenant.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</dd>
+                    <dt>Hoạt động gần nhất</dt><dd>@(_tenant.LastOrderAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "—")</dd>
+                </dl>
+            </VanACard>
+
+            <VanACard Header="Hạ tầng">
+                <dl class="detail-list">
+                    <dt>ShopERP Instance</dt>
+                    <dd>
+                        @if (_instance is not null)
+                        {
+                            <div><strong>@_instance.Label</strong></div>
+                            <small class="text-muted"><code>@_instance.BaseUrl</code></small>
+                        }
+                        else { <span class="status-badge status-inactive">Chưa gán</span> }
+                    </dd>
+                    <dt>Cell</dt>
+                    <dd>
+                        @if (_cellCode is not null)
+                        {
+                            <a href="/admin/cells"><code>@_cellCode</code></a>
+                        }
+                        else { <span>—</span> }
+                    </dd>
+                </dl>
+            </VanACard>
+
+            <VanACard Header="Kế toán &amp; phân loại">
+                <dl class="detail-list">
+                    <dt>Đăng bút toán</dt>
+                    <dd>
+                        @if (_postingEnabled == false)
+                        {
+                            <span class="status-badge status-inactive">Tắt — order vẫn ghi nhận, không sinh AccountingEntry</span>
+                        }
+                        else
+                        {
+                            <span class="status-badge status-active">Bật</span>
+                        }
+                    </dd>
+                    <dt>Chuẩn kế toán</dt><dd>@(_tenant.AccountingStandard?.ToString() ?? "mặc định")</dd>
+                    <dt>Phương pháp DNSN</dt><dd>@(_tenant.DnsnTaxMethod?.ToString() ?? "mặc định")</dd>
+                </dl>
+            </VanACard>
+        </div>
+    }
+</div>
+
+<style>
+    .tenant-detail-page { padding: 1rem; }
+    .tenant-detail-page .page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 1rem; }
+    .tenant-detail-page .back-link { font-size: 0.875rem; }
+    .tenant-detail-page h1 { font-size: 1.5rem; margin: 0.25rem 0; }
+    .tenant-detail-page .header-badges { display: flex; gap: 0.5rem; }
+    .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
+    .detail-list { display: grid; grid-template-columns: 140px 1fr; row-gap: 0.5rem; margin: 0; }
+    .detail-list dt { font-weight: 600; color: var(--vanan-text-muted, #6c757d); }
+    .detail-list dd { margin: 0; }
+</style>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private TenantApiDto? _tenant;
+    private ShopInstanceDto? _instance;
+    private string? _cellCode;
+    private bool? _postingEnabled;
+    private bool _isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _tenant = await TenantApi.GetByIdAsync(Id);
+            if (_tenant is null) return;
+
+            // Best-effort enrichment — lỗi từng phần không chặn trang
+            try { _postingEnabled = await TenantApi.GetAccountingPostingAsync(Id); }
+            catch { _postingEnabled = _tenant.AccountingPostingEnabled; }
+
+            if (_tenant.ShopInstanceId.HasValue)
+            {
+                var instances = await ShopInstanceApi.ListAsync();
+                _instance = instances.FirstOrDefault(i => i.Id == _tenant.ShopInstanceId.Value);
+            }
+
+            var cellId = _tenant.CellId ?? _instance?.CellId;
+            if (cellId.HasValue)
+            {
+                var cells = await CellApi.ListAsync();
+                _cellCode = cells.FirstOrDefault(c => c.Id == cellId.Value)?.Code;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load tenant {TenantId}", Id);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void NavigateToEdit()
+        => NavigationManager.NavigateTo($"/admin/tenants?edit={Id}");
+}

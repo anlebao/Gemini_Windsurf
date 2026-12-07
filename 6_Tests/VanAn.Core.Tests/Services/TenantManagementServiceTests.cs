@@ -261,4 +261,46 @@ public class TenantManagementServiceTests : IDisposable
         (await _sut.ListTenantsPagedAsync(new TenantListQuery(BusinessType: "dn"))).Total.Should().Be(1);
         (await _sut.ListTenantsPagedAsync(new TenantListQuery(ShopInstanceId: Guid.NewGuid()))).Total.Should().Be(0);
     }
+
+    // ── 8. Đợt-3 (2026-12-08): Sort + ListTenantsFilteredAsync (CSV export) ──
+
+    [Fact(DisplayName = "D3-S1: Sort=createdat desc trả mới nhất trước")]
+    public async Task Paged_Sort_CreatedAt_Desc()
+    {
+        var oldest = await _sut.CreateTenantAsync(new CreateTenantRequest("Z Oldest", BusinessType.Company, null, null, null, null, null));
+        var newest = await _sut.CreateTenantAsync(new CreateTenantRequest("A Newest", BusinessType.Company, null, null, null, null, null));
+
+        var res = await _sut.ListTenantsPagedAsync(new TenantListQuery(Sort: "createdat", SortDir: "desc"));
+
+        res.Items.First().Id.Should().Be(newest.Id); // CreatedAt sau
+        res.Items.Last().Id.Should().Be(oldest.Id);
+    }
+
+    [Fact(DisplayName = "D3-S2: Sort=name desc + unknown sort fallback về name")]
+    public async Task Paged_Sort_Name_Desc_AndFallback()
+    {
+        await _sut.CreateTenantAsync(new CreateTenantRequest("AAA Shop", BusinessType.Company, null, null, null, null, null));
+        await _sut.CreateTenantAsync(new CreateTenantRequest("ZZZ Shop", BusinessType.Company, null, null, null, null, null));
+
+        var desc = await _sut.ListTenantsPagedAsync(new TenantListQuery(Sort: "name", SortDir: "desc"));
+        desc.Items.First().Name.Should().Be("ZZZ Shop");
+
+        // Sort value lạ → fallback name asc (ApplySort switch default)
+        var fallback = await _sut.ListTenantsPagedAsync(new TenantListQuery(Sort: "DROP TABLE"));
+        fallback.Items.Should().BeInAscendingOrder(t => t.Name);
+    }
+
+    [Fact(DisplayName = "D3-E1: Filtered trả toàn bộ matching (không phân trang) cho CSV export")]
+    public async Task Filtered_Returns_AllMatching_NoPaging()
+    {
+        for (var i = 0; i < 30; i++)
+            await _sut.CreateTenantAsync(new CreateTenantRequest($"Export Shop {i:D2}", BusinessType.Company, null, null, null, null, null));
+        await _sut.CreateTenantAsync(new CreateTenantRequest("Other Tenant", BusinessType.HouseholdBusiness, null, null, null, null, null));
+
+        var res = await _sut.ListTenantsFilteredAsync(new TenantListQuery(Search: "export shop", Sort: "name"));
+
+        res.Should().HaveCount(30); // vượt pageSize mặc định — filtered không paging
+        res.Should().BeInAscendingOrder(t => t.Name);
+        res.Should().OnlyContain(t => t.Name.Contains("Export Shop"));
+    }
 }

@@ -36,6 +36,7 @@ namespace VanAn.ShopERP.Services
             int page = 1, int pageSize = 25,
             string? search = null, string? businessType = null, string? status = null,
             string? posting = null, Guid? shopInstanceId = null,
+            string? sort = null, string? sortDir = null,
             CancellationToken ct = default)
         {
             var qs = $"api/v1/tenants/paged?page={page}&pageSize={pageSize}";
@@ -44,9 +45,44 @@ namespace VanAn.ShopERP.Services
             if (!string.IsNullOrWhiteSpace(status)) qs += $"&status={Uri.EscapeDataString(status)}";
             if (!string.IsNullOrWhiteSpace(posting)) qs += $"&posting={Uri.EscapeDataString(posting)}";
             if (shopInstanceId.HasValue && shopInstanceId.Value != Guid.Empty) qs += $"&shopInstanceId={shopInstanceId.Value}";
+            if (!string.IsNullOrWhiteSpace(sort)) qs += $"&sort={Uri.EscapeDataString(sort)}";
+            if (!string.IsNullOrWhiteSpace(sortDir)) qs += $"&sortDir={Uri.EscapeDataString(sortDir)}";
             var req = await CreateRequestAsync(HttpMethod.Get, qs);
             return await SendAndReadAsync<TenantPageDto>(HttpClient, req, ct)
                 ?? new TenantPageDto(new(), 0, page, pageSize);
+        }
+
+        /// <summary>Đợt-3: chi tiết 1 tenant cho trang /admin/tenants/{id}.</summary>
+        public async Task<TenantApiDto?> GetByIdAsync(Guid tenantId, CancellationToken ct = default)
+        {
+            var req = await CreateRequestAsync(HttpMethod.Get, $"api/v1/tenants/{tenantId}");
+            var resp = await HttpClient.SendAsync(req, ct);
+            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+            resp.EnsureSuccessStatusCode();
+            return await resp.Content.ReadFromJsonAsync<TenantApiDto>(cancellationToken: ct);
+        }
+
+        /// <summary>
+        /// Đợt-3: CSV export — cùng filter với paged. Trả bytes cho vanAn.downloadFile.
+        /// </summary>
+        public async Task<byte[]> ExportCsvAsync(
+            string? search = null, string? businessType = null, string? status = null,
+            string? posting = null, Guid? shopInstanceId = null,
+            string? sort = null, string? sortDir = null,
+            CancellationToken ct = default)
+        {
+            var qs = "api/v1/tenants/export?x=1";
+            if (!string.IsNullOrWhiteSpace(search)) qs += $"&search={Uri.EscapeDataString(search)}";
+            if (!string.IsNullOrWhiteSpace(businessType)) qs += $"&businessType={Uri.EscapeDataString(businessType)}";
+            if (!string.IsNullOrWhiteSpace(status)) qs += $"&status={Uri.EscapeDataString(status)}";
+            if (!string.IsNullOrWhiteSpace(posting)) qs += $"&posting={Uri.EscapeDataString(posting)}";
+            if (shopInstanceId.HasValue && shopInstanceId.Value != Guid.Empty) qs += $"&shopInstanceId={shopInstanceId.Value}";
+            if (!string.IsNullOrWhiteSpace(sort)) qs += $"&sort={Uri.EscapeDataString(sort)}";
+            if (!string.IsNullOrWhiteSpace(sortDir)) qs += $"&sortDir={Uri.EscapeDataString(sortDir)}";
+            var req = await CreateRequestAsync(HttpMethod.Get, qs);
+            var resp = await HttpClient.SendAsync(req, ct);
+            resp.EnsureSuccessStatusCode();
+            return await resp.Content.ReadAsByteArrayAsync(ct);
         }
 
         /// <summary>#110 fix: Create tenant via Gateway PG (NOT local SQLite).</summary>
@@ -170,6 +206,8 @@ namespace VanAn.ShopERP.Services
         public Guid? CellId { get; init; }
         /// <summary>PA-11: Accounting_Sync_Enabled — null khi gateway cũ/service không khả dụng (treat as ON).</summary>
         public bool? AccountingPostingEnabled { get; init; }
+        /// <summary>Đợt-3: MAX(Order.OrderDate) — hoạt động gần nhất (null = chưa có order).</summary>
+        public DateTime? LastOrderAt { get; init; }
         public string? ContactEmail { get; init; }
         public string? ContactPhone { get; init; }
         public string? Address { get; init; }

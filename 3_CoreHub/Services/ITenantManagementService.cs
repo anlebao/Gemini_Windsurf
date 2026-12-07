@@ -26,6 +26,12 @@ namespace VanAn.CoreHub.Services
         /// </summary>
         Task<TenantPage> ListTenantsPagedAsync(TenantListQuery query, CancellationToken ct = default);
 
+        /// <summary>
+        /// Admin đợt-3: toàn bộ tenant khớp filter (không paging) — cho CSV export.
+        /// Cap 10.000 rows phòng trường hợp lạm dụng.
+        /// </summary>
+        Task<IReadOnlyList<Tenant>> ListTenantsFilteredAsync(TenantListQuery query, CancellationToken ct = default);
+
         /// <summary>Updates tenant display name and settings.</summary>
         Task UpdateProfileAsync(TenantId id, UpdateTenantProfileRequest request, CancellationToken ct = default);
 
@@ -95,6 +101,7 @@ namespace VanAn.CoreHub.Services
     /// Admin đợt-2: filter query cho GET /tenants/paged. Giá trị giống filter bar UI:
     /// businessType: hkd|dn|htx|khac · status: verified|unverified|active|suspended|inactive|pending
     /// · posting: on|off (PA-11 Accounting_Sync_Enabled).
+    /// đợt-3: Sort = name|createdat (default name), SortDir = asc|desc (default asc).
     /// </summary>
     public sealed record TenantListQuery(
         int Page = 1,
@@ -103,7 +110,9 @@ namespace VanAn.CoreHub.Services
         string? BusinessType = null,
         string? Status = null,
         string? Posting = null,
-        Guid? ShopInstanceId = null);
+        Guid? ShopInstanceId = null,
+        string? Sort = null,
+        string? SortDir = null);
 
     /// <summary>Một trang tenant + tổng số khớp filter (cho pager UI).</summary>
     public sealed record TenantPage(
