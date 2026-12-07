@@ -155,7 +155,9 @@ Flag canonical: `ShopFeatureSettings.Accounting_Sync_Enabled` — per-tenant, de
 
 Format: `RC-<cellcode>-<seq>` — cấp trong cùng transaction `MarkPaidAsync` → **gap-free** (rollback không đốt số). Staff thấy trên `PrintBill`.
 
-**Reconcile receipt ↔ voucher — hiện chỉ có API** (gap UI đã ghi nhận — có thể thêm tab vào `/admin/cells` Phase B):
+**Reconcile receipt ↔ voucher — UI**: `/admin/cells` → nút **"Biên lai"** trên dòng cell → card hiển thị summary (linked/pending/total) + bảng biên lai↔chứng từ. Endpoint relink-on-read: entries vừa heal tới sẽ được gắn voucher trước khi report.
+
+**API (scripting)**:
 
 ```bash
 curl -s -H "Authorization: Bearer $ADMIN_JWT" \
