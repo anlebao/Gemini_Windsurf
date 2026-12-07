@@ -1,3 +1,5 @@
+> **⚠️ SUPERSEDED by `BOM_VanAn_Cooperative_OS_v1.0.md` (2026-12-07)** — nội dung file này đã được merge thành Phần I/III/IV/V (lifecycle, formation, governance, kiến trúc, CaaS) của BOM hợp nhất, kèm patch multi-HTX + gate pháp lý + quan hệ tài liệu. File giữ lại để tham chiếu lịch sử — KHÔNG dùng làm spec.
+
 Tôi đề xuất nâng cấp phạm vi từ **Cooperative Economic Engine** thành một nền tảng rộng hơn:
 
 # Vạn An Cooperative OS

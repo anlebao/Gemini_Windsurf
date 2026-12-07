@@ -1,5 +1,7 @@
 # **MÔ HÌNH TÀI CHÍNH & CƠ CHẾ PHÂN PHỐI THU NHẬP**
 
+> **⚠️ SUPERSEDED by `BOM_VanAn_Cooperative_OS_v1.0.md` (2026-12-07)** — nội dung file này đã được merge thành Phần II (Economic Engine) của BOM hợp nhất, kèm patch multi-HTX + gate pháp lý + quan hệ tài liệu. File giữ lại để tham chiếu lịch sử — KHÔNG dùng làm spec.
+
 ## **HTX Kinh tế nền tảng Vạn An – Cooperative Economic Model v1.0**
 
 Tôi đề xuất xây dựng HTX Vạn An theo mô hình **Cooperative Platform – Member-Owned Local Commerce Network**: các thành viên cùng sở hữu HTX, cùng sử dụng hạ tầng kinh tế, cùng tạo ra giao dịch và được hưởng lợi ích theo mức độ tham gia.
