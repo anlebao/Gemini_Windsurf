@@ -112,6 +112,8 @@ services:
       - AssistantLink__PublicBaseUrl=${ASSISTANTLINK_PUBLIC_BASE_URL:-https://shopai.timlathay.com}
       - Authentication__JwtSettings__SecretKey=${JWT_SECRET_KEY}
       - Jwt__Secret=${JWT_SECRET_KEY}
+      # Edge-Cell PA: fleet backup SA json → provision bundle secrets.saJson (per-cell SA = Phase B)
+      - EdgeCell__BackupSaJson=${EDGECELL_BACKUP_SA_JSON}
       # W2 (2026-11-10): Brevo transactional email (OTP merchant signup + MFA fallback) — GH secret BREVO_API_KEY
       - Brevo__ApiKey=${BREVO_API_KEY:-not-configured}
       - Brevo__SenderEmail=${BREVO_SENDER_EMAIL:-noreply@${VANAN_DOMAIN}}
