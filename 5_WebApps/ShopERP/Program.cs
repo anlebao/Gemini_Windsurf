@@ -851,6 +851,10 @@ namespace VanAn.ShopERP
                 sp => sp.GetRequiredService<VanAn.ShopERP.Services.CellConnectivityService>());
             _ = builder.Services.AddHttpClient("CellConnectivityProbe");
 
+            // PA-10 (FR-9): local receipt numbering RC-<cellcode>-<seq> — no-op khi Cell:Code trống.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.ILocalReceiptNumberService,
+                VanAn.ShopERP.Services.LocalReceiptNumberService>();
+
             // Wave 7: Conditional distributed cache — Redis if configured, otherwise memory fallback
             string? redisConnection = builder.Configuration.GetConnectionString("Redis");
             if (!string.IsNullOrWhiteSpace(redisConnection))

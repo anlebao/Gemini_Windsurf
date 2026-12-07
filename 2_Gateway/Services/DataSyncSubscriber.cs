@@ -858,6 +858,41 @@ namespace VanAn.Gateway.Services
             {
                 _logger.LogDebug("SyncPaymentStatusAsync: order {OrderId} already {PaymentStatus} in PostgreSQL", orderId, paymentStatus);
             }
+
+            // PA-10: cell-issued local receipt — mirror number lên order + upsert CellReceipts
+            // (receipt↔voucher reconcile map). Idempotent: cùng (CellCode, LocalReceiptNumber) → skip.
+            string? localReceiptNumber = data.TryGetProperty("localReceiptNumber", out var lrnProp)
+                && lrnProp.ValueKind == JsonValueKind.String ? lrnProp.GetString() : null;
+            string? cellCode = data.TryGetProperty("cellCode", out var ccProp)
+                && ccProp.ValueKind == JsonValueKind.String ? ccProp.GetString() : null;
+            if (!string.IsNullOrWhiteSpace(localReceiptNumber) && !string.IsNullOrWhiteSpace(cellCode))
+            {
+                if (order.LocalReceiptNumber == null)
+                {
+                    order.AssignLocalReceiptNumber(localReceiptNumber);
+                }
+
+                var existingReceipt = await dbContext.CellReceipts
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(r => r.CellCode == cellCode && r.LocalReceiptNumber == localReceiptNumber, ct);
+                if (existingReceipt == null)
+                {
+                    dbContext.CellReceipts.Add(new VanAn.CoreHub.Infrastructure.CellReceipt
+                    {
+                        Id = Guid.NewGuid(),
+                        TenantId = tenantId,
+                        OrderId = orderId,
+                        CellCode = cellCode,
+                        LocalReceiptNumber = localReceiptNumber,
+                        IssuedAt = data.TryGetProperty("timestamp", out var tsProp)
+                            && tsProp.ValueKind == JsonValueKind.String
+                            && DateTime.TryParse(tsProp.GetString(), out var ts) ? ts : DateTime.UtcNow,
+                        ReceivedAt = DateTime.UtcNow
+                    });
+                    _logger.LogInformation("Mirrored cell receipt {LocalReceiptNumber} (cell {CellCode}, order {OrderId})", localReceiptNumber, cellCode, orderId);
+                }
+                await dbContext.SaveChangesAsync(ct);
+            }
         }
 
         /// <summary>

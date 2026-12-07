@@ -40,7 +40,9 @@ namespace VanAn.CoreHub.Services
         INotificationCenterService? notificationCenter = null,
         VanAn.CoreHub.Infrastructure.IAccountingDbContext? accountingDbContext = null,
         // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ — sinh tại create cho TAKEAWAY orders
-        IPickupCodeService? pickupCodeService = null) : IOrderService
+        IPickupCodeService? pickupCodeService = null,
+        // PA-10 (FR-9): số biên lai local RC-<cellcode>-<seq> — chỉ có impl trên cell deploy.
+        ILocalReceiptNumberService? localReceiptNumberService = null) : IOrderService
     {
         // EXISTING DEPENDENCIES (keep)
         private readonly IOrderRepository _orderRepository = orderRepository;
@@ -76,6 +78,9 @@ namespace VanAn.CoreHub.Services
 
         // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ per-tenant per-day (app layer)
         private readonly IPickupCodeService? _pickupCodeService = pickupCodeService;
+
+        // PA-10 (FR-9): local receipt numbering — null trên central/Gateway (không có impl).
+        private readonly ILocalReceiptNumberService? _localReceiptNumberService = localReceiptNumberService;
 
         // Sprint 7: Commerce mode service — resolves Marketplace/Reseller at order creation + snapshots pricing
         private readonly ICommerceModeService? _commerceModeService = commerceModeService;
@@ -1590,6 +1595,15 @@ namespace VanAn.CoreHub.Services
 
             // 1. Mark order as paid (Domain method)
             order.ConfirmPayment(transactionId, order.PaymentMethod ?? PaymentMethodConstants.Cash);
+
+            // PA-10 (FR-9): cấp số biên lai local TRƯỚC SaveChanges — sequence increment +
+            // order.LocalReceiptNumber nằm trong cùng change tracker → commit atomic
+            // (order paid + số đã dùng cùng commit → rollback không đốt số → gap-free).
+            if (_localReceiptNumberService != null)
+            {
+                await _localReceiptNumberService.StageReceiptNumberAsync(order, cancellationToken);
+            }
+
             await _orderRepository.UpdateAsync(order);
             await _orderRepository.SaveChangesAsync();
 
@@ -1616,7 +1630,10 @@ namespace VanAn.CoreHub.Services
                     TenantId = tenantId,
                     TransactionId = transactionId,
                     PaymentMethod = order.PaymentMethod ?? PaymentMethodConstants.Cash,
-                    PaidAt = DateTime.UtcNow
+                    PaidAt = DateTime.UtcNow,
+                    // PA-10: receipt mirror → central CellReceipts upsert (null trên non-cell).
+                    LocalReceiptNumber = order.LocalReceiptNumber,
+                    CellCode = _localReceiptNumberService?.CellCode
                 };
 
                 string eventData = System.Text.Json.JsonSerializer.Serialize(paymentConfirmedEvent);
@@ -1773,7 +1790,10 @@ namespace VanAn.CoreHub.Services
                     orderId = orderId,
                     tenantId = tenantId,
                     paymentStatus = "Paid",
-                    timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+                    timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                    // PA-10: receipt mirror → central CellReceipts upsert (null trên non-cell).
+                    localReceiptNumber = orderWithItems.LocalReceiptNumber,
+                    cellCode = _localReceiptNumberService?.CellCode
                 };
                 string eventData = System.Text.Json.JsonSerializer.Serialize(payload);
                 var outboxEvent = new OutboxEvent(

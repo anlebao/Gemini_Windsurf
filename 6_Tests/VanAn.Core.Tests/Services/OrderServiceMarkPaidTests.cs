@@ -130,6 +130,58 @@ namespace VanAn.Core.Tests.Services
         }
 
         [Fact]
+        public async Task MarkPaidAsync_OnCell_StagesLocalReceiptNumber_BeforeOrderSave()
+        {
+            // PA-10: service được inject (cell deploy) → stage number vào order cùng tracker;
+            // số nằm trong OrderPaymentConfirmed payload cho central mirror.
+            var mockReceiptService = new Mock<ILocalReceiptNumberService>();
+            _ = mockReceiptService.Setup(x => x.CellCode).Returns("cell-x");
+            _ = mockReceiptService.Setup(x => x.StageReceiptNumberAsync(It.IsAny<Order>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Order o, CancellationToken _) =>
+                {
+                    o.AssignLocalReceiptNumber("RC-cell-x-000001");
+                    return "RC-cell-x-000001";
+                });
+
+            var service = new OrderService(
+                _mockOrderRepository.Object, _mockAccountingService.Object,
+                _mockHkdBookRepository.Object, _mockAccountingEntryRepository.Object,
+                new NullLogger<OrderService>(),
+                productRepository: _mockProductRepository.Object,
+                outboxRepository: _mockOutboxRepository.Object,
+                localReceiptNumberService: mockReceiptService.Object);
+
+            Guid orderId = Guid.NewGuid();
+            OrderItem item = OrderItem.Create(Guid.NewGuid(), _testTenantId, orderId, Guid.NewGuid(), quantity: 1, unitPrice: 100m);
+            Order order = Order.Create(orderId, _testTenantId, null, [item]);
+            _ = _mockOrderRepository.Setup(x => x.GetByIdAsync(It.IsAny<OrderId>(), It.IsAny<TenantId>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(order);
+
+            await service.MarkPaidAsync(orderId, _testTenantId.Value, "TXN-RC-1", enqueuePaymentConfirmedEvent: true);
+
+            mockReceiptService.Verify(x => x.StageReceiptNumberAsync(order, It.IsAny<CancellationToken>()), Times.Once);
+            order.LocalReceiptNumber.Should().Be("RC-cell-x-000001");
+            _mockOutboxRepository.Verify(x => x.EnqueueAsync(
+                It.Is<OutboxEvent>(e => e.EventType == "OrderPaymentConfirmed" && e.EventData.Contains("RC-cell-x-000001")),
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task MarkPaidAsync_WithoutReceiptService_LegacyBehaviour()
+        {
+            // PA-10: không inject (central / test mặc định) → không cấp số, payload không đổi.
+            Guid orderId = Guid.NewGuid();
+            OrderItem item = OrderItem.Create(Guid.NewGuid(), _testTenantId, orderId, Guid.NewGuid(), quantity: 1, unitPrice: 100m);
+            Order order = Order.Create(orderId, _testTenantId, null, [item]);
+            _ = _mockOrderRepository.Setup(x => x.GetByIdAsync(It.IsAny<OrderId>(), It.IsAny<TenantId>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(order);
+
+            await _orderService.MarkPaidAsync(orderId, _testTenantId.Value, "TXN-RC-0", enqueuePaymentConfirmedEvent: true);
+
+            order.LocalReceiptNumber.Should().BeNull();
+        }
+
+        [Fact]
         public async Task MarkPaidAsync_ShouldThrowKeyNotFound_WhenOrderNotFound()
         {
             // Arrange

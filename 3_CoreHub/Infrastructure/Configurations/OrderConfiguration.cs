@@ -63,6 +63,9 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(o => o.CustomerNotes).HasMaxLength(1000);
             _ = builder.Property(o => o.StaffNotes).HasMaxLength(1000);
             _ = builder.Property(o => o.TrackingCode).HasMaxLength(50);
+            // PA-10: cell-issued local receipt number "RC-<cellcode>-<seq>" — nullable, central orders stay null.
+            _ = builder.Property(o => o.LocalReceiptNumber).HasMaxLength(200);
+            _ = builder.HasIndex(o => o.LocalReceiptNumber);
             _ = builder.Property(o => o.OrderDate).HasDefaultValueSql("CURRENT_TIMESTAMP");
 
             // Wave 5 (approved 2026-07-03): Per-order industry sector override (TT 152 S2a/S2b).

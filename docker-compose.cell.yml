@@ -116,6 +116,8 @@ services:
       # — deploy-cell-stack.sh ghi vào .env.cell trước khi up.
       - SHOP_INSTANCE_ID=${SHOP_INSTANCE_ID}
       - ShopInstance__Id=${SHOP_INSTANCE_ID}
+      # PA-10 (FR-9): local receipt numbering RC-<cellcode>-<seq> — cell code từ .env.cell.
+      - Cell__Code=${CELL_CODE:-cell-lab}
       # Seed — cell tenant seed (tenant nội bộ của cell, không phải tenant cloud)
       - Seed__OwnerUsername=${CELL_OWNER_USERNAME:-adminvanan1}
       - Seed__OwnerPassword=${CELL_OWNER_PASSWORD:-2026@vanan}

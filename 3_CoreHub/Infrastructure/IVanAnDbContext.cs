@@ -43,6 +43,7 @@ namespace VanAn.CoreHub.Infrastructure
         DbSet<SocialCampaign> SocialCampaigns { get; }
         DbSet<OutboxMessage> OutboxMessages { get; }
         DbSet<ProcessedSyncEvent> ProcessedSyncEvents { get; }
+        DbSet<CellReceipt> CellReceipts { get; } // PA-10 — central PG mirror; Ignored in ShopERP SQLite model
 
         // Wave 0: Demo users for BCrypt authentication
         DbSet<DemoUser> Users { get; }

@@ -2500,6 +2500,25 @@ namespace VanAn.Shared.Domain
             UpdateAudit();
         }
 
+        // PA-10 (2026-12-08): số biên lai local của cell "RC-<cellcode>-<seq>" — cấp tại
+        // payment-confirmation trong CÙNG transaction với order update (gap-free). Nullable —
+        // orders trên central (không chạy cell) giữ null. Central ingest mirror số này lên PG
+        // để reconcile map receipt↔voucher sau heal.
+        public string? LocalReceiptNumber { get; protected set; }
+
+        /// <summary>PA-10: gán số biên lai local (1 lần — đã có số thì bỏ qua, idempotent).</summary>
+        public void AssignLocalReceiptNumber(string receiptNumber)
+        {
+            if (string.IsNullOrWhiteSpace(receiptNumber))
+                throw new ArgumentException("Receipt number is required.", nameof(receiptNumber));
+            if (LocalReceiptNumber == receiptNumber)
+                return;
+            if (LocalReceiptNumber != null)
+                throw new InvalidOperationException($"Order already has receipt number {LocalReceiptNumber} — cannot reassign to {receiptNumber}.");
+            LocalReceiptNumber = receiptNumber;
+            UpdateAudit();
+        }
+
         // Navigation Properties
         public Customer? Customer { get; protected set; }
         public virtual ICollection<OrderItem> Items { get; protected set; } = new List<OrderItem>();

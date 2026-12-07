@@ -155,6 +155,20 @@ namespace VanAn.ShopERP.Migrations
                     b.ToTable("BookingIdempotencyRecord");
                 });
 
+            modelBuilder.Entity("VanAn.CoreHub.Infrastructure.CellReceiptSequence", b =>
+                {
+                    b.Property<string>("CellCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("NextValue")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("CellCode");
+
+                    b.ToTable("CellReceiptSequences", (string)null);
+                });
+
             modelBuilder.Entity("VanAn.CoreHub.Infrastructure.Entities.CustomerContextDismissalEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3066,6 +3080,10 @@ namespace VanAn.ShopERP.Migrations
                     b.Property<DateTime?>("LastSyncedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("LocalReceiptNumber")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Notes")
                         .HasColumnType("TEXT");
 
@@ -3189,6 +3207,8 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("CommerceMode");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("LocalReceiptNumber");
 
                     b.HasIndex("OrderDate");
 

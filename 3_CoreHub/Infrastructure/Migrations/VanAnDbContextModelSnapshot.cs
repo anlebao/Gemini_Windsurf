@@ -291,6 +291,56 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("BookingIdempotencyRecords");
                 });
 
+            modelBuilder.Entity("VanAn.CoreHub.Infrastructure.CellReceipt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AccountingEntryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CellCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("IssuedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("LinkedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("LocalReceiptNumber")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ReceivedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("VoucherNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("CellCode", "LocalReceiptNumber")
+                        .IsUnique();
+
+                    b.ToTable("CellReceipts", (string)null);
+                });
+
             modelBuilder.Entity("VanAn.CoreHub.Infrastructure.Entities.AccountChartEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6575,6 +6625,10 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<DateTime?>("LastSyncedAt")
                         .HasColumnType("timestamp without time zone");
 
+                    b.Property<string>("LocalReceiptNumber")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<string>("Notes")
                         .HasColumnType("text");
 
@@ -6698,6 +6752,8 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.HasIndex("CommerceMode");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("LocalReceiptNumber");
 
                     b.HasIndex("OrderDate");
 

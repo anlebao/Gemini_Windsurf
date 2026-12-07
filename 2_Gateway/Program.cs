@@ -1771,6 +1771,10 @@ namespace VanAn.Gateway
             // Edge-Cell S2-9 (2026-12-06): cell fleet registry service (DbContext + HttpClient for tunnel probe)
             _ = builder.Services.AddHttpClient<VanAn.CoreHub.Services.ICellFleetService, VanAn.CoreHub.Services.CellFleetService>();
 
+            // PA-10 (FR-9): receipt↔voucher reconcile map sau WAN heal.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.ICellReceiptReconcileService,
+                VanAn.CoreHub.Services.CellReceiptReconcileService>();
+
             // KhachLink Multi-Profile R1: KhachLink instance management (no HttpClient needed — DbContext only)
 
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IKhachLinkInstanceService, VanAn.CoreHub.Services.KhachLinkInstanceService>();

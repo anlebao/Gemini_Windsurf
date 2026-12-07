@@ -14,10 +14,12 @@ namespace VanAn.Gateway.Controllers
     [Route("api/v1/cells")]
     public class CellsController(
         ICellFleetService cellFleetService,
-        ILogger<CellsController> logger) : ControllerBase
+        ILogger<CellsController> logger,
+        ICellReceiptReconcileService? receiptReconcileService = null) : ControllerBase
     {
         private readonly ICellFleetService _cellFleetService = cellFleetService;
         private readonly ILogger<CellsController> _logger = logger;
+        private readonly ICellReceiptReconcileService? _receiptReconcileService = receiptReconcileService;
 
         /// <summary>List all cells (fleet view).</summary>
         [HttpGet]
@@ -40,6 +42,21 @@ namespace VanAn.Gateway.Controllers
             if (cell is null)
                 return NotFound();
             return Ok(await ToDtoAsync(cell, ct));
+        }
+
+        /// <summary>
+        /// PA-10 (FR-9): receipt↔voucher reconcile report cho 1 cell. Relink pending rows
+        /// trước khi report (post-heal entries vừa tới sẽ được gắn voucher/entry id).
+        /// </summary>
+        [HttpGet("{code}/receipts")]
+        [Authorize(Policy = "SystemAdmin", AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+        public async Task<ActionResult<CellReceiptReconcileReport>> GetReceipts(string code, CancellationToken ct = default)
+        {
+            if (_receiptReconcileService == null)
+                return StatusCode(503, "Receipt reconcile service not available");
+
+            _ = await _receiptReconcileService.RelinkAsync(code, ct);
+            return Ok(await _receiptReconcileService.GetReportAsync(code, ct));
         }
 
         /// <summary>Register a new cell (enrollment flow — S2-3 uses this too).</summary>

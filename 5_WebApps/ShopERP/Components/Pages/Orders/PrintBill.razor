@@ -48,6 +48,13 @@
                     <span>Ngày:</span>
                     <strong>@order.OrderDate.ToVietnamTimeString()</strong>
                 </div>
+                @if (!string.IsNullOrEmpty(order.LocalReceiptNumber))
+                {
+                    <div class="bill-meta-row">
+                        <span>Số biên lai:</span>
+                        <strong>@order.LocalReceiptNumber</strong>
+                    </div>
+                }
                 <div class="bill-meta-row">
                     <span>Thanh toán:</span>
                     <strong>@(order.PaymentStatus == "Paid" ? "Đã thanh toán" : order.PaymentStatus)</strong>
