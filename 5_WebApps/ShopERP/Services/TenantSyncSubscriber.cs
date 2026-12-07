@@ -60,6 +60,9 @@ namespace VanAn.ShopERP.Services
             // 2026-10-15 (fix báo cáo HTX): MarkAsHtx/revert chỉ ghi PG → event này cập nhật
             // SQLite mirror Type/AccountingStandard cho khớp PG (source of truth).
             const string typeChangedSubject = "vanan.cloud.tenant.type.changed";
+            // PA-11: SystemAdmin toggles feature settings trên Gateway (vd. accounting posting
+            // on/off) → cloud event → áp vào ShopFeatureSettings SQLite của cell.
+            const string featureSettingsSubject = "vanan.cloud.shop.feature.settings.changed";
 
             string url = _configuration.GetValue<string>("Nats:Url")
                 ?? _configuration.GetValue<string>("NATS:Url")
@@ -98,9 +101,14 @@ namespace VanAn.ShopERP.Services
                         await SyncTenantTypeChangedAsync(args.Message.Data, stoppingToken);
                     });
 
+                    _ = _subscriptionConnection.SubscribeAsync(featureSettingsSubject, async (sender, args) =>
+                    {
+                        await SyncFeatureSettingsAsync(args.Message.Data, stoppingToken);
+                    });
+
                     _logger.LogInformation(
-                        "TenantSyncSubscriber connected to NATS {Url}, subscribed to {Verified} + {ProfileUpdated} + {TypeChanged}",
-                        url, verifiedSubject, profileUpdatedSubject, typeChangedSubject);
+                        "TenantSyncSubscriber connected to NATS {Url}, subscribed to {Verified} + {ProfileUpdated} + {TypeChanged} + {FeatureSettings}",
+                        url, verifiedSubject, profileUpdatedSubject, typeChangedSubject, featureSettingsSubject);
 
                     // Connected successfully — wait indefinitely until cancelled
                     await Task.Delay(Timeout.Infinite, stoppingToken);
@@ -371,6 +379,61 @@ namespace VanAn.ShopERP.Services
             catch (Exception ex)
             {
                 _logger.LogError(ex, "TenantSyncSubscriber: failed to process tenant type.changed event");
+            }
+        }
+
+        /// <summary>
+        /// PA-11: handle "vanan.cloud.shop.feature.settings.changed" — SystemAdmin (hoặc
+        /// bất kỳ writer nào trên PG) toggle per-tenant feature settings → áp vào
+        /// ShopFeatureSettings SQLite của cell qua UpsertSyncedSettingsAsync (KHÔNG re-publish
+        /// — payload đã là authoritative, tránh vòng lặp up/down). Payload: { tenantId, settings
+        /// (camelCase ShopFeatureSettingsDto) } — cùng shape event up-sync. Idempotent: upsert.
+        /// </summary>
+        internal async Task SyncFeatureSettingsAsync(byte[] data, CancellationToken ct)
+        {
+            try
+            {
+                string json = Encoding.UTF8.GetString(data);
+                using var doc = JsonDocument.Parse(json);
+
+                if (!doc.RootElement.TryGetProperty("tenantId", out var tidProp)
+                    || !tidProp.TryGetGuid(out var tenantId) || tenantId == Guid.Empty)
+                {
+                    _logger.LogWarning("TenantSyncSubscriber: feature.settings.changed thiếu tenantId — skip (fail-safe)");
+                    return;
+                }
+                if (!doc.RootElement.TryGetProperty("settings", out var settingsProp)
+                    || settingsProp.ValueKind != JsonValueKind.Object)
+                {
+                    _logger.LogWarning("TenantSyncSubscriber: feature.settings.changed thiếu settings cho tenant {TenantId} — skip", tenantId);
+                    return;
+                }
+
+                var dto = settingsProp.Deserialize<VanAn.Shared.Services.ShopFeatureSettingsDto>(
+                    new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+                if (dto is null)
+                {
+                    _logger.LogWarning("TenantSyncSubscriber: không deserialize được settings cho tenant {TenantId} — skip", tenantId);
+                    return;
+                }
+
+                using var scope = _serviceProvider.CreateScope();
+                var settingsService = scope.ServiceProvider
+                    .GetService<VanAn.Shared.Services.IShopFeatureSettingsService>();
+                if (settingsService is null)
+                {
+                    _logger.LogWarning("TenantSyncSubscriber: IShopFeatureSettingsService chưa đăng ký — skip tenant {TenantId}", tenantId);
+                    return;
+                }
+
+                await settingsService.UpsertSyncedSettingsAsync(tenantId, dto, ct);
+                _logger.LogInformation(
+                    "TenantSyncSubscriber: feature.settings.changed cho tenant {TenantId} → SQLite upserted (AccountingSync={AccountingSync})",
+                    tenantId, dto.Accounting_Sync_Enabled);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "TenantSyncSubscriber: failed to process shop.feature.settings.changed event");
             }
         }
     }

@@ -319,6 +319,53 @@ namespace VanAn.Gateway.Controllers
 
         public record SetLivestreamRequest(bool Enabled);
 
+        /// <summary>
+        /// PA-11: per-tenant accounting posting toggle (canonical flag =
+        /// ShopFeatureSettings.Accounting_Sync_Enabled — "có cho phép dữ liệu đẩy qua
+        /// accounting"). OFF → order/payment/loyalty events vẫn ghi nhận + sync bình thường
+        /// nhưng posting strategy skip → 0 AccountingEntry mới (cell lẫn ingest path —
+        /// retry intent cũng bị drop, KHÔNG retro-post khi bật lại).
+        /// UpdateSettingsAsync trên Gateway ghi PG + enqueue
+        /// "vanan.cloud.shop.feature.settings.changed" → TenantSyncSubscriber áp xuống
+        /// cell SQLite (tenant-settings sync hiện có).
+        /// </summary>
+        [HttpGet("{tenantId:guid}/accounting-posting")]
+        public async Task<ActionResult> GetAccountingPosting(Guid tenantId, CancellationToken ct)
+        {
+            try
+            {
+                var dto = await _featureSettings.GetSettingsAsync(tenantId, ct);
+                return Ok(new { enabled = dto.Accounting_Sync_Enabled });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error reading accounting-posting flag tenant {TenantId}", tenantId);
+                return StatusCode(500, new { error = ex.Message });
+            }
+        }
+
+        [HttpPut("{tenantId:guid}/accounting-posting")]
+        public async Task<ActionResult> SetAccountingPosting(Guid tenantId, [FromBody] SetAccountingPostingRequest request, CancellationToken ct)
+        {
+            try
+            {
+                var dto = await _featureSettings.GetSettingsAsync(tenantId, ct);
+                dto.Accounting_Sync_Enabled = request.Enabled;
+                await _featureSettings.UpdateSettingsAsync(tenantId, dto, ct);
+                _logger.LogInformation(
+                    "Accounting_Sync_Enabled={Enabled} for tenant {TenantId} (admin toggle — no retro-post on re-enable)",
+                    request.Enabled, tenantId);
+                return Ok(new { success = true, enabled = request.Enabled });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error setting accounting-posting flag tenant {TenantId}", tenantId);
+                return StatusCode(500, new { error = ex.Message });
+            }
+        }
+
+        public record SetAccountingPostingRequest(bool Enabled);
+
         [HttpPost("{tenantId:guid}/reactivate")]
         public async Task<ActionResult> Reactivate(Guid tenantId)
         {

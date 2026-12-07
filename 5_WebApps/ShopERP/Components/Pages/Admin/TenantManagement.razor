@@ -886,6 +886,18 @@
                         <input type="text" class="vanan-input" value="Chưa có instance — tạo tại /admin/shop-instances" disabled />
                     }
                 </div>
+                <div class="form-group">
+                    <label class="d-flex align-items-center" style="gap: 0.5rem;" for="edit-acctposting">
+                        <input id="edit-acctposting" type="checkbox" @bind="_editForm.AccountingPostingEnabled" aria-label="Cho phép đẩy dữ liệu sang kế toán" />
+                        <span>Cho phép đẩy dữ liệu sang kế toán (bút toán)</span>
+                    </label>
+                    <small class="text-muted">
+                        PA-11: TẮT = order/thanh toán/loyalty vẫn ghi nhận + đồng bộ bình thường nhưng
+                        không sinh bút toán (AccountingEntry) mới — áp cả cell lẫn mọi đường ingest.
+                        Bật lại <strong>không</strong> đăng bù backlog (no retro-post).
+                        Sync xuống cell qua tenant-settings event.
+                    </small>
+                </div>
                 <div class="modal-actions">
                     <VanAButton Variant="primary" OnClick="HandleEditSubmit" IsLoading="@_isSaving">Lưu</VanAButton>
                     <VanAButton Variant="outline" OnClick="CloseEditModal">Huỷ</VanAButton>
@@ -2513,7 +2525,8 @@
 
     // ── Edit (assign ShopInstance + update profile + slug + location) ────────
     private bool _mapInitialized;
-    private void OpenEditModal(TenantApiDto t)
+    private bool _accountingPostingOriginal = true; // PA-11: giá trị flag lúc mở modal (detect change)
+    private async Task OpenEditModal(TenantApiDto t)
     {
         _selectedTenant = t;
         _editForm = new EditForm
@@ -2546,6 +2559,18 @@
         _showEditModal = true;
         _mapInitialized = false;
         // Map init deferred to OnAfterRenderAsync (DOM must be ready before JS call)
+
+        // PA-11: load accounting posting flag (PG source of truth). Best-effort —
+        // default true nếu gateway unreachable (toggle ẩn giá trị cũ nhưng vẫn cho sửa).
+        try
+        {
+            _editForm.AccountingPostingEnabled = await TenantApi.GetAccountingPostingAsync(t.Id);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to load accounting-posting flag for tenant {TenantId}", t.Id);
+        }
+        _accountingPostingOriginal = _editForm.AccountingPostingEnabled;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -2706,6 +2731,13 @@
                 await TenantApi.ChangeBusinessTypeAsync(_selectedTenant.Id, newType, hkdGroup, _editForm.BusinessTypeChangeReason);
             }
 
+            // 4. PA-11: accounting posting toggle — chỉ gọi khi admin đổi (event
+            //    vanan.cloud.shop.feature.settings.changed → cell SQLite mirror).
+            if (_editForm.AccountingPostingEnabled != _accountingPostingOriginal)
+            {
+                await TenantApi.SetAccountingPostingAsync(_selectedTenant.Id, _editForm.AccountingPostingEnabled);
+            }
+
             _showEditModal = false;
             ShowAlert("success", $"Tenant '{_editForm.Name}' đã được cập nhật.");
             await LoadTenants();
@@ -2810,6 +2842,8 @@
         public string BusinessTypeStr { get; set; } = "Company";
         public string HKDGroupStr { get; set; } = "Group1";
         public string? BusinessTypeChangeReason { get; set; }
+        // PA-11: per-tenant accounting posting toggle (ShopFeatureSettings.Accounting_Sync_Enabled)
+        public bool AccountingPostingEnabled { get; set; } = true;
     }
 
     private sealed class OnboardingForm

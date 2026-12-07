@@ -109,6 +109,25 @@ namespace VanAn.ShopERP.Services
             var resp = await HttpClient.SendAsync(req, ct);
             resp.EnsureSuccessStatusCode();
         }
+
+        /// <summary>PA-11: đọc per-tenant accounting posting toggle (ShopFeatureSettings.Accounting_Sync_Enabled).</summary>
+        public async Task<bool> GetAccountingPostingAsync(Guid tenantId, CancellationToken ct = default)
+        {
+            var req = await CreateRequestAsync(HttpMethod.Get, $"api/v1/tenants/{tenantId}/accounting-posting");
+            var dto = await SendAndReadAsync<AccountingPostingDto>(HttpClient, req, ct);
+            return dto?.Enabled ?? true;
+        }
+
+        /// <summary>PA-11: admin toggle — OFF = order vẫn ghi nhận nhưng 0 bút toán mới (no retro-post khi bật lại).</summary>
+        public async Task SetAccountingPostingAsync(Guid tenantId, bool enabled, CancellationToken ct = default)
+        {
+            var req = await CreateRequestAsync(HttpMethod.Put, $"api/v1/tenants/{tenantId}/accounting-posting",
+                new { Enabled = enabled });
+            var resp = await HttpClient.SendAsync(req, ct);
+            resp.EnsureSuccessStatusCode();
+        }
+
+        private sealed record AccountingPostingDto(bool Enabled);
     }
 
     public record TenantApiDto

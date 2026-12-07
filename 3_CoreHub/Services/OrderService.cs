@@ -284,12 +284,50 @@ namespace VanAn.CoreHub.Services
         /// Wave 5: Pass IndustrySector (Order.IndustrySector ?? Tenant.DefaultIndustrySector) to accounting entries.
         /// </summary>
         /// <summary>
+        /// PA-11: đọc per-tenant posting toggle. Fail-open (default ON) khi service vắng
+        /// (legacy ctor/tests) hoặc khi lookup lỗi — giữ đúng semantics W2-T6 hiện có.
+        /// </summary>
+        private async Task<bool> IsAccountingPostingEnabledAsync(TenantId tenantId)
+        {
+            if (_shopFeatureSettingsService == null)
+            {
+                return true;
+            }
+            try
+            {
+                return await _shopFeatureSettingsService.IsEnabledAsync(
+                    tenantId.Value,
+                    nameof(ShopFeatureSettingsDto.Accounting_Sync_Enabled));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex,
+                    "IsAccountingPostingEnabledAsync: toggle lookup failed for tenant {TenantId} — defaulting to ON",
+                    tenantId.Value);
+                return true;
+            }
+        }
+
+        /// <summary>
         /// Phase 3.5: Made PUBLIC for PaymentConfirmedSubscriber to call after receiving NATS event.
         /// Creates Revenue + COGS accounting entries for an already-Paid order.
         /// Idempotent: caller should check JournalEntry.Reference before calling (subscriber does this).
         /// </summary>
         public async Task GenerateAccountingEntriesAsync(Order order, TenantId tenantId)
         {
+            // PA-11: per-tenant posting gate (ShopFeatureSettings.Accounting_Sync_Enabled).
+            // OFF → events vẫn ghi nhận (Paid, payment row, sync) nhưng 0 AccountingEntry mới.
+            // Gate ở đây = choke point cho MỌI caller: ConfirmPaymentAsync, PaymentConfirmedSubscriber,
+            // WalletService, AccountingPostingIntentWorker replay (no retro-post: intent kết thúc
+            // không entries → MarkAsProcessed → backlog bị drop, đúng policy PO chốt).
+            if (!await IsAccountingPostingEnabledAsync(tenantId))
+            {
+                _logger.LogInformation(
+                    "GenerateAccountingEntriesAsync: accounting posting disabled for tenant {TenantId} — order {OrderId} skipped (no retro-post)",
+                    tenantId.Value, order.Id);
+                return;
+            }
+
             // W0-T6 (H4): Use OrderDate (not UtcNow) — entry belongs to the period when order was placed.
             AccountingPeriod period = AccountingPeriod.Create(order.OrderDate.Year, order.OrderDate.Month);
             string orderRef = order.Id.ToString();
@@ -400,6 +438,16 @@ namespace VanAn.CoreHub.Services
         /// </remarks>
         public async Task GenerateForPaymentAsync(Order order, VanAn.CoreHub.Infrastructure.Entities.OrderPaymentEntity payment, TenantId tenantId)
         {
+            // PA-11: posting gate — same toggle, choke point cho payment-level posting
+            // (covers AccountingPostingIntentWorker replay → drop = no retro-post policy).
+            if (!await IsAccountingPostingEnabledAsync(tenantId))
+            {
+                _logger.LogInformation(
+                    "GenerateForPaymentAsync: accounting posting disabled for tenant {TenantId} — payment {PaymentId} skipped (no retro-post)",
+                    tenantId.Value, payment.Id);
+                return;
+            }
+
             AccountingPeriod period = AccountingPeriod.Create(order.OrderDate.Year, order.OrderDate.Month);
             string orderRef = order.Id.ToString();
             string paymentRef = $"{orderRef}-PMT-{payment.Id:N}";
