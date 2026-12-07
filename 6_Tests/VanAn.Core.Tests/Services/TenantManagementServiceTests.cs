@@ -6,6 +6,7 @@ using VanAn.CoreHub.Services;
 using VanAn.CoreHub.Tests.TestInfrastructure;
 using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Aggregates.TenantAggregate;
+using VanAn.Shared.Services;
 using Tenant = VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant;
 using Xunit;
 
@@ -184,5 +185,80 @@ public class TenantManagementServiceTests : IDisposable
         updated!.Name.Should().Be("New Name");
         updated.Settings.ContactEmail.Should().Be("new@email.vn");
         updated.Settings.TaxCode.Should().Be("MST-123");
+    }
+
+    // ── 7. ListTenantsPagedAsync (admin đợt-2, 2026-12-07) ────────────────────
+
+    [Fact(DisplayName = "D2-P1: Paged returns page slice + total")]
+    public async Task Paged_ReturnsSlice_AndTotal()
+    {
+        for (var i = 0; i < 5; i++)
+            await _sut.CreateTenantAsync(new CreateTenantRequest($"ZTenant {i}", BusinessType.Company, null, null, null, null, null));
+
+        var page1 = await _sut.ListTenantsPagedAsync(new TenantListQuery(Page: 1, PageSize: 3));
+        var page2 = await _sut.ListTenantsPagedAsync(new TenantListQuery(Page: 2, PageSize: 3));
+
+        page1.Total.Should().Be(5);
+        page1.Items.Should().HaveCount(3);
+        page2.Items.Should().HaveCount(2);
+        page1.Items.Select(t => t.Id).Should().NotIntersectWith(page2.Items.Select(t => t.Id));
+        // Sort ổn định theo Name (giống ListAll)
+        page1.Items.Should().BeInAscendingOrder(t => t.Name);
+    }
+
+    [Fact(DisplayName = "D2-P2: Status filter chỉ trả đúng status")]
+    public async Task Paged_StatusFilter_FiltersServerSide()
+    {
+        var active = await _sut.CreateTenantAsync(new CreateTenantRequest("Active Co", BusinessType.Company, null, null, null, null, null));
+        var suspended = await _sut.CreateTenantAsync(new CreateTenantRequest("Susp Co", BusinessType.Company, null, null, null, null, null));
+        await _sut.SuspendAsync(suspended.Id, "test");
+
+        var res = await _sut.ListTenantsPagedAsync(new TenantListQuery(Status: "suspended"));
+
+        res.Total.Should().Be(1);
+        res.Items.Single().Id.Should().Be(suspended.Id);
+    }
+
+    [Fact(DisplayName = "D2-P3: Search match name + slug + email")]
+    public async Task Paged_Search_MatchesNameSlugEmail()
+    {
+        await _sut.CreateTenantAsync(new CreateTenantRequest("Trà Chanh Plus", BusinessType.Company, null, "tc@example.vn", null, null, null));
+        await _sut.CreateTenantAsync(new CreateTenantRequest("Cafe Khác Xa", BusinessType.Company, null, null, null, null, null));
+
+        (await _sut.ListTenantsPagedAsync(new TenantListQuery(Search: "trà chanh"))).Total.Should().Be(1);
+        (await _sut.ListTenantsPagedAsync(new TenantListQuery(Search: "TC@EXAMPLE"))).Total.Should().Be(1); // email case-insensitive
+        (await _sut.ListTenantsPagedAsync(new TenantListQuery(Search: "tra-chanh-plus"))).Total.Should().Be(1); // slug auto-gen
+        (await _sut.ListTenantsPagedAsync(new TenantListQuery(Search: "không tồn tại"))).Total.Should().Be(0);
+    }
+
+    [Fact(DisplayName = "D2-P4: Posting=off chỉ trả tenant có Accounting_Sync_Enabled=false")]
+    public async Task Paged_PostingFilter_Off()
+    {
+        var on = await _sut.CreateTenantAsync(new CreateTenantRequest("Posting On", BusinessType.Company, null, null, null, null, null));
+        var off = await _sut.CreateTenantAsync(new CreateTenantRequest("Posting Off", BusinessType.Company, null, null, null, null, null));
+        var settingsSvc = new ShopFeatureSettingsService(_db, NullLogger<ShopFeatureSettingsService>.Instance);
+        await settingsSvc.UpsertSyncedSettingsAsync(off.Id.Value,
+            new ShopFeatureSettingsDto { Accounting_Sync_Enabled = false });
+
+        var offRes = await _sut.ListTenantsPagedAsync(new TenantListQuery(Posting: "off"));
+        offRes.Total.Should().Be(1);
+        offRes.Items.Single().Id.Should().Be(off.Id);
+
+        var onRes = await _sut.ListTenantsPagedAsync(new TenantListQuery(Posting: "on"));
+        onRes.Total.Should().Be(1);
+        onRes.Items.Single().Id.Should().Be(on.Id);
+    }
+
+    [Fact(DisplayName = "D2-P5: BusinessType htx filter + ShopInstanceId")]
+    public async Task Paged_BusinessType_AndInstance()
+    {
+        var htx = await _sut.CreateTenantAsync(new CreateTenantRequest("HTX Lúa Vàng", BusinessType.Company, null, null, null, null, null));
+        htx.MarkAsHtx(); // CreateTenant đã classify Enterprise_SME → SetTenantType throw; MarkAsHtx là audited transition
+        await _db.SaveChangesAsync();
+        await _sut.CreateTenantAsync(new CreateTenantRequest("Cafe Thường", BusinessType.Company, null, null, null, null, null));
+
+        (await _sut.ListTenantsPagedAsync(new TenantListQuery(BusinessType: "htx"))).Total.Should().Be(1);
+        (await _sut.ListTenantsPagedAsync(new TenantListQuery(BusinessType: "dn"))).Total.Should().Be(1);
+        (await _sut.ListTenantsPagedAsync(new TenantListQuery(ShopInstanceId: Guid.NewGuid()))).Total.Should().Be(0);
     }
 }

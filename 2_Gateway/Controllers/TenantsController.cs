@@ -50,6 +50,39 @@ namespace VanAn.Gateway.Controllers
         }
 
         /// <summary>
+        /// Admin đợt-2 (2026-12-07): server-side paged tenant list — tất cả filter
+        /// chạy SQL, trả { items, total, page, pageSize } cho pager UI.
+        /// </summary>
+        [HttpGet("paged")]
+        public async Task<ActionResult<TenantPageDto>> ListPaged(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 25,
+            [FromQuery] string? search = null,
+            [FromQuery] string? businessType = null,
+            [FromQuery] string? status = null,
+            [FromQuery] string? posting = null,
+            [FromQuery] Guid? shopInstanceId = null,
+            CancellationToken ct = default)
+        {
+            try
+            {
+                var result = await _tenantService.ListTenantsPagedAsync(
+                    new TenantListQuery(page, pageSize, search, businessType, status, posting, shopInstanceId), ct);
+                var flags = await LoadAccountingPostingFlagsAsync(ct);
+                var items = result.Items.Select(t => MapToDto(t) with
+                {
+                    AccountingPostingEnabled = flags is null ? null : flags.GetValueOrDefault(t.Id.Value, true)
+                }).ToList();
+                return Ok(new TenantPageDto(items, result.Total, result.Page, result.PageSize));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error listing tenants (paged)");
+                return StatusCode(500, new { error = "Internal server error" });
+            }
+        }
+
+        /// <summary>
         /// Batch-read Accounting_Sync_Enabled cho toàn bộ tenants — 1 query thay vì
         /// N×GetSettingsAsync (tenant-admin list page hiển thị badge posting).
         /// .Value trên TenantId VO không translate trong Contains → project + filter in-memory
@@ -514,6 +547,9 @@ namespace VanAn.Gateway.Controllers
         public StorefrontVertical StorefrontVertical { get; init; } = StorefrontVertical.General;
         public DateTime CreatedAt { get; init; }
     }
+
+    /// <summary>Admin đợt-2: envelope cho GET /api/v1/tenants/paged.</summary>
+    public record TenantPageDto(List<TenantDto> Items, int Total, int Page, int PageSize);
 
     /// <summary>Tenant Profile Page (2026-07-21): Request body for PUT /api/v1/tenants/{id}/slug.</summary>
     public record UpdateSlugRequest

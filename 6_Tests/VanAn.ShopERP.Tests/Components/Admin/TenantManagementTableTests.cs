@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Web;
 using Bunit;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -14,10 +15,9 @@ using Xunit;
 namespace VanAn.ShopERP.Tests.Components.Admin;
 
 /// <summary>
-/// Admin tenants upgrade đợt-1 (2026-12-07): cột Cell (Tenant.CellId/ShopInstance.CellId
-/// → link /admin/cells), badge "posting off" (PA-11), search mở rộng slug/email/phone,
-/// filter theo status cụ thể + filter "Đang tắt posting". Gateway stub qua IHttpClientFactory
-/// (pattern TenantSignupReviewTests).
+/// Admin tenants đợt-2 (2026-12-07): server-side paging + action dropdown.
+/// Page gọi GET /api/v1/tenants/paged với filter params — stub assert querystring,
+/// trả {items,total} để render. (đợt-1: cell col, posting badge, search/filter).
 /// </summary>
 public class TenantManagementTableTests : ComponentTestBase
 {
@@ -61,37 +61,38 @@ public class TenantManagementTableTests : ComponentTestBase
             authProvider, NullLogger<CellApiClient>.Instance));
     }
 
-    private static string TenantsJson() => $$"""
-        [
-            {
-                "id": "{{TenantA}}",
-                "name": "Quán Trà Chanh",
-                "businessType": 2,
-                "type": null,
-                "status": 1,
-                "shopInstanceId": "{{ShopInstanceId}}",
-                "cellId": "{{CellId}}",
-                "accountingPostingEnabled": false,
-                "contactEmail": "trachanh@example.vn",
-                "contactPhone": "0901111222",
-                "slug": "tra-chanh",
-                "createdAt": "2026-01-01T00:00:00Z"
-            },
-            {
-                "id": "{{TenantB}}",
-                "name": "Cafe Sáng Mai",
-                "businessType": 1,
-                "type": null,
-                "status": 2,
-                "shopInstanceId": null,
-                "cellId": null,
-                "accountingPostingEnabled": true,
-                "contactEmail": null,
-                "contactPhone": null,
-                "slug": "cafe-sang-mai",
-                "createdAt": "2026-01-02T00:00:00Z"
-            }
-        ]
+    private static string TenantAJson() => $$"""
+        {
+            "id": "{{TenantA}}",
+            "name": "Quán Trà Chanh",
+            "businessType": 2,
+            "type": null,
+            "status": 1,
+            "shopInstanceId": "{{ShopInstanceId}}",
+            "cellId": "{{CellId}}",
+            "accountingPostingEnabled": false,
+            "contactEmail": "trachanh@example.vn",
+            "contactPhone": "0901111222",
+            "slug": "tra-chanh",
+            "createdAt": "2026-01-01T00:00:00Z"
+        }
+        """;
+
+    private static string TenantBJson() => $$"""
+        {
+            "id": "{{TenantB}}",
+            "name": "Cafe Sáng Mai",
+            "businessType": 1,
+            "type": null,
+            "status": 2,
+            "shopInstanceId": null,
+            "cellId": null,
+            "accountingPostingEnabled": true,
+            "contactEmail": null,
+            "contactPhone": null,
+            "slug": "cafe-sang-mai",
+            "createdAt": "2026-01-02T00:00:00Z"
+        }
         """;
 
     private static string CellsJson() => $$"""
@@ -121,89 +122,199 @@ public class TenantManagementTableTests : ComponentTestBase
         }]
         """;
 
-    private HttpResponseMessage Dispatcher(HttpRequestMessage req)
+    /// <summary>Stub mô phỏng server-side filter: trả trang tenant khớp querystring.</summary>
+    private sealed class PagedStubHandler : HttpMessageHandler
     {
-        var path = req.RequestUri!.AbsolutePath;
-        if (path.EndsWith("/api/v1/tenants")) return Json(HttpStatusCode.OK, TenantsJson());
-        if (path.EndsWith("/api/v1/shop-instances")) return Json(HttpStatusCode.OK, ShopInstancesJson());
-        if (path.EndsWith("/api/v1/cells")) return Json(HttpStatusCode.OK, CellsJson());
-        return Json(HttpStatusCode.OK, "[]");
+        public List<string> PagedRequests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var uri = request.RequestUri!;
+            var path = uri.AbsolutePath;
+
+            if (path.EndsWith("/api/v1/tenants/paged"))
+            {
+                PagedRequests.Add(uri.Query);
+                var q = HttpUtility.ParseQueryString(uri.Query);
+                var page = int.Parse(q["page"] ?? "1");
+                var pageSize = int.Parse(q["pageSize"] ?? "25");
+                var search = q["search"];
+                var status = q["status"];
+                var posting = q["posting"];
+
+                var items = new List<string> { TenantAJson(), TenantBJson() };
+                if (!string.IsNullOrEmpty(search))
+                {
+                    var term = search.ToLower();
+                    items = items.Where(j =>
+                        j.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+                }
+                if (!string.IsNullOrEmpty(status))
+                {
+                    var statusNum = status switch
+                    {
+                        "active" => "\"status\": 1",
+                        "suspended" => "\"status\": 2",
+                        "pending" => "\"status\": 0",
+                        "inactive" => "\"status\": 3",
+                        _ => null,
+                    };
+                    if (statusNum is not null)
+                        items = items.Where(j => j.Contains(statusNum)).ToList();
+                }
+                if (posting == "off")
+                    items = items.Where(j => j.Contains("\"accountingPostingEnabled\": false")).ToList();
+                if (posting == "on")
+                    items = items.Where(j => !j.Contains("\"accountingPostingEnabled\": false")).ToList();
+
+                var total = items.Count;
+                var paged = items.Skip((page - 1) * pageSize).Take(pageSize);
+                return Json(HttpStatusCode.OK,
+                    $"{{\"items\":[{string.Join(",", paged)}],\"total\":{total},\"page\":{page},\"pageSize\":{pageSize}}}");
+            }
+
+            if (path.EndsWith("/api/v1/tenants"))
+                return Json(HttpStatusCode.OK, $"[{TenantAJson()},{TenantBJson()}]");
+            if (path.EndsWith("/api/v1/shop-instances")) return Json(HttpStatusCode.OK, ShopInstancesJson());
+            if (path.EndsWith("/api/v1/cells")) return Json(HttpStatusCode.OK, CellsJson());
+            return Json(HttpStatusCode.OK, "[]");
+        }
+
+        private static Task<HttpResponseMessage> Json(HttpStatusCode code, string body)
+            => Task.FromResult(new HttpResponseMessage(code)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            });
     }
 
-    private IRenderedComponent<TenantManagement> Render()
+    private (IRenderedComponent<TenantManagement> cut, PagedStubHandler stub) Render()
     {
-        RegisterServices(new StubGatewayHandler(Dispatcher));
+        var stub = new PagedStubHandler();
+        RegisterServices(stub);
         JSInterop.Mode = JSRuntimeMode.Loose;
         var cut = RenderComponent<TenantManagement>();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Quán Trà Chanh"));
-        return cut;
+        return (cut, stub);
     }
 
     [Fact]
     public void Table_Shows_Cell_Column_With_Linked_Code()
     {
-        var cut = Render();
-        // TenantA bound trực tiếp vào CellId → hiện cell code + link /admin/cells
+        var (cut, _) = Render();
         cut.Markup.Should().Contain("cell-lab");
         var cellCol = cut.Find("[data-testid='cell-col-" + TenantA + "']");
         cellCol.InnerHtml.Should().Contain("/admin/cells");
-        // TenantB không bound → "—"
-        cut.Markup.Should().NotContain("cell-col-" + TenantB + "\">cell-lab");
     }
 
     [Fact]
     public void Table_Shows_PostingOff_Badge_For_Disabled_Tenant()
     {
-        var cut = Render();
+        var (cut, _) = Render();
         cut.Find("[data-testid='posting-off-" + TenantA + "']").Should().NotBeNull();
-        cut.FindAll("[data-testid^='posting-off-']").Should().HaveCount(1); // TenantB (enabled) không có
+        cut.FindAll("[data-testid^='posting-off-']").Should().HaveCount(1);
     }
 
     [Fact]
-    public void Search_By_Slug_Email_Phone_Filters()
+    public void Search_Sends_Server_Filter_After_Debounce()
     {
-        var cut = Render();
-        var search = cut.Find("#filter-search");
-
-        search.Change("tra-chanh"); // slug
-        cut.Markup.Should().Contain("Quán Trà Chanh");
-        cut.Markup.Should().NotContain("Cafe Sáng Mai");
-
-        search.Change("trachanh@example"); // email
-        cut.Markup.Should().Contain("Quán Trà Chanh");
-        cut.Markup.Should().NotContain("Cafe Sáng Mai");
-
-        search.Change("0901111222"); // phone
-        cut.Markup.Should().Contain("Quán Trà Chanh");
-        cut.Markup.Should().NotContain("Cafe Sáng Mai");
+        var (cut, stub) = Render();
+        cut.Find("#filter-search").Input("tra-chanh");
+        // Debounce 350ms → chờ request paged mang search=
+        cut.WaitForAssertion(() =>
+            stub.PagedRequests.Should().Contain(r => r.Contains("search=tra-chanh")),
+            TimeSpan.FromSeconds(3));
     }
 
     [Fact]
-    public void Status_Filter_Suspended_Shows_Only_Suspended()
+    public void Status_Filter_Sends_Status_Param_And_Filters()
     {
-        var cut = Render();
+        var (cut, stub) = Render();
         cut.Find("#filter-verifystatus").Change("suspended");
-        // TenantB status=2 (Suspended); TenantA status=1 (Active)
-        cut.Markup.Should().Contain("Cafe Sáng Mai");
-        cut.Markup.Should().NotContain("Quán Trà Chanh");
+        cut.WaitForAssertion(() =>
+        {
+            stub.PagedRequests.Should().Contain(r => r.Contains("status=suspended"));
+            cut.Markup.Should().Contain("Cafe Sáng Mai");
+            cut.Markup.Should().NotContain("Quán Trà Chanh");
+        });
     }
 
     [Fact]
-    public void Posting_Filter_Off_Shows_Only_Disabled_Tenants()
+    public void Posting_Filter_Sends_Posting_Param()
     {
-        var cut = Render();
+        var (cut, stub) = Render();
         cut.Find("#filter-postingoff").Change("off");
-        cut.Markup.Should().Contain("Quán Trà Chanh");
-        cut.Markup.Should().NotContain("Cafe Sáng Mai");
+        cut.WaitForAssertion(() =>
+        {
+            stub.PagedRequests.Should().Contain(r => r.Contains("posting=off"));
+            cut.Markup.Should().Contain("Quán Trà Chanh");
+            cut.Markup.Should().NotContain("Cafe Sáng Mai");
+        });
     }
 
-    private static HttpResponseMessage Json(HttpStatusCode code, string body)
-        => new(code) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
-
-    private sealed class StubGatewayHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)
-        : HttpMessageHandler
+    [Fact]
+    public void ActionMenu_Opens_On_Dots_Click_And_Shows_Items()
     {
+        var (cut, _) = Render();
+        cut.Find($"[data-testid='action-menu-btn-{TenantA}'] button").Click();
+        var menu = cut.Find($"[data-testid='action-menu-{TenantA}']");
+        menu.TextContent.Should().Contain("Khởi tạo nhanh");
+        menu.TextContent.Should().Contain("Tạm ngưng");
+        menu.TextContent.Should().Contain("Vô hiệu hoá");
+        // Click item đầu → menu đóng
+        menu.QuerySelector(".action-menu-item")!.Click();
+        cut.FindAll($"[data-testid='action-menu-{TenantA}']").Should().BeEmpty();
+    }
+
+    private static string TenantsPage(int count)
+    {
+        var items = string.Join(",", Enumerable.Range(1, count).Select(i => $$"""
+            {"id":"{{Guid.NewGuid()}}","name":"Tenant {{i}}","businessType":1,"status":1,"accountingPostingEnabled":true,"createdAt":"2026-01-01T00:00:00Z"}
+            """));
+        return items;
+    }
+
+    [Fact]
+    public void Pager_Renders_When_Total_Exceeds_PageSize()
+    {
+        var stub = new HttpMessageHandlerStub();
+        RegisterServices(stub);
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var cut = RenderComponent<TenantManagement>();
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tenant 1"));
+
+        cut.Find("[data-testid='tenant-pager']").Should().NotBeNull();
+        cut.Markup.Should().Contain("Trang 1/2");
+        // Click Sau → request page=2
+        cut.FindAll(".tenant-pager button").Last().Click();
+        cut.WaitForAssertion(() =>
+            stub.Requests.Should().Contain(r => r.Contains("page=2")));
+    }
+
+    private sealed class HttpMessageHandlerStub : HttpMessageHandler
+    {
+        public List<string> Requests { get; } = [];
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(responder(request));
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsolutePath.EndsWith("/api/v1/tenants/paged"))
+            {
+                Requests.Add(uri.Query);
+                var q = HttpUtility.ParseQueryString(uri.Query);
+                var page = int.Parse(q["page"] ?? "1");
+                // total=30 > pageSize 25 → 2 trang
+                var body = $"{{\"items\":[{TenantsPage(5)}],\"total\":30,\"page\":{page},\"pageSize\":25}}";
+                return Json(body);
+            }
+            if (uri.AbsolutePath.EndsWith("/api/v1/shop-instances")) return Json("[]");
+            if (uri.AbsolutePath.EndsWith("/api/v1/cells")) return Json("[]");
+            return Json("[]");
+
+            static Task<HttpResponseMessage> Json(string body) => Task.FromResult(
+                new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(body, Encoding.UTF8, "application/json")
+                });
+        }
     }
 }

@@ -79,6 +79,92 @@ namespace VanAn.CoreHub.Services
                 .OrderBy(t => t.Name)
                 .ToListAsync(ct);
 
+        /// <inheritdoc cref="ITenantManagementService.ListTenantsPagedAsync"/>
+        public async Task<TenantPage> ListTenantsPagedAsync(TenantListQuery query, CancellationToken ct = default)
+        {
+            var page = Math.Max(1, query.Page);
+            var pageSize = Math.Clamp(query.PageSize, 1, 200);
+            var q = dbContext.Tenants.IgnoreQueryFilters().AsQueryable();
+
+            switch (query.BusinessType)
+            {
+                case "hkd":
+                    q = q.Where(t => t.BusinessType == BusinessType.HouseholdBusiness);
+                    break;
+                case "dn":
+                    q = q.Where(t => t.BusinessType == BusinessType.Company && t.Type != TenantType.HTX);
+                    break;
+                case "htx":
+                    q = q.Where(t => t.Type == TenantType.HTX);
+                    break;
+                case "khac":
+                    q = q.Where(t => t.BusinessType != BusinessType.Company
+                        && t.BusinessType != BusinessType.HouseholdBusiness
+                        && t.Type != TenantType.HTX);
+                    break;
+            }
+
+            switch (query.Status)
+            {
+                case "verified": // Đã verify = không còn Pending
+                    q = q.Where(t => t.Status != TenantStatus.Pending);
+                    break;
+                case "unverified":
+                case "pending":
+                    q = q.Where(t => t.Status == TenantStatus.Pending);
+                    break;
+                case "active":
+                    q = q.Where(t => t.Status == TenantStatus.Active);
+                    break;
+                case "suspended":
+                    q = q.Where(t => t.Status == TenantStatus.Suspended);
+                    break;
+                case "inactive":
+                    q = q.Where(t => t.Status == TenantStatus.Inactive);
+                    break;
+            }
+
+            // PA-11 posting filter: tenant có ShopFeatureSettings.Accounting_Sync_Enabled=false.
+            // offIds là List<TenantId> (KHÔNG phải Guid) — Contains(t.Id) để EF áp
+            // TenantIdConverter tự động; .Value trong Contains không translate (Known Error #1).
+            if (query.Posting is "off" or "on")
+            {
+                var offIds = await dbContext.ShopFeatureSettings
+                    .IgnoreQueryFilters() // SystemAdmin list — bỏ tenant filter như ListTenants
+                    .Where(s => !s.Accounting_Sync_Enabled)
+                    .Select(s => s.TenantId)
+                    .ToListAsync(ct);
+                q = query.Posting == "off"
+                    ? q.Where(t => offIds.Contains(t.Id))
+                    : q.Where(t => !offIds.Contains(t.Id));
+            }
+
+            if (!string.IsNullOrWhiteSpace(query.Search))
+            {
+                var term = query.Search.Trim().ToLower();
+                q = q.Where(t =>
+                    t.Name.ToLower().Contains(term)
+                    || (t.Settings.TaxCode != null && t.Settings.TaxCode.ToLower().Contains(term))
+                    || (t.Settings.Slug != null && t.Settings.Slug.ToLower().Contains(term))
+                    || (t.Settings.ContactEmail != null && t.Settings.ContactEmail.ToLower().Contains(term))
+                    || (t.Settings.ContactPhone != null && t.Settings.ContactPhone.Contains(term)));
+            }
+
+            if (query.ShopInstanceId.HasValue && query.ShopInstanceId.Value != Guid.Empty)
+            {
+                var instId = query.ShopInstanceId.Value;
+                q = q.Where(t => t.ShopInstanceId == instId);
+            }
+
+            var total = await q.CountAsync(ct);
+            var items = await q
+                .OrderBy(t => t.Name)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(ct);
+            return new TenantPage(items, total, page, pageSize);
+        }
+
         public async Task UpdateProfileAsync(TenantId id, UpdateTenantProfileRequest request, CancellationToken ct = default)
         {
             var tenant = await GetTenantByIdAsync(id, ct)

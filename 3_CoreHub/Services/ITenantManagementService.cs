@@ -19,6 +19,13 @@ namespace VanAn.CoreHub.Services
         /// <summary>Lists all tenants (no tenant filter — SystemAdmin sees all).</summary>
         Task<IReadOnlyList<Tenant>> ListTenantsAsync(CancellationToken ct = default);
 
+        /// <summary>
+        /// Admin đợt-2 (2026-12-07): server-side paged + filtered tenant list.
+        /// Thay cho ListAll + client-side filter khi tenant count lớn — tất cả filter
+        /// (search/businessType/status/posting/shopInstance) chạy trong SQL.
+        /// </summary>
+        Task<TenantPage> ListTenantsPagedAsync(TenantListQuery query, CancellationToken ct = default);
+
         /// <summary>Updates tenant display name and settings.</summary>
         Task UpdateProfileAsync(TenantId id, UpdateTenantProfileRequest request, CancellationToken ct = default);
 
@@ -83,4 +90,25 @@ namespace VanAn.CoreHub.Services
         string? StorefrontBackdropUrl = null,
         // Storefront vertical (Phương án A, 2026-11-24): null = giữ nguyên · value = set
         StorefrontVertical? StorefrontVertical = null);
+
+    /// <summary>
+    /// Admin đợt-2: filter query cho GET /tenants/paged. Giá trị giống filter bar UI:
+    /// businessType: hkd|dn|htx|khac · status: verified|unverified|active|suspended|inactive|pending
+    /// · posting: on|off (PA-11 Accounting_Sync_Enabled).
+    /// </summary>
+    public sealed record TenantListQuery(
+        int Page = 1,
+        int PageSize = 25,
+        string? Search = null,
+        string? BusinessType = null,
+        string? Status = null,
+        string? Posting = null,
+        Guid? ShopInstanceId = null);
+
+    /// <summary>Một trang tenant + tổng số khớp filter (cho pager UI).</summary>
+    public sealed record TenantPage(
+        IReadOnlyList<Tenant> Items,
+        int Total,
+        int Page,
+        int PageSize);
 }

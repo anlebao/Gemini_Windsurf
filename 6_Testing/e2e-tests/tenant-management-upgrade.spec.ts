@@ -2,11 +2,11 @@ import { test, expect } from '@playwright/test';
 import { loadEnvConfig, isTierEnabled } from '../utils/env-config';
 import { TestReporter } from '../utils/test-reporter';
 
-// TenantManagement đợt-1 upgrade (2026-12-07, Gate 4 — UI layout change → E2E bắt buộc).
-// Covers: cột Cell (link /admin/cells), badge "Đăng bút toán ✗" (PA-11 flag),
-// search mở rộng slug/email/phone, Tình trạng select mở rộng (Active/Suspended/...),
-// select "Bút toán" (Đang tắt/bật posting). SystemAdmin-only page → render checks accept
-// redirect/empty khi chưa auth (prod RV dùng storageState như cong-no.spec.ts).
+// TenantManagement upgrade (Gate 4 — UI layout change → E2E bắt buộc).
+// đợt-1 (2026-12-07): cột Cell, posting badge, search slug/email/phone, filter mở rộng.
+// đợt-2 (2026-12-07): server-side paging GET /tenants/paged + pager UI +
+// action-cell dropdown ⋯ (8 nút → Sửa + menu). SystemAdmin-only page → render
+// checks accept redirect/empty khi chưa auth (prod RV dùng storageState).
 
 const config = loadEnvConfig();
 const reporter = new TestReporter('TenantManagement Upgrade E2E');
@@ -86,5 +86,36 @@ test.describe('Admin /admin/tenants — đợt-1 upgrade', () => {
     await page.waitForTimeout(400);
     // Chấp nhận empty state hoặc filtered rows — chống regression crash
     await expect(page.locator('table').first()).toBeVisible();
+  });
+
+  // ── đợt-2: server-side paging + action dropdown ──────────────────────────
+
+  test('action cell gọn: Sửa inline + nút ⋯ mở menu đủ hành động', async ({ page }) => {
+    const menuBtn = page.locator('[data-testid^="action-menu-btn-"] button').first();
+    if (await menuBtn.count() === 0) {
+      test.skip(true, 'chưa authenticated hoặc không có tenant — production');
+      return;
+    }
+    await menuBtn.click();
+    const menu = page.locator('[data-testid^="action-menu-"]').first();
+    await expect(menu).toBeVisible();
+    await expect(menu.locator('.action-menu-item').first()).toBeVisible();
+    // Click ra ngoài (overlay) → menu đóng
+    await page.locator('.action-menu-overlay').click();
+    await expect(page.locator('[data-testid^="action-menu-"]')).toHaveCount(0);
+  });
+
+  test('pager hiện khi total > pageSize; click Sau gọi page=2', async ({ page }) => {
+    const pager = page.locator('[data-testid="tenant-pager"]');
+    if (await pager.count() === 0) {
+      test.skip(true, '≤25 tenant hoặc chưa auth — pager ẩn đúng thiết kế');
+      return;
+    }
+    const nextBtn = pager.locator('button').last();
+    const [req] = await Promise.all([
+      page.waitForRequest(r => r.url().includes('/api/v1/tenants/paged') && r.url().includes('page=2')),
+      nextBtn.click(),
+    ]);
+    expect(req.url()).toContain('page=2');
   });
 });

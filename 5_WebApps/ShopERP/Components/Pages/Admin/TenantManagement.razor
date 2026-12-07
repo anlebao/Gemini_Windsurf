@@ -52,7 +52,7 @@
 
     <!-- Crawl-to-Onboard Phase 7: Tab navigation -->
     <div class="tenant-tabs">
-        <button class="@TabClass("all")" @onclick="@(() => SwitchTab("all"))">Tất cả (@_tenants.Count)</button>
+        <button class="@TabClass("all")" @onclick="@(() => SwitchTab("all"))">Tất cả (@_totalTenants)</button>
         <button class="@TabClass("pending")" @onclick="@(() => SwitchTab("pending"))">
             Pending (@(_pendingTenants.Count)) <span class="tab-badge">@(_pendingTenants.Count > 0 ? "!" : "")</span>
         </button>
@@ -88,12 +88,12 @@
     <div class="tenant-filter-bar">
         <div class="filter-group filter-group-search">
             <label for="filter-search">Tìm kiếm</label>
-            <input id="filter-search" type="text" class="vanan-input" @bind="_filterSearch"
-                   placeholder="Tên tenant hoặc mã số thuế..." aria-label="Tìm tenant theo tên hoặc MST" />
+            <input id="filter-search" type="text" class="vanan-input" @bind="_filterSearch" @bind:event="oninput" @bind:after="OnSearchInput"
+                   placeholder="Tên, MST, slug, email, SĐT..." aria-label="Tìm tenant theo tên/MST/slug/email/SĐT" />
         </div>
         <div class="filter-group">
             <label for="filter-businesstype">Loại hình</label>
-            <select id="filter-businesstype" class="vanan-select" @bind="_filterBusinessType" aria-label="Lọc theo loại hình">
+            <select id="filter-businesstype" class="vanan-select" @bind="_filterBusinessType" @bind:after="OnFilterChanged" aria-label="Lọc theo loại hình">
                 <option value="">Tất cả</option>
                 <option value="hkd">Hộ kinh doanh</option>
                 <option value="dn">Doanh nghiệp</option>
@@ -103,7 +103,7 @@
         </div>
         <div class="filter-group">
             <label for="filter-verifystatus">Tình trạng</label>
-            <select id="filter-verifystatus" class="vanan-select" @bind="_filterVerifyStatus" aria-label="Lọc theo tình trạng verify">
+            <select id="filter-verifystatus" class="vanan-select" @bind="_filterVerifyStatus" @bind:after="OnFilterChanged" aria-label="Lọc theo tình trạng verify">
                 <option value="">Tất cả</option>
                 <option value="verified">Đã verify</option>
                 <option value="unverified">Chưa</option>
@@ -115,7 +115,7 @@
         </div>
         <div class="filter-group">
             <label for="filter-postingoff">Bút toán</label>
-            <select id="filter-postingoff" class="vanan-select" @bind="_filterPosting" aria-label="Lọc theo cờ đăng bút toán">
+            <select id="filter-postingoff" class="vanan-select" @bind="_filterPosting" @bind:after="OnFilterChanged" aria-label="Lọc theo cờ đăng bút toán">
                 <option value="">Tất cả</option>
                 <option value="off">Đang tắt posting</option>
                 <option value="on">Đang bật posting</option>
@@ -123,7 +123,7 @@
         </div>
         <div class="filter-group">
             <label for="filter-shopinstance">ShopERP Instance</label>
-            <select id="filter-shopinstance" class="vanan-select" @bind="_filterShopInstanceId" aria-label="Lọc theo ShopERP Instance">
+            <select id="filter-shopinstance" class="vanan-select" @bind="_filterShopInstanceId" @bind:after="OnFilterChanged" aria-label="Lọc theo ShopERP Instance">
                 <option value="">Tất cả</option>
                 @foreach (var inst in _shopInstances)
                 {
@@ -131,7 +131,7 @@
                 }
             </select>
         </div>
-        @if (_filterBusinessType != "" || _filterVerifyStatus != "" || _filterShopInstanceId != "" || _filterPosting != "" || !string.IsNullOrWhiteSpace(_filterSearch))
+        @if (HasActiveFilters)
         {
             <VanAButton Variant="outline" Size="small" OnClick="ClearFilters">
                 <i class="bi bi-x-circle me-1"></i> Xoá bộ lọc
@@ -147,7 +147,7 @@
             </div>
         </VanACard>
     }
-    else if (_tenants.Count == 0)
+    else if (_tenants.Count == 0 && !HasActiveFilters)
     {
         <VanACard>
             <div class="empty-state">
@@ -155,7 +155,7 @@
             </div>
         </VanACard>
     }
-    else if (FilteredTenants.Count == 0)
+    else if (_tenants.Count == 0)
     {
         <VanACard>
             <div class="empty-state">
@@ -165,7 +165,7 @@
     }
     else
     {
-        <VanACard Header="@($"Danh sách Tenant ({FilteredTenants.Count}/{_tenants.Count})")">
+        <VanACard Header="@($"Danh sách Tenant ({_totalTenants} — trang {_page}/{TotalPages})")">
             <table class="vanan-table">
                 <thead>
                     <tr>
@@ -180,7 +180,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var t in FilteredTenants)
+                    @foreach (var t in _tenants)
                     {
                         <tr>
                             <td><strong>@t.Name</strong></td>
@@ -234,56 +234,74 @@
                                 <VanAButton Variant="primary" Size="small" title="Sửa tenant" OnClick="() => OpenEditModal(t)">
                                     <i class="bi bi-pencil-square"></i>
                                 </VanAButton>
-                                <VanAButton Variant="info" Size="small" title="Khởi tạo nhanh" OnClick="() => NavigateToQuickSetup(t)">
-                                    <i class="bi bi-lightning-charge"></i>
-                                </VanAButton>
-                                @if (t.Status == TenantStatus.Active)
-                                {
-                                    <VanAButton Variant="outline" Size="small" title="Tạm ngưng" OnClick="() => OpenSuspendModal(t)">
-                                        <i class="bi bi-pause-circle"></i>
+                                <div class="action-menu-wrap" data-testid="action-menu-btn-@t.Id">
+                                    <VanAButton Variant="outline" Size="small" title="Thêm hành động" OnClick="() => ToggleActionMenu(t.Id)">
+                                        <i class="bi bi-three-dots"></i>
                                     </VanAButton>
-                                }
-                                @if (t.Status == TenantStatus.Suspended)
-                                {
-                                    <VanAButton Variant="secondary" Size="small" title="Kích hoạt lại" OnClick="() => ReactivateTenant(t)">
-                                        <i class="bi bi-play-circle"></i>
-                                    </VanAButton>
-                                }
-                                @if (t.Status != TenantStatus.Inactive)
-                                {
-                                    <VanAButton Variant="danger" Size="small" title="Vô hiệu hoá" OnClick="() => OpenDeactivateModal(t)">
-                                        <i class="bi bi-slash-circle"></i>
-                                    </VanAButton>
-                                }
-                                @if (t.Status == TenantStatus.Active)
-                                {
-                                    <VanAButton Variant="primary" Size="small" title="Impersonate" OnClick="() => ImpersonateTenant(t)" IsLoading="@(_impersonatingTenantId == t.Id)">
-                                        <i class="bi bi-person-badge"></i>
-                                    </VanAButton>
-                                }
-                                @if (t.Status == TenantStatus.Active && t.Type != TenantType.HTX)
-                                {
-                                    <VanAButton Variant="success" Size="small" title="Chuyển thành Hợp tác xã (TT 71)" OnClick="() => OpenHtxModal(t)">
-                                        <i class="bi bi-people"></i>
-                                    </VanAButton>
-                                }
-                                @if (t.Status == TenantStatus.Active && t.Type == TenantType.HTX)
-                                {
-                                    <VanAButton Variant="warning" Size="small" title="Chuyển về Công ty/HKD (bỏ chế độ HTX)" OnClick="() => OpenRevertHtxModal(t)">
-                                        <i class="bi bi-arrow-counterclockwise"></i>
-                                    </VanAButton>
-                                }
-                                @if (t.Status == TenantStatus.Active)
-                                {
-                                    <VanAButton Variant="secondary" Size="small" title="Chế độ kế toán (bầu chọn chuẩn)" OnClick="() => OpenStdModal(t)">
-                                        <i class="bi bi-journal-bookmark"></i>
-                                    </VanAButton>
-                                }
+                                    @if (_openActionMenuTenantId == t.Id)
+                                    {
+                                        <div class="action-menu-overlay" @onclick="CloseActionMenu"></div>
+                                        <div class="action-menu" data-testid="action-menu-@t.Id">
+                                            <button type="button" class="action-menu-item" @onclick="() => { CloseActionMenu(); NavigateToQuickSetup(t); }">
+                                                <i class="bi bi-lightning-charge"></i> Khởi tạo nhanh
+                                            </button>
+                                            @if (t.Status == TenantStatus.Active)
+                                            {
+                                                <button type="button" class="action-menu-item" @onclick="() => { CloseActionMenu(); OpenSuspendModal(t); }">
+                                                    <i class="bi bi-pause-circle"></i> Tạm ngưng
+                                                </button>
+                                                <button type="button" class="action-menu-item" @onclick="async () => { CloseActionMenu(); await ImpersonateTenant(t); }"
+                                                        disabled="@(_impersonatingTenantId == t.Id)">
+                                                    <i class="bi bi-person-badge"></i> Đăng nhập hộ (impersonate)
+                                                </button>
+                                                @if (t.Type != TenantType.HTX)
+                                                {
+                                                    <button type="button" class="action-menu-item" @onclick="() => { CloseActionMenu(); OpenHtxModal(t); }">
+                                                        <i class="bi bi-people"></i> Chuyển thành HTX (TT 71)
+                                                    </button>
+                                                }
+                                                else
+                                                {
+                                                    <button type="button" class="action-menu-item" @onclick="() => { CloseActionMenu(); OpenRevertHtxModal(t); }">
+                                                        <i class="bi bi-arrow-counterclockwise"></i> Chuyển về Công ty/HKD
+                                                    </button>
+                                                }
+                                                <button type="button" class="action-menu-item" @onclick="() => { CloseActionMenu(); OpenStdModal(t); }">
+                                                    <i class="bi bi-journal-bookmark"></i> Chế độ kế toán
+                                                </button>
+                                            }
+                                            @if (t.Status == TenantStatus.Suspended)
+                                            {
+                                                <button type="button" class="action-menu-item" @onclick="async () => { CloseActionMenu(); await ReactivateTenant(t); }">
+                                                    <i class="bi bi-play-circle"></i> Kích hoạt lại
+                                                </button>
+                                            }
+                                            @if (t.Status != TenantStatus.Inactive)
+                                            {
+                                                <button type="button" class="action-menu-item action-menu-item-danger" @onclick="() => { CloseActionMenu(); OpenDeactivateModal(t); }">
+                                                    <i class="bi bi-slash-circle"></i> Vô hiệu hoá
+                                                </button>
+                                            }
+                                        </div>
+                                    }
+                                </div>
                             </td>
                         </tr>
                     }
                 </tbody>
             </table>
+            @if (TotalPages > 1)
+            {
+                <div class="tenant-pager" data-testid="tenant-pager">
+                    <VanAButton Variant="outline" Size="small" OnClick="() => GoToPage(_page - 1)" disabled="@(_page <= 1)">
+                        <i class="bi bi-chevron-left"></i> Trước
+                    </VanAButton>
+                    <span class="tenant-pager-info">Trang @_page/@TotalPages · @_totalTenants tenant</span>
+                    <VanAButton Variant="outline" Size="small" OnClick="() => GoToPage(_page + 1)" disabled="@(_page >= TotalPages)">
+                        Sau <i class="bi bi-chevron-right"></i>
+                    </VanAButton>
+                </div>
+            }
         </VanACard>
     }
     }
@@ -1366,6 +1384,28 @@
     .tenant-management-page .action-cell .vanan-button { padding: 0.25rem 0.4rem; }
     .tenant-management-page .action-cell .vanan-button__text:empty { display: none; }
     .tenant-management-page .action-cell .vanan-button .bi { font-size: 1rem; line-height: 1; }
+
+    /* Đợt-2: action overflow menu (⋯) + pager */
+    .action-menu-wrap { position: relative; display: inline-block; }
+    .action-menu-overlay { position: fixed; inset: 0; z-index: 40; background: transparent; }
+    .action-menu {
+        position: absolute; right: 0; top: calc(100% + 4px); z-index: 41;
+        min-width: 220px; padding: 0.25rem;
+        background: var(--vanan-surface, #fff); border: 1px solid var(--vanan-border, #dee2e6);
+        border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.14);
+    }
+    .action-menu-item {
+        display: flex; align-items: center; gap: 0.5rem; width: 100%;
+        padding: 0.5rem 0.75rem; border: 0; background: transparent; border-radius: 6px;
+        font-size: 0.875rem; text-align: left; cursor: pointer; color: var(--vanan-text, #212529);
+    }
+    .action-menu-item:hover { background: var(--vanan-surface-alt, #f1f3f5); }
+    .action-menu-item:disabled { opacity: .5; cursor: default; }
+    .action-menu-item-danger { color: #c92a2a; }
+    .action-menu-item .bi { font-size: 0.95rem; }
+
+    .tenant-pager { display: flex; align-items: center; justify-content: center; gap: 1rem; padding: 0.75rem 0 0.25rem; }
+    .tenant-pager-info { font-size: 0.875rem; color: var(--vanan-text-muted, #6c757d); }
     /* Self-Serve Onboarding P2 (2026-11-09): pending badges + signup detail modal */
     .signup-flag-warn { color: #b88600; margin-left: 4px; cursor: help; }
     .signup-flag-ok { color: #198754; margin-left: 4px; cursor: help; }
@@ -1786,84 +1826,57 @@
     private string _filterSearch = "";
     private string _filterShopInstanceId = ""; // "" | Guid
 
-    private List<TenantApiDto> FilteredTenants
+    // ── Đợt-2 (2026-12-07): server-side paging — filter đẩy xuống GET /tenants/paged ──
+    private int _page = 1;
+    private int _pageSize = 25;
+    private int _totalTenants;
+    private CancellationTokenSource? _searchDebounce;
+    private Guid? _openActionMenuTenantId;
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(_totalTenants / (double)_pageSize));
+    private bool HasActiveFilters =>
+        _filterBusinessType != "" || _filterVerifyStatus != "" || _filterPosting != ""
+        || _filterShopInstanceId != "" || !string.IsNullOrWhiteSpace(_filterSearch);
+
+    private async Task OnFilterChanged()
     {
-        get
-        {
-            IEnumerable<TenantApiDto> q = _tenants;
-            switch (_filterBusinessType)
-            {
-                case "hkd":
-                    q = q.Where(t => t.BusinessType == BusinessType.HouseholdBusiness);
-                    break;
-                case "dn":
-                    q = q.Where(t => t.BusinessType == BusinessType.Company && t.Type != TenantType.HTX);
-                    break;
-                case "htx":
-                    q = q.Where(t => t.Type == TenantType.HTX);
-                    break;
-                case "khac":
-                    q = q.Where(t => t.BusinessType != BusinessType.Company
-                        && t.BusinessType != BusinessType.HouseholdBusiness
-                        && t.Type != TenantType.HTX);
-                    break;
-            }
-            switch (_filterVerifyStatus)
-            {
-                case "verified":
-                    // Đã verify = không còn Pending (Active/Suspended/Inactive/Converted)
-                    q = q.Where(t => t.Status != TenantStatus.Pending);
-                    break;
-                case "unverified":
-                    q = q.Where(t => t.Status == TenantStatus.Pending);
-                    break;
-                case "active":
-                    q = q.Where(t => t.Status == TenantStatus.Active);
-                    break;
-                case "suspended":
-                    q = q.Where(t => t.Status == TenantStatus.Suspended);
-                    break;
-                case "inactive":
-                    q = q.Where(t => t.Status == TenantStatus.Inactive);
-                    break;
-                case "pending":
-                    q = q.Where(t => t.Status == TenantStatus.Pending);
-                    break;
-            }
-            switch (_filterPosting)
-            {
-                case "off":
-                    q = q.Where(t => t.AccountingPostingEnabled == false);
-                    break;
-                case "on":
-                    q = q.Where(t => t.AccountingPostingEnabled != false);
-                    break;
-            }
-            if (!string.IsNullOrWhiteSpace(_filterSearch))
-            {
-                var term = _filterSearch.Trim();
-                q = q.Where(t =>
-                    t.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
-                    || (t.TaxCode?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
-                    || (t.Slug?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
-                    || (t.ContactEmail?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
-                    || (t.ContactPhone?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false));
-            }
-            if (Guid.TryParse(_filterShopInstanceId, out var shopInstanceId) && shopInstanceId != Guid.Empty)
-            {
-                q = q.Where(t => t.ShopInstanceId == shopInstanceId);
-            }
-            return q.ToList();
-        }
+        _page = 1;
+        await LoadTenants();
     }
 
-    private void ClearFilters()
+    private void OnSearchInput()
+    {
+        _searchDebounce?.Cancel();
+        _searchDebounce = new CancellationTokenSource();
+        var token = _searchDebounce.Token;
+        _ = Task.Delay(350, token).ContinueWith(async _ =>
+        {
+            if (token.IsCancellationRequested) return;
+            await InvokeAsync(OnFilterChanged);
+            await InvokeAsync(StateHasChanged);
+        }, CancellationToken.None);
+    }
+
+    private async Task GoToPage(int page)
+    {
+        if (page < 1 || page > TotalPages || page == _page) return;
+        _page = page;
+        await LoadTenants();
+    }
+
+    private void ToggleActionMenu(Guid tenantId)
+        => _openActionMenuTenantId = _openActionMenuTenantId == tenantId ? null : tenantId;
+
+    private void CloseActionMenu() => _openActionMenuTenantId = null;
+
+    private async Task ClearFilters()
     {
         _filterBusinessType = "";
         _filterVerifyStatus = "";
         _filterPosting = "";
         _filterSearch = "";
         _filterShopInstanceId = "";
+        _page = 1;
+        await LoadTenants();
     }
 
     private static string BusinessTypeLabel(TenantApiDto t) => t.Type switch
@@ -1946,8 +1959,15 @@
         _isLoading = true;
         try
         {
-            // Load from Gateway API (PostgreSQL) — NOT local SQLite
-            _tenants = await TenantApi.ListAllAsync();
+            // Đợt-2: server-side paged — filter chạy SQL trên Gateway PG
+            var shopInstanceId = Guid.TryParse(_filterShopInstanceId, out var si) && si != Guid.Empty ? si : (Guid?)null;
+            var result = await TenantApi.ListPagedAsync(
+                _page, _pageSize,
+                search: _filterSearch, businessType: _filterBusinessType,
+                status: _filterVerifyStatus, posting: _filterPosting,
+                shopInstanceId: shopInstanceId);
+            _tenants = result.Items;
+            _totalTenants = result.Total;
         }
         catch (Exception ex)
         {

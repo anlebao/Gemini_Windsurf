@@ -29,6 +29,26 @@ namespace VanAn.ShopERP.Services
             return await SendAndReadAsync<List<TenantApiDto>>(HttpClient, req, ct) ?? new();
         }
 
+        /// <summary>
+        /// Admin đợt-2: server-side paged list — filter/paging chạy trên gateway PG.
+        /// </summary>
+        public async Task<TenantPageDto> ListPagedAsync(
+            int page = 1, int pageSize = 25,
+            string? search = null, string? businessType = null, string? status = null,
+            string? posting = null, Guid? shopInstanceId = null,
+            CancellationToken ct = default)
+        {
+            var qs = $"api/v1/tenants/paged?page={page}&pageSize={pageSize}";
+            if (!string.IsNullOrWhiteSpace(search)) qs += $"&search={Uri.EscapeDataString(search)}";
+            if (!string.IsNullOrWhiteSpace(businessType)) qs += $"&businessType={Uri.EscapeDataString(businessType)}";
+            if (!string.IsNullOrWhiteSpace(status)) qs += $"&status={Uri.EscapeDataString(status)}";
+            if (!string.IsNullOrWhiteSpace(posting)) qs += $"&posting={Uri.EscapeDataString(posting)}";
+            if (shopInstanceId.HasValue && shopInstanceId.Value != Guid.Empty) qs += $"&shopInstanceId={shopInstanceId.Value}";
+            var req = await CreateRequestAsync(HttpMethod.Get, qs);
+            return await SendAndReadAsync<TenantPageDto>(HttpClient, req, ct)
+                ?? new TenantPageDto(new(), 0, page, pageSize);
+        }
+
         /// <summary>#110 fix: Create tenant via Gateway PG (NOT local SQLite).</summary>
         public async Task<TenantApiDto> CreateAsync(CreateTenantApiRequest request, CancellationToken ct = default)
         {
@@ -129,6 +149,9 @@ namespace VanAn.ShopERP.Services
 
         private sealed record AccountingPostingDto(bool Enabled);
     }
+
+    /// <summary>Admin đợt-2: envelope GET /api/v1/tenants/paged.</summary>
+    public record TenantPageDto(List<TenantApiDto> Items, int Total, int Page, int PageSize);
 
     public record TenantApiDto
     {
