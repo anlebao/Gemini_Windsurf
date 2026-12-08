@@ -1,0 +1,380 @@
+{
+  "at": "2026-12-08T08:24:34.279Z",
+  "gw": "https://api2.khachvip.online",
+  "app": "https://app2.khachvip.online",
+  "kl": "https://vanan.timlathay.com",
+  "results": [
+    {
+      "name": "L0 gateway /health",
+      "pass": true
+    },
+    {
+      "name": "L0 gateway /health/detail (DB reachable)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin capital no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin capital no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin capital/summary no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin capital/summary no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin governance/terms no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin governance/terms no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin governance/positions no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin governance/positions no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin membership/lookup no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin membership/lookup no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin resolutions no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin resolutions no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin resolutions/config no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin resolutions/config no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin classification no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin classification no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin classification/reconcile no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin classification/reconcile no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin patronage no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin patronage no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin fund no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin fund no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin revenue-cost report no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin revenue-cost report no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin distributions list no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin distributions list no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin tncn report no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin tncn report no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin tncn config no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin tncn config no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin POST dist generate no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin POST dist generate no-auth chặn",
+      "pass": true
+    },
+    {
+      "name": "L1 admin POST dist approve no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin POST dist approve no-auth chặn",
+      "pass": true
+    },
+    {
+      "name": "L1 admin POST dist voucher no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin POST dist voucher no-auth chặn",
+      "pass": true
+    },
+    {
+      "name": "L1 admin POST dist mark-paid no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin POST dist mark-paid no-auth chặn",
+      "pass": true
+    },
+    {
+      "name": "L1 admin POST revenue entry no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin POST revenue entry no-auth chặn",
+      "pass": true
+    },
+    {
+      "name": "L1 admin POST cost entry no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin POST cost entry no-auth chặn",
+      "pass": true
+    },
+    {
+      "name": "L1 admin POST revenue collect no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin POST revenue collect no-auth chặn",
+      "pass": true
+    },
+    {
+      "name": "L1 withdrawal-preview no-token=401",
+      "pass": true
+    },
+    {
+      "name": "L1 member statement no-token=401",
+      "pass": true
+    },
+    {
+      "name": "L1 member statement no-token error text",
+      "pass": true
+    },
+    {
+      "name": "L1 member statement bad-token=401",
+      "pass": true
+    },
+    {
+      "name": "L1 member transactions no-token=401",
+      "pass": true
+    },
+    {
+      "name": "L1 member transactions no-token error text",
+      "pass": true
+    },
+    {
+      "name": "L1 member transactions bad-token=401",
+      "pass": true
+    },
+    {
+      "name": "L1b platform/login → JWT",
+      "pass": true
+    },
+    {
+      "name": "L1b tenants paged có ≥1 HTX",
+      "pass": true
+    },
+    {
+      "name": "L1b capital list →200",
+      "pass": true
+    },
+    {
+      "name": "L1b capital summary →200",
+      "pass": true
+    },
+    {
+      "name": "L1b governance terms →200",
+      "pass": true
+    },
+    {
+      "name": "L1b governance positions →200",
+      "pass": true
+    },
+    {
+      "name": "L1b resolutions list →200",
+      "pass": true
+    },
+    {
+      "name": "L1b resolutions config →200",
+      "pass": true
+    },
+    {
+      "name": "L1b classification →200",
+      "pass": true
+    },
+    {
+      "name": "L1b reconcile →200",
+      "pass": true
+    },
+    {
+      "name": "L1b patronage →200",
+      "pass": true
+    },
+    {
+      "name": "L1b fund report →200",
+      "pass": true
+    },
+    {
+      "name": "L1b revenue-cost report →200",
+      "pass": true
+    },
+    {
+      "name": "L1b distributions list →200",
+      "pass": true
+    },
+    {
+      "name": "L1b tncn report →200",
+      "pass": true
+    },
+    {
+      "name": "L1b tncn config →200",
+      "pass": true
+    },
+    {
+      "name": "L1b dist approve fake-run →400 not-found",
+      "pass": true
+    },
+    {
+      "name": "L1b dist voucher fake-run →400 not-found",
+      "pass": true
+    },
+    {
+      "name": "L1b dist mark-paid fake-run →400 not-found",
+      "pass": true
+    },
+    {
+      "name": "L1b membership/lookup →200",
+      "pass": true
+    },
+    {
+      "name": "L2 KL WASM marker CoopStatementContent",
+      "pass": true
+    },
+    {
+      "name": "L2 KL WASM marker MyCoopSection",
+      "pass": true
+    },
+    {
+      "name": "L2 KL WASM marker MembershipHttpService",
+      "pass": true
+    },
+    {
+      "name": "L2 HTX-portal WASM marker CoopStatementContent",
+      "pass": true
+    },
+    {
+      "name": "L2 HTX-portal WASM marker MyCoopSection",
+      "pass": true
+    },
+    {
+      "name": "L2 HTX-portal WASM marker MembershipHttpService",
+      "pass": true
+    },
+    {
+      "name": "L2 hoptacxa instance by-domain 200",
+      "pass": true
+    },
+    {
+      "name": "L2 hoptacxa instance isActive",
+      "pass": true
+    },
+    {
+      "name": "L2 hoptacxa home →200",
+      "pass": true
+    },
+    {
+      "name": "L2 hoptacxa /coop/statement →200",
+      "pass": true
+    },
+    {
+      "name": "L2 KL /coop/statement →200",
+      "pass": true
+    },
+    {
+      "name": "L2 ShopERP /admin/htx/capital ≠404",
+      "pass": true
+    },
+    {
+      "name": "L2 ShopERP /admin/htx/governance ≠404",
+      "pass": true
+    },
+    {
+      "name": "L2 ShopERP /admin/htx/resolutions ≠404",
+      "pass": true
+    },
+    {
+      "name": "L2 ShopERP /admin/htx/classification ≠404",
+      "pass": true
+    },
+    {
+      "name": "L2 ShopERP /admin/patronage ≠404",
+      "pass": true
+    },
+    {
+      "name": "L2 ShopERP /admin/htx/fund ≠404",
+      "pass": true
+    },
+    {
+      "name": "L2 ShopERP /admin/htx/distributions ≠404",
+      "pass": true
+    },
+    {
+      "name": "L2 ShopERP /admin/withdrawals ≠404",
+      "pass": true
+    },
+    {
+      "name": "L2 ShopERP /admin/tncn-withholding ≠404",
+      "pass": true
+    }
+  ]
+}
