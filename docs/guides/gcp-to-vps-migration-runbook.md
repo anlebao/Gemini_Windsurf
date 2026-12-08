@@ -508,6 +508,29 @@ Sau update: trigger `cd-multivps.yml` dispatch với image_tag hiện tại → 
 [ ] 14d soak       [ ] W7 decommission GCP
 ```
 
+## 13. Phương án gọn — 1 script (`vps-fresh-migrate.sh`)
+
+**Khi nào dùng:** chấp nhận **downtime ~30–60 phút 1 lần** (thay vì gần-0 của wave plan) → toàn bộ §5–§6 co lại thành 1 file: `scripts/vps-fresh-migrate.sh`.
+
+```
+./scripts/vps-fresh-migrate.sh all        # provision + deploy + COPY data + verify
+./scripts/vps-fresh-migrate.sh --fresh all # bỏ data — hệ thống rỗng (xem bảng dưới)
+```
+
+Script tự làm: cài docker/ufw/WireGuard mesh `10.200.0.0/24` (tự sinh keys), scp `.env` (auto-rewrite IP GCP `10.148.0.x`→WG), GHCR pull + compose up theo thứ tự phụ thuộc, freeze GCP gateway → dump/copy 4 cục data quan trọng (PG hub + accounting + shop keys + metering) → restore → health check. Sau đó in checklist việc tay còn lại (DNS, Brevo whitelist, GitHub secrets).
+
+**Vẫn phải làm tay (không script được):** mua VPS + nhét SSH key, export `.env` bundles về `migrate-secrets/`, đổi DNS, update GitHub secrets, whitelist Brevo.
+
+**"Bỏ data" thực sự mất gì (--fresh):**
+
+| Giữ lại (nên copy — <50MB) | Bỏ được thật |
+|---|---|
+| Accounting PG (pháp lý) · metering.db (tiền thật) · gateway PG (tenant registry — bỏ = hệ thống rỗng) · shop keys+products | Seq logs · voice history · recordings |
+
+**So sánh:** wave plan = downtime ~0 + rollback từng bước + phức tạp; script = downtime 30–60ph + rollback thô (giữ GCP 14d, đổi DNS về) + đơn giản. Với data <50MB và nghiệp vụ chịu được 1 lần đóng cửa sáng CN — **phương án script là lựa chọn hợp lý cho đa số trường hợp.**
+
+---
+
 ## Appendix B — Command quick-ref (GCP → VN)
 
 | Việc | GCP cũ | VN mới |
