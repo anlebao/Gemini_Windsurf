@@ -56,6 +56,7 @@
                                 <th>Ngày yêu cầu</th>
                                 <th>Owner</th>
                                 <th>Số tiền</th>
+                                <th>Khấu trừ TNCN</th>
                                 <th>Trạng thái</th>
                                 <th>Bank ref / Lý do</th>
                                 <th>Thao tác</th>
@@ -68,6 +69,19 @@
                                     <td>@item.RequestedAt.ToString("dd/MM/yyyy HH:mm")</td>
                                     <td>@item.OwnerId.ToString().Substring(0, 8)…</td>
                                     <td>@item.Amount.ToString("N0") đ</td>
+                                    <td data-testid="tncn-cell">
+                                        @if (item.WithheldAmount is > 0)
+                                        {
+                                            <span class="badge badge-warning" title="Gross @item.Amount.ToString("N0")đ − Thuế @item.WithheldAmount.Value.ToString("N0")đ = Net @item.NetAmount?.ToString("N0")đ">
+                                                −@item.WithheldAmount.Value.ToString("N0")đ
+                                            </span>
+                                            <div class="text-muted" style="font-size:.8em">Net: @item.NetAmount?.ToString("N0")đ</div>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">—</span>
+                                        }
+                                    </td>
                                     <td><span class="badge @GetBadge(item.Status)">@GetStatusText(item.Status)</span></td>
                                     <td>
                                         @if (!string.IsNullOrEmpty(item.BankReference))

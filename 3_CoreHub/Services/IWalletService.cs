@@ -181,6 +181,10 @@ namespace VanAn.CoreHub.Services
         public DateTime RequestedAt { get; set; }
         public DateTime? ProcessedAt { get; set; }
         public Guid? WalletTransactionId { get; set; }
+        // A1 TNCN (2026-12-08): khoản khấu trừ tại nguồn + net thực nhận.
+        // Amount = gross; NetAmount = Amount − WithheldAmount (null khi không khấu trừ).
+        public decimal? WithheldAmount { get; set; }
+        public decimal? NetAmount { get; set; }
     }
 
     /// <summary>TC-09 admin: paginated withdrawal request list.</summary>

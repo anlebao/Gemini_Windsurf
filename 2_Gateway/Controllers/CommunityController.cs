@@ -37,6 +37,7 @@ namespace VanAn.Gateway.Controllers
         ISalesmanService salesmanService,
         IAppInstallAttributionService appInstallAttributionService,
         IWalletService walletService,
+        ITncnWithholdingService tncnWithholdingService,
         IFraudReviewService fraudReviewService,
         ICommerceModeService commerceModeService,
         IVanAnDbContext dbContext,
@@ -51,6 +52,7 @@ namespace VanAn.Gateway.Controllers
         private readonly ISalesmanService _salesmanService = salesmanService;
         private readonly IAppInstallAttributionService _appInstallAttributionService = appInstallAttributionService;
         private readonly IWalletService _walletService = walletService;
+        private readonly ITncnWithholdingService _tncnWithholdingService = tncnWithholdingService;
         private readonly IFraudReviewService _fraudReviewService = fraudReviewService;
         private readonly ICommerceModeService _commerceModeService = commerceModeService;
         private readonly IVanAnDbContext _dbContext = dbContext;
@@ -1313,6 +1315,32 @@ namespace VanAn.Gateway.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error creating withdrawal request for customer {CustomerId}", customerId.Value);
+                return StatusCode(500, new { error = "Lỗi server." });
+            }
+        }
+
+        /// <summary>
+        /// GET /api/community/wallet/withdrawal-preview?amount=X
+        /// A1 TNCN: preview gross − thuế khấu trừ tại nguồn = net trước khi gửi yêu cầu.
+        /// Auth: X-Customer-Token.
+        /// </summary>
+        [HttpGet("wallet/withdrawal-preview")]
+        public async Task<IActionResult> WithdrawalPreview([FromQuery] decimal amount)
+        {
+            var (customerId, error) = await ValidateTokenAndGetCustomerIdAsync();
+            if (customerId == null) return error!;
+
+            if (amount <= 0)
+                return BadRequest(new { error = "Amount phải lớn hơn 0." });
+
+            try
+            {
+                var c = await _tncnWithholdingService.ComputeAsync(customerId.Value, amount);
+                return Ok(new { gross = amount, withheld = c.Withheld, net = c.Net, reason = c.Reason });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error computing withdrawal preview for customer {CustomerId}", customerId.Value);
                 return StatusCode(500, new { error = "Lỗi server." });
             }
         }

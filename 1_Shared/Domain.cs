@@ -909,6 +909,10 @@ namespace VanAn.Shared.Domain
         // version; /me từ chối token cũ khi version đã bump (recovery/dispute security).
         public int TokenVersion { get; protected set; }
 
+        // A1 TNCN (2026-12-08): mã số thuế của payee — có MST → HKD/pháp nhân →
+        // KHÔNG khấu trừ 10% tại nguồn khi chi trả (tự kê khai). Null = cá nhân.
+        public string? TaxCode { get; protected set; }
+
         // Navigation Properties
         public virtual ICollection<Order> Orders { get; } = new Collection<Order>();
         // Loyalty Points Integrity (Batch 2): 1:N — a customer holds ONE Silo row PER awarding tenant
@@ -959,6 +963,15 @@ namespace VanAn.Shared.Domain
         {
             if (IdentityLevel > IdentityLevel.Social) return;
             IdentityLevel = IdentityLevel.Guest;
+            UpdateAudit();
+        }
+
+        /// <summary>A1 TNCN: set/clear mã số thuế payee (null = cá nhân không MST).</summary>
+        public void SetTaxCode(string? taxCode)
+        {
+            if (taxCode is not null && taxCode.Length > 20)
+                throw new ArgumentOutOfRangeException(nameof(taxCode), "TaxCode max 20 chars");
+            TaxCode = string.IsNullOrWhiteSpace(taxCode) ? null : taxCode.Trim();
             UpdateAudit();
         }
 
@@ -5107,7 +5120,8 @@ namespace VanAn.Shared.Domain
         Deposit = 12,            // Collaborator nạp tiền vào ví (deposit for SMS OTP fees)
         SmsOtpFee = 13,          // SMS OTP verification fee deducted from deposit wallet
         // Settlement Batch-3 (TC-08, Q1) — shipper nộp tiền COD thu hộ về chủ sở hữu
-        Remittance = 14          // Shipper remits collected COD (Marketplace→shop / Reseller→PlatformWallet)
+        Remittance = 14,         // Shipper remits collected COD (Marketplace→shop / Reseller→PlatformWallet)
+        TncnWithholding = 15     // A1: khấu trừ TNCN tại nguồn (liability, không phải ví owner — chỉ metadata link)
     }
 
     public enum CommissionStatus

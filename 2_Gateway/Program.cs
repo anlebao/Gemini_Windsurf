@@ -1392,6 +1392,8 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IRiskScoringService, VanAn.CoreHub.Services.RiskScoringService>();
 
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IWalletService, VanAn.CoreHub.Services.WalletService>();
+            // A1 TNCN (2026-12-08): khấu trừ tại nguồn khi chi trả cá nhân (TT 111/2013)
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.ITncnWithholdingService, VanAn.CoreHub.Services.TncnWithholdingService>();
 
             // F3 fix 2026-07-26: DeviceRegistrationService — max 3 active devices per Customer enforcement
 

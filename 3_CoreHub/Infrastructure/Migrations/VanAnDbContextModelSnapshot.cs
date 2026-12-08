@@ -3631,6 +3631,67 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("UserTenants");
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.WalletAggregate.TncnWithholding", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("GrossAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("NetAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("PayeeCustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Rate")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("numeric(9,4)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("WithdrawalRequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("WithheldAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PayeeCustomerId")
+                        .HasDatabaseName("IX_TncnWithholdings_PayeeCustomerId");
+
+                    b.HasIndex("WithdrawalRequestId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_TncnWithholdings_WithdrawalRequestId");
+
+                    b.HasIndex("TenantId", "CreatedAt")
+                        .HasDatabaseName("IX_TncnWithholdings_Tenant_CreatedAt");
+
+                    b.ToTable("TncnWithholdings");
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.WalletAggregate.WithdrawalRequest", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5365,6 +5426,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<string>("Salutation")
                         .HasMaxLength(10)
                         .HasColumnType("character varying(10)");
+
+                    b.Property<string>("TaxCode")
+                        .HasColumnType("text");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");

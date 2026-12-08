@@ -530,6 +530,7 @@ public sealed class ShopErpMenuService : IShopErpMenuService
                     new() { Title = "Quỹ Cộng Đồng", Icon = "piggy-bank", Url = "/admin/community-fund" },
                     new() { Title = "Lịch sử Settlement", Icon = "cash-coin", Url = "/admin/settlements" },
                     new() { Title = "Duyệt rút tiền", Icon = "bank", Url = "/admin/withdrawals" },
+                    new() { Title = "Khấu trừ TNCN", Icon = "percent", Url = "/admin/tncn-withholding" },
                 }
             });
         }

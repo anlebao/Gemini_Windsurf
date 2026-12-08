@@ -30,6 +30,7 @@ namespace VanAn.CoreHub.Services
         private readonly IOutboxRepository? _outboxRepository;
         private readonly IShopFeatureSettingsService? _shopFeatureSettingsService;
         private readonly IAuditTrailService? _auditTrailService;
+        private readonly ITncnWithholdingService? _tncnWithholding;
 
         public WalletService(
             IVanAnDbContext dbContext,
@@ -38,7 +39,8 @@ namespace VanAn.CoreHub.Services
             IOrderService? orderService = null,
             IOutboxRepository? outboxRepository = null,
             IShopFeatureSettingsService? shopFeatureSettingsService = null,
-            IAuditTrailService? auditTrailService = null)
+            IAuditTrailService? auditTrailService = null,
+            ITncnWithholdingService? tncnWithholding = null)
         {
             _dbContext = dbContext;
             _tenantProvider = tenantProvider;
@@ -47,6 +49,7 @@ namespace VanAn.CoreHub.Services
             _outboxRepository = outboxRepository;
             _shopFeatureSettingsService = shopFeatureSettingsService;
             _auditTrailService = auditTrailService;
+            _tncnWithholding = tncnWithholding;
         }
 
         /// <summary>
@@ -1375,7 +1378,15 @@ namespace VanAn.CoreHub.Services
                     RejectReason = r.RejectReason,
                     RequestedAt = r.RequestedAt,
                     ProcessedAt = r.ProcessedAt,
-                    WalletTransactionId = r.WalletTransactionId
+                    WalletTransactionId = r.WalletTransactionId,
+                    WithheldAmount = _dbContext.TncnWithholdings
+                        .Where(w => w.WithdrawalRequestId == r.Id)
+                        .Select(w => (decimal?)w.WithheldAmount)
+                        .FirstOrDefault(),
+                    NetAmount = _dbContext.TncnWithholdings
+                        .Where(w => w.WithdrawalRequestId == r.Id)
+                        .Select(w => (decimal?)w.NetAmount)
+                        .FirstOrDefault()
                 })
                 .ToListAsync();
         }
@@ -1424,7 +1435,15 @@ namespace VanAn.CoreHub.Services
                     RejectReason = r.RejectReason,
                     RequestedAt = r.RequestedAt,
                     ProcessedAt = r.ProcessedAt,
-                    WalletTransactionId = r.WalletTransactionId
+                    WalletTransactionId = r.WalletTransactionId,
+                    WithheldAmount = _dbContext.TncnWithholdings
+                        .Where(w => w.WithdrawalRequestId == r.Id)
+                        .Select(w => (decimal?)w.WithheldAmount)
+                        .FirstOrDefault(),
+                    NetAmount = _dbContext.TncnWithholdings
+                        .Where(w => w.WithdrawalRequestId == r.Id)
+                        .Select(w => (decimal?)w.NetAmount)
+                        .FirstOrDefault()
                 })
                 .ToListAsync();
 
@@ -1511,6 +1530,13 @@ namespace VanAn.CoreHub.Services
 
                     request.MarkPaid(adminId, bankReference, walletTx.Id);
                     await _dbContext.SaveChangesAsync();
+
+                    // A1 TNCN (2026-12-08): khấu trừ tại nguồn trong cùng tx — liability record
+                    // riêng (không phải wallet tx owner). Idempotent per request; null khi
+                    // service chưa cấu hình hoặc không cần khấu trừ.
+                    if (_tncnWithholding is not null)
+                        await _tncnWithholding.RecordForPayoutAsync(request);
+
                     await tx.CommitAsync();
                     result = request;
 

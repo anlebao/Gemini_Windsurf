@@ -241,6 +241,34 @@ public class WalletHttpService(IHttpClientFactory httpClientFactory, ILogger<Wal
         }
     }
 
+    /// <summary>A1 TNCN: GET /api/community/wallet/withdrawal-preview?amount= — gross − thuế khấu trừ = net trước khi gửi yêu cầu.</summary>
+    public async Task<WithdrawalPreviewResult> WithdrawalPreviewAsync(string customerToken, decimal amount)
+    {
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, $"/api/community/wallet/withdrawal-preview?amount={amount}");
+            request.Headers.Add("X-Customer-Token", customerToken);
+
+            var resp = await _httpClient.SendAsync(request);
+            var body = await resp.Content.ReadAsStringAsync();
+
+            if (resp.IsSuccessStatusCode)
+            {
+                var data = System.Text.Json.JsonSerializer.Deserialize<WithdrawalPreviewResponse>(body,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (data is not null)
+                    return new WithdrawalPreviewResult { Success = true, Gross = data.Gross, Withheld = data.Withheld, Net = data.Net, Reason = data.Reason ?? string.Empty };
+            }
+
+            return new WithdrawalPreviewResult { Success = false, ErrorMessage = body };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error computing withdrawal preview of {Amount}", amount);
+            return new WithdrawalPreviewResult { Success = false, ErrorMessage = "Lỗi kết nối." };
+        }
+    }
+
     /// <summary>TC-09: GET /api/community/wallet/withdrawals — owner's request history.</summary>
     public async Task<WithdrawalListResult> GetWithdrawalsAsync(string customerToken)
     {
@@ -350,6 +378,17 @@ public class WalletHttpService(IHttpClientFactory httpClientFactory, ILogger<Wal
         public string? RejectReason { get; set; }
         public DateTime RequestedAt { get; set; }
         public DateTime? ProcessedAt { get; set; }
+        // A1 TNCN: khoản khấu trừ tại nguồn (null khi không khấu trừ)
+        public decimal? WithheldAmount { get; set; }
+        public decimal? NetAmount { get; set; }
+    }
+
+    public class WithdrawalPreviewResponse
+    {
+        public decimal Gross { get; set; }
+        public decimal Withheld { get; set; }
+        public decimal Net { get; set; }
+        public string? Reason { get; set; }
     }
 
     // === Result types ===
@@ -390,6 +429,16 @@ public class WalletHttpService(IHttpClientFactory httpClientFactory, ILogger<Wal
         public bool Success { get; set; }
         public Guid RequestId { get; set; }
         public string Status { get; set; } = string.Empty;
+        public string? ErrorMessage { get; set; }
+    }
+
+    public class WithdrawalPreviewResult
+    {
+        public bool Success { get; set; }
+        public decimal Gross { get; set; }
+        public decimal Withheld { get; set; }
+        public decimal Net { get; set; }
+        public string Reason { get; set; } = string.Empty;
         public string? ErrorMessage { get; set; }
     }
 

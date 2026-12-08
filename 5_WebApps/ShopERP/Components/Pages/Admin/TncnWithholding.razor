@@ -1,0 +1,232 @@
+@page "/admin/tncn-withholding"
+@rendermode InteractiveServer
+@layout AdminLayout
+@attribute [Authorize(Policy = "SystemAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@using VanAn.UI.Platform.Components.Data
+@using VanAn.ShopERP.Services
+@inject TncnWithholdingApiClient TncnApi
+@inject TenantApiClient TenantApi
+@inject TncnWithholdingExportService TncnExport
+@inject IJSRuntime JSRuntime
+@inject IThemeProvider ThemeProvider
+@inject ILogger<TncnWithholding> Logger
+
+@* A1 TNCN (task_p1_tncn_withholding): báo cáo khấu trừ thuế TNCN tại nguồn theo kỳ
+   + config per-tenant (rate/threshold/toggle — default OFF). *@
+<div class="report-page @ThemeProvider.CurrentTheme">
+    <header class="page-header">
+        <h1>Khấu trừ thuế TNCN tại nguồn</h1>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Type="@_alertType" Message="@_alertMessage" CssClass="mb-3" />
+    }
+
+    <VanACard Header="Chọn tenant + kỳ báo cáo">
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+            <select class="vanan-select" style="min-width:320px;" data-testid="tenant-select"
+                    @bind="_selectedTenantId" @bind:after="OnTenantChanged">
+                <option value="">-- Chọn tenant --</option>
+                @foreach (var t in _tenants)
+                {
+                    <option value="@t.Id">@t.Name</option>
+                }
+            </select>
+            <input class="form-control" type="date" style="max-width:160px;" @bind="_from" title="Từ ngày" />
+            <input class="form-control" type="date" style="max-width:160px;" @bind="_to" title="Đến ngày" />
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadReport" Disabled="@(string.IsNullOrEmpty(_selectedTenantId))">
+                <i class="bi bi-arrow-clockwise me-1"></i> Tải lại
+            </VanAButton>
+            <VanAButton Variant="primary" Size="small" OnClick="ExportExcel" Disabled="@(_report is null || _report.Items.Count == 0)">
+                <i class="bi bi-file-earmark-excel me-1"></i> Xuất Excel
+            </VanAButton>
+        </div>
+        <small class="text-muted d-block mt-2">
+            TT 111/2013 (sửa TT 92/2015): chi trả cá nhân ≥ ngưỡng → khấu trừ tại nguồn trước khi chi.
+            Config per-tenant — mặc định TẮT (tenant hiện hữu không bị ảnh hưởng).
+        </small>
+    </VanACard>
+
+    @if (_config is not null)
+    {
+        <VanACard Header="Cấu hình khấu trừ">
+            <div class="d-flex gap-3 align-items-center flex-wrap" data-testid="config-panel">
+                <label class="d-flex align-items-center gap-1 mb-0">
+                    <input type="checkbox" @bind="_config.Enabled" /> Bật khấu trừ
+                </label>
+                <label class="d-flex align-items-center gap-1 mb-0">
+                    Thuế suất
+                    <input type="number" class="form-control form-control-sm" style="width:90px;"
+                           step="0.01" min="0.01" max="1" @bind="_config.Rate" />
+                </label>
+                <label class="d-flex align-items-center gap-1 mb-0">
+                    Ngưỡng (VNĐ/lần)
+                    <input type="number" class="form-control form-control-sm" style="width:140px;"
+                           step="100000" min="0" @bind="_config.Threshold" />
+                </label>
+                <VanAButton Variant="primary" Size="small" OnClick="SaveConfig">Lưu cấu hình</VanAButton>
+                @if (!_config.Enabled)
+                {
+                    <span class="badge bg-secondary">ĐANG TẮT — chi trả nguyên số tiền</span>
+                }
+            </div>
+        </VanACard>
+    }
+
+    @if (_loading)
+    {
+        <VanACard><div class="loading-state"><VanASpinner Size="large" /><p>Đang tải...</p></div></VanACard>
+    }
+    else if (_report is not null)
+    {
+        <VanACard>
+            <div class="d-flex gap-4 flex-wrap mb-2" data-testid="report-totals">
+                <div><small class="text-muted d-block">Số khoản chi</small><strong>@_report.Items.Count</strong></div>
+                <div><small class="text-muted d-block">Tổng gross</small><strong>@_report.TotalGross.ToString("N0") đ</strong></div>
+                <div><small class="text-muted d-block">Tổng khấu trừ</small><strong class="text-warning">@_report.TotalWithheld.ToString("N0") đ</strong></div>
+                <div><small class="text-muted d-block">Tổng net đã chi</small><strong class="text-success">@_report.TotalNet.ToString("N0") đ</strong></div>
+            </div>
+        </VanACard>
+
+        <VanACard Header="@($"Danh sách khấu trừ ({_report.Items.Count})")">
+            <VanAnDataGrid TItem="TncnItemDto" Items="@_report.Items" EmptyMessage="Không có khoản khấu trừ nào trong kỳ">
+                <Columns>
+                    <VanAnColumn TItem="TncnItemDto" Title="Ngày chi" Width="2">
+                        <Template Context="r">@r.CreatedAt.ToString("dd/MM/yyyy HH:mm")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="TncnItemDto" Title="Người nhận" Width="3">
+                        <Template Context="r">@(r.PayeeName ?? r.PayeeCustomerId.ToString()[..8] + "…")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="TncnItemDto" Title="Gross (VNĐ)" Width="2">
+                        <Template Context="r">@r.GrossAmount.ToString("N0")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="TncnItemDto" Title="Thuế suất" Width="1">
+                        <Template Context="r">@r.Rate.ToString("P0")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="TncnItemDto" Title="Khấu trừ (VNĐ)" Width="2">
+                        <Template Context="r"><strong class="text-warning">@r.WithheldAmount.ToString("N0")</strong></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="TncnItemDto" Title="Net chi (VNĐ)" Width="2">
+                        <Template Context="r"><strong class="text-success">@r.NetAmount.ToString("N0")</strong></Template>
+                    </VanAnColumn>
+                </Columns>
+            </VanAnDataGrid>
+        </VanACard>
+    }
+</div>
+
+@code {
+    private List<TenantApiDto> _tenants = new();
+    private TncnReportDto? _report;
+    private TncnConfigDto? _config;
+    private string _selectedTenantId = string.Empty;
+    private DateTime? _from = new DateTime(DateTime.UtcNow.Year, 1, 1);
+    private DateTime? _to;
+    private bool _loading;
+    private string _alertMessage = string.Empty;
+    private string _alertType = "info";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var page = await TenantApi.ListPagedAsync(page: 1, pageSize: 200, status: "Active");
+            _tenants = page.Items;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load tenant list");
+            _alertType = "error";
+            _alertMessage = $"Không tải được danh sách tenant: {ex.Message}";
+        }
+    }
+
+    private async Task OnTenantChanged()
+    {
+        _report = null;
+        _config = null;
+        if (!Guid.TryParse(_selectedTenantId, out var tenantId)) return;
+        await LoadConfig(tenantId);
+        await LoadReport();
+    }
+
+    private async Task LoadConfig(Guid tenantId)
+    {
+        try
+        {
+            _config = await TncnApi.GetConfigAsync(tenantId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load TNCN config for {TenantId}", tenantId);
+            _alertType = "error";
+            _alertMessage = $"Không tải được cấu hình: {ex.Message}";
+        }
+    }
+
+    private async Task SaveConfig()
+    {
+        if (_config is null || !Guid.TryParse(_selectedTenantId, out var tenantId)) return;
+        try
+        {
+            await TncnApi.SaveConfigAsync(tenantId, _config);
+            _alertType = "success";
+            _alertMessage = "Đã lưu cấu hình khấu trừ.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to save TNCN config for {TenantId}", tenantId);
+            _alertType = "error";
+            _alertMessage = $"Lỗi lưu cấu hình: {ex.Message}";
+        }
+    }
+
+    private async Task LoadReport()
+    {
+        if (!Guid.TryParse(_selectedTenantId, out var tenantId)) return;
+        var from = _from ?? new DateTime(DateTime.UtcNow.Year, 1, 1);
+        var to = (_to ?? DateTime.UtcNow).AddDays(1); // exclusive end
+
+        _loading = true;
+        try
+        {
+            _report = await TncnApi.GetReportAsync(tenantId, from, to);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load TNCN report for {TenantId}", tenantId);
+            _alertType = "error";
+            _alertMessage = $"Không tải được báo cáo: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ExportExcel()
+    {
+        if (_report is null || !Guid.TryParse(_selectedTenantId, out var tenantId)) return;
+        try
+        {
+            var tenantName = _tenants.FirstOrDefault(t => t.Id == tenantId)?.Name ?? tenantId.ToString()[..8];
+            var from = _from ?? new DateTime(DateTime.UtcNow.Year, 1, 1);
+            var to = _to ?? DateTime.UtcNow;
+            var bytes = TncnExport.Export(_report, tenantName, from, to);
+            var base64 = Convert.ToBase64String(bytes);
+            var fileName = $"tncn_withholding_{tenantName.Replace(' ', '_')}_{from:yyyyMMdd}_{to:yyyyMMdd}.xlsx";
+            await JSRuntime.InvokeVoidAsync("vanAn.downloadFile", base64,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Export TNCN report failed");
+            _alertType = "error";
+            _alertMessage = $"Lỗi xuất Excel: {ex.Message}";
+        }
+    }
+}

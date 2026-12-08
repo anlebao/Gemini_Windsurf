@@ -66,6 +66,9 @@ namespace VanAn.ShopERP.Services
         public DateTime RequestedAt { get; set; }
         public DateTime? ProcessedAt { get; set; }
         public Guid? WalletTransactionId { get; set; }
+        // A1 TNCN: khoản khấu trừ tại nguồn (null khi không khấu trừ)
+        public decimal? WithheldAmount { get; set; }
+        public decimal? NetAmount { get; set; }
     }
 
     public class WithdrawalActionResultDto

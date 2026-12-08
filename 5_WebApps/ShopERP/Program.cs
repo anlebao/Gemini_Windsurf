@@ -1052,6 +1052,8 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<Services.TenantRegistrationApiClient>();
             _ = builder.Services.AddScoped<Services.CommunityFundApiClient>();
             _ = builder.Services.AddScoped<Services.WithdrawalApiClient>(); // Settlement Batch-3 (TC-09)
+            _ = builder.Services.AddScoped<Services.TncnWithholdingApiClient>(); // A1 TNCN (2026-12-08)
+            _ = builder.Services.AddScoped<Services.TncnWithholdingExportService>(); // A1 TNCN Excel export
             _ = builder.Services.AddScoped<Services.ProductCostPriceApiClient>();
             // CC-S6-T5 — Collaborator Verification admin API client
             _ = builder.Services.AddScoped<Services.CollaboratorVerificationApiClient>();
