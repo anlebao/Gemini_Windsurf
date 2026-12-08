@@ -1,10 +1,121 @@
 # GCP → VPS Việt Nam — Full Production Migration Runbook
 
-> **Phiên bản:** v0.1 DRAFT (2026-12-08) · **Trạng thái:** DRAFT — chưa thực thi, chờ PO sign-off **D-MIG-0**
-> **Audience:** ops/deploy engineer · **Policy:** LOCAL-ONLY (Doc Commit Policy 2026-12-01 — commit local, không push)
+> **Phiên bản:** v0.2 DRAFT (2026-12-08) · **Trạng thái:** DRAFT — chưa thực thi, chờ PO sign-off **D-MIG-0**
+> **Audience:** **Phần A cho mọi người** (kể cả không chuyên kỹ thuật) · **Phần B cho kỹ thuật** thực thi
+> **Policy:** LOCAL-ONLY (Doc Commit Policy 2026-12-01 — commit local, không push)
 > **Nguồn truth:** `docs/AI/tasks/hybrid_cloud_audit/` (Phase 0 audit + ADR + MIGRATION_ROADMAP + DEPENDENCY_MAP + GCP_INFRASTRUCTURE_AUDIT) · `docs/AI/tasks/accounting_isolation/task_t3_accounting_db_split.md` (cutover pattern đã proven 2026-12-02) · `.devin/rules/cd-deployment.md` · `docs/operations/Multi_VPS_Deployment_Guide.md`
 
 ---
+
+# PHẦN A — DÀNH CHO NGƯỜI KHÔNG CHUYÊN KỸ THUẬT
+
+> *Đọc phần này để hiểu chuyện gì đang xảy ra, tại sao, và anh/chị cần làm gì. Không cần biết code.*
+
+## A.1 Tài liệu này nói về chuyện gì?
+
+**Nói đơn giản: chúng ta đang chuyển "nhà" cho hệ thống Vạn An.**
+
+Hiện nay toàn bộ phần mềm (website, đặt hàng, kế toán, điểm thưởng, gọi điện…) chạy trên **9 chiếc máy tính thuê của Google đặt ở Singapore**. Tài liệu này là **kế hoạch dọn nhà**: chuyển toàn bộ sang **máy tính thuê tại Việt Nam**, từng bước một, có kế hoạch quay lại nếu hỏng.
+
+Giống như chuyển một công ty sang văn phòng mới: không thể dọn một lèo — phải chuyển từng phòng ban, kiểm tra phòng này xong mới chuyển phòng kia, và giữ hợp đồng nhà cũ thêm một thời gian phòng khi cần quay lại.
+
+## A.2 Tại sao phải chuyển?
+
+| Lý do | Nói đơn giản |
+|---|---|
+| **Luật dữ liệu** | Sổ kế toán, hóa đơn điện tử, thông tin khách hàng nên đặt trong nước Việt Nam theo quy định — để Singapore về lâu dài có rủi ro pháp lý. |
+| **Tiền thuê rẻ hơn** | Thuê Google ~$150–170/tháng (~45–50 triệu/năm). Thuê tương đương trong nước ước ~15–35 triệu/năm → **tiết kiệm khoảng 30–50%**. |
+| **Nhanh hơn cho khách VN** | Khách ở Việt Nam tải web từ máy trong nước nhanh hơn từ Singapore (ít nhảy mạng quốc tế). |
+
+**Quan trọng — cần anh/chị quyết định trước:** tài liệu thiết kế trước đó (bản đánh giá kiến trúc 2026-12-04) đề xuất *giữ* hệ thống trên Google và chỉ thêm máy backup ở nhà. Kế hoạch này là hướng **chuyển hẳn** — chỉ làm khi anh/chị ký quyết định chuyển (trong tài liệu gọi là **D-MIG-0**).
+
+## A.3 Chuyển như thế nào — hình dung bằng ví dụ
+
+**Nguyên tắc: chuyển từng phòng một, KHÔNG dọn cả nhà một lèo.**
+
+| Bước (gọi là "wave") | Chuyển phòng nào | Tương đương ví dụ |
+|---|---|---|
+| W0 | Chuẩn bị văn phòng mới | Thuê 9 phòng mới, lắp điện nước, khóa cửa, đường nội bộ |
+| W1 | Phòng website tĩnh + sổ log | Chuyển phòng tiếp tân — ít rủi ro nhất |
+| W2 | Phòng gọi điện video + livestream | Chuyển phòng họp — kỹ thuật nhưng không chứa sổ sách |
+| W3 | Phòng thu phí + AI + tin cậy | Chuyển phòng kế toán phụ — lỗi thì hệ thống chính vẫn chạy |
+| W4 | **Sổ kế toán** | Chuyển két sắt sổ sách — đã làm qua 1 lần 2026-12-02 |
+| W5 | Phòng bán hàng (POS) | Chuyển quầy thu ngân + **chìa khóa két** (rất quan trọng) |
+| W6 | **Phòng tổng + đổi danh bạ** | Chuyển phòng giám đốc + đổi địa chỉ trên danh thiếp — **đóng cửa ~15–30 phút** |
+| W7 | Nhìn 2 tuần rồi trả nhà cũ | Giữ nhà cũ 14 ngày phòng hỏng, rồi trả chìa |
+
+**Vì sao thứ tự này:** phòng ít quan trọng chuyển trước — lỡ hỏng thì thiệt hại nhỏ và quay lại dễ. Phòng quan trọng nhất (sổ sách tổng, địa chỉ công ty) chuyển cuối cùng khi mọi thứ đã vững.
+
+## A.4 Mất bao lâu? Web có bị tắt không?
+
+- **Chuẩn bị:** ~1 tuần (chọn nhà cung cấp, kiểm tra, sao lưu).
+- **Chuyển:** vài ngày rải rác — mỗi "phòng" ~30–60 phút làm việc, hầu như **khách không cảm nhận gì**.
+- **Lần duy nhất khách thấy gián đoạn:** bước W6 — **khoảng 10–30 phút** web không đặt được đơn mới, đề xuất làm **sáng sớm Chủ nhật** (giờ vắng khách nhất, trùng giờ sao lưu định kỳ 4h sáng).
+- **Theo dõi sau chuyển:** 14 ngày — trong thời gian này nhà cũ vẫn giữ, quay lại bất cứ lúc nào.
+
+## A.5 Cái gì có thể sai & tấm lưới an toàn
+
+| Rủi ro | Tấm lưới |
+|---|---|
+| Chuyển xong phát hiện hỏng | **Nhà cũ giữ 14 ngày** (tắt chứ không xóa) — quay lại chỉ cần đổi lại danh bạ, mất vài phút. |
+| Sổ sách chép sai/mất | Kiểm **đếm từng dòng** sau khi chép, chưa khớp thì không chuyển; sổ kế toán có quy tắc "không được nhảy số" (pháp luật TT152) → kiểm riêng. |
+| Chìa khóa két mất (khóa bảo mật của khách) | Copy **nguyên vẹn từng file** — nếu mất, toàn bộ khách phải đăng nhập lại; kiểm tra kỹ trước khi dọn nhà cũ. |
+| Nhà cung cấp VN kém chất lượng | Thuê thử/benchmark trước khi ký; giữ nhà cũ trong giai đoạn thử; chọn nhà cung cấp có cam kết SLA + hỗ trợ trực. |
+| Hai nơi cùng ghi sổ (loạn dữ liệu) | Quy tắc cứng: **chỉ 1 nơi được ghi tại 1 thời điểm** — đóng nơi ghi cũ trước khi mở nơi mới. |
+| Email/SMS/hóa đơn đối tác chặn IP mới | Đăng ký IP mới với đối tác (Brevo, đơn vị hóa đơn…) **trước** khi chuyển — bài học từ sự cố 2026-11-26. |
+
+## A.6 Ai làm gì? (phân vai)
+
+| Người | Việc |
+|---|---|
+| **Anh/chị (PO/owner)** | ① Ký quyết định chuyển (D-MIG-0) · ② Chọn + ký hợp đồng nhà cung cấp VPS VN · ③ Cho quyền sửa danh bạ web (DNS) · ④ Duyệt khung giờ đóng cửa ~30 phút · ⑤ Thanh toán hóa đơn 2 bên trong tháng chuyển (trùng tiền thuê ngắn hạn). |
+| **Người kỹ thuật** | Toàn bộ Phần B: dựng máy mới, chép dữ liệu, đổi từng wave, kiểm tra, rollback nếu cần. |
+| **Nhân viên bán hàng** | Không cần làm gì — nếu có đóng cửa 30 phút sẽ được báo trước. |
+
+## A.7 Từ điển thuật ngữ (đọc khi gặp từ lạ)
+
+| Thuật ngữ | Nghĩa đơn giản |
+|---|---|
+| **VPS** | Máy tính thuê ở xa, chạy 24/7 trong trung tâm dữ liệu. Hệ thống chạy trên 9 VPS. |
+| **GCP** | "Google Cloud" — máy thuê của Google (hiện tại, ở Singapore). |
+| **VPS VN** | Máy thuê của nhà cung cấp trong nước (đích đến). |
+| **Domain / DNS** | Tên web (timlathay.com…) + "danh bạ điện thoại" của internet — đổi DNS = đổi địa chỉ nhà trong danh bạ. |
+| **Database (DB)** | Sổ sách điện tử — nơi lưu đơn hàng, khách, kế toán. |
+| **Backup** | Bản chụp sổ sách đề phòng mất — hệ thống đã tự sao lưu hàng ngày. |
+| **Freeze (đóng băng)** | Tạm ngừng ghi sổ ~phút để chép sổ sang nơi mới mà không sót dòng nào. |
+| **Rollback** | Nút "quay lại nhà cũ" — đổi danh bạ về địa chỉ cũ, mất vài phút. |
+| **WireGuard (WG)** | "Đường hầm kín" giữa các máy — tin nhắn nội bộ đi trong ống mã hóa, không lộ ra internet. |
+| **Secrets** | Mật khẩu/chìa khóa hệ thống — **tuyệt đối không ghi vào tài liệu hay chat**. |
+| **Docker/compose** | Cách đóng gói phần mềm thành "thùng" — dọn nhà = mang thùng sang chạy lại. |
+| **Health check** | "Nghe nhịp tim" — kiểm tra từng phòng còn sống sau khi chuyển. |
+| **GHCR** | Kho chứa "thùng phần mềm" (vẫn ở GitHub, không chuyển). |
+
+## A.8 Câu hỏi thường gặp (FAQ)
+
+**Q: Có mất dữ liệu không?**
+A: Theo thiết kế là không. Sổ sách được chép trước, đếm lại từng bảng khớp mới chuyển. Nhà cũ giữ 14 ngày phòng hỏng. Rủi ro còn lại nằm ở cấu hình/mật khẩu — vì vậy có checklist riêng (§4.5).
+
+**Q: Khách hàng có nhận ra không?**
+A: Hầu như không — chỉ 10–30 phút đóng ở bước cuối (làm sáng sớm CN). Nếu lâu hơn dự kiến sẽ thông báo trước.
+
+**Q: Tốn bao nhiêu tiền ngoài tiền thuê hiện tại?**
+A: Tiền thuê trùng 2 bên trong ~1 tháng chuyển + giờ công kỹ thuật. Sau đó tiết kiệm ~30–50% hàng tháng.
+
+**Q: Có quay lại Google được không?**
+A: Có — trong 14 ngày đầu chỉ cần đổi danh bạ DNS. Sau khi đã trả hẳn nhà cũ thì phải thuê lại từ đầu (vẫn được, mất ~vài giờ).
+
+**Q: Chuyện gì KHÔNG đổi?**
+A: Tên web, giao diện, tính năng, mã nguồn, tài khoản GitHub, ảnh sản phẩm trên R2, email Brevo, thanh toán VietQR — chỉ đổi "nhà" chứa.
+
+**Q: Tại sao không để nguyên trên Google?**
+A: Được — đó là phương án bản đánh giá kiến trúc đề xuất (Option B). Chuyển VN chỉ đáng khi ưu tiên luật dữ liệu trong nước + tiết kiệm. Đây là quyết định kinh doanh, không phải nhu cầu kỹ thuật cấp bách.
+
+---
+---
+
+# PHẦN B — THỰC THI KỸ THUẬT
+
+> *Phần này cho ops/deploy engineer. Mục §1–§12 tương ứng các bước thực thi.*
 
 ## 1. Bối cảnh & quyết định cần có
 
