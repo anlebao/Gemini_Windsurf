@@ -21,6 +21,11 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
         // service bỏ qua warn-check (không block).
         public decimal? CharterCapital { get; private set; }
 
+        // CEE CE-2.2 (2026-12-21): UC-GOV-03 — công khai báo cáo tài chính/quỹ cho thành viên
+        // trên member statement (Luật HTX 2023 §III chương V — công khai minh bạch). Default false —
+        // HTX/ĐH quyết định bật; CE-2.3 statement đọc flag này (false → ẩn phần tài chính).
+        public bool PublishFinancialsToMembers { get; private set; }
+
         // EF Core requires parameterless constructor
         private HtxProfile() { }
 
@@ -61,6 +66,14 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
             if (charterCapital is not null && charterCapital.Value < 0)
                 throw new ArgumentException("Charter capital cannot be negative.", nameof(charterCapital));
             CharterCapital = charterCapital;
+            UpdateAudit();
+        }
+
+        /// <summary>UC-GOV-03: bật/tắt công khai tài chính cho thành viên (member statement CE-2.3 đọc).</summary>
+        public void SetPublishFinancials(bool publish)
+        {
+            if (PublishFinancialsToMembers == publish) return;
+            PublishFinancialsToMembers = publish;
             UpdateAudit();
         }
 

@@ -1,0 +1,185 @@
+@page "/admin/patronage"
+@rendermode InteractiveServer
+@layout AdminLayout
+@attribute [Authorize(Policy = "SystemAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@using VanAn.UI.Platform.Components.Data
+@using VanAn.Shared.Services
+@using VanAn.ShopERP.Services
+@inject HtxAdminApiClient HtxAdminApi
+@inject MembershipAdminApiClient MembershipAdminApi
+@inject PatronageExportService PatronageExport
+@inject IJSRuntime JSRuntime
+@inject IThemeProvider ThemeProvider
+@inject ILogger<HtxPatronage> Logger
+
+@* CEE CE-2.2 (2026-12-21): Báo cáo patronage Đ86.3a — pool CHỈ OfficialMember.
+   Computed live (không persist) — MỌI SỐ LIỆU là "minh họa, chưa quyết toán". *@
+<div class="report-page @ThemeProvider.CurrentTheme">
+    <header class="page-header">
+        <h1>Báo cáo Patronage (Đ86.3a)</h1>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Type="@_alertType" Message="@_alertMessage" CssClass="mb-3" />
+    }
+
+    <VanACard Header="Chọn Hợp tác xã + kỳ">
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+            <select class="vanan-select" style="min-width:320px;" @bind="_selectedHtxId" @bind:after="LoadReport">
+                <option value="">-- Chọn HTX --</option>
+                @foreach (var htx in _htxList)
+                {
+                    <option value="@htx.HtxTenantId">@htx.TenantName (Điều lệ @htx.CharterVersion)</option>
+                }
+            </select>
+            <input class="form-control" type="date" style="max-width:160px;" @bind="_from" title="Từ ngày" />
+            <input class="form-control" type="date" style="max-width:160px;" @bind="_to" title="Đến ngày" />
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadReport" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <i class="bi bi-arrow-clockwise me-1"></i> Tính lại
+            </VanAButton>
+            <VanAButton Variant="primary" Size="small" OnClick="ExportExcel" Disabled="@(_report is null || _report.Rows.Count == 0)">
+                <i class="bi bi-file-earmark-excel me-1"></i> Xuất Excel
+            </VanAButton>
+            <a class="btn btn-sm btn-outline-secondary" href="/admin/htx/resolutions">Nghị quyết →</a>
+            <a class="btn btn-sm btn-outline-secondary" href="/admin/htx/fund">Quỹ chung →</a>
+        </div>
+        <small class="text-muted d-block mt-2">
+            Pool patronage CHỈ thành viên chính thức (Đ86.3a). Thành viên liên kết góp vốn → pool vốn (CE-3).
+            Weights usage/labor theo Điều lệ (HtxDistributionConfig). Mọi số liệu là MINH HỌA — chưa quyết toán.
+        </small>
+    </VanACard>
+
+    @if (_loading)
+    {
+        <VanACard><div class="loading-state"><VanASpinner Size="large" /><p>Đang tính...</p></div></VanACard>
+    }
+    else if (_report is not null)
+    {
+        <VanACard>
+            <div class="d-flex gap-4 flex-wrap mb-2">
+                <div><small class="text-muted d-block">Kỳ</small><strong>@_report.From.ToString("dd/MM/yyyy") — @_report.To.ToString("dd/MM/yyyy")</strong></div>
+                <div><small class="text-muted d-block">Weights</small><strong>Usage @_report.UsageWeight.ToString("P0") / Labor @_report.LaborWeight.ToString("P0")</strong></div>
+                <div><small class="text-muted d-block">Σ Usage</small><strong>@_report.TotalUsage.ToString("N0")</strong></div>
+                <div><small class="text-muted d-block">Σ Labor</small><strong>@_report.TotalLabor.ToString("N0")</strong></div>
+                <div><small class="text-muted d-block">Tính lúc</small><strong>@_report.ComputedAt.ToString("dd/MM/yyyy HH:mm")</strong></div>
+                <div>
+                    @if (_report.IsEstimate)
+                    {
+                        <span class="badge bg-warning text-dark">Minh họa theo NQ @_report.ResolutionRef — chưa quyết toán</span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-secondary">Chưa có nghị quyết — chỉ hiển thị share</span>
+                    }
+                </div>
+            </div>
+        </VanACard>
+
+        <VanACard Header="@($"Thành viên trong pool ({_report.Rows.Count})")">
+            <VanAnDataGrid TItem="PatronageRowApiDto" Items="@_report.Rows" EmptyMessage="Không có thành viên đóng góp trong kỳ">
+                <Columns>
+                    <VanAnColumn TItem="PatronageRowApiDto" Title="Mã thành viên" Width="3">
+                        <Template Context="r">@r.MemberNumber</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="PatronageRowApiDto" Title="Usage (VNĐ)" Width="2">
+                        <Template Context="r">@r.UsageAmount.ToString("N0")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="PatronageRowApiDto" Title="Usage %" Width="2">
+                        <Template Context="r">@r.UsageShare.ToString("P1")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="PatronageRowApiDto" Title="Labor (VNĐ)" Width="2">
+                        <Template Context="r">@r.LaborAmount.ToString("N0")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="PatronageRowApiDto" Title="Labor %" Width="2">
+                        <Template Context="r">@r.LaborShare.ToString("P1")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="PatronageRowApiDto" Title="Weighted %" Width="2">
+                        <Template Context="r"><strong>@r.WeightedShare.ToString("P1")</strong></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="PatronageRowApiDto" Title="Quyền lợi minh họa" Width="2">
+                        <Template Context="r">
+                            @if (r.EstimatedAmount.HasValue)
+                            {
+                                <strong class="text-success">@r.EstimatedAmount.Value.ToString("N0")</strong>
+                            }
+                            else
+                            {
+                                <span class="text-muted">—</span>
+                            }
+                        </Template>
+                    </VanAnColumn>
+                </Columns>
+            </VanAnDataGrid>
+        </VanACard>
+    }
+</div>
+
+@code {
+    private List<HtxProfileSummaryApiDto> _htxList = new();
+    private PatronageReportApiDto? _report;
+    private string _selectedHtxId = string.Empty;
+    private DateTime? _from = new DateTime(DateTime.UtcNow.Year, 1, 1);
+    private DateTime? _to;
+    private bool _loading;
+    private string _alertMessage = string.Empty;
+    private string _alertType = "info";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _htxList = await MembershipAdminApi.ListHtxProfilesAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load HTX list");
+            _alertType = "error";
+            _alertMessage = $"Không tải được danh sách HTX: {ex.Message}";
+        }
+    }
+
+    private async Task LoadReport()
+    {
+        _report = null;
+        if (string.IsNullOrEmpty(_selectedHtxId) || !Guid.TryParse(_selectedHtxId, out var htxId)) return;
+
+        _loading = true;
+        try
+        {
+            _report = await HtxAdminApi.GetPatronageAsync(htxId, _from, _to);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to compute patronage for HTX {HtxId}", htxId);
+            _alertType = "error";
+            _alertMessage = $"Không tính được patronage: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ExportExcel()
+    {
+        if (_report is null) return;
+        try
+        {
+            var bytes = PatronageExport.ExportPatronage(_report);
+            var base64 = Convert.ToBase64String(bytes);
+            var fileName = $"patronage_{_report.From:yyyyMMdd}_{_report.To:yyyyMMdd}.xlsx";
+            await JSRuntime.InvokeVoidAsync("vanAn.downloadFile", base64,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Export patronage failed");
+            _alertType = "error";
+            _alertMessage = $"Lỗi xuất Excel: {ex.Message}";
+        }
+    }
+}

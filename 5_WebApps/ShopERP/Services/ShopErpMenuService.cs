@@ -450,6 +450,8 @@ public sealed class ShopErpMenuService : IShopErpMenuService
                     new() { Title = "Quản trị HTX", Icon = "diagram-3", Url = "/admin/htx/governance" },
                     new() { Title = "Nghị quyết phân phối HTX", Icon = "clipboard-check", Url = "/admin/htx/resolutions" },
                     new() { Title = "Phân loại giao dịch HTX", Icon = "tags", Url = "/admin/htx/classification" },
+                    new() { Title = "Báo cáo Patronage HTX", Icon = "pie-chart", Url = "/admin/patronage" },
+                    new() { Title = "Quỹ chung HTX", Icon = "safe", Url = "/admin/htx/fund" },
                     new() { Title = "Hàng đợi Claim", Icon = "shield-check", Url = "/admin/claims" },
                     new() { Title = "Kích hoạt Crawl", Icon = "download", Url = "/admin/crawl-trigger" },
                     new() { Title = "Tenant Registrations", Icon = "person-plus", Url = "/admin/tenant-registrations" },

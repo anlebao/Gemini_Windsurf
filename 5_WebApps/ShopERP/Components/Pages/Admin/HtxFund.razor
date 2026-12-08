@@ -1,0 +1,340 @@
+@page "/admin/htx/fund"
+@rendermode InteractiveServer
+@layout AdminLayout
+@attribute [Authorize(Policy = "SystemAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@using VanAn.UI.Platform.Components.Data
+@using VanAn.Shared.Services
+@inject HtxAdminApiClient HtxAdminApi
+@inject MembershipAdminApiClient MembershipAdminApi
+@inject IThemeProvider ThemeProvider
+@inject ILogger<HtxFund> Logger
+
+@* CEE CE-2.2 (2026-12-21): Quỹ chung HTX — Đ84 nguồn hình thành, Đ87.1 sổ theo nguồn,
+   Đ101 định đoạt khi giải thể. Ledger append-only, tách biệt platform wallet. *@
+<div class="report-page @ThemeProvider.CurrentTheme">
+    <header class="page-header">
+        <h1>Quỹ chung HTX (Đ84–Đ87)</h1>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Type="@_alertType" Message="@_alertMessage" CssClass="mb-3" />
+    }
+
+    <VanACard Header="Chọn Hợp tác xã + kỳ">
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+            <select class="vanan-select" style="min-width:320px;" @bind="_selectedHtxId" @bind:after="LoadReport">
+                <option value="">-- Chọn HTX --</option>
+                @foreach (var htx in _htxList)
+                {
+                    <option value="@htx.HtxTenantId">@htx.TenantName (Điều lệ @htx.CharterVersion)</option>
+                }
+            </select>
+            <input class="form-control" style="max-width:140px;" @bind="_period" placeholder="2026-Q4" title="Kỳ (để trống = từ đầu)" />
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadReport" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <i class="bi bi-arrow-clockwise me-1"></i> Làm mới
+            </VanAButton>
+            <VanAButton Variant="primary" Size="small" OnClick="() => _showEntryModal = true" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <i class="bi bi-plus-lg me-1"></i> Ghi entry
+            </VanAButton>
+            <VanAButton Variant="secondary" Size="small" OnClick="() => _showDissolutionModal = true" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <i class="bi bi-file-text me-1"></i> Định đoạt Đ101
+            </VanAButton>
+            <a class="btn btn-sm btn-outline-secondary" href="/admin/patronage">Patronage →</a>
+            <a class="btn btn-sm btn-outline-secondary" href="/admin/htx/resolutions">Nghị quyết →</a>
+        </div>
+        <small class="text-muted d-block mt-2">
+            Quỹ = sổ ghi append-only (tiền chạy ngoài bank/cash), tách biệt ví platform.
+            Nguồn Đ84.1: trích nội/ngoại · chuyển tài sản · quà tặng. Usage = chi (âm).
+        </small>
+    </VanACard>
+
+    @if (_loading)
+    {
+        <VanACard><div class="loading-state"><VanASpinner Size="large" /><p>Đang tải...</p></div></VanACard>
+    }
+    else if (_report is not null)
+    {
+        <VanACard>
+            <div class="d-flex gap-4 flex-wrap mb-2">
+                <div><small class="text-muted d-block">Số dư đầu kỳ</small><strong>@_report.OpeningBalance.ToString("N0")</strong></div>
+                <div><small class="text-muted d-block">Số dư cuối kỳ</small><strong class="text-primary fs-5">@_report.ClosingBalance.ToString("N0")</strong></div>
+                <div>
+                    <small class="text-muted d-block">Công khai BCTC cho TV (GOV-03)</small>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" checked="@_report.PublishFinancials"
+                               @onchange="TogglePublish" id="publishSwitch" />
+                        <label class="form-check-label" for="publishSwitch">
+                            @(_report.PublishFinancials ? "Đang công khai" : "Không công khai")
+                        </label>
+                    </div>
+                </div>
+                <div>
+                    <small class="text-muted d-block">Định đoạt giải thể (Đ101)</small>
+                    <span>@(_report.DissolutionDisposition ?? "—")</span>
+                </div>
+            </div>
+            @if (_report.BySource.Count > 0)
+            {
+                <div class="d-flex gap-3 flex-wrap">
+                    @foreach (var s in _report.BySource)
+                    {
+                        <span class="badge bg-light text-dark border">
+                            @SourceVi(s.Source): <strong>@s.Total.ToString("N0")</strong>
+                        </span>
+                    }
+                </div>
+            }
+        </VanACard>
+
+        <VanACard Header="@($"Bút toán quỹ ({_report.Entries.Count})")">
+            <VanAnDataGrid TItem="FundEntryApiDto" Items="@_report.Entries" EmptyMessage="Chưa có bút toán quỹ">
+                <Columns>
+                    <VanAnColumn TItem="FundEntryApiDto" Title="Kỳ" Width="2">
+                        <Template Context="e">@e.Period</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="FundEntryApiDto" Title="Nguồn" Width="2">
+                        <Template Context="e"><span class="badge @SourceBadge(e.Source)">@SourceVi(e.Source)</span></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="FundEntryApiDto" Title="Số tiền (VNĐ)" Width="2">
+                        <Template Context="e"><strong class="@(e.Amount < 0 ? "text-danger" : "text-success")">@e.Amount.ToString("N0")</strong></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="FundEntryApiDto" Title="Căn cứ" Width="3">
+                        <Template Context="e">@(e.Basis ?? "-")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="FundEntryApiDto" Title="Chứng từ" Width="2">
+                        <Template Context="e"><code>@(e.DocumentRef ?? "-")</code></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="FundEntryApiDto" Title="Ngày ghi" Width="2">
+                        <Template Context="e">@e.CreatedAt.ToString("dd/MM/yyyy")</Template>
+                    </VanAnColumn>
+                </Columns>
+            </VanAnDataGrid>
+        </VanACard>
+    }
+
+    @* Modal: Ghi entry quỹ *@
+    <VanAnModal IsOpen="@_showEntryModal" Title="Ghi bút toán quỹ" Closable="true" OnClose="() => _showEntryModal = false">
+        <div class="row mb-3">
+            <div class="col-md-4">
+                <label class="form-label">Kỳ <span class="text-danger">*</span></label>
+                <input class="form-control" @bind="_entryPeriod" placeholder="2026-Q4" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Nguồn</label>
+                <select class="form-select" @bind="_entrySource">
+                    <option value="InternalIncomeTrich">Trích thu nội bộ (+)</option>
+                    <option value="ExternalIncomeTrich">Trích thu ngoại (+)</option>
+                    <option value="AssetTransfer">Chuyển tài sản (+)</option>
+                    <option value="Donation">Quà tặng/viện trợ (+)</option>
+                    <option value="Usage">Chi quỹ (−)</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Số tiền (VNĐ) <span class="text-danger">*</span></label>
+                <input class="form-control" type="number" step="1000" @bind="_entryAmount" />
+                <div class="form-text">Chi (Usage) nhập SỐ ÂM.</div>
+            </div>
+        </div>
+        <div class="row mb-3">
+            <div class="col-md-6">
+                <label class="form-label">Căn cứ</label>
+                <input class="form-control" @bind="_entryBasis" placeholder="VD: NQ-01, Điều lệ mục 21" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Số chứng từ</label>
+                <input class="form-control" @bind="_entryDocRef" placeholder="VD: BL-01, PC-07" />
+            </div>
+        </div>
+        @if (!string.IsNullOrEmpty(_modalError))
+        {
+            <VanAAlert Type="error" Message="@_modalError" CssClass="mb-3" />
+        }
+        <VanAButton Variant="primary" OnClick="ConfirmEntry" IsLoading="_saving">
+            <i class="bi bi-check-lg me-1"></i> Ghi sổ
+        </VanAButton>
+    </VanAnModal>
+
+    @* Modal: Định đoạt Đ101 *@
+    <VanAnModal IsOpen="@_showDissolutionModal" Title="Phương án định đoạt quỹ (Đ101)" Closable="true" OnClose="() => _showDissolutionModal = false">
+        <div class="mb-3">
+            <label class="form-label">Phương án xử lý quỹ khi giải thể/chia tách/hợp nhất</label>
+            <textarea class="form-control" rows="4" @bind="_dissolutionText"
+                      placeholder="VD: Theo nghị quyết giải thể NQ-07 ngày ... quỹ chuyển về..."></textarea>
+        </div>
+        @if (!string.IsNullOrEmpty(_modalError))
+        {
+            <VanAAlert Type="error" Message="@_modalError" CssClass="mb-3" />
+        }
+        <VanAButton Variant="primary" OnClick="ConfirmDissolution" IsLoading="_saving">
+            <i class="bi bi-check-lg me-1"></i> Lưu
+        </VanAButton>
+    </VanAnModal>
+</div>
+
+@code {
+    private List<HtxProfileSummaryApiDto> _htxList = new();
+    private FundReportApiDto? _report;
+    private string _selectedHtxId = string.Empty;
+    private string _period = string.Empty;
+    private bool _loading;
+    private bool _saving;
+    private bool _showEntryModal;
+    private bool _showDissolutionModal;
+    private string _alertMessage = string.Empty;
+    private string _alertType = "info";
+    private string _modalError = string.Empty;
+
+    private string _entryPeriod = string.Empty;
+    private string _entrySource = "InternalIncomeTrich";
+    private decimal _entryAmount;
+    private string _entryBasis = string.Empty;
+    private string _entryDocRef = string.Empty;
+    private string _dissolutionText = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _htxList = await MembershipAdminApi.ListHtxProfilesAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load HTX list");
+            _alertType = "error";
+            _alertMessage = $"Không tải được danh sách HTX: {ex.Message}";
+        }
+    }
+
+    private async Task LoadReport()
+    {
+        _report = null;
+        if (string.IsNullOrEmpty(_selectedHtxId) || !Guid.TryParse(_selectedHtxId, out var htxId)) return;
+
+        _loading = true;
+        try
+        {
+            _report = await HtxAdminApi.GetFundReportAsync(htxId,
+                string.IsNullOrWhiteSpace(_period) ? null : _period);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load fund report for HTX {HtxId}", htxId);
+            _alertType = "error";
+            _alertMessage = $"Không tải được báo cáo quỹ: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ConfirmEntry()
+    {
+        _modalError = string.Empty;
+        if (!Guid.TryParse(_selectedHtxId, out var htxId)) return;
+        if (string.IsNullOrWhiteSpace(_entryPeriod))
+        {
+            _modalError = "Kỳ là bắt buộc (VD: 2026-Q4).";
+            return;
+        }
+        if (_entryAmount == 0)
+        {
+            _modalError = "Số tiền phải khác 0.";
+            return;
+        }
+        _saving = true;
+        try
+        {
+            await HtxAdminApi.RecordFundEntryAsync(htxId, _entryPeriod.Trim(), _entrySource,
+                _entryAmount, Empty(_entryBasis), Empty(_entryDocRef));
+            _showEntryModal = false;
+            _entryAmount = 0;
+            _entryBasis = _entryDocRef = string.Empty;
+            _alertType = "success";
+            _alertMessage = "Đã ghi entry quỹ (append-only).";
+            await LoadReport();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Record fund entry failed");
+            _modalError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ConfirmDissolution()
+    {
+        _modalError = string.Empty;
+        if (!Guid.TryParse(_selectedHtxId, out var htxId)) return;
+        if (string.IsNullOrWhiteSpace(_dissolutionText))
+        {
+            _modalError = "Phương án định đoạt là bắt buộc.";
+            return;
+        }
+        _saving = true;
+        try
+        {
+            await HtxAdminApi.SetFundDissolutionAsync(htxId, _dissolutionText.Trim());
+            _showDissolutionModal = false;
+            _alertType = "success";
+            _alertMessage = "Đã lưu phương án định đoạt (Đ101).";
+            await LoadReport();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Set dissolution failed");
+            _modalError = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task TogglePublish(ChangeEventArgs e)
+    {
+        if (!Guid.TryParse(_selectedHtxId, out var htxId)) return;
+        var publish = e.Value is bool b && b;
+        try
+        {
+            await HtxAdminApi.SetPublishFinancialsAsync(htxId, publish);
+            _alertType = "success";
+            _alertMessage = publish
+                ? "Đã BẬT công khai BCTC cho thành viên (GOV-03 — member statement sẽ hiển thị)."
+                : "Đã TẮT công khai BCTC cho thành viên.";
+            await LoadReport();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Toggle publish financials failed");
+            _alertType = "error";
+            _alertMessage = $"Lỗi: {ex.Message}";
+        }
+    }
+
+    private static string? Empty(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private static string SourceVi(string source) => source switch
+    {
+        "InternalIncomeTrich" => "Trích nội bộ",
+        "ExternalIncomeTrich" => "Trích ngoại",
+        "AssetTransfer" => "Chuyển tài sản",
+        "Donation" => "Quà tặng",
+        "Usage" => "Chi quỹ",
+        _ => source
+    };
+
+    private static string SourceBadge(string source) => source switch
+    {
+        "Usage" => "bg-danger",
+        "Donation" => "bg-info text-dark",
+        _ => "bg-success"
+    };
+}

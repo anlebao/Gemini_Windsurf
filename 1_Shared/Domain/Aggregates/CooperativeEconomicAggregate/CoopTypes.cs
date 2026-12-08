@@ -79,4 +79,23 @@ namespace VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate
     {
         Order = 1,
     }
+
+    /// <summary>
+    /// Cooperative Economic Engine CE-2.2 (2026-12-21): Nguồn hình thành/chi quỹ HTX.
+    /// Luật HTX 2023 Đ84.1 (4 nguồn quỹ) + Đ87.1 (sổ theo dõi quỹ theo NGUỒN hình thành —
+    /// Source là cột bắt buộc trên mọi FundEntry, không gộp chung).
+    /// </summary>
+    public enum FundEntrySource
+    {
+        /// <summary>Trích từ thu nhập giao dịch NỘI BỘ theo tỷ lệ Điều lệ (Đ84.1a — sàn 5%/10%).</summary>
+        InternalIncomeTrich = 1,
+        /// <summary>Trích từ thu nhập giao dịch NGOẠI theo tỷ lệ Điều lệ (Đ84.1b).</summary>
+        ExternalIncomeTrich = 2,
+        /// <summary>Chuyển từ quỹ/tài sản của HTX (Đ84.1c — vd quỹ khác chuyển sang).</summary>
+        AssetTransfer = 3,
+        /// <summary>Quà tặng/viện trợ/đóng góp (Đ84.1d).</summary>
+        Donation = 4,
+        /// <summary>Chi từ quỹ — Amount ÂM (không thuộc Đ84 nguồn hình thành; theo dõi outflow).</summary>
+        Usage = 5,
+    }
 }

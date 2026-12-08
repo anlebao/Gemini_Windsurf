@@ -295,6 +295,8 @@ namespace VanAn.CoreHub.Infrastructure
         // CEE CE-2.1 (2026-12-21): phân loại giao dịch nội bộ/ngoại append-only (Đ4.1)
         // — transaction-level cho patronage, reconcile với Order.IsInternalToHtx (511/512).
         public DbSet<TransactionClassification> TransactionClassifications { get; set; }
+        public DbSet<HtxCommonFund> HtxCommonFunds { get; set; }
+        public DbSet<FundEntry> FundEntries { get; set; }
 
         // Booking & Staff Scheduling (SRS v1.1 MVP — 2026-10-05, plan booking-scheduling-master-plan.md).
         // PG-ONLY (D1 — Gateway source of truth). KHÔNG thêm vào IVanAnDbContext (tránh ShopERPDbContext SQLite).

@@ -20,6 +20,8 @@ namespace VanAn.Gateway.Controllers
         IMembershipStatusLookup membershipLookup,
         IDistributionResolutionService resolutionService,
         ITransactionClassifier transactionClassifier,
+        IPatronageService patronageService,
+        IHtxFundService fundService,
         ILogger<HtxAdminController> logger) : ControllerBase
     {
         // ── Capital ledger (Đ74–Đ75) ────────────────────────────────────────
@@ -383,6 +385,83 @@ namespace VanAn.Gateway.Controllers
                 htxTenantId, from, to, HttpContext.RequestAborted));
         }
 
+        // ── Patronage report (CE-2.2 — Đ86.3a, computed only) ───────────────
+
+        /// <summary>Báo cáo patronage share per member (computed live, minh họa/chưa quyết toán).</summary>
+        [HttpGet("patronage")]
+        public async Task<IActionResult> GetPatronage(
+            [FromQuery] Guid htxTenantId,
+            [FromQuery] DateTime? from = null,
+            [FromQuery] DateTime? to = null)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            var f = from ?? new DateTime(DateTime.UtcNow.Year, 1, 1);
+            var t = to ?? DateTime.UtcNow;
+            return Ok(await patronageService.ComputeAsync(htxTenantId, f, t, HttpContext.RequestAborted));
+        }
+
+        // ── Quỹ chung HTX (CE-2.2 — Đ84/Đ87/Đ101, append-only) ──────────────
+
+        /// <summary>Báo cáo quỹ: số dư + tổng theo nguồn + entries; period null = từ đầu.</summary>
+        [HttpGet("fund")]
+        public async Task<IActionResult> GetFundReport(
+            [FromQuery] Guid htxTenantId, [FromQuery] string? period = null)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await fundService.GetReportAsync(htxTenantId, period, HttpContext.RequestAborted));
+        }
+
+        /// <summary>Ghi 1 entry quỹ (trích theo nguồn / chi Usage). Idempotent.</summary>
+        [HttpPost("fund/entries")]
+        public async Task<IActionResult> RecordFundEntry([FromBody] RecordFundEntryRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            if (!Enum.TryParse<FundEntrySource>(request.Source, ignoreCase: true, out var source))
+                return BadRequest(new { error = $"Invalid Source: {request.Source}." });
+            try
+            {
+                var entry = await fundService.RecordEntryAsync(request.HtxTenantId, request.Period,
+                    source, request.Amount, request.Basis, request.DocumentRef,
+                    GetAdminUserId(), HttpContext.RequestAborted);
+                return Ok(entry);
+            }
+            catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
+            catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
+        /// <summary>Ghi phương án định đoạt quỹ khi giải thể (Đ101).</summary>
+        [HttpPost("fund/dissolution")]
+        public async Task<IActionResult> SetFundDissolution([FromBody] SetFundDissolutionRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            try
+            {
+                await fundService.SetDissolutionDispositionAsync(request.HtxTenantId,
+                    request.Disposition, GetAdminUserId(), HttpContext.RequestAborted);
+                return Ok(new { done = true });
+            }
+            catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
+        /// <summary>UC-GOV-03: toggle công khai BCTC cho thành viên (đọc bởi member statement CE-2.3).</summary>
+        [HttpPost("fund/publish")]
+        public async Task<IActionResult> SetPublishFinancials([FromBody] SetPublishFinancialsRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            try
+            {
+                await fundService.SetPublishFinancialsAsync(request.HtxTenantId, request.Publish,
+                    HttpContext.RequestAborted);
+                return Ok(new { done = true });
+            }
+            catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
         private Guid GetAdminUserId()
         {
             var claim = User.FindFirst("sub")?.Value
@@ -421,6 +500,22 @@ namespace VanAn.Gateway.Controllers
         DateTime AppointedAt);
 
     public sealed record EndPositionRequest(DateTime? EndedAt, string? Reason);
+
+    public sealed record RecordFundEntryRequest(
+        Guid HtxTenantId,
+        string Period,
+        string Source,
+        decimal Amount,
+        string? Basis,
+        string? DocumentRef);
+
+    public sealed record SetFundDissolutionRequest(
+        Guid HtxTenantId,
+        string Disposition);
+
+    public sealed record SetPublishFinancialsRequest(
+        Guid HtxTenantId,
+        bool Publish);
 
     public sealed record CreateResolutionDraftRequest(
         Guid HtxTenantId,

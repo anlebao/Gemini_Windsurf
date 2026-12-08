@@ -29,6 +29,7 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.CharterUrl).HasMaxLength(1000);
             // CEE CE-1.1: vốn điều lệ kê khai (Đ74.1 — trần 30%/member check ở service).
             _ = builder.Property(e => e.CharterCapital).HasPrecision(18, 2);
+            _ = builder.Property(e => e.PublishFinancialsToMembers).IsRequired();
 
             // ── Audit fields từ BaseEntity ──
             _ = builder.Property(e => e.CreatedAt);

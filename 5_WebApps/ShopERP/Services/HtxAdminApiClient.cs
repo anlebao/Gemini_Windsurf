@@ -251,6 +251,63 @@ public sealed class HtxAdminApiClient : GatewayAdminApiClientBase
         return await SendAndReadAsync<ReconcileReportApiDto>(HttpClient, req, ct)
             ?? throw new InvalidOperationException("ReconcileClassification returned empty response.");
     }
+
+    // ── Patronage + Common Fund (CE-2.2) ──
+
+    public async Task<PatronageReportApiDto> GetPatronageAsync(
+        Guid htxTenantId, DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/patronage?htxTenantId={htxTenantId}";
+        if (from is not null) uri += $"&from={from.Value:O}";
+        if (to is not null) uri += $"&to={to.Value:O}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<PatronageReportApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("GetPatronage returned empty response.");
+    }
+
+    public async Task<FundReportApiDto> GetFundReportAsync(
+        Guid htxTenantId, string? period = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/fund?htxTenantId={htxTenantId}";
+        if (!string.IsNullOrWhiteSpace(period)) uri += $"&period={Uri.EscapeDataString(period)}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<FundReportApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("GetFundReport returned empty response.");
+    }
+
+    public async Task<FundEntryApiDto> RecordFundEntryAsync(
+        Guid htxTenantId, string period, string source, decimal amount,
+        string? basis, string? documentRef, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/fund/entries",
+            new
+            {
+                HtxTenantId = htxTenantId,
+                Period = period,
+                Source = source,
+                Amount = amount,
+                Basis = basis,
+                DocumentRef = documentRef
+            });
+        return await SendAndReadAsync<FundEntryApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("RecordFundEntry returned empty response.");
+    }
+
+    public async Task SetFundDissolutionAsync(
+        Guid htxTenantId, string disposition, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/fund/dissolution",
+            new { HtxTenantId = htxTenantId, Disposition = disposition });
+        _ = await SendAndReadAsync<object>(HttpClient, req, ct);
+    }
+
+    public async Task SetPublishFinancialsAsync(
+        Guid htxTenantId, bool publish, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/fund/publish",
+            new { HtxTenantId = htxTenantId, Publish = publish });
+        _ = await SendAndReadAsync<object>(HttpClient, req, ct);
+    }
 }
 
 // ── API DTOs (camelCase JSON — System.Text.Json default) ────────────────────
@@ -320,3 +377,33 @@ public sealed record ReconcileReportApiDto(
 public sealed record ReconcileMismatchApiDto(
     Guid OrderId, DateTime OrderDate, decimal Amount,
     bool FlagInternal, string ClassifiedLabel, string Reason);
+
+// ── CE-2.2: Patronage report DTOs ──
+
+public sealed record PatronageRowApiDto(
+    Guid MemberId, string MemberNumber,
+    decimal UsageAmount, decimal UsageShare,
+    decimal LaborAmount, decimal LaborShare,
+    decimal WeightedShare, decimal? EstimatedAmount);
+
+public sealed record PatronageReportApiDto(
+    Guid HtxTenantId, DateTime From, DateTime To, DateTime ComputedAt,
+    decimal UsageWeight, decimal LaborWeight,
+    decimal TotalUsage, decimal TotalLabor,
+    bool IsEstimate, string? ResolutionRef,
+    List<PatronageRowApiDto> Rows);
+
+// ── CE-2.2: Fund DTOs ──
+
+public sealed record FundEntryApiDto(
+    Guid Id, string Period, string Source, decimal Amount,
+    string? Basis, string? DocumentRef, DateTime CreatedAt);
+
+public sealed record FundSourceTotalApiDto(string Source, decimal Total);
+
+public sealed record FundReportApiDto(
+    Guid HtxTenantId, string? Period,
+    decimal OpeningBalance, decimal ClosingBalance,
+    string? DissolutionDisposition, bool PublishFinancials,
+    List<FundSourceTotalApiDto> BySource,
+    List<FundEntryApiDto> Entries);
