@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-08T08:24:34.279Z",
+  "at": "2026-12-08T13:17:38.017Z",
   "gw": "https://api2.khachvip.online",
   "app": "https://app2.khachvip.online",
   "kl": "https://vanan.timlathay.com",
@@ -130,6 +130,22 @@
     },
     {
       "name": "L1 admin tncn config no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin a2 checklist no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin a2 checklist no-auth chặn (401/302/403)",
+      "pass": true
+    },
+    {
+      "name": "L1 admin a2 evaluate no-auth ≠404",
+      "pass": true
+    },
+    {
+      "name": "L1 admin a2 evaluate no-auth chặn (401/302/403)",
       "pass": true
     },
     {
@@ -278,6 +294,14 @@
     },
     {
       "name": "L1b tncn config →200",
+      "pass": true
+    },
+    {
+      "name": "L1b a2 checklist →200",
+      "pass": true
+    },
+    {
+      "name": "L1b a2 evaluate →200",
       "pass": true
     },
     {

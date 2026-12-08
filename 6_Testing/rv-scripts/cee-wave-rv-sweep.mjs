@@ -85,6 +85,9 @@ async function main() {
     ['distributions list', `/api/admin/htx/distributions?htxTenantId=${tidProbe}`],
     ['tncn report', `/api/admin/tncn-withholding/report?tenantId=${tidProbe}&from=2026-01-01&to=2026-12-31`],
     ['tncn config', `/api/admin/tncn-withholding/config?tenantId=${tidProbe}`],
+    // A2: compliance obligation checklist + evaluate
+    ['a2 checklist', `/api/admin/compliance/invoice-obligations?tenantId=${tidProbe}&from=2026-01-01&to=2026-12-31`],
+    ['a2 evaluate', `/api/admin/compliance/invoice-obligations/evaluate?flow=1&tenantId=${tidProbe}`],
   ];
   for (const [label, path] of adminPaths) {
     const r = await http('GET', `${GW}${path}`);
@@ -175,6 +178,9 @@ async function main() {
         ['distributions list', `/api/admin/htx/distributions?htxTenantId=${htxTenantId}`],
         ['tncn report', `/api/admin/tncn-withholding/report?tenantId=${htxTenantId}&from=2026-01-01&to=2026-12-31`],
         ['tncn config', `/api/admin/tncn-withholding/config?tenantId=${htxTenantId}`],
+        // A2: checklist query nhiều bảng → 200 chứng minh service + DI chạy được
+        ['a2 checklist', `/api/admin/compliance/invoice-obligations?tenantId=${htxTenantId}&from=2026-01-01&to=2026-12-31`],
+        ['a2 evaluate', `/api/admin/compliance/invoice-obligations/evaluate?flow=4&tenantId=${htxTenantId}`],
       ];
       for (const [label, path] of happy) {
         const r = await http('GET', `${GW}${path}`, { bearer: jwt });
