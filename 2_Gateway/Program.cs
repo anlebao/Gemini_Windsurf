@@ -1398,6 +1398,11 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Orchestration.IHKDRevenueClassificationService, VanAn.CoreHub.Services.Orchestration.HKDRevenueClassificationService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Compliance.IInvoiceObligationService, VanAn.CoreHub.Services.Compliance.InvoiceObligationService>();
 
+            // A3 Phase B — payment gateway (Tingee Model D: platform creds env + per-tenant merchant/shop/VA)
+            _ = builder.Services.AddSingleton(VanAn.CoreHub.Services.Providers.Payments.TingeeGatewayOptions.From(builder.Configuration));
+            _ = builder.Services.AddHttpClient<VanAn.CoreHub.Services.Providers.Payments.IPaymentProvider, VanAn.CoreHub.Services.Providers.Payments.TingeeProvider>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Payments.PaymentGatewayService>();
+
             // F3 fix 2026-07-26: DeviceRegistrationService — max 3 active devices per Customer enforcement
 
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IDeviceRegistrationService, VanAn.CoreHub.Services.DeviceRegistrationService>();

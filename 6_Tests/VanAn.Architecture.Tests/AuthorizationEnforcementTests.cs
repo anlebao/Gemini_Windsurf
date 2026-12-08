@@ -269,7 +269,12 @@ public class AuthorizationEnforcementTests
             // CEE CE-2.3 (2026-12-21): MemberStatementController — member-facing statement/transactions
             // trên KhachLink (X-Customer-Token header auth validated via ShopERP /me forward +
             // IDOR-safe customerId→member ownership check in service). Same pattern as MembersController.
-            "MemberStatementController"
+            "MemberStatementController",
+            // A3 Phase B (2026-12-08): PaymentsWebhookController — Tingee server-to-server
+            // webhook. Auth = HMAC-SHA512 x-signature verify trong PaymentGatewayService
+            // (platform secret env); idempotent (Provider,ProviderOrderRef) unique; mọi
+            // endpoint [AllowAnonymous] theo webhook convention. Same pattern as WebhookController.
+            "PaymentsWebhookController"
         };
 
         var controllers = GetControllers(GatewayAssembly)

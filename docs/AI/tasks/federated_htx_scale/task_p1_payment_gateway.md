@@ -101,3 +101,22 @@ Lý do:
 - Per-shop credential: `TenantPaymentConfig` (clientId/apiKey/checksumKey per tenant) — shop tự đăng ký payOS, platform chỉ cầm key.
 - Webhook endpoint `POST /api/payments/payos/webhook`: verify signature → map orderCode→Order → auto-confirm (bỏ bước admin bấm `confirm-external-payment`) → Outbox.
 - VietQR thủ công giữ làm fallback (đã có sẵn flow).
+
+## 8. PHASE B PIVOT — 2026-12-08 (user directive: hệ thống đã tích hợp Tingee)
+
+- Tingee đã tích hợp trong `8_Metering` (P8 topup payment-link, P9 dynamic QR qua VA, P12 VA reconciler) với webhook HMAC-SHA512(`timestamp:body`) + signature verify + retry-safe handling.
+- Tingee **Master Merchant API**: platform tạo merchant con + shop qua API (`merchantId`/`shopId`), VA gắn TK ngân hàng thật của từng shop; `accountType` hỗ trợ `business-household-account` (HKD). → Model D giữ nguyên: tiền về thẳng TK shop, không qua platform → sạch NĐ 52.
+- **Quyết định: Phase B dùng Tingee thay payOS.** Secrets ở platform-level env (`Tingee__ClientId/ClientSecret` — đã có trong metering config); per-tenant `PaymentProviderConfig` chỉ giữ `MerchantId/ShopId/VaAccountNumber/BankBin`, không giữ secret.
+- `GatewayPayment.ProviderOrderCode` là `string` (Tingee billId/orderId). Webhook endpoint Gateway-side replicate pattern `TingeeWebhookService` (không xuyên boundary metering — metering chỉ phục vụ phí nền tảng).
+- 9Pay vẫn giữ là đường scale aggregator (Model S) nếu cần trừ phí nguồn.
+
+## 9. IMPLEMENTATION LOG — Phase B (Tingee) 2026-12-08
+
+- **Domain** `PaymentAggregate/GatewayPayment.cs`: `PaymentProviderConfig` (Provider + MerchantId/ShopId/VaAccountNumber/VaBankBin — no secrets) + `GatewayPayment` (ProviderOrderRef string, Pending→Paid/Failed/Expired).
+- **Provider** `3_CoreHub/Services/Providers/Payments/`: `IPaymentProvider` (mirror IEInvoiceProvider) + `TingeeProvider` — HMAC-SHA512(ts:body) sign/verify, `v1/payment-gateway/create-link` với merchantId/shopId khi có; `TingeeGatewayOptions` từ env `Tingee__*` (chung metering).
+- **Service** `Services/Payments/PaymentGatewayService.cs`: CreateLink (idempotent reuse Pending cùng order+amount; amount=SellPrice+DeliveryFee; orderRef=`GP{orderId:N}`) + HandleTingeeWebhook (verify→match→amount check→MarkPaid+`ConfirmExternalPaymentAsync`). WebhookResult 7 trạng thái.
+- **API** `PaymentsWebhookController`: `POST /api/payments/tingee/webhook` [AllowAnonymous], auth=signature; url-validation reject nhẹ; retry-safe responses.
+- **EF** `PaymentGatewayConfiguration` + migration `20261208141527_PaymentGateway` (2 bảng, unique (Provider,OrderRef), partial unique (TenantId,Provider) WHERE IsActive).
+- **DI** Program.cs ~1399: TingeeGatewayOptions singleton + HttpClient IPaymentProvider→TingeeProvider + PaymentGatewayService scoped.
+- **Tests** `PaymentGatewayTests.cs`: 13/13 — signature verify/tamper/wrong-secret/non-success, create-link headers+merchantId, lifecycle pending/replay/no-config/happy/replay-webhook/bad-sig/unknown-ref/amount-mismatch.
+- **Còn lại (Phase C):** admin UI cấu hình merchant per tenant + nút "Tạo link thanh toán" trên order + dynamic QR (v1/generate-dynamic-qr khi tenant có VA) + RV prod khi có Tingee creds thật.

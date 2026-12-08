@@ -203,6 +203,8 @@ namespace VanAn.CoreHub.Infrastructure
         public DbSet<WalletTransaction> WalletTransactions { get; set; }
         public DbSet<VanAn.Shared.Domain.Aggregates.WalletAggregate.WithdrawalRequest> WithdrawalRequests { get; set; } // Settlement Batch-3 (TC-09)
         public DbSet<VanAn.Shared.Domain.Aggregates.WalletAggregate.TncnWithholding> TncnWithholdings { get; set; } // A1 — TNCN khấu trừ tại nguồn (TT 111/2013)
+        public DbSet<VanAn.Shared.Domain.Aggregates.PaymentAggregate.PaymentProviderConfig> PaymentProviderConfigs { get; set; } // A3 — per-tenant gateway (Tingee Model D)
+        public DbSet<VanAn.Shared.Domain.Aggregates.PaymentAggregate.GatewayPayment> GatewayPayments { get; set; } // A3 — payment link lifecycle + webhook idempotency
         public DbSet<ProductReferralConfig> ProductReferralConfigs { get; set; } // v1.1 NEW
         public DbSet<AppInstallAttribution> AppInstallAttributions { get; set; } // v1.1 NEW
         public DbSet<DeviceRegistration> DeviceRegistrations { get; set; } // v1.2 NEW
