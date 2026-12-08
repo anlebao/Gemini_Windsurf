@@ -1394,6 +1394,9 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IWalletService, VanAn.CoreHub.Services.WalletService>();
             // A1 TNCN (2026-12-08): khấu trừ tại nguồn khi chi trả cá nhân (TT 111/2013)
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.ITncnWithholdingService, VanAn.CoreHub.Services.TncnWithholdingService>();
+            // A2 (2026-12-08): invoice obligation layer — checklist chứng từ theo kỳ
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Orchestration.IHKDRevenueClassificationService, VanAn.CoreHub.Services.Orchestration.HKDRevenueClassificationService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Compliance.IInvoiceObligationService, VanAn.CoreHub.Services.Compliance.InvoiceObligationService>();
 
             // F3 fix 2026-07-26: DeviceRegistrationService — max 3 active devices per Customer enforcement
 

@@ -1,0 +1,182 @@
+@page "/admin/compliance/invoice-obligations"
+@rendermode InteractiveServer
+@layout AdminLayout
+@attribute [Authorize(Policy = "SystemAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@using VanAn.UI.Platform.Components.Data
+@using VanAn.ShopERP.Services
+@inject ComplianceApiClient ComplianceApi
+@inject TenantApiClient TenantApi
+@inject ILogger<InvoiceObligations> Logger
+
+@* A2 (task_p1_invoice_obligation): checklist chứng từ bắt buộc theo kỳ.
+   v1 = warn-not-block — chỉ báo Missing/Unknown, không chặn giao dịch. *@
+<div class="report-page">
+    <header class="page-header">
+        <h1>Nghĩa vụ chứng từ (A2)</h1>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Type="@_alertType" Message="@_alertMessage" CssClass="mb-3" />
+    }
+
+    <VanACard Header="Chọn tenant + kỳ kiểm tra">
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+            <select class="vanan-select" style="min-width:320px;" data-testid="tenant-select"
+                    @bind="_selectedTenantId" @bind:after="OnTenantChanged">
+                <option value="">-- Chọn tenant --</option>
+                @foreach (var t in _tenants)
+                {
+                    <option value="@t.Id">@t.Name</option>
+                }
+            </select>
+            <input class="form-control" type="date" style="max-width:160px;" @bind="_from" title="Từ ngày" />
+            <input class="form-control" type="date" style="max-width:160px;" @bind="_to" title="Đến ngày" />
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadChecklist" Disabled="@(string.IsNullOrEmpty(_selectedTenantId))">
+                <i class="bi bi-arrow-clockwise me-1"></i> Tải lại
+            </VanAButton>
+        </div>
+        <small class="text-muted d-block mt-2">
+            Mỗi dòng tiền (đơn hàng / rút ví / phân phối HTX) → chứng từ bắt buộc theo luật hiện hành.
+            v1 chỉ cảnh báo — không chặn giao dịch.
+        </small>
+    </VanACard>
+
+    @if (_loading)
+    {
+        <VanACard><div class="loading-state"><VanASpinner Size="large" /><p>Đang tải...</p></div></VanACard>
+    }
+    else if (_result is not null)
+    {
+        <VanACard>
+            <div class="d-flex gap-4 flex-wrap mb-2" data-testid="obligation-summary">
+                <div><small class="text-muted d-block">Tổng nghĩa vụ</small><strong>@_result.Summary.Total</strong></div>
+                <div><small class="text-muted d-block">Thiếu chứng từ</small><strong class="text-danger">@_result.Summary.Missing</strong></div>
+                <div><small class="text-muted d-block">Đã có</small><strong class="text-success">@_result.Summary.Present</strong></div>
+                <div><small class="text-muted d-block">Chưa xác định</small><strong class="text-warning">@_result.Summary.Unknown</strong></div>
+                <div><small class="text-muted d-block">Không bắt buộc</small><strong class="text-muted">@_result.Summary.NotRequired</strong></div>
+            </div>
+        </VanACard>
+
+        <VanACard Header="@($"Checklist ({_result.Items.Count})")">
+            <VanAnDataGrid TItem="ObligationItemDto" Items="@_result.Items" EmptyMessage="Không có nghĩa vụ chứng từ trong kỳ">
+                <Columns>
+                    <VanAnColumn TItem="ObligationItemDto" Title="Flow" Width="2">
+                        <Template Context="r">@FlowLabel(r.Flow)</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="ObligationItemDto" Title="Nghiệp vụ" Width="3">
+                        <Template Context="r">@r.SourceLabel</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="ObligationItemDto" Title="Chứng từ" Width="2">
+                        <Template Context="r">@DocLabel(r.DocKind)</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="ObligationItemDto" Title="Số tiền" Width="2">
+                        <Template Context="r">@(r.Amount?.ToString("N0") ?? "—")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="ObligationItemDto" Title="Trạng thái" Width="2">
+                        <Template Context="r"><span class="badge @StatusCss(r.Status)" data-testid="status-badge">@StatusLabel(r.Status)</span></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="ObligationItemDto" Title="Căn cứ" Width="3">
+                        <Template Context="r"><small class="text-muted">@r.LegalRef</small></Template>
+                    </VanAnColumn>
+                </Columns>
+            </VanAnDataGrid>
+        </VanACard>
+    }
+</div>
+
+@code {
+    private List<TenantApiDto> _tenants = new();
+    private ObligationChecklistDto? _result;
+    private string _selectedTenantId = string.Empty;
+    private DateTime? _from = new DateTime(DateTime.UtcNow.Year, 1, 1);
+    private DateTime? _to;
+    private bool _loading;
+    private string _alertMessage = string.Empty;
+    private string _alertType = "info";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var page = await TenantApi.ListPagedAsync(page: 1, pageSize: 200, status: "Active");
+            _tenants = page.Items;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load tenant list");
+            _alertType = "error";
+            _alertMessage = $"Không tải được danh sách tenant: {ex.Message}";
+        }
+    }
+
+    private async Task OnTenantChanged()
+    {
+        _result = null;
+        await LoadChecklist();
+    }
+
+    private async Task LoadChecklist()
+    {
+        if (!Guid.TryParse(_selectedTenantId, out var tenantId)) return;
+        var from = _from ?? DateTime.UtcNow.AddYears(-1);
+        var to = (_to ?? DateTime.UtcNow).Date.AddDays(1).AddTicks(-1);
+        _loading = true;
+        try
+        {
+            _result = await ComplianceApi.GetChecklistAsync(tenantId, from, to);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load obligation checklist for {TenantId}", tenantId);
+            _alertType = "error";
+            _alertMessage = $"Không tải được checklist: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string FlowLabel(int flow) => flow switch
+    {
+        1 => "Bán hàng",
+        2 => "Chi hoa hồng",
+        3 => "Phí SaaS",
+        4 => "Phân phối HTX",
+        5 => "Thưởng giới thiệu",
+        6 => "Rút ví",
+        _ => $"Flow {flow}"
+    };
+
+    private static string DocLabel(int doc) => doc switch
+    {
+        0 => "Không bắt buộc",
+        1 => "HĐGTGT",
+        2 => "CT khấu trừ TNCN",
+        3 => "Phiếu chi",
+        4 => "Nghị quyết ĐHĐT",
+        _ => $"Doc {doc}"
+    };
+
+    private static string StatusLabel(int s) => s switch
+    {
+        0 => "Không bắt buộc",
+        1 => "THIẾU",
+        2 => "Đã có",
+        3 => "Chưa xác định",
+        _ => $"Status {s}"
+    };
+
+    private static string StatusCss(int s) => s switch
+    {
+        0 => "bg-secondary",
+        1 => "bg-danger",
+        2 => "bg-success",
+        3 => "bg-warning text-dark",
+        _ => "bg-secondary"
+    };
+}
