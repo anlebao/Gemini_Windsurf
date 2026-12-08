@@ -265,7 +265,11 @@ public class AuthorizationEnforcementTests
             "CustomerPreferenceForwardController",
             // Client error ingest (2026-12-04): anonymous JS/Blazor error reports →
             // AuditLog SecurityEvent. Sanitized + throttled 10/min/IP in-memory.
-            "ClientErrorsController"
+            "ClientErrorsController",
+            // CEE CE-2.3 (2026-12-21): MemberStatementController — member-facing statement/transactions
+            // trên KhachLink (X-Customer-Token header auth validated via ShopERP /me forward +
+            // IDOR-safe customerId→member ownership check in service). Same pattern as MembersController.
+            "MemberStatementController"
         };
 
         var controllers = GetControllers(GatewayAssembly)

@@ -1,0 +1,331 @@
+@page "/admin/htx/capital"
+@rendermode InteractiveServer
+@layout AdminLayout
+@attribute [Authorize(Policy = "SystemAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@using VanAn.UI.Platform.Components.Data
+@using VanAn.Shared.Services
+@inject HtxAdminApiClient HtxAdminApi
+@inject MembershipAdminApiClient MembershipAdminApi
+@inject IThemeProvider ThemeProvider
+@inject ILogger<HtxCapital> Logger
+
+@* CEE CE-1.1 (2026-12-20): Sổ vốn góp HTX append-only (Luật HTX 2023 Đ74–Đ75).
+   SystemAdmin ghi hộ HTX trong pilot — Contribution/Return/Adjustment + point-in-time asOf.
+   Warn-not-block Đ74.1 (30% vốn điều lệ) hiển thị sau khi ghi. *@
+<div class="report-page @ThemeProvider.CurrentTheme">
+    <header class="page-header">
+        <h1>Sổ vốn góp HTX</h1>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Type="@_alertType" Message="@_alertMessage" CssClass="mb-3" />
+    }
+    @foreach (var warning in _warnings)
+    {
+        <VanAAlert Type="warning" Message="@warning" CssClass="mb-2" />
+    }
+
+    <VanACard Header="Chọn Hợp tác xã">
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+            <select class="vanan-select" style="min-width:320px;" @bind="_selectedHtxId" @bind:after="LoadAll">
+                <option value="">-- Chọn HTX --</option>
+                @foreach (var htx in _htxList)
+                {
+                    <option value="@htx.HtxTenantId">@htx.TenantName (Điều lệ @htx.CharterVersion)</option>
+                }
+            </select>
+            <select class="vanan-select" style="min-width:220px;" @bind="_filterMemberId" @bind:after="LoadAll" disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <option value="">-- Tất cả thành viên --</option>
+                @foreach (var m in _members)
+                {
+                    <option value="@m.Id">@m.MemberNumber (@m.MembershipType)</option>
+                }
+            </select>
+            <input class="form-control" type="date" style="max-width:170px;" @bind="_asOf" title="Tại thời điểm (as-of)" />
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadAll" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <i class="bi bi-arrow-clockwise me-1"></i> Làm mới
+            </VanAButton>
+            <VanAButton Variant="primary" Size="small" OnClick="OpenRecordModal" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <i class="bi bi-plus-lg me-1"></i> Ghi bút toán
+            </VanAButton>
+            <a class="btn btn-sm btn-outline-secondary" href="/admin/htx/governance">Quản trị HTX →</a>
+        </div>
+        <small class="text-muted d-block mt-2">
+            Sổ append-only (không sửa/xóa) — sai sót điều chỉnh bằng bút toán Adjustment. As-of = chỉ tính bút toán hiệu lực ≤ ngày chọn.
+        </small>
+    </VanACard>
+
+    @if (_loading)
+    {
+        <VanACard><div class="loading-state"><VanASpinner Size="large" /><p>Đang tải sổ vốn góp...</p></div></VanACard>
+    }
+    else if (!string.IsNullOrEmpty(_selectedHtxId))
+    {
+        <VanACard Header="@($"Tổng vốn góp theo thành viên ({_summary.Count})")">
+            @if (_summary.Count == 0)
+            {
+                <p class="text-muted mb-0">Chưa có bút toán nào.</p>
+            }
+            else
+            {
+                <VanAnDataGrid TItem="MemberCapitalSummaryApiDto" Items="@_summary" EmptyMessage="Chưa có dữ liệu">
+                    <Columns>
+                        <VanAnColumn TItem="MemberCapitalSummaryApiDto" Title="Số thành viên" Width="4">
+                            <Template Context="s"><code>@s.MemberNumber</code></Template>
+                        </VanAnColumn>
+                        <VanAnColumn TItem="MemberCapitalSummaryApiDto" Title="Tổng vốn (VNĐ)" Width="4">
+                            <Template Context="s"><strong>@s.TotalAmount.ToString("N0")</strong></Template>
+                        </VanAnColumn>
+                        <VanAnColumn TItem="MemberCapitalSummaryApiDto" Title="Số bút toán" Width="2">
+                            <Template Context="s">@s.EntryCount</Template>
+                        </VanAnColumn>
+                    </Columns>
+                </VanAnDataGrid>
+            }
+        </VanACard>
+
+        <VanACard Header="@($"Bút toán chi tiết ({_entries.Count})")">
+            <VanAnDataGrid TItem="CoopCapitalEntryApiDto" Items="@_entries" EmptyMessage="Chưa có bút toán">
+                <Columns>
+                    <VanAnColumn TItem="CoopCapitalEntryApiDto" Title="Hiệu lực" Width="2">
+                        <Template Context="e">@e.EffectiveAt.ToString("dd/MM/yyyy")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopCapitalEntryApiDto" Title="Thành viên" Width="3">
+                        <Template Context="e"><code>@e.MemberNumber</code></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopCapitalEntryApiDto" Title="Loại" Width="2">
+                        <Template Context="e">@KindLabel(e.Kind)</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopCapitalEntryApiDto" Title="Số tiền (VNĐ)" Width="2">
+                        <Template Context="e">
+                            <span class="@(e.Amount < 0 ? "text-danger" : "")">@e.Amount.ToString("N0")</span>
+                        </Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopCapitalEntryApiDto" Title="Tài sản" Width="2">
+                        <Template Context="e">@AssetLabel(e.AssetType)</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopCapitalEntryApiDto" Title="GCN" Width="2">
+                        <Template Context="e">@(e.CertificateRef ?? "-")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="CoopCapitalEntryApiDto" Title="Ghi chú" Width="3">
+                        <Template Context="e">@(e.Note ?? "-")</Template>
+                    </VanAnColumn>
+                </Columns>
+            </VanAnDataGrid>
+        </VanACard>
+    }
+
+    @* Modal: Ghi bút toán vốn góp *@
+    <VanAnModal IsOpen="@_showRecordModal" Title="Ghi bút toán vốn góp" Closable="true" OnClose="CloseRecordModal">
+        <div class="mb-3">
+            <label class="form-label">Thành viên <span class="text-danger">*</span></label>
+            <select class="form-select" @bind="_entryMemberId">
+                <option value="">-- Chọn thành viên --</option>
+                @foreach (var m in _members.Where(x => x.MembershipType != "LinkedNonCapitalMember"))
+                {
+                    <option value="@m.Id">@m.MemberNumber — @MembershipTypeLabel(m.MembershipType)</option>
+                }
+            </select>
+            <div class="form-text">Thành viên liên kết không góp vốn không có sổ vốn (Đ4.16 + guard D6).</div>
+        </div>
+        <div class="row mb-3">
+            <div class="col-md-4">
+                <label class="form-label">Loại bút toán</label>
+                <select class="form-select" @bind="_entryKind">
+                    <option value="Contribution">Góp vốn (+)</option>
+                    <option value="Return">Hoàn trả (−)</option>
+                    <option value="Adjustment">Điều chỉnh (±)</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Số tiền (VNĐ) <span class="text-danger">*</span></label>
+                <input class="form-control" type="number" step="1000" @bind="_entryAmount" />
+                <div class="form-text">Contribution/Return nhập dương; Adjustment nhập signed.</div>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Ngày hiệu lực <span class="text-danger">*</span></label>
+                <input class="form-control" type="date" @bind="_entryEffectiveAt" />
+            </div>
+        </div>
+        <div class="row mb-3">
+            <div class="col-md-6">
+                <label class="form-label">Loại tài sản (Đ75)</label>
+                <select class="form-select" @bind="_entryAssetType">
+                    <option value="Cash">Tiền</option>
+                    <option value="InKind">Hiện vật</option>
+                    <option value="IntellectualProperty">Sở hữu trí tuệ</option>
+                    <option value="Other">Khác</option>
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Số giấy chứng nhận (Đ75)</label>
+                <input class="form-control" @bind="_entryCertificateRef" placeholder="VD: GCN-001/2026" />
+            </div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Ghi chú</label>
+            <input class="form-control" @bind="_entryNote" placeholder="Tham chiếu biên lai / quyết định..." />
+        </div>
+        @if (!string.IsNullOrEmpty(_recordModalError))
+        {
+            <VanAAlert Type="error" Message="@_recordModalError" CssClass="mb-3" />
+        }
+        <VanAButton Variant="primary" OnClick="ConfirmRecord" IsLoading="_saving">
+            <i class="bi bi-check-lg me-1"></i> Ghi sổ
+        </VanAButton>
+    </VanAnModal>
+</div>
+
+@code {
+    private List<HtxProfileSummaryApiDto> _htxList = new();
+    private List<MemberApiDto> _members = new();
+    private List<CoopCapitalEntryApiDto> _entries = new();
+    private List<MemberCapitalSummaryApiDto> _summary = new();
+    private List<string> _warnings = new();
+
+    private string _selectedHtxId = string.Empty;
+    private string _filterMemberId = string.Empty;
+    private DateTime? _asOf;
+    private bool _loading;
+    private string _alertMessage = string.Empty;
+    private string _alertType = "info";
+
+    private bool _showRecordModal;
+    private bool _saving;
+    private string _recordModalError = string.Empty;
+    private string _entryMemberId = string.Empty;
+    private string _entryKind = "Contribution";
+    private decimal _entryAmount;
+    private string _entryAssetType = "Cash";
+    private DateTime _entryEffectiveAt = DateTime.Today;
+    private string? _entryCertificateRef;
+    private string? _entryNote;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadHtxList();
+    }
+
+    private async Task LoadHtxList()
+    {
+        try
+        {
+            _htxList = await MembershipAdminApi.ListHtxProfilesAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load HTX list");
+            _alertType = "error";
+            _alertMessage = $"Không tải được danh sách HTX: {ex.Message}";
+        }
+    }
+
+    private async Task LoadAll()
+    {
+        _entries = new();
+        _summary = new();
+        _warnings = new();
+        if (string.IsNullOrEmpty(_selectedHtxId) || !Guid.TryParse(_selectedHtxId, out var htxId)) return;
+
+        _loading = true;
+        try
+        {
+            _members = await MembershipAdminApi.ListMembersAsync(htxId);
+            Guid? memberId = Guid.TryParse(_filterMemberId, out var mid) ? mid : null;
+            _entries = await HtxAdminApi.ListCapitalEntriesAsync(htxId, memberId, _asOf);
+            _summary = await HtxAdminApi.CapitalSummaryAsync(htxId, _asOf);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load capital ledger for HTX {HtxId}", htxId);
+            _alertType = "error";
+            _alertMessage = $"Không tải được sổ vốn góp: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenRecordModal()
+    {
+        _recordModalError = string.Empty;
+        _entryMemberId = string.Empty;
+        _entryKind = "Contribution";
+        _entryAmount = 0;
+        _entryAssetType = "Cash";
+        _entryEffectiveAt = DateTime.Today;
+        _entryCertificateRef = null;
+        _entryNote = null;
+        _showRecordModal = true;
+    }
+
+    private void CloseRecordModal() => _showRecordModal = false;
+
+    private async Task ConfirmRecord()
+    {
+        _recordModalError = string.Empty;
+        if (!Guid.TryParse(_selectedHtxId, out var htxId)) return;
+        if (!Guid.TryParse(_entryMemberId, out var memberId))
+        {
+            _recordModalError = "Chọn thành viên.";
+            return;
+        }
+        if (_entryAmount == 0)
+        {
+            _recordModalError = "Số tiền phải khác 0.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var result = await HtxAdminApi.RecordCapitalEntryAsync(
+                htxId, memberId, _entryKind, _entryAmount, _entryAssetType,
+                _entryEffectiveAt, _entryCertificateRef, _entryNote);
+            _showRecordModal = false;
+            _alertType = "success";
+            _alertMessage = $"Đã ghi bút toán {_entryKind} {result.Entry.Amount:N0} VNĐ.";
+            _warnings = result.Warnings;
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Record capital entry failed");
+            _recordModalError = $"Lỗi: {ex.Message}";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static string KindLabel(string kind) => kind switch
+    {
+        "Contribution" => "Góp vốn",
+        "Return" => "Hoàn trả",
+        "Adjustment" => "Điều chỉnh",
+        _ => kind
+    };
+
+    private static string AssetLabel(string asset) => asset switch
+    {
+        "Cash" => "Tiền",
+        "InKind" => "Hiện vật",
+        "IntellectualProperty" => "SHTT",
+        "Other" => "Khác",
+        _ => asset
+    };
+
+    private static string MembershipTypeLabel(string type) => type switch
+    {
+        "OfficialMember" => "Chính thức",
+        "LinkedCapitalMember" => "Liên kết góp vốn",
+        "LinkedNonCapitalMember" => "Liên kết không góp vốn",
+        _ => type
+    };
+}

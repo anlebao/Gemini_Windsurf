@@ -1,0 +1,218 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using VanAn.CoreHub.Infrastructure;
+using VanAn.CoreHub.Services.Cooperative;
+using VanAn.CoreHub.Tests.TestInfrastructure;
+using VanAn.Shared.Domain;
+using VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate;
+using VanAn.Shared.Domain.Aggregates.MembershipAggregate;
+using Xunit;
+using TenantAggregate = VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant;
+
+namespace VanAn.Core.Tests.Cooperatives;
+
+/// <summary>
+/// CEE CE-2.3 (2026-12-21): TDD cho MemberStatement (UC-POR-02/04, UC-CAP-04 hiển thị).
+/// IDOR-safe: chỉ chủ member (MemberCustomerId == customerId) mới đọc được.
+/// Copy rule: LinkedNonCapital KHÔNG thấy pool phân phối; mọi số "chưa quyết toán".
+/// </summary>
+public class MemberStatementTests
+{
+    private static async Task<(VanAnDbContext db, TenantId htxId)> SeedHtxAsync(TestContextScope scope, bool publishFinancials = false)
+    {
+        VanAnDbContext db = scope.Context;
+        var htxId = new TenantId(Guid.NewGuid());
+        var htx = TenantAggregate.CreateCompany(htxId, "HTX Test");
+        htx.MarkAsHtx();
+        db.Tenants.Add(htx);
+        var profile = HtxProfile.Create(htxId, "v1.0", "v1.0");
+        if (publishFinancials) profile.SetPublishFinancials(true);
+        db.HtxProfiles.Add(profile);
+        await db.SaveChangesAsync();
+        return (db, htxId);
+    }
+
+    private static Customer SeedCustomer(VanAnDbContext db, TenantId htxId, string phone)
+    {
+        var c = new Customer(htxId, "Member Buyer", phone);
+        db.Customers.Add(c);
+        return c;
+    }
+
+    private static Member SeedMember(VanAnDbContext db, TenantId htxId,
+        MembershipType type, Guid customerId, string memberNumber, decimal? committed = null)
+    {
+        var m = Member.CreateActive(htxId, memberNumber, type,
+            memberCustomerId: customerId, capitalContributionAmount: committed);
+        db.Members.Add(m);
+        return m;
+    }
+
+    private static void SeedInternalOrder(VanAnDbContext db, TenantId htxId,
+        Guid customerId, Guid memberId, decimal amount, DateTime orderDate, Guid classifierUser)
+    {
+        var order = Order.Create(Guid.NewGuid(), htxId, customerId, new List<OrderItem>());
+        typeof(Order).GetProperty(nameof(Order.OrderDate))!.SetValue(order, orderDate);
+        db.Orders.Add(order);
+        db.TransactionClassifications.Add(TransactionClassification.Create(
+            htxId, ClassificationSourceType.Order, order.Id,
+            TransactionLabel.Internal, amount, amount, 0m,
+            customerId, memberId, "MBR:test", "cee-2.1@default", classifierUser));
+    }
+
+    private static MemberStatementService NewSvc(VanAnDbContext db) =>
+        new(db,
+            new CoopCapitalLedgerService(db, NullLogger<CoopCapitalLedgerService>.Instance),
+            new PatronageService(db,
+                new DistributionResolutionService(db, NullLogger<DistributionResolutionService>.Instance),
+                NullLogger<PatronageService>.Instance),
+            new HtxFundService(db, NullLogger<HtxFundService>.Instance),
+            NullLogger<MemberStatementService>.Instance);
+
+    // ══════════════ Statement DTO theo member type ══════════════
+
+    [Fact]
+    public async Task Statement_OfficialMember_FullSections()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxId) = await SeedHtxAsync(scope, publishFinancials: true);
+        var admin = Guid.NewGuid();
+        var from = new DateTime(2026, 10, 1);
+        var to = new DateTime(2027, 1, 1);
+
+        var customer = SeedCustomer(db, htxId, "0901111111");
+        var member = SeedMember(db, htxId, MembershipType.OfficialMember, customer.Id,
+            "MEM-test-0000A1", committed: 10_000_000m);
+        // Vốn đã góp 4tr / cam kết 10tr
+        db.CoopCapitalEntries.Add(CoopCapitalEntry.Record(htxId, member.Id,
+            CoopCapitalEntryKind.Contribution, 4_000_000m, CoopAssetType.Cash,
+            new DateTime(2026, 10, 15), admin, "GCN-001"));
+        SeedInternalOrder(db, htxId, customer.Id, member.Id, 20_000_000m,
+            new DateTime(2026, 11, 1), admin);
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        var s = await svc.GetStatementAsync(member.Id, customer.Id, from, to);
+
+        Assert.NotNull(s);
+        Assert.Equal("OfficialMember", s!.LegalMemberType);
+        Assert.Equal(10_000_000m, s.CommittedCapital);
+        Assert.Equal(4_000_000m, s.ContributedCapital);
+        Assert.Equal(6_000_000m, s.RemainingCapital);
+        Assert.Equal(20_000_000m, s.UsageAmount);
+        Assert.Equal(0m, s.LaborAmount);
+        Assert.Equal(0.7m, s.WeightedShare);     // usage 100%, labor 0 → .7*1 + .3*0
+        Assert.Null(s.EstimatedBenefit);          // chưa có NQ approved
+        Assert.True(s.FinancialsPublished);
+        Assert.Contains(s.Disclaimers, d => d.Contains("quyết toán"));
+    }
+
+    [Fact]
+    public async Task Statement_LinkedNonCapital_NoPoolNoCapital()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxId) = await SeedHtxAsync(scope);
+        var customer = SeedCustomer(db, htxId, "0902222222");
+        var member = SeedMember(db, htxId, MembershipType.LinkedNonCapitalMember,
+            customer.Id, "MEM-test-0000B2");
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        var s = await svc.GetStatementAsync(member.Id, customer.Id,
+            new DateTime(2026, 10, 1), new DateTime(2027, 1, 1));
+
+        Assert.NotNull(s);
+        Assert.Equal("LinkedNonCapitalMember", s!.LegalMemberType);
+        Assert.Null(s.CommittedCapital);          // không có sổ vốn (D6)
+        Assert.Null(s.WeightedShare);             // KHÔNG thấy pool phân phối
+        Assert.Null(s.EstimatedBenefit);
+        Assert.Null(s.UsageAmount);
+        Assert.Null(s.FundClosingBalance);        // fund section chỉ khi publish VÀ member có quyền xem
+    }
+
+    [Fact]
+    public async Task Statement_FundBalance_OnlyWhenPublished()
+    {
+        using var scope = VanAnDbContextTestFactory.Create(); // publish = false
+        var (db, htxId) = await SeedHtxAsync(scope, publishFinancials: false);
+        var customer = SeedCustomer(db, htxId, "0903333333");
+        var member = SeedMember(db, htxId, MembershipType.OfficialMember,
+            customer.Id, "MEM-test-0000C3");
+        var fundSvc = new HtxFundService(db, NullLogger<HtxFundService>.Instance);
+        await fundSvc.RecordEntryAsync(htxId.Value, "2026-Q4",
+            FundEntrySource.Donation, 5_000_000m, "x", null, Guid.NewGuid());
+
+        var svc = NewSvc(db);
+        var s = await svc.GetStatementAsync(member.Id, customer.Id,
+            new DateTime(2026, 10, 1), new DateTime(2027, 1, 1));
+
+        Assert.NotNull(s);
+        Assert.False(s!.FinancialsPublished);
+        Assert.Null(s.FundClosingBalance);        // GOV-03 off → ẩn số dư quỹ
+    }
+
+    // ══════════════ IDOR / tenant isolation ══════════════
+
+    [Fact]
+    public async Task Statement_OtherCustomer_Forbidden()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxId) = await SeedHtxAsync(scope);
+        var owner = SeedCustomer(db, htxId, "0901111111");
+        var member = SeedMember(db, htxId, MembershipType.OfficialMember,
+            owner.Id, "MEM-test-0000A1");
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        var s = await svc.GetStatementAsync(member.Id, Guid.NewGuid(),   // customerId khác
+            new DateTime(2026, 10, 1), new DateTime(2027, 1, 1));
+
+        Assert.Null(s); // IDOR-safe — member A không đọc được statement member B
+    }
+
+    // ══════════════ Transactions ══════════════
+
+    [Fact]
+    public async Task Transactions_InternalOrdersPlusCommissions()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxId) = await SeedHtxAsync(scope);
+        var admin = Guid.NewGuid();
+        var customer = SeedCustomer(db, htxId, "0901111111");
+        var member = SeedMember(db, htxId, MembershipType.OfficialMember,
+            customer.Id, "MEM-test-0000A1");
+        SeedInternalOrder(db, htxId, customer.Id, member.Id, 5_000_000m,
+            new DateTime(2026, 11, 5), admin);
+        var entry = new CommissionLedgerEntry(htxId, CommissionSourceType.Order, customer.Id,
+            "{}", 10_000_000m, 1_000_000m, 0, 1_000_000m);
+        entry.MarkEarned();
+        typeof(CommissionLedgerEntry).GetProperty(nameof(CommissionLedgerEntry.FinalizedAt))!
+            .SetValue(entry, new DateTime(2026, 11, 20));
+        db.CommissionLedgerEntries.Add(entry);
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        var txs = await svc.GetTransactionsAsync(member.Id, customer.Id,
+            new DateTime(2026, 10, 1), new DateTime(2027, 1, 1));
+
+        Assert.Equal(2, txs.Count);
+        Assert.Contains(txs, t => t.Kind == "InternalOrder" && t.Amount == 5_000_000m);
+        Assert.Contains(txs, t => t.Kind == "Commission" && t.Amount == 1_000_000m);
+    }
+
+    [Fact]
+    public async Task Transactions_OtherCustomer_Empty()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxId) = await SeedHtxAsync(scope);
+        var customer = SeedCustomer(db, htxId, "0901111111");
+        var member = SeedMember(db, htxId, MembershipType.OfficialMember,
+            customer.Id, "MEM-test-0000A1");
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        var txs = await svc.GetTransactionsAsync(member.Id, Guid.NewGuid(),
+            new DateTime(2026, 10, 1), new DateTime(2027, 1, 1));
+
+        Assert.Empty(txs);
+    }
+}

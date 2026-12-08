@@ -1,0 +1,472 @@
+@page "/admin/htx/resolutions"
+@rendermode InteractiveServer
+@layout AdminLayout
+@attribute [Authorize(Policy = "SystemAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@using VanAn.UI.Platform.Components.Data
+@using VanAn.Shared.Services
+@inject HtxAdminApiClient HtxAdminApi
+@inject MembershipAdminApiClient MembershipAdminApi
+@inject IThemeProvider ThemeProvider
+@inject ILogger<HtxResolutions> Logger
+
+@* CEE CE-1.2 (2026-12-21): Nghị quyết phân phối + config tỷ lệ Điều lệ (Luật HTX 2023
+   Đ59.7/Đ61.3/Đ61.6/Đ86). Draft → Approve (unique Approved per kỳ); validate warn-not-block.
+   Approved là input bất biến cho CE-3 — sửa = draft mới. *@
+<div class="report-page @ThemeProvider.CurrentTheme">
+    <header class="page-header">
+        <h1>Nghị quyết phân phối HTX</h1>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Type="@_alertType" Message="@_alertMessage" CssClass="mb-3" />
+    }
+    @foreach (var warning in _warnings)
+    {
+        <VanAAlert Type="warning" Message="@warning" CssClass="mb-2" />
+    }
+
+    <VanACard Header="Chọn Hợp tác xã">
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+            <select class="vanan-select" style="min-width:320px;" @bind="_selectedHtxId" @bind:after="LoadAll">
+                <option value="">-- Chọn HTX --</option>
+                @foreach (var htx in _htxList)
+                {
+                    <option value="@htx.HtxTenantId">@htx.TenantName (Điều lệ @htx.CharterVersion)</option>
+                }
+            </select>
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadAll" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <i class="bi bi-arrow-clockwise me-1"></i> Làm mới
+            </VanAButton>
+            <VanAButton Variant="primary" Size="small" OnClick="OpenDraftModal" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <i class="bi bi-plus-lg me-1"></i> Nhập nghị quyết
+            </VanAButton>
+            <VanAButton Variant="secondary" Size="small" OnClick="OpenConfigModal" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <i class="bi bi-sliders me-1"></i> Config Điều lệ
+            </VanAButton>
+            <a class="btn btn-sm btn-outline-secondary" href="/admin/htx/capital">Sổ vốn góp →</a>
+            <a class="btn btn-sm btn-outline-secondary" href="/admin/htx/governance">Quản trị →</a>
+        </div>
+        <small class="text-muted d-block mt-2">
+            Approved là input bất biến cho phân phối (CE-3) — không sửa được; điều chỉnh = draft mới. Cảnh báo pháp lý chỉ cảnh báo, không chặn (Đại hội/Điều lệ là quyết định cuối).
+        </small>
+    </VanACard>
+
+    @if (_loading)
+    {
+        <VanACard><div class="loading-state"><VanASpinner Size="large" /><p>Đang tải...</p></div></VanACard>
+    }
+    else if (!string.IsNullOrEmpty(_selectedHtxId))
+    {
+        <VanACard Header="Config tỷ lệ Điều lệ">
+            @if (_config is null)
+            {
+                <p class="text-muted mb-0">Chưa tải config.</p>
+            }
+            else
+            {
+                <div class="d-flex gap-4 flex-wrap">
+                    <div><small class="text-muted d-block">Sàn pool đóng góp (Đ86.3a)</small><strong>@_config.PatronagePoolMinPct.ToString("P0")</strong></div>
+                    <div><small class="text-muted d-block">Sàn trích quỹ nguồn ngoại (Đ84)</small><strong>@_config.FundMinPctExternal.ToString("P0")</strong></div>
+                    <div><small class="text-muted d-block">Trọng số sử dụng / lao động</small><strong>@_config.UsageWeight.ToString("P0") / @_config.LaborWeight.ToString("P0")</strong></div>
+                    <div>
+                        <small class="text-muted d-block">Nguồn</small>
+                        @if (_config.IsCustom)
+                        {
+                            <span class="badge bg-info">Điều lệ riêng — hiệu lực @_config.EffectiveFrom?.ToString("dd/MM/yyyy")</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-secondary">Mặc định luật/BOM (chưa cấu hình)</span>
+                        }
+                    </div>
+                </div>
+            }
+        </VanACard>
+
+        <VanACard Header="@($"Nghị quyết ({_resolutions.Count})")">
+            <VanAnDataGrid TItem="DistributionResolutionApiDto" Items="@_resolutions" EmptyMessage="Chưa có nghị quyết">
+                <Columns>
+                    <VanAnColumn TItem="DistributionResolutionApiDto" Title="Kỳ" Width="2">
+                        <Template Context="r"><code>@r.Period</code></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="DistributionResolutionApiDto" Title="Tổng phân phối (VNĐ)" Width="2">
+                        <Template Context="r"><strong>@r.TotalDistributable.ToString("N0")</strong></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="DistributionResolutionApiDto" Title="Quỹ chung / khác" Width="2">
+                        <Template Context="r">@r.FundAllocationPct.ToString("P0") / @r.OtherFundPct.ToString("P0")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="DistributionResolutionApiDto" Title="Đóng góp / Vốn" Width="2">
+                        <Template Context="r">@r.PatronagePoolPct.ToString("P0") / @r.CapitalPoolPct.ToString("P0")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="DistributionResolutionApiDto" Title="Trạng thái" Width="2">
+                        <Template Context="r"><span class="badge @StatusBadge(r.Status)">@StatusLabel(r.Status)</span></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="DistributionResolutionApiDto" Title="Hiệu lực" Width="2">
+                        <Template Context="r">@r.EffectiveDate.ToString("dd/MM/yyyy")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="DistributionResolutionApiDto" Title="Số NQ" Width="2">
+                        <Template Context="r">@(r.ResolutionRef ?? "-")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="DistributionResolutionApiDto" Title="Thao tác" Width="3">
+                        <Template Context="r">
+                            @if (r.Status == "Draft")
+                            {
+                                <VanAButton Variant="secondary" Size="small" OnClick="() => ValidateDraft(r.Id)">
+                                    Kiểm tra
+                                </VanAButton>
+                                <VanAButton Variant="primary" Size="small" OnClick="() => ApproveDraft(r.Id)" IsLoading="_approving">
+                                    Phê duyệt
+                                </VanAButton>
+                            }
+                            else
+                            {
+                                <span class="text-muted">—</span>
+                            }
+                        </Template>
+                    </VanAnColumn>
+                </Columns>
+            </VanAnDataGrid>
+        </VanACard>
+    }
+
+    @* Modal: nhập draft nghị quyết *@
+    <VanAnModal IsOpen="@_showDraftModal" Title="Nhập nghị quyết phân phối (draft)" Closable="true" OnClose="CloseDraftModal">
+        <div class="row mb-3">
+            <div class="col-md-4">
+                <label class="form-label">Kỳ phân phối <span class="text-danger">*</span></label>
+                <input class="form-control" @bind="_dPeriod" placeholder="VD: 2026-Q4" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Tổng số dư phân phối (VNĐ) <span class="text-danger">*</span></label>
+                <input class="form-control" type="number" step="1000" @bind="_dTotal" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Ngày hiệu lực <span class="text-danger">*</span></label>
+                <input class="form-control" type="date" @bind="_dEffectiveDate" />
+            </div>
+        </div>
+        <div class="row mb-3">
+            <div class="col-md-3">
+                <label class="form-label">% quỹ chung (Đ84)</label>
+                <input class="form-control" type="number" step="1" min="0" max="100" @bind="_dFundPct" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">% quỹ khác (Đ86.2)</label>
+                <input class="form-control" type="number" step="1" min="0" max="100" @bind="_dOtherFundPct" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">% pool đóng góp</label>
+                <input class="form-control" type="number" step="1" min="0" max="100" @bind="_dPatronagePct" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">% pool vốn góp</label>
+                <input class="form-control" type="number" step="1" min="0" max="100" @bind="_dCapitalPct" />
+            </div>
+        </div>
+        <div class="form-text mb-3">% pool đóng góp + % pool vốn phải cộng = 100% phần nội bộ còn lại. Pool đóng góp ≥ sàn config (mặc định 51%) — thấp hơn chỉ cảnh báo.</div>
+        <div class="row mb-3">
+            <div class="col-md-4">
+                <label class="form-label">Số nghị quyết Đại hội</label>
+                <input class="form-control" @bind="_dResolutionRef" placeholder="VD: NQ-05/2026/ĐH" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">% quorum (Đ59.7)</label>
+                <input class="form-control" type="number" step="1" min="0" max="100" @bind="_dQuorumPct" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">% phiếu tán thành (Đ61.3)</label>
+                <input class="form-control" type="number" step="1" min="0" max="100" @bind="_dApprovalPct" />
+            </div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Biên bản kiểm phiếu (Đ61.6)</label>
+            <input class="form-control" @bind="_dMinutesRef" placeholder="Số/tham chiếu biên bản..." />
+        </div>
+        @if (!string.IsNullOrEmpty(_draftModalError))
+        {
+            <VanAAlert Type="error" Message="@_draftModalError" CssClass="mb-3" />
+        }
+        <VanAButton Variant="primary" OnClick="ConfirmDraft" IsLoading="_saving">
+            <i class="bi bi-check-lg me-1"></i> Lưu draft
+        </VanAButton>
+    </VanAnModal>
+
+    @* Modal: config Điều lệ (versioned) *@
+    <VanAnModal IsOpen="@_showConfigModal" Title="Config tỷ lệ Điều lệ (version mới)" Closable="true" OnClose="CloseConfigModal">
+        <div class="row mb-3">
+            <div class="col-md-6">
+                <label class="form-label">Sàn % pool đóng góp (Đ86.3a)</label>
+                <input class="form-control" type="number" step="1" min="0" max="100" @bind="_cPatronageMin" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Sàn % trích quỹ nguồn ngoại (Đ84)</label>
+                <input class="form-control" type="number" step="1" min="0" max="100" @bind="_cFundMin" />
+            </div>
+        </div>
+        <div class="row mb-3">
+            <div class="col-md-4">
+                <label class="form-label">Trọng số sử dụng (Đ4.9)</label>
+                <input class="form-control" type="number" step="1" min="1" max="99" @bind="_cUsageWeight" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Trọng số lao động (Đ4.10)</label>
+                <input class="form-control" type="number" step="1" min="1" max="99" @bind="_cLaborWeight" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Hiệu lực từ <span class="text-danger">*</span></label>
+                <input class="form-control" type="date" @bind="_cEffectiveFrom" />
+            </div>
+        </div>
+        <div class="form-text mb-3">Trọng số sử dụng + lao động phải = 100%. Mỗi lần lưu = 1 version mới (audit theo quyết định ĐH đổi Điều lệ, Đ64.5).</div>
+        @if (!string.IsNullOrEmpty(_configModalError))
+        {
+            <VanAAlert Type="error" Message="@_configModalError" CssClass="mb-3" />
+        }
+        <VanAButton Variant="primary" OnClick="ConfirmConfig" IsLoading="_saving">
+            <i class="bi bi-check-lg me-1"></i> Lưu version mới
+        </VanAButton>
+    </VanAnModal>
+</div>
+
+@code {
+    private List<HtxProfileSummaryApiDto> _htxList = new();
+    private List<DistributionResolutionApiDto> _resolutions = new();
+    private CoopDistributionConfigApiDto? _config;
+    private List<string> _warnings = new();
+
+    private string _selectedHtxId = string.Empty;
+    private bool _loading;
+    private bool _saving;
+    private bool _approving;
+    private string _alertMessage = string.Empty;
+    private string _alertType = "info";
+
+    // Draft modal
+    private bool _showDraftModal;
+    private string _draftModalError = string.Empty;
+    private string _dPeriod = string.Empty;
+    private decimal _dTotal;
+    private DateTime _dEffectiveDate = DateTime.Today;
+    private decimal _dFundPct = 5;
+    private decimal _dOtherFundPct;
+    private decimal _dPatronagePct = 60;
+    private decimal _dCapitalPct = 40;
+    private string? _dResolutionRef;
+    private decimal? _dQuorumPct;
+    private decimal? _dApprovalPct;
+    private string? _dMinutesRef;
+
+    // Config modal
+    private bool _showConfigModal;
+    private string _configModalError = string.Empty;
+    private decimal _cPatronageMin = 51;
+    private decimal _cFundMin = 5;
+    private decimal _cUsageWeight = 70;
+    private decimal _cLaborWeight = 30;
+    private DateTime _cEffectiveFrom = DateTime.Today;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _htxList = await MembershipAdminApi.ListHtxProfilesAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load HTX list");
+            _alertType = "error";
+            _alertMessage = $"Không tải được danh sách HTX: {ex.Message}";
+        }
+    }
+
+    private async Task LoadAll()
+    {
+        _resolutions = new();
+        _config = null;
+        _warnings = new();
+        if (string.IsNullOrEmpty(_selectedHtxId) || !Guid.TryParse(_selectedHtxId, out var htxId)) return;
+
+        _loading = true;
+        try
+        {
+            _resolutions = await HtxAdminApi.ListResolutionsAsync(htxId);
+            _config = await HtxAdminApi.GetDistributionConfigAsync(htxId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load resolutions for HTX {HtxId}", htxId);
+            _alertType = "error";
+            _alertMessage = $"Không tải được nghị quyết: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenDraftModal()
+    {
+        _draftModalError = string.Empty;
+        _dPeriod = $"{DateTime.Today.Year}-Q{((DateTime.Today.Month - 1) / 3) + 1}";
+        _dTotal = 0;
+        _dEffectiveDate = DateTime.Today;
+        _dFundPct = 5;
+        _dOtherFundPct = 0;
+        _dPatronagePct = 60;
+        _dCapitalPct = 40;
+        _dResolutionRef = null;
+        _dQuorumPct = null;
+        _dApprovalPct = null;
+        _dMinutesRef = null;
+        _showDraftModal = true;
+    }
+
+    private void CloseDraftModal() => _showDraftModal = false;
+
+    private async Task ConfirmDraft()
+    {
+        _draftModalError = string.Empty;
+        if (!Guid.TryParse(_selectedHtxId, out var htxId)) return;
+        if (string.IsNullOrWhiteSpace(_dPeriod))
+        {
+            _draftModalError = "Nhập kỳ phân phối.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var dto = await HtxAdminApi.CreateResolutionDraftAsync(
+                htxId, _dPeriod.Trim(), _dTotal,
+                _dFundPct / 100m, _dOtherFundPct / 100m,
+                _dPatronagePct / 100m, _dCapitalPct / 100m,
+                _dResolutionRef, _dEffectiveDate,
+                _dQuorumPct / 100m, _dApprovalPct / 100m, _dMinutesRef);
+            _showDraftModal = false;
+            _alertType = "success";
+            _alertMessage = $"Đã lưu draft nghị quyết kỳ {dto.Period}.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Create resolution draft failed");
+            _draftModalError = $"Lỗi: {ex.Message}";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ValidateDraft(Guid resolutionId)
+    {
+        _warnings = new();
+        try
+        {
+            var v = await HtxAdminApi.ValidateResolutionAsync(resolutionId);
+            _warnings = v.Warnings.ToList();
+            _alertType = v.Warnings.Count == 0 ? "success" : "warning";
+            _alertMessage = v.Warnings.Count == 0
+                ? "Draft hợp lệ — không có cảnh báo pháp lý."
+                : $"Kiểm tra xong: {v.Warnings.Count} cảnh báo (xem bên trên).";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Validate resolution failed");
+            _alertType = "error";
+            _alertMessage = $"Lỗi kiểm tra: {ex.Message}";
+        }
+    }
+
+    private async Task ApproveDraft(Guid resolutionId)
+    {
+        _warnings = new();
+        _approving = true;
+        try
+        {
+            var result = await HtxAdminApi.ApproveResolutionAsync(resolutionId);
+            _warnings = result.Warnings;
+            _alertType = result.Warnings.Count == 0 ? "success" : "warning";
+            _alertMessage = $"Đã phê duyệt nghị quyết kỳ {result.Resolution.Period}" +
+                (result.Warnings.Count > 0 ? $" — {result.Warnings.Count} cảnh báo pháp lý (xem bên trên)." : ".");
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Approve resolution failed");
+            _alertType = "error";
+            _alertMessage = $"Lỗi phê duyệt: {ex.Message}";
+        }
+        finally
+        {
+            _approving = false;
+        }
+    }
+
+    private void OpenConfigModal()
+    {
+        _configModalError = string.Empty;
+        if (_config is not null)
+        {
+            _cPatronageMin = _config.PatronagePoolMinPct * 100m;
+            _cFundMin = _config.FundMinPctExternal * 100m;
+            _cUsageWeight = _config.UsageWeight * 100m;
+            _cLaborWeight = _config.LaborWeight * 100m;
+        }
+        _cEffectiveFrom = DateTime.Today;
+        _showConfigModal = true;
+    }
+
+    private void CloseConfigModal() => _showConfigModal = false;
+
+    private async Task ConfirmConfig()
+    {
+        _configModalError = string.Empty;
+        if (!Guid.TryParse(_selectedHtxId, out var htxId)) return;
+        if (Math.Abs(_cUsageWeight + _cLaborWeight - 100m) > 0.01m)
+        {
+            _configModalError = "Trọng số sử dụng + lao động phải = 100%.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            _config = await HtxAdminApi.SaveDistributionConfigAsync(
+                htxId, _cPatronageMin / 100m, _cFundMin / 100m,
+                _cUsageWeight / 100m, _cLaborWeight / 100m, _cEffectiveFrom);
+            _showConfigModal = false;
+            _alertType = "success";
+            _alertMessage = $"Đã lưu config Điều lệ hiệu lực {_cEffectiveFrom:dd/MM/yyyy}.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Save distribution config failed");
+            _configModalError = $"Lỗi: {ex.Message}";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "Draft" => "Nháp",
+        "Approved" => "Đã duyệt",
+        "Applied" => "Đã áp dụng",
+        _ => status
+    };
+
+    private static string StatusBadge(string status) => status switch
+    {
+        "Draft" => "bg-secondary",
+        "Approved" => "bg-success",
+        "Applied" => "bg-primary",
+        _ => "bg-secondary"
+    };
+}

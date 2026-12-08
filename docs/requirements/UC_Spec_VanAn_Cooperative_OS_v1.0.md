@@ -171,7 +171,7 @@ Postcondition: CoopFormationCase InProgress, đủ dữ liệu để sang founde
 
 | ID | Tên | Actor chính | Tóm tắt | Trạng thái |
 |---|---|---|---|---|
-| UC-ECO-01 | **Phân loại giao dịch nội bộ/ngoại** | system | Khi order/fee settle: tra member status tại T (UC-MBR-08) → `INTERNAL/EXTERNAL/MIXED` + evidence → reconcile với TK 511/512 | ❌ Mới |
+| UC-ECO-01 | **Phân loại giao dịch nội bộ/ngoại** | system | Khi order/fee settle: tra member status tại T (UC-MBR-08) → `INTERNAL/EXTERNAL/MIXED` + evidence → reconcile với TK 511/512. **INTERNAL = HTX cung cấp SP/DV cho `OfficialMember` tại T + thỏa thuận văn bản (Đ4.1)** — thành viên liên kết KHÔNG tính nội bộ | ❌ Mới |
 | UC-ECO-02 | **Ghi nhận doanh thu dịch vụ HTX** | system | Từ platform fee/commission/ship fee → `CoopRevenueEntries` (chỉ phần HTX giữ lại — không ghi doanh số shop) | ❌ Mới — nguồn: metering + CommissionLedgerEntry + WalletTransaction |
 | UC-ECO-03 | **Phân bổ chi phí** | A-ACC, system | Chi phí trực tiếp (payment fee, xử lý giao dịch) + chi phí chung phân bổ → `CoopCostEntries`; phí LBA/SaaS = chi phí theo hợp đồng | ❌ Mới |
 | UC-ECO-04 | **Tính điểm đóng góp (patronage)** | system | `PatronageReport` computed per kỳ: ServiceUsageShare + LaborShare theo công thức Điều lệ (70/30) — chỉ OfficialMember | ❌ Mới — spec chọn computed, KHÔNG event ledger |

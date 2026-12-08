@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace VanAn.KhachLink.Services.Http;
@@ -160,6 +161,78 @@ public class MembershipHttpService(IHttpClientFactory httpClientFactory, ILogger
         }
     }
 
+    // ── CE-2.3: "HTX của tôi" + member statement (UC-POR-02) ───────────────
+
+    /// <summary>GET /api/membership/members/my — các HTX đang tham gia (multi-HTX selector).</summary>
+    public async Task<List<MyMembershipDto>> GetMyMembershipsAsync(string customerToken, CancellationToken ct = default)
+    {
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, "api/membership/members/my");
+            request.Headers.Add("X-Customer-Token", customerToken);
+            var resp = await _httpClient.SendAsync(request, ct);
+            if (!resp.IsSuccessStatusCode) return new List<MyMembershipDto>();
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            return JsonSerializer.Deserialize<List<MyMembershipDto>>(body,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? new List<MyMembershipDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "GetMyMemberships failed");
+            return new List<MyMembershipDto>();
+        }
+    }
+
+    /// <summary>GET /api/member/{memberId}/statement — statement minh họa chưa quyết toán.</summary>
+    public async Task<MemberStatementDto?> GetStatementAsync(
+        string customerToken, Guid memberId, DateTime? from = null, DateTime? to = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var uri = $"api/member/{memberId}/statement";
+            if (from is not null) uri += $"?from={from.Value:O}";
+            if (to is not null) uri += $"{(from is null ? "?" : "&")}to={to.Value:O}";
+            var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.Add("X-Customer-Token", customerToken);
+            var resp = await _httpClient.SendAsync(request, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadFromJsonAsync<MemberStatementDto>(cancellationToken: ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "GetStatement failed for member {MemberId}", memberId);
+            return null;
+        }
+    }
+
+    /// <summary>GET /api/member/{memberId}/transactions — giao dịch nội bộ + hoa hồng trong kỳ.</summary>
+    public async Task<List<MemberTransactionDto>> GetTransactionsAsync(
+        string customerToken, Guid memberId, DateTime? from = null, DateTime? to = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var uri = $"api/member/{memberId}/transactions";
+            if (from is not null) uri += $"?from={from.Value:O}";
+            if (to is not null) uri += $"{(from is null ? "?" : "&")}to={to.Value:O}";
+            var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.Add("X-Customer-Token", customerToken);
+            var resp = await _httpClient.SendAsync(request, ct);
+            if (!resp.IsSuccessStatusCode) return new List<MemberTransactionDto>();
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            return JsonSerializer.Deserialize<List<MemberTransactionDto>>(body,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? new List<MemberTransactionDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "GetTransactions failed for member {MemberId}", memberId);
+            return new List<MemberTransactionDto>();
+        }
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────
 
     private async Task<HttpResponseMessage> PostWithTokenAsync(
@@ -218,3 +291,40 @@ public sealed record AttachDocumentRequestDto(
     string DocumentVersion,
     string StorageReference,
     string? Hash = null);
+
+/// <summary>CE-2.3: Membership của user (GET /api/membership/members/my — mirrors MemberDto).</summary>
+public sealed record MyMembershipDto(
+    Guid Id,
+    Guid HtxTenantId,
+    string MembershipType,
+    string MemberNumber,
+    string Status,
+    DateTime JoinedAt,
+    decimal? CapitalContributionAmount);
+
+/// <summary>CE-2.3: Statement mirrors MemberStatementDto (camelCase).</summary>
+public sealed record MemberStatementDto(
+    Guid MemberId,
+    string MemberNumber,
+    string LegalMemberType,
+    string MemberStatus,
+    Guid HtxTenantId,
+    decimal? CommittedCapital,
+    decimal ContributedCapital,
+    decimal? RemainingCapital,
+    decimal? UsageAmount,
+    decimal? LaborAmount,
+    decimal? WeightedShare,
+    decimal? EstimatedBenefit,
+    bool FinancialsPublished,
+    decimal? FundClosingBalance,
+    DateTime ComputedAt,
+    List<string> Disclaimers);
+
+/// <summary>CE-2.3: Transaction row mirrors MemberTransactionDto.</summary>
+public sealed record MemberTransactionDto(
+    Guid Id,
+    DateTime Date,
+    string Kind,
+    decimal Amount,
+    string? DocumentRef);

@@ -1,0 +1,237 @@
+@page "/admin/htx/classification"
+@rendermode InteractiveServer
+@layout AdminLayout
+@attribute [Authorize(Policy = "SystemAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@using VanAn.UI.Platform.Components.Data
+@using VanAn.Shared.Services
+@inject HtxAdminApiClient HtxAdminApi
+@inject MembershipAdminApiClient MembershipAdminApi
+@inject IThemeProvider ThemeProvider
+@inject ILogger<HtxClassification> Logger
+
+@* CEE CE-2.1 (2026-12-21): Phân loại giao dịch nội bộ/ngoại theo Luật HTX 2023 Đ4.1.
+   INTERNAL chỉ khi HTX cung cấp SP/DV cho thành viên CHÍNH THỨC tại T + thỏa thuận văn bản.
+   Reconcile vs Order.IsInternalToHtx (account 511/512) — báo lệch, không auto-fix. *@
+<div class="report-page @ThemeProvider.CurrentTheme">
+    <header class="page-header">
+        <h1>Phân loại giao dịch HTX (Đ4.1)</h1>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Type="@_alertType" Message="@_alertMessage" CssClass="mb-3" />
+    }
+
+    <VanACard Header="Chọn Hợp tác xã + kỳ">
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+            <select class="vanan-select" style="min-width:320px;" @bind="_selectedHtxId" @bind:after="LoadAll">
+                <option value="">-- Chọn HTX --</option>
+                @foreach (var htx in _htxList)
+                {
+                    <option value="@htx.HtxTenantId">@htx.TenantName (Điều lệ @htx.CharterVersion)</option>
+                }
+            </select>
+            <input class="form-control" type="date" style="max-width:160px;" @bind="_from" title="Từ ngày" />
+            <input class="form-control" type="date" style="max-width:160px;" @bind="_to" title="Đến ngày" />
+            <select class="vanan-select" style="min-width:150px;" @bind="_filterLabel" @bind:after="LoadAll">
+                <option value="">-- Tất cả nhãn --</option>
+                <option value="Internal">Nội bộ</option>
+                <option value="External">Ngoại</option>
+                <option value="Mixed">Hỗn hợp</option>
+            </select>
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadAll" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <i class="bi bi-arrow-clockwise me-1"></i> Làm mới
+            </VanAButton>
+            <VanAButton Variant="primary" Size="small" OnClick="RunClassify" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))" IsLoading="_classifying">
+                <i class="bi bi-tags me-1"></i> Classify lại kỳ
+            </VanAButton>
+            <a class="btn btn-sm btn-outline-secondary" href="/admin/htx/capital">Sổ vốn →</a>
+            <a class="btn btn-sm btn-outline-secondary" href="/admin/htx/resolutions">Nghị quyết →</a>
+        </div>
+        <small class="text-muted d-block mt-2">
+            Nội bộ = HTX cung cấp SP/DV cho thành viên chính thức tại thời điểm giao dịch + thỏa thuận văn bản (Đ4.1).
+            Liên kết (kể cả góp vốn) → ngoại. Member→member qua sàn → ngoại (đã chốt). Re-run = entry mới, giữ history.
+        </small>
+    </VanACard>
+
+    @if (_loading)
+    {
+        <VanACard><div class="loading-state"><VanASpinner Size="large" /><p>Đang tải...</p></div></VanACard>
+    }
+    else if (!string.IsNullOrEmpty(_selectedHtxId))
+    {
+        <VanACard Header="Reconcile vs B02 (511 ngoại / 512 nội bộ)">
+            @if (_reconcile is null)
+            {
+                <p class="text-muted mb-0">Chưa tải reconcile.</p>
+            }
+            else
+            {
+                <div class="d-flex gap-4 flex-wrap mb-2">
+                    <div><small class="text-muted d-block">Số đơn</small><strong>@_reconcile.OrderCount</strong></div>
+                    <div><small class="text-muted d-block">Nội bộ (legal)</small><strong class="text-success">@_reconcile.ClassifiedInternalTotal.ToString("N0")</strong></div>
+                    <div><small class="text-muted d-block">Ngoại (legal)</small><strong>@_reconcile.ClassifiedExternalTotal.ToString("N0")</strong></div>
+                    <div><small class="text-muted d-block">Flag nội/ngoại (IsInternalToHtx)</small><strong>@_reconcile.FlagInternalTotal.ToString("N0") / @_reconcile.FlagExternalTotal.ToString("N0")</strong></div>
+                    <div><small class="text-muted d-block">JE 512 / 511</small><strong>@_reconcile.JournalInternalTotal.ToString("N0") / @_reconcile.JournalExternalTotal.ToString("N0")</strong></div>
+                    <div>
+                        <small class="text-muted d-block">Lệch flag↔legal</small>
+                        @if (_reconcile.FlagMismatchCount == 0)
+                        {
+                            <span class="badge bg-success">Khớp</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-warning text-dark">@_reconcile.FlagMismatchCount đơn lệch</span>
+                        }
+                    </div>
+                </div>
+                @if (_reconcile.Mismatches.Count > 0)
+                {
+                    <VanAnDataGrid TItem="ReconcileMismatchApiDto" Items="@_reconcile.Mismatches" EmptyMessage="Không có đơn lệch">
+                        <Columns>
+                            <VanAnColumn TItem="ReconcileMismatchApiDto" Title="Ngày đơn" Width="2">
+                                <Template Context="m">@m.OrderDate.ToString("dd/MM/yyyy")</Template>
+                            </VanAnColumn>
+                            <VanAnColumn TItem="ReconcileMismatchApiDto" Title="Số tiền (VNĐ)" Width="2">
+                                <Template Context="m">@m.Amount.ToString("N0")</Template>
+                            </VanAnColumn>
+                            <VanAnColumn TItem="ReconcileMismatchApiDto" Title="Flag" Width="2">
+                                <Template Context="m">@(m.FlagInternal ? "Nội bộ" : "Ngoại")</Template>
+                            </VanAnColumn>
+                            <VanAnColumn TItem="ReconcileMismatchApiDto" Title="Legal" Width="2">
+                                <Template Context="m">@LabelVi(m.ClassifiedLabel)</Template>
+                            </VanAnColumn>
+                            <VanAnColumn TItem="ReconcileMismatchApiDto" Title="Lý do" Width="5">
+                                <Template Context="m">@m.Reason</Template>
+                            </VanAnColumn>
+                        </Columns>
+                    </VanAnDataGrid>
+                }
+            }
+        </VanACard>
+
+        <VanACard Header="@($"Giao dịch đã phân loại ({_rows.Count})")">
+            <VanAnDataGrid TItem="TransactionClassificationApiDto" Items="@_rows" EmptyMessage="Chưa có giao dịch — bấm 'Classify lại kỳ'">
+                <Columns>
+                    <VanAnColumn TItem="TransactionClassificationApiDto" Title="Ngày đơn" Width="2">
+                        <Template Context="r">@(r.SourceDate?.ToString("dd/MM/yyyy") ?? "-")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="TransactionClassificationApiDto" Title="Nhãn" Width="2">
+                        <Template Context="r"><span class="badge @LabelBadge(r.Label)">@LabelVi(r.Label)</span></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="TransactionClassificationApiDto" Title="Số tiền (VNĐ)" Width="2">
+                        <Template Context="r"><strong>@r.Amount.ToString("N0")</strong></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="TransactionClassificationApiDto" Title="Nội / Ngoại" Width="2">
+                        <Template Context="r">@r.InternalAmount.ToString("N0") / @r.ExternalAmount.ToString("N0")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="TransactionClassificationApiDto" Title="Thành viên tại T" Width="3">
+                        <Template Context="r">@(r.BuyerMemberNumber ?? "-")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="TransactionClassificationApiDto" Title="Evidence" Width="3">
+                        <Template Context="r"><code>@(r.AgreementRef ?? "-")</code></Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="TransactionClassificationApiDto" Title="Rule" Width="2">
+                        <Template Context="r"><code>@r.RuleVersion</code></Template>
+                    </VanAnColumn>
+                </Columns>
+            </VanAnDataGrid>
+        </VanACard>
+    }
+</div>
+
+@code {
+    private List<HtxProfileSummaryApiDto> _htxList = new();
+    private List<TransactionClassificationApiDto> _rows = new();
+    private ReconcileReportApiDto? _reconcile;
+
+    private string _selectedHtxId = string.Empty;
+    private string _filterLabel = string.Empty;
+    private DateTime? _from;
+    private DateTime? _to;
+    private bool _loading;
+    private bool _classifying;
+    private string _alertMessage = string.Empty;
+    private string _alertType = "info";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _htxList = await MembershipAdminApi.ListHtxProfilesAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load HTX list");
+            _alertType = "error";
+            _alertMessage = $"Không tải được danh sách HTX: {ex.Message}";
+        }
+    }
+
+    private async Task LoadAll()
+    {
+        _rows = new();
+        _reconcile = null;
+        if (string.IsNullOrEmpty(_selectedHtxId) || !Guid.TryParse(_selectedHtxId, out var htxId)) return;
+
+        _loading = true;
+        try
+        {
+            var label = string.IsNullOrEmpty(_filterLabel) ? null : _filterLabel;
+            _rows = await HtxAdminApi.ListClassificationsAsync(htxId, label, _from, _to);
+            _reconcile = await HtxAdminApi.ReconcileClassificationAsync(htxId, _from, _to);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load classifications for HTX {HtxId}", htxId);
+            _alertType = "error";
+            _alertMessage = $"Không tải được dữ liệu phân loại: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task RunClassify()
+    {
+        if (!Guid.TryParse(_selectedHtxId, out var htxId)) return;
+        _classifying = true;
+        try
+        {
+            var count = await HtxAdminApi.ClassifyPeriodAsync(htxId, _from, _to);
+            _alertType = "success";
+            _alertMessage = $"Đã classify {count} đơn (append-only — entries cũ giữ history).";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Classify period failed");
+            _alertType = "error";
+            _alertMessage = $"Lỗi classify: {ex.Message}";
+        }
+        finally
+        {
+            _classifying = false;
+        }
+    }
+
+    private static string LabelVi(string label) => label switch
+    {
+        "Internal" => "Nội bộ",
+        "External" => "Ngoại",
+        "Mixed" => "Hỗn hợp",
+        _ => label
+    };
+
+    private static string LabelBadge(string label) => label switch
+    {
+        "Internal" => "bg-success",
+        "External" => "bg-secondary",
+        "Mixed" => "bg-warning text-dark",
+        _ => "bg-secondary"
+    };
+}

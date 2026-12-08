@@ -1,0 +1,409 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Components.Authorization;
+using VanAn.CoreHub.Services;
+
+namespace VanAn.ShopERP.Services;
+
+/// <summary>
+/// Cooperative Economic Engine CE-1.1 (2026-12-20): ShopERP client cho /api/admin/htx/*
+/// (SystemAdmin JWT) — sổ vốn góp + nhiệm kỳ/chức danh quản trị + point-in-time membership.
+/// </summary>
+public sealed class HtxAdminApiClient : GatewayAdminApiClientBase
+{
+    public HtxAdminApiClient(
+        IHttpClientFactory httpClientFactory,
+        IConfiguration configuration,
+        IJwtTokenService jwtTokenService,
+        AuthenticationStateProvider authStateProvider,
+        ILogger<HtxAdminApiClient> logger)
+        : base(httpClientFactory, configuration, jwtTokenService, authStateProvider, logger) { }
+
+    protected override string GatewayRole => "SystemAdmin";
+
+    // ── Capital ledger ──
+
+    public async Task<List<CoopCapitalEntryApiDto>> ListCapitalEntriesAsync(
+        Guid htxTenantId, Guid? memberId = null, DateTime? asOf = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/capital?htxTenantId={htxTenantId}";
+        if (memberId is not null) uri += $"&memberId={memberId}";
+        if (asOf is not null) uri += $"&asOf={asOf.Value:O}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<List<CoopCapitalEntryApiDto>>(HttpClient, req, ct) ?? new();
+    }
+
+    public async Task<List<MemberCapitalSummaryApiDto>> CapitalSummaryAsync(
+        Guid htxTenantId, DateTime? asOf = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/capital/summary?htxTenantId={htxTenantId}";
+        if (asOf is not null) uri += $"&asOf={asOf.Value:O}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<List<MemberCapitalSummaryApiDto>>(HttpClient, req, ct) ?? new();
+    }
+
+    public async Task<CoopCapitalMutationApiResult> RecordCapitalEntryAsync(
+        Guid htxTenantId, Guid memberId, string kind, decimal amount, string assetType,
+        DateTime effectiveAt, string? certificateRef = null, string? note = null,
+        CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/capital",
+            new
+            {
+                HtxTenantId = htxTenantId,
+                MemberId = memberId,
+                Kind = kind,
+                Amount = amount,
+                AssetType = assetType,
+                EffectiveAt = effectiveAt,
+                CertificateRef = certificateRef,
+                Note = note
+            });
+        return await SendAndReadAsync<CoopCapitalMutationApiResult>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("RecordCapitalEntry returned empty response.");
+    }
+
+    // ── Governance ──
+
+    public async Task<List<CoopTermApiDto>> ListTermsAsync(Guid htxTenantId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get, $"api/admin/htx/governance/terms?htxTenantId={htxTenantId}");
+        return await SendAndReadAsync<List<CoopTermApiDto>>(HttpClient, req, ct) ?? new();
+    }
+
+    public async Task<Guid> CreateTermAsync(
+        Guid htxTenantId, string name, DateTime startDate, DateTime? endDate = null,
+        string? resolutionRef = null, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/governance/terms",
+            new { HtxTenantId = htxTenantId, Name = name, StartDate = startDate, EndDate = endDate, ResolutionRef = resolutionRef });
+        var result = await SendAndReadAsync<CreatedIdApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("CreateTerm returned empty response.");
+        return result.TermId;
+    }
+
+    public async Task CloseTermAsync(Guid termId, string? resolutionRef = null, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, $"api/admin/htx/governance/terms/{termId}/close",
+            new { ResolutionRef = resolutionRef });
+        _ = await SendAndReadAsync<object>(HttpClient, req, ct);
+    }
+
+    public async Task<List<CoopPositionApiDto>> ListPositionsAsync(
+        Guid htxTenantId, Guid? termId = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/governance/positions?htxTenantId={htxTenantId}";
+        if (termId is not null) uri += $"&termId={termId}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<List<CoopPositionApiDto>>(HttpClient, req, ct) ?? new();
+    }
+
+    public async Task<CoopPositionMutationApiResult> AppointAsync(
+        Guid htxTenantId, Guid termId, string role, Guid? memberId, string? externalName,
+        DateTime appointedAt, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/governance/positions",
+            new
+            {
+                HtxTenantId = htxTenantId,
+                TermId = termId,
+                Role = role,
+                MemberId = memberId,
+                ExternalName = externalName,
+                AppointedAt = appointedAt
+            });
+        return await SendAndReadAsync<CoopPositionMutationApiResult>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("Appoint returned empty response.");
+    }
+
+    public async Task EndPositionAsync(Guid positionId, DateTime? endedAt = null, string? reason = null, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, $"api/admin/htx/governance/positions/{positionId}/end",
+            new { EndedAt = endedAt, Reason = reason });
+        _ = await SendAndReadAsync<object>(HttpClient, req, ct);
+    }
+
+    // ── Distribution resolutions + charter config (CE-1.2) ──
+
+    public async Task<List<DistributionResolutionApiDto>> ListResolutionsAsync(
+        Guid htxTenantId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get, $"api/admin/htx/resolutions?htxTenantId={htxTenantId}");
+        return await SendAndReadAsync<List<DistributionResolutionApiDto>>(HttpClient, req, ct) ?? new();
+    }
+
+    public async Task<DistributionResolutionApiDto?> GetApprovedResolutionAsync(
+        Guid htxTenantId, string period, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get,
+            $"api/admin/htx/resolutions/approved?htxTenantId={htxTenantId}&period={Uri.EscapeDataString(period)}");
+        var dto = await SendAndReadAsync<DistributionResolutionApiDto>(HttpClient, req, ct);
+        // Gateway trả { found:false } khi chưa có Approved — deserialize thành DTO rỗng (Id = Empty).
+        return dto is null || dto.Id == Guid.Empty ? null : dto;
+    }
+
+    public async Task<DistributionResolutionApiDto> CreateResolutionDraftAsync(
+        Guid htxTenantId, string period, decimal totalDistributable,
+        decimal fundAllocationPct, decimal otherFundPct,
+        decimal patronagePoolPct, decimal capitalPoolPct,
+        string? resolutionRef, DateTime effectiveDate,
+        decimal? quorumPct, decimal? approvalPct, string? minutesRef,
+        CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/resolutions",
+            new
+            {
+                HtxTenantId = htxTenantId,
+                Period = period,
+                TotalDistributable = totalDistributable,
+                FundAllocationPct = fundAllocationPct,
+                OtherFundPct = otherFundPct,
+                PatronagePoolPct = patronagePoolPct,
+                CapitalPoolPct = capitalPoolPct,
+                ResolutionRef = resolutionRef,
+                EffectiveDate = effectiveDate,
+                QuorumPct = quorumPct,
+                ApprovalPct = approvalPct,
+                MinutesRef = minutesRef
+            });
+        return await SendAndReadAsync<DistributionResolutionApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("CreateResolutionDraft returned empty response.");
+    }
+
+    public async Task<ResolutionValidationApiResult> ValidateResolutionAsync(
+        Guid resolutionId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get, $"api/admin/htx/resolutions/{resolutionId}/validation");
+        return await SendAndReadAsync<ResolutionValidationApiResult>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("ValidateResolution returned empty response.");
+    }
+
+    public async Task<ResolutionMutationApiResult> ApproveResolutionAsync(
+        Guid resolutionId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, $"api/admin/htx/resolutions/{resolutionId}/approve",
+            body: (object?)null);
+        return await SendAndReadAsync<ResolutionMutationApiResult>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("ApproveResolution returned empty response.");
+    }
+
+    public async Task<CoopDistributionConfigApiDto> GetDistributionConfigAsync(
+        Guid htxTenantId, DateTime? asOf = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/resolutions/config?htxTenantId={htxTenantId}";
+        if (asOf is not null) uri += $"&asOf={asOf.Value:O}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<CoopDistributionConfigApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("GetDistributionConfig returned empty response.");
+    }
+
+    public async Task<CoopDistributionConfigApiDto> SaveDistributionConfigAsync(
+        Guid htxTenantId, decimal patronagePoolMinPct, decimal fundMinPctExternal,
+        decimal usageWeight, decimal laborWeight, DateTime effectiveFrom,
+        CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/resolutions/config",
+            new
+            {
+                HtxTenantId = htxTenantId,
+                PatronagePoolMinPct = patronagePoolMinPct,
+                FundMinPctExternal = fundMinPctExternal,
+                UsageWeight = usageWeight,
+                LaborWeight = laborWeight,
+                EffectiveFrom = effectiveFrom
+            });
+        return await SendAndReadAsync<CoopDistributionConfigApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("SaveDistributionConfig returned empty response.");
+    }
+
+    // ── Transaction classification (CE-2.1) ──
+
+    public async Task<List<TransactionClassificationApiDto>> ListClassificationsAsync(
+        Guid htxTenantId, string? label = null, DateTime? from = null, DateTime? to = null,
+        bool includeHistory = false, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/classification?htxTenantId={htxTenantId}";
+        if (!string.IsNullOrWhiteSpace(label)) uri += $"&label={Uri.EscapeDataString(label)}";
+        if (from is not null) uri += $"&from={from.Value:O}";
+        if (to is not null) uri += $"&to={to.Value:O}";
+        if (includeHistory) uri += "&includeHistory=true";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<List<TransactionClassificationApiDto>>(HttpClient, req, ct) ?? new();
+    }
+
+    public async Task<int> ClassifyPeriodAsync(
+        Guid htxTenantId, DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/classification/run",
+            new { HtxTenantId = htxTenantId, From = from, To = to });
+        var result = await SendAndReadAsync<ClassifiedCountApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("ClassifyPeriod returned empty response.");
+        return result.Classified;
+    }
+
+    public async Task<ReconcileReportApiDto> ReconcileClassificationAsync(
+        Guid htxTenantId, DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/classification/reconcile?htxTenantId={htxTenantId}";
+        if (from is not null) uri += $"&from={from.Value:O}";
+        if (to is not null) uri += $"&to={to.Value:O}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<ReconcileReportApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("ReconcileClassification returned empty response.");
+    }
+
+    // ── Patronage + Common Fund (CE-2.2) ──
+
+    public async Task<PatronageReportApiDto> GetPatronageAsync(
+        Guid htxTenantId, DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/patronage?htxTenantId={htxTenantId}";
+        if (from is not null) uri += $"&from={from.Value:O}";
+        if (to is not null) uri += $"&to={to.Value:O}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<PatronageReportApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("GetPatronage returned empty response.");
+    }
+
+    public async Task<FundReportApiDto> GetFundReportAsync(
+        Guid htxTenantId, string? period = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/fund?htxTenantId={htxTenantId}";
+        if (!string.IsNullOrWhiteSpace(period)) uri += $"&period={Uri.EscapeDataString(period)}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<FundReportApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("GetFundReport returned empty response.");
+    }
+
+    public async Task<FundEntryApiDto> RecordFundEntryAsync(
+        Guid htxTenantId, string period, string source, decimal amount,
+        string? basis, string? documentRef, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/fund/entries",
+            new
+            {
+                HtxTenantId = htxTenantId,
+                Period = period,
+                Source = source,
+                Amount = amount,
+                Basis = basis,
+                DocumentRef = documentRef
+            });
+        return await SendAndReadAsync<FundEntryApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("RecordFundEntry returned empty response.");
+    }
+
+    public async Task SetFundDissolutionAsync(
+        Guid htxTenantId, string disposition, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/fund/dissolution",
+            new { HtxTenantId = htxTenantId, Disposition = disposition });
+        _ = await SendAndReadAsync<object>(HttpClient, req, ct);
+    }
+
+    public async Task SetPublishFinancialsAsync(
+        Guid htxTenantId, bool publish, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/fund/publish",
+            new { HtxTenantId = htxTenantId, Publish = publish });
+        _ = await SendAndReadAsync<object>(HttpClient, req, ct);
+    }
+}
+
+// ── API DTOs (camelCase JSON — System.Text.Json default) ────────────────────
+
+public sealed record CoopCapitalEntryApiDto(
+    Guid Id, Guid MemberId, string? MemberNumber, string Kind, decimal Amount,
+    string AssetType, DateTime EffectiveAt, string? CertificateRef, string? Note,
+    Guid RecordedByUserId, DateTime CreatedAt);
+
+public sealed record MemberCapitalSummaryApiDto(Guid MemberId, string? MemberNumber, decimal TotalAmount, int EntryCount);
+
+public sealed record CoopCapitalMutationApiResult(CoopCapitalEntryApiDto Entry, List<string> Warnings);
+
+public sealed record CoopTermApiDto(
+    Guid Id, string Name, DateTime StartDate, DateTime? EndDate,
+    string? ResolutionRef, bool IsClosed, int ActivePositionCount);
+
+public sealed record CoopPositionApiDto(
+    Guid Id, Guid TermId, string Role, Guid? MemberId, string? MemberNumber,
+    string? ExternalName, DateTime AppointedAt, DateTime? EndedAt, string? EndReason, bool IsActive);
+
+public sealed record CoopPositionMutationApiResult(CoopPositionApiDto Position, List<string> Warnings);
+
+public sealed record CreatedIdApiDto(Guid TermId);
+
+// ── CE-1.2: Distribution resolution DTOs ──
+
+public sealed record DistributionResolutionApiDto(
+    Guid Id, string Period, decimal TotalDistributable,
+    decimal FundAllocationPct, decimal OtherFundPct,
+    decimal PatronagePoolPct, decimal CapitalPoolPct,
+    string? ResolutionRef, DateTime EffectiveDate,
+    decimal? QuorumPct, decimal? ApprovalPct, string? MinutesRef,
+    string Status, Guid EnteredByUserId, Guid? ApprovedByUserId, DateTime? ApprovedAt,
+    DateTime CreatedAt);
+
+public sealed record ResolutionValidationApiResult(
+    bool PatronagePoolOk, bool QuorumOk, bool ApprovalOk, bool PoolsSumOk,
+    List<string> Warnings);
+
+public sealed record ResolutionMutationApiResult(DistributionResolutionApiDto Resolution, List<string> Warnings);
+
+public sealed record CoopDistributionConfigApiDto(
+    decimal PatronagePoolMinPct, decimal FundMinPctExternal,
+    decimal UsageWeight, decimal LaborWeight,
+    DateTime? EffectiveFrom, bool IsCustom);
+
+// ── CE-2.1: Transaction classification DTOs ──
+
+public sealed record TransactionClassificationApiDto(
+    Guid Id, string SourceType, Guid SourceId, string Label,
+    decimal Amount, decimal InternalAmount, decimal ExternalAmount,
+    Guid? BuyerCustomerId, Guid? BuyerMemberId, string? BuyerMemberNumber,
+    string? AgreementRef, string RuleVersion, DateTime ClassifiedAt,
+    bool IsLatest, DateTime? SourceDate);
+
+public sealed record ClassifiedCountApiDto(int Classified);
+
+public sealed record ReconcileReportApiDto(
+    int OrderCount,
+    decimal ClassifiedInternalTotal, decimal ClassifiedExternalTotal,
+    decimal FlagInternalTotal, decimal FlagExternalTotal,
+    decimal JournalInternalTotal, decimal JournalExternalTotal,
+    int FlagMismatchCount,
+    List<ReconcileMismatchApiDto> Mismatches);
+
+public sealed record ReconcileMismatchApiDto(
+    Guid OrderId, DateTime OrderDate, decimal Amount,
+    bool FlagInternal, string ClassifiedLabel, string Reason);
+
+// ── CE-2.2: Patronage report DTOs ──
+
+public sealed record PatronageRowApiDto(
+    Guid MemberId, string MemberNumber,
+    decimal UsageAmount, decimal UsageShare,
+    decimal LaborAmount, decimal LaborShare,
+    decimal WeightedShare, decimal? EstimatedAmount);
+
+public sealed record PatronageReportApiDto(
+    Guid HtxTenantId, DateTime From, DateTime To, DateTime ComputedAt,
+    decimal UsageWeight, decimal LaborWeight,
+    decimal TotalUsage, decimal TotalLabor,
+    bool IsEstimate, string? ResolutionRef,
+    List<PatronageRowApiDto> Rows);
+
+// ── CE-2.2: Fund DTOs ──
+
+public sealed record FundEntryApiDto(
+    Guid Id, string Period, string Source, decimal Amount,
+    string? Basis, string? DocumentRef, DateTime CreatedAt);
+
+public sealed record FundSourceTotalApiDto(string Source, decimal Total);
+
+public sealed record FundReportApiDto(
+    Guid HtxTenantId, string? Period,
+    decimal OpeningBalance, decimal ClosingBalance,
+    string? DissolutionDisposition, bool PublishFinancials,
+    List<FundSourceTotalApiDto> BySource,
+    List<FundEntryApiDto> Entries);

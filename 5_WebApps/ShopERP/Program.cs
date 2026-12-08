@@ -579,6 +579,7 @@ namespace VanAn.ShopERP
             // Wave 8: HKD Book export service (DOCX via OpenXML + XLSX via EPPlus)
             _ = builder.Services.AddScoped<Services.IHKDBookExportService, Services.HKDBookExportService>();
             _ = builder.Services.AddScoped<Services.IFinancialReportExportService, Services.FinancialReportExportService>();
+            _ = builder.Services.AddScoped<Services.PatronageExportService>();
 
             // E-Invoice Services (Sprint 3 — DI wiring for ShopERP host)
             // Mirrors 3_CoreHub/Program.cs registration. Required by InvoiceManagement.razor + HKDElectronicInvoiceController.
@@ -1018,6 +1019,8 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<Services.MembershipApiClient>();
             // 2026-10-02 (user directive): 2 luồng admin — tenant→HTX + member add/nâng cấp CTV (SystemAdmin JWT).
             _ = builder.Services.AddScoped<Services.MembershipAdminApiClient>();
+            // CEE CE-1.1 (2026-12-20): sổ vốn góp + roster quản trị HTX (SystemAdmin JWT).
+            _ = builder.Services.AddScoped<Services.HtxAdminApiClient>();
             // REQ-1.2: Background service toggle — admin UI + service runtime check
             _ = builder.Services.AddScoped<CoreHub.Services.IBackgroundServiceToggleService, Services.BackgroundServiceToggleApiClient>();
             // VALCN v2.0 Phase 1: Feature flag toggle — admin UI + service runtime check (default OFF)

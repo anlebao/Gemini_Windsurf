@@ -1,0 +1,545 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using VanAn.CoreHub.Services.Cooperative;
+using VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate;
+
+namespace VanAn.Gateway.Controllers
+{
+    /// <summary>
+    /// Cooperative Economic Engine CE-1.1 (2026-12-20): admin endpoints cho sổ vốn góp +
+    /// nhiệm kỳ/chức danh quản trị + point-in-time membership lookup (Luật HTX 2023 Đ62, Đ74–Đ75).
+    /// SystemAdmin-only — pilot-mode: platform admin ghi sổ hộ HTX (nhất quán Luồng 2 MembershipAdmin).
+    /// Dữ liệu ghi PG (Gateway source of truth) — KHÔNG custodial (tiền chạy ngoài hệ thống).
+    /// </summary>
+    [ApiController]
+    [Route("api/admin/htx")]
+    [Authorize(Roles = "SystemAdmin")]
+    public class HtxAdminController(
+        ICoopCapitalLedgerService capitalLedger,
+        ICoopGovernanceService governanceService,
+        IMembershipStatusLookup membershipLookup,
+        IDistributionResolutionService resolutionService,
+        ITransactionClassifier transactionClassifier,
+        IPatronageService patronageService,
+        IHtxFundService fundService,
+        ILogger<HtxAdminController> logger) : ControllerBase
+    {
+        // ── Capital ledger (Đ74–Đ75) ────────────────────────────────────────
+
+        /// <summary>Sổ chi tiết vốn góp — lọc member + asOf (effective-dated).</summary>
+        [HttpGet("capital")]
+        public async Task<IActionResult> ListCapitalEntries(
+            [FromQuery] Guid htxTenantId, [FromQuery] Guid? memberId = null, [FromQuery] DateTime? asOf = null)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            var entries = await capitalLedger.ListEntriesAsync(htxTenantId, memberId, asOf, HttpContext.RequestAborted);
+            return Ok(entries);
+        }
+
+        /// <summary>Tổng vốn góp per member của HTX tại asOf.</summary>
+        [HttpGet("capital/summary")]
+        public async Task<IActionResult> CapitalSummary([FromQuery] Guid htxTenantId, [FromQuery] DateTime? asOf = null)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            var summary = await capitalLedger.SummarizeAsync(htxTenantId, asOf, HttpContext.RequestAborted);
+            return Ok(summary);
+        }
+
+        /// <summary>Ghi bút toán vốn góp (Contribution/Return/Adjustment). Trả entry + warnings Đ74.1.</summary>
+        [HttpPost("capital")]
+        public async Task<IActionResult> RecordCapitalEntry([FromBody] RecordCapitalEntryRequest request)
+        {
+            if (!Enum.TryParse<CoopCapitalEntryKind>(request.Kind, ignoreCase: true, out var kind))
+                return BadRequest(new { error = $"Invalid Kind: {request.Kind}. Hợp lệ: Contribution, Return, Adjustment." });
+            if (!Enum.TryParse<CoopAssetType>(request.AssetType, ignoreCase: true, out var assetType))
+                return BadRequest(new { error = $"Invalid AssetType: {request.AssetType}. Hợp lệ: Cash, InKind, IntellectualProperty, Other." });
+            var adminId = GetAdminUserId();
+
+            try
+            {
+                var result = await capitalLedger.RecordAsync(
+                    request.HtxTenantId, request.MemberId, kind, request.Amount, assetType,
+                    request.EffectiveAt, adminId, request.CertificateRef, request.Note,
+                    HttpContext.RequestAborted);
+                return Ok(result);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { error = ex.Message });
+            }
+        }
+
+        // ── Governance terms + positions (Đ62) ──────────────────────────────
+
+        [HttpGet("governance/terms")]
+        public async Task<IActionResult> ListTerms([FromQuery] Guid htxTenantId)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await governanceService.ListTermsAsync(htxTenantId, HttpContext.RequestAborted));
+        }
+
+        [HttpPost("governance/terms")]
+        public async Task<IActionResult> CreateTerm([FromBody] CreateTermRequest request)
+        {
+            try
+            {
+                var termId = await governanceService.CreateTermAsync(
+                    request.HtxTenantId, request.Name, request.StartDate, request.EndDate,
+                    request.ResolutionRef, HttpContext.RequestAborted);
+                return Ok(new { termId });
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { error = ex.Message });
+            }
+        }
+
+        [HttpPost("governance/terms/{termId:guid}/close")]
+        public async Task<IActionResult> CloseTerm(Guid termId, [FromBody] CloseTermRequest? request)
+        {
+            try
+            {
+                await governanceService.CloseTermAsync(termId, request?.ResolutionRef, HttpContext.RequestAborted);
+                return Ok(new { closed = true, termId });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+        }
+
+        [HttpGet("governance/positions")]
+        public async Task<IActionResult> ListPositions([FromQuery] Guid htxTenantId, [FromQuery] Guid? termId = null)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await governanceService.ListRosterAsync(htxTenantId, termId, HttpContext.RequestAborted));
+        }
+
+        /// <summary>Bổ nhiệm chức danh — Đ62 validation ở service (external-only-Director, OfficialMember, kiêm nhiệm).</summary>
+        [HttpPost("governance/positions")]
+        public async Task<IActionResult> Appoint([FromBody] AppointPositionRequest request)
+        {
+            if (!Enum.TryParse<CoopGovernanceRole>(request.Role, ignoreCase: true, out var role))
+                return BadRequest(new { error = $"Invalid Role: {request.Role}. Hợp lệ: Chairperson, BoardMember, Director, Controller." });
+            var adminId = GetAdminUserId();
+
+            try
+            {
+                var result = await governanceService.AppointAsync(
+                    request.HtxTenantId, request.TermId, role, request.MemberId, request.ExternalName,
+                    request.AppointedAt, adminId, HttpContext.RequestAborted);
+                return Ok(result);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { error = ex.Message });
+            }
+        }
+
+        [HttpPost("governance/positions/{positionId:guid}/end")]
+        public async Task<IActionResult> EndPosition(Guid positionId, [FromBody] EndPositionRequest? request)
+        {
+            try
+            {
+                await governanceService.EndPositionAsync(positionId, request?.EndedAt, request?.Reason, HttpContext.RequestAborted);
+                return Ok(new { ended = true, positionId });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+        }
+
+        // ── Point-in-time membership lookup (Đ4.1 — dependency classifier CE-2.1) ──
+
+        /// <summary>Party có phải thành viên chính thức của HTX tại thời điểm `at` không.</summary>
+        [HttpGet("membership/lookup")]
+        public async Task<IActionResult> MembershipLookup(
+            [FromQuery] Guid htxTenantId,
+            [FromQuery] DateTime at,
+            [FromQuery] Guid? memberCustomerId = null,
+            [FromQuery] Guid? memberTenantId = null)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            if (at == default)
+                return BadRequest(new { error = "at is required." });
+
+            var snapshot = await membershipLookup.FindMembershipAtAsync(
+                htxTenantId, memberCustomerId, memberTenantId, at, HttpContext.RequestAborted);
+            if (snapshot is null)
+                return Ok(new { found = false });
+            return Ok(new
+            {
+                found = true,
+                memberId = snapshot.MemberId,
+                membershipType = snapshot.MembershipType.ToString(),
+                isOfficial = snapshot.MembershipType == VanAn.Shared.Domain.Aggregates.MembershipAggregate.MembershipType.OfficialMember,
+                effectiveAt = snapshot.EffectiveAt,
+                terminatedAt = snapshot.TerminatedAt
+            });
+        }
+
+        // ── Distribution resolutions + charter config (CE-1.2 — Đ59.7/Đ61.3/Đ61.6/Đ86) ──
+
+        /// <summary>Danh sách nghị quyết phân phối của HTX (mọi status, mới nhất trước).</summary>
+        [HttpGet("resolutions")]
+        public async Task<IActionResult> ListResolutions([FromQuery] Guid htxTenantId)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await resolutionService.ListAsync(htxTenantId, HttpContext.RequestAborted));
+        }
+
+        /// <summary>Resolution Approved của kỳ (input CE-3). 404 → { found:false } khi chưa có.</summary>
+        [HttpGet("resolutions/approved")]
+        public async Task<IActionResult> GetApprovedResolution([FromQuery] Guid htxTenantId, [FromQuery] string period)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            if (string.IsNullOrWhiteSpace(period))
+                return BadRequest(new { error = "period is required." });
+            var r = await resolutionService.GetByPeriodAsync(htxTenantId, period, HttpContext.RequestAborted);
+            return r is null ? Ok(new { found = false }) : Ok(r);
+        }
+
+        /// <summary>Tạo draft nghị quyết — idempotent per (HTX, Period): còn Draft → trả draft hiện có.</summary>
+        [HttpPost("resolutions")]
+        public async Task<IActionResult> CreateResolutionDraft([FromBody] CreateResolutionDraftRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            var adminId = GetAdminUserId();
+
+            try
+            {
+                var dto = await resolutionService.CreateDraftAsync(
+                    request.HtxTenantId, request.Period, request.TotalDistributable,
+                    request.FundAllocationPct, request.OtherFundPct,
+                    request.PatronagePoolPct, request.CapitalPoolPct,
+                    request.ResolutionRef, request.EffectiveDate,
+                    request.QuorumPct, request.ApprovalPct, request.MinutesRef,
+                    adminId, HttpContext.RequestAborted);
+                return Ok(dto);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { error = ex.Message });
+            }
+        }
+
+        /// <summary>Validate draft — WARN-not-block (Đ86.3a ≥51% · Đ59.7 · Đ61.3 · Đ61.6 evidence).</summary>
+        [HttpGet("resolutions/{resolutionId:guid}/validation")]
+        public async Task<IActionResult> ValidateResolution(Guid resolutionId)
+        {
+            try
+            {
+                return Ok(await resolutionService.ValidateAsync(resolutionId, HttpContext.RequestAborted));
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+        }
+
+        /// <summary>Draft → Approved. Block nếu kỳ đã có Approved khác; maker=checker → warn.</summary>
+        [HttpPost("resolutions/{resolutionId:guid}/approve")]
+        public async Task<IActionResult> ApproveResolution(Guid resolutionId)
+        {
+            var adminId = GetAdminUserId();
+            try
+            {
+                var result = await resolutionService.ApproveAsync(resolutionId, adminId, HttpContext.RequestAborted);
+                return Ok(result);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { error = ex.Message });
+            }
+        }
+
+        /// <summary>Config tỷ lệ Điều lệ hiệu lực tại asOf (defaults khi chưa cấu hình).</summary>
+        [HttpGet("resolutions/config")]
+        public async Task<IActionResult> GetDistributionConfig([FromQuery] Guid htxTenantId, [FromQuery] DateTime? asOf = null)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await resolutionService.GetConfigAsync(htxTenantId, asOf, HttpContext.RequestAborted));
+        }
+
+        /// <summary>Lưu version config Điều lệ mới (append-only per EffectiveFrom).</summary>
+        [HttpPost("resolutions/config")]
+        public async Task<IActionResult> SaveDistributionConfig([FromBody] SaveDistributionConfigRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            var adminId = GetAdminUserId();
+
+            try
+            {
+                var dto = await resolutionService.SaveConfigAsync(
+                    request.HtxTenantId, request.PatronagePoolMinPct, request.FundMinPctExternal,
+                    request.UsageWeight, request.LaborWeight, request.EffectiveFrom,
+                    adminId, HttpContext.RequestAborted);
+                return Ok(dto);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { error = ex.Message });
+            }
+        }
+
+        // ── Transaction classification (CE-2.1 — Đ4.1 internal/external + reconcile 511/512) ──
+
+        /// <summary>Danh sách classification latest (filter label + kỳ theo ClassifiedAt).</summary>
+        [HttpGet("classification")]
+        public async Task<IActionResult> ListClassifications(
+            [FromQuery] Guid htxTenantId,
+            [FromQuery] string? label = null,
+            [FromQuery] DateTime? from = null,
+            [FromQuery] DateTime? to = null,
+            [FromQuery] bool includeHistory = false)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await transactionClassifier.ListAsync(
+                htxTenantId, from, to, label, includeHistory, HttpContext.RequestAborted));
+        }
+
+        /// <summary>Re-run classify toàn bộ orders của HTX trong kỳ (append-only — entry mới supersede).</summary>
+        [HttpPost("classification/run")]
+        public async Task<IActionResult> ClassifyPeriod([FromBody] ClassifyPeriodRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            var adminId = GetAdminUserId();
+            var count = await transactionClassifier.ClassifyPeriodAsync(
+                request.HtxTenantId, request.From, request.To, adminId, HttpContext.RequestAborted);
+            return Ok(new { classified = count });
+        }
+
+        /// <summary>Classify 1 order (idempotent — kết quả giống giữ latest entry).</summary>
+        [HttpPost("classification/orders/{orderId:guid}")]
+        public async Task<IActionResult> ClassifyOrder(Guid orderId, [FromBody] ClassifyOrderRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            var adminId = GetAdminUserId();
+            try
+            {
+                return Ok(await transactionClassifier.ClassifyOrderAsync(
+                    request.HtxTenantId, orderId, adminId, HttpContext.RequestAborted));
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+        }
+
+        /// <summary>Reconcile: Σ internal/external (legal) vs Order.IsInternalToHtx vs JE 511/512.</summary>
+        [HttpGet("classification/reconcile")]
+        public async Task<IActionResult> ReconcileClassification(
+            [FromQuery] Guid htxTenantId,
+            [FromQuery] DateTime? from = null,
+            [FromQuery] DateTime? to = null)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await transactionClassifier.ReconcileAsync(
+                htxTenantId, from, to, HttpContext.RequestAborted));
+        }
+
+        // ── Patronage report (CE-2.2 — Đ86.3a, computed only) ───────────────
+
+        /// <summary>Báo cáo patronage share per member (computed live, minh họa/chưa quyết toán).</summary>
+        [HttpGet("patronage")]
+        public async Task<IActionResult> GetPatronage(
+            [FromQuery] Guid htxTenantId,
+            [FromQuery] DateTime? from = null,
+            [FromQuery] DateTime? to = null)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            var f = from ?? new DateTime(DateTime.UtcNow.Year, 1, 1);
+            var t = to ?? DateTime.UtcNow;
+            return Ok(await patronageService.ComputeAsync(htxTenantId, f, t, HttpContext.RequestAborted));
+        }
+
+        // ── Quỹ chung HTX (CE-2.2 — Đ84/Đ87/Đ101, append-only) ──────────────
+
+        /// <summary>Báo cáo quỹ: số dư + tổng theo nguồn + entries; period null = từ đầu.</summary>
+        [HttpGet("fund")]
+        public async Task<IActionResult> GetFundReport(
+            [FromQuery] Guid htxTenantId, [FromQuery] string? period = null)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await fundService.GetReportAsync(htxTenantId, period, HttpContext.RequestAborted));
+        }
+
+        /// <summary>Ghi 1 entry quỹ (trích theo nguồn / chi Usage). Idempotent.</summary>
+        [HttpPost("fund/entries")]
+        public async Task<IActionResult> RecordFundEntry([FromBody] RecordFundEntryRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            if (!Enum.TryParse<FundEntrySource>(request.Source, ignoreCase: true, out var source))
+                return BadRequest(new { error = $"Invalid Source: {request.Source}." });
+            try
+            {
+                var entry = await fundService.RecordEntryAsync(request.HtxTenantId, request.Period,
+                    source, request.Amount, request.Basis, request.DocumentRef,
+                    GetAdminUserId(), HttpContext.RequestAborted);
+                return Ok(entry);
+            }
+            catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
+            catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
+        /// <summary>Ghi phương án định đoạt quỹ khi giải thể (Đ101).</summary>
+        [HttpPost("fund/dissolution")]
+        public async Task<IActionResult> SetFundDissolution([FromBody] SetFundDissolutionRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            try
+            {
+                await fundService.SetDissolutionDispositionAsync(request.HtxTenantId,
+                    request.Disposition, GetAdminUserId(), HttpContext.RequestAborted);
+                return Ok(new { done = true });
+            }
+            catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
+        /// <summary>UC-GOV-03: toggle công khai BCTC cho thành viên (đọc bởi member statement CE-2.3).</summary>
+        [HttpPost("fund/publish")]
+        public async Task<IActionResult> SetPublishFinancials([FromBody] SetPublishFinancialsRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            try
+            {
+                await fundService.SetPublishFinancialsAsync(request.HtxTenantId, request.Publish,
+                    HttpContext.RequestAborted);
+                return Ok(new { done = true });
+            }
+            catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
+        private Guid GetAdminUserId()
+        {
+            var claim = User.FindFirst("sub")?.Value
+                ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            return Guid.TryParse(claim, out var userId) ? userId : Guid.Empty;
+        }
+    }
+
+    // ── Request DTOs ─────────────────────────────────────────────────────────
+
+    public sealed record RecordCapitalEntryRequest(
+        Guid HtxTenantId,
+        Guid MemberId,
+        string Kind,
+        decimal Amount,
+        string AssetType,
+        DateTime EffectiveAt,
+        string? CertificateRef,
+        string? Note);
+
+    public sealed record CreateTermRequest(
+        Guid HtxTenantId,
+        string Name,
+        DateTime StartDate,
+        DateTime? EndDate,
+        string? ResolutionRef);
+
+    public sealed record CloseTermRequest(string? ResolutionRef);
+
+    public sealed record AppointPositionRequest(
+        Guid HtxTenantId,
+        Guid TermId,
+        string Role,
+        Guid? MemberId,
+        string? ExternalName,
+        DateTime AppointedAt);
+
+    public sealed record EndPositionRequest(DateTime? EndedAt, string? Reason);
+
+    public sealed record RecordFundEntryRequest(
+        Guid HtxTenantId,
+        string Period,
+        string Source,
+        decimal Amount,
+        string? Basis,
+        string? DocumentRef);
+
+    public sealed record SetFundDissolutionRequest(
+        Guid HtxTenantId,
+        string Disposition);
+
+    public sealed record SetPublishFinancialsRequest(
+        Guid HtxTenantId,
+        bool Publish);
+
+    public sealed record CreateResolutionDraftRequest(
+        Guid HtxTenantId,
+        string Period,
+        decimal TotalDistributable,
+        decimal FundAllocationPct,
+        decimal OtherFundPct,
+        decimal PatronagePoolPct,
+        decimal CapitalPoolPct,
+        string? ResolutionRef,
+        DateTime EffectiveDate,
+        decimal? QuorumPct,
+        decimal? ApprovalPct,
+        string? MinutesRef);
+
+    public sealed record SaveDistributionConfigRequest(
+        Guid HtxTenantId,
+        decimal PatronagePoolMinPct,
+        decimal FundMinPctExternal,
+        decimal UsageWeight,
+        decimal LaborWeight,
+        DateTime EffectiveFrom);
+
+    public sealed record ClassifyPeriodRequest(Guid HtxTenantId, DateTime? From, DateTime? To);
+
+    public sealed record ClassifyOrderRequest(Guid HtxTenantId);
+}

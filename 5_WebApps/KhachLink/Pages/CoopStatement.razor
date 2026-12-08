@@ -1,0 +1,12 @@
+@page "/coop/statement"
+@using VanAn.KhachLink.Components.Layout
+@using VanAn.KhachLink.Components
+@using Microsoft.AspNetCore.Components.Web
+
+<PageTitle>Quyền lợi thành viên HTX</PageTitle>
+
+@* CEE CE-2.3 (2026-12-21): Member statement trên KhachLink (UC-POR-02/04, UC-CAP-04).
+   Logic/render trong CoopStatementContent (tách để bUnit độc lập layout). *@
+<KhachLinkLayout>
+    <CoopStatementContent />
+</KhachLinkLayout>

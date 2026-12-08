@@ -1565,6 +1565,15 @@ namespace VanAn.Gateway
             // PG-only (Gateway source of truth — A3). HTX review queue (KHÔNG phải SysAdmin — Phase 4 authz).
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IMembershipApplicationService, VanAn.CoreHub.Services.Membership.MembershipApplicationService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IMemberRegistryService, VanAn.CoreHub.Services.Membership.MemberRegistryService>();
+            // CEE CE-1.1 (2026-12-20): sổ vốn góp + point-in-time membership + roster quản trị HTX.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.IMembershipStatusLookup, VanAn.CoreHub.Services.Cooperative.MembershipStatusLookup>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.ICoopCapitalLedgerService, VanAn.CoreHub.Services.Cooperative.CoopCapitalLedgerService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.ICoopGovernanceService, VanAn.CoreHub.Services.Cooperative.CoopGovernanceService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.IDistributionResolutionService, VanAn.CoreHub.Services.Cooperative.DistributionResolutionService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.ITransactionClassifier, VanAn.CoreHub.Services.Cooperative.TransactionClassifierService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.IPatronageService, VanAn.CoreHub.Services.Cooperative.PatronageService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.IHtxFundService, VanAn.CoreHub.Services.Cooperative.HtxFundService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.IMemberStatementService, VanAn.CoreHub.Services.Cooperative.MemberStatementService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IConsentService, VanAn.CoreHub.Services.Membership.ConsentService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IHtxProfileService, VanAn.CoreHub.Services.Membership.HtxProfileService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IMembershipDocumentService, VanAn.CoreHub.Services.Membership.MembershipDocumentService>();
