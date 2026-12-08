@@ -19,6 +19,7 @@ namespace VanAn.Gateway.Controllers
         ICoopGovernanceService governanceService,
         IMembershipStatusLookup membershipLookup,
         IDistributionResolutionService resolutionService,
+        ITransactionClassifier transactionClassifier,
         ILogger<HtxAdminController> logger) : ControllerBase
     {
         // ── Capital ledger (Đ74–Đ75) ────────────────────────────────────────
@@ -322,6 +323,66 @@ namespace VanAn.Gateway.Controllers
             }
         }
 
+        // ── Transaction classification (CE-2.1 — Đ4.1 internal/external + reconcile 511/512) ──
+
+        /// <summary>Danh sách classification latest (filter label + kỳ theo ClassifiedAt).</summary>
+        [HttpGet("classification")]
+        public async Task<IActionResult> ListClassifications(
+            [FromQuery] Guid htxTenantId,
+            [FromQuery] string? label = null,
+            [FromQuery] DateTime? from = null,
+            [FromQuery] DateTime? to = null,
+            [FromQuery] bool includeHistory = false)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await transactionClassifier.ListAsync(
+                htxTenantId, from, to, label, includeHistory, HttpContext.RequestAborted));
+        }
+
+        /// <summary>Re-run classify toàn bộ orders của HTX trong kỳ (append-only — entry mới supersede).</summary>
+        [HttpPost("classification/run")]
+        public async Task<IActionResult> ClassifyPeriod([FromBody] ClassifyPeriodRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            var adminId = GetAdminUserId();
+            var count = await transactionClassifier.ClassifyPeriodAsync(
+                request.HtxTenantId, request.From, request.To, adminId, HttpContext.RequestAborted);
+            return Ok(new { classified = count });
+        }
+
+        /// <summary>Classify 1 order (idempotent — kết quả giống giữ latest entry).</summary>
+        [HttpPost("classification/orders/{orderId:guid}")]
+        public async Task<IActionResult> ClassifyOrder(Guid orderId, [FromBody] ClassifyOrderRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            var adminId = GetAdminUserId();
+            try
+            {
+                return Ok(await transactionClassifier.ClassifyOrderAsync(
+                    request.HtxTenantId, orderId, adminId, HttpContext.RequestAborted));
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+        }
+
+        /// <summary>Reconcile: Σ internal/external (legal) vs Order.IsInternalToHtx vs JE 511/512.</summary>
+        [HttpGet("classification/reconcile")]
+        public async Task<IActionResult> ReconcileClassification(
+            [FromQuery] Guid htxTenantId,
+            [FromQuery] DateTime? from = null,
+            [FromQuery] DateTime? to = null)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await transactionClassifier.ReconcileAsync(
+                htxTenantId, from, to, HttpContext.RequestAborted));
+        }
+
         private Guid GetAdminUserId()
         {
             var claim = User.FindFirst("sub")?.Value
@@ -382,4 +443,8 @@ namespace VanAn.Gateway.Controllers
         decimal UsageWeight,
         decimal LaborWeight,
         DateTime EffectiveFrom);
+
+    public sealed record ClassifyPeriodRequest(Guid HtxTenantId, DateTime? From, DateTime? To);
+
+    public sealed record ClassifyOrderRequest(Guid HtxTenantId);
 }

@@ -215,6 +215,42 @@ public sealed class HtxAdminApiClient : GatewayAdminApiClientBase
         return await SendAndReadAsync<CoopDistributionConfigApiDto>(HttpClient, req, ct)
             ?? throw new InvalidOperationException("SaveDistributionConfig returned empty response.");
     }
+
+    // ── Transaction classification (CE-2.1) ──
+
+    public async Task<List<TransactionClassificationApiDto>> ListClassificationsAsync(
+        Guid htxTenantId, string? label = null, DateTime? from = null, DateTime? to = null,
+        bool includeHistory = false, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/classification?htxTenantId={htxTenantId}";
+        if (!string.IsNullOrWhiteSpace(label)) uri += $"&label={Uri.EscapeDataString(label)}";
+        if (from is not null) uri += $"&from={from.Value:O}";
+        if (to is not null) uri += $"&to={to.Value:O}";
+        if (includeHistory) uri += "&includeHistory=true";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<List<TransactionClassificationApiDto>>(HttpClient, req, ct) ?? new();
+    }
+
+    public async Task<int> ClassifyPeriodAsync(
+        Guid htxTenantId, DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/classification/run",
+            new { HtxTenantId = htxTenantId, From = from, To = to });
+        var result = await SendAndReadAsync<ClassifiedCountApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("ClassifyPeriod returned empty response.");
+        return result.Classified;
+    }
+
+    public async Task<ReconcileReportApiDto> ReconcileClassificationAsync(
+        Guid htxTenantId, DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/classification/reconcile?htxTenantId={htxTenantId}";
+        if (from is not null) uri += $"&from={from.Value:O}";
+        if (to is not null) uri += $"&to={to.Value:O}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<ReconcileReportApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("ReconcileClassification returned empty response.");
+    }
 }
 
 // ── API DTOs (camelCase JSON — System.Text.Json default) ────────────────────
@@ -261,3 +297,26 @@ public sealed record CoopDistributionConfigApiDto(
     decimal PatronagePoolMinPct, decimal FundMinPctExternal,
     decimal UsageWeight, decimal LaborWeight,
     DateTime? EffectiveFrom, bool IsCustom);
+
+// ── CE-2.1: Transaction classification DTOs ──
+
+public sealed record TransactionClassificationApiDto(
+    Guid Id, string SourceType, Guid SourceId, string Label,
+    decimal Amount, decimal InternalAmount, decimal ExternalAmount,
+    Guid? BuyerCustomerId, Guid? BuyerMemberId, string? BuyerMemberNumber,
+    string? AgreementRef, string RuleVersion, DateTime ClassifiedAt,
+    bool IsLatest, DateTime? SourceDate);
+
+public sealed record ClassifiedCountApiDto(int Classified);
+
+public sealed record ReconcileReportApiDto(
+    int OrderCount,
+    decimal ClassifiedInternalTotal, decimal ClassifiedExternalTotal,
+    decimal FlagInternalTotal, decimal FlagExternalTotal,
+    decimal JournalInternalTotal, decimal JournalExternalTotal,
+    int FlagMismatchCount,
+    List<ReconcileMismatchApiDto> Mismatches);
+
+public sealed record ReconcileMismatchApiDto(
+    Guid OrderId, DateTime OrderDate, decimal Amount,
+    bool FlagInternal, string ClassifiedLabel, string Reason);

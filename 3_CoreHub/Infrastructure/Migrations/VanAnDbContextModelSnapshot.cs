@@ -2277,6 +2277,92 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("HtxDistributionConfigs", (string)null);
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate.TransactionClassification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AgreementRef")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid?>("BuyerCustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("BuyerMemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ClassifiedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid>("ClassifiedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("ExternalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("InternalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsLatest")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Label")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RuleVersion")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SourceType")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("SupersedesId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "IsLatest")
+                        .HasDatabaseName("IX_TransactionClassifications_TenantLatest");
+
+                    b.HasIndex("TenantId", "SourceType", "SourceId")
+                        .HasDatabaseName("IX_TransactionClassifications_TenantSource");
+
+                    b.ToTable("TransactionClassifications", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TransactionClassifications_Amounts", "\"Amount\" >= 0 AND \"InternalAmount\" >= 0 AND \"ExternalAmount\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.DomainResellerAggregate.TenantDomain", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9714,6 +9800,15 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate.HtxDistributionConfig", b =>
+                {
+                    b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate.TransactionClassification", b =>
                 {
                     b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
                         .WithMany()

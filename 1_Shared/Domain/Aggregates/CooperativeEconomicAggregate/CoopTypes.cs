@@ -58,4 +58,25 @@ namespace VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate
         Approved = 2,
         Applied = 3,
     }
+
+    /// <summary>
+    /// Cooperative Economic Engine CE-2.1 (2026-12-21): Nhãn phân loại giao dịch.
+    /// Luật HTX 2023 Đ4.1: Internal chỉ khi HTX cung cấp SP/DV cho thành viên CHÍNH THỨC
+    /// tại thời điểm giao dịch + thỏa thuận văn bản. Đ85.1: không phân tách được → toàn bộ ngoại.
+    /// </summary>
+    public enum TransactionLabel
+    {
+        /// <summary>Giao dịch nội bộ (Đ4.1) — HTX→OfficialMember, có evidence.</summary>
+        Internal = 1,
+        /// <summary>Giao dịch ngoại — mặc định conservative khi nghi ngờ.</summary>
+        External = 2,
+        /// <summary>Hỗn hợp — phải split InternalAmount + ExternalAmount = Amount (không gán nội bộ toàn bộ).</summary>
+        Mixed = 3,
+    }
+
+    /// <summary>Nguồn giao dịch được phân loại — v1 = Order; mở rộng WalletTransaction/JournalEntry sau.</summary>
+    public enum ClassificationSourceType
+    {
+        Order = 1,
+    }
 }
