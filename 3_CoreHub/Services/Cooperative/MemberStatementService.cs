@@ -18,6 +18,10 @@ namespace VanAn.CoreHub.Services.Cooperative
         decimal? UsageAmount, decimal? LaborAmount, decimal? WeightedShare,
         decimal? EstimatedBenefit,
         bool FinancialsPublished, decimal? FundClosingBalance,
+        /// <summary>CE-3.2: Σ NetAmount thực nhận từ các run Paid trong kỳ — null = chưa quyết toán.</summary>
+        decimal? SettledAmount,
+        /// <summary>CE-3.2: các kỳ run đã Paid (vd "2026-Q4") — "Đã quyết toán".</summary>
+        IReadOnlyList<string> SettledPeriods,
         DateTime ComputedAt,
         IReadOnlyList<string> Disclaimers);
 
@@ -114,12 +118,28 @@ namespace VanAn.CoreHub.Services.Cooperative
                 fundBalance = fundReport.ClosingBalance;
             }
 
+            // ── CE-3.2: quyết toán thật — run Paid có PaidAt trong kỳ truy vấn ──
+            var settled = await (
+                from d in dbContext.CoopDistributionDetails.IgnoreQueryFilters().AsNoTracking()
+                join r in dbContext.CoopDistributionRuns.IgnoreQueryFilters().AsNoTracking()
+                    on d.RunId equals r.Id
+                where d.MemberId == memberId
+                    && r.Status == CoopDistributionRunStatus.Paid
+                    && r.PaidAt >= periodFrom && r.PaidAt < periodTo
+                select new { d.NetAmount, r.Period })
+                .ToListAsync(ct);
+            decimal? settledAmount = settled.Count > 0 ? settled.Sum(s => s.NetAmount) : null;
+            var settledPeriods = settled.Select(s => s.Period).Distinct().ToList();
+            if (settledAmount is not null)
+                disclaimers.Add($"Đã quyết toán {string.Join(", ", settledPeriods)} — số thực nhận sau khấu trừ TNCN.");
+
             var dto = new MemberStatementDto(
                 member.Id, member.MemberNumber, member.MembershipType.ToString(),
                 member.Status.ToString(), htxId,
                 committed, contributed, remaining,
                 usage, labor, weighted, estimated,
                 published, fundBalance,
+                settledAmount, settledPeriods,
                 DateTime.UtcNow, disclaimers);
             logger.LogInformation("MemberStatement computed member {MemberId} HTX {HtxId}",
                 memberId, htxId);

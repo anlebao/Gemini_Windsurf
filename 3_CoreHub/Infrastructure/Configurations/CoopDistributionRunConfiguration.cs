@@ -37,6 +37,14 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.ComputedByUserId).IsRequired();
             _ = builder.Property(e => e.ComputedAt).IsRequired();
 
+            // CE-3.2: approval + voucher + paid
+            _ = builder.Property(e => e.ApprovedByUserId);
+            _ = builder.Property(e => e.ApprovedAt);
+            _ = builder.Property(e => e.PaidByUserId);
+            _ = builder.Property(e => e.PaidAt);
+            _ = builder.Property(e => e.PayoutVoucherNumber).HasMaxLength(50);
+            _ = builder.Property(e => e.PayoutJournalEntryId);
+
             _ = builder.Property(e => e.CreatedAt);
             _ = builder.Property(e => e.UpdatedAt);
 
@@ -78,6 +86,8 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.PatronageAmount).HasPrecision(18, 2).IsRequired();
             _ = builder.Property(e => e.CapitalAmount).HasPrecision(18, 2).IsRequired();
             _ = builder.Property(e => e.TotalAmount).HasPrecision(18, 2).IsRequired();
+            _ = builder.Property(e => e.WithheldAmount).HasPrecision(18, 2).IsRequired();
+            _ = builder.Property(e => e.NetAmount).HasPrecision(18, 2).IsRequired();
 
             _ = builder.Property(e => e.CreatedAt);
             _ = builder.Property(e => e.UpdatedAt);

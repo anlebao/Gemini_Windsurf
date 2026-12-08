@@ -45,6 +45,17 @@ namespace VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate
         public Guid ComputedByUserId { get; private set; }
         public DateTime ComputedAt { get; private set; }
 
+        // ── CE-3.2: approval + voucher + paid ──
+        /// <summary>Checker duyệt — bắt buộc khác ComputedByUserId (maker≠checker, 4-eyes).</summary>
+        public Guid? ApprovedByUserId { get; private set; }
+        public DateTime? ApprovedAt { get; private set; }
+        public Guid? PaidByUserId { get; private set; }
+        public DateTime? PaidAt { get; private set; }
+        /// <summary>Số phiếu chi PC-YYYY-NNNNN (nullable trước khi tạo voucher).</summary>
+        public string? PayoutVoucherNumber { get; private set; }
+        /// <summary>JournalEntry.Id của phiếu chi phân phối trên PG.</summary>
+        public Guid? PayoutJournalEntryId { get; private set; }
+
         private readonly List<CoopDistributionDetail> details = new();
         public IReadOnlyCollection<CoopDistributionDetail> Details => details.AsReadOnly();
 
@@ -136,6 +147,54 @@ namespace VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate
             Status = CoopDistributionRunStatus.Cancelled;
             UpdateAudit();
         }
+
+        /// <summary>
+        /// CE-3.2: checker duyệt proposal → Approved. Maker≠checker (4-eyes):
+        /// người duyệt phải khác người sinh phương án.
+        /// </summary>
+        public void Approve(Guid approvedByUserId)
+        {
+            if (Status != CoopDistributionRunStatus.Proposed)
+                throw new InvalidOperationException($"Cannot approve run in status {Status}.");
+            if (approvedByUserId == Guid.Empty)
+                throw new ArgumentException("ApprovedByUserId cannot be empty.", nameof(approvedByUserId));
+            if (approvedByUserId == ComputedByUserId)
+                throw new InvalidOperationException(
+                    "Maker không được tự duyệt phương án của mình (maker≠checker — kiểm soát 4-eyes).");
+            Status = CoopDistributionRunStatus.Approved;
+            ApprovedByUserId = approvedByUserId;
+            ApprovedAt = DateTime.UtcNow;
+            UpdateAudit();
+        }
+
+        /// <summary>CE-3.2: gắn phiếu chi (JournalEntry PG) vào run — chỉ khi Approved, một lần.</summary>
+        public void SetPayoutVoucher(Guid journalEntryId, string? voucherNumber)
+        {
+            if (Status != CoopDistributionRunStatus.Approved)
+                throw new InvalidOperationException($"Cannot set payout voucher on run in status {Status}.");
+            if (journalEntryId == Guid.Empty)
+                throw new ArgumentException("JournalEntryId cannot be empty.", nameof(journalEntryId));
+            if (PayoutJournalEntryId is not null)
+                throw new InvalidOperationException("Run already has a payout voucher.");
+            PayoutJournalEntryId = journalEntryId;
+            PayoutVoucherNumber = voucherNumber;
+            UpdateAudit();
+        }
+
+        /// <summary>CE-3.2: đánh dấu đã chi (bank ngoài hệ thống) — chỉ Approved + voucher đã tạo.</summary>
+        public void MarkPaid(Guid paidByUserId)
+        {
+            if (Status != CoopDistributionRunStatus.Approved)
+                throw new InvalidOperationException($"Cannot mark paid run in status {Status}.");
+            if (PayoutJournalEntryId is null)
+                throw new InvalidOperationException("Chứng từ trước tiền sau — tạo phiếu chi trước khi đánh dấu đã chi.");
+            if (paidByUserId == Guid.Empty)
+                throw new ArgumentException("PaidByUserId cannot be empty.", nameof(paidByUserId));
+            Status = CoopDistributionRunStatus.Paid;
+            PaidByUserId = paidByUserId;
+            PaidAt = DateTime.UtcNow;
+            UpdateAudit();
+        }
     }
 
     /// <summary>1 dòng phân phối cho member trong 1 run — child của run, không sửa sau sinh.</summary>
@@ -154,6 +213,12 @@ namespace VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate
         /// <summary>K_i — phần chia theo vốn góp.</summary>
         public decimal CapitalAmount { get; private set; }
         public decimal TotalAmount { get; private set; }
+
+        // ── CE-3.2: TNCN withholding snapshot khi approve ──
+        /// <summary>Thuế TNCN khấu trừ tại nguồn (A1 rules) — 0 khi không áp.</summary>
+        public decimal WithheldAmount { get; private set; }
+        /// <summary>Thực chi cho member = TotalAmount − WithheldAmount.</summary>
+        public decimal NetAmount { get; private set; }
 
         // EF Core requires parameterless constructor
         private CoopDistributionDetail() { }
@@ -181,6 +246,23 @@ namespace VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate
             PatronageAmount = patronageAmount;
             CapitalAmount = capitalAmount;
             TotalAmount = patronageAmount + capitalAmount;
+            WithheldAmount = 0m;
+            NetAmount = TotalAmount;
+        }
+
+        /// <summary>
+        /// CE-3.2: snapshot khấu trừ TNCN khi approve — Net = Total − withheld.
+        /// Guard: 0 ≤ withheld &lt; Total (net phải còn dương).
+        /// </summary>
+        public void ApplyWithholding(decimal withheldAmount)
+        {
+            if (withheldAmount < 0)
+                throw new ArgumentException("Withheld cannot be negative.", nameof(withheldAmount));
+            if (withheldAmount >= TotalAmount)
+                throw new ArgumentException("Withheld must be less than total — net must stay positive.", nameof(withheldAmount));
+            WithheldAmount = withheldAmount;
+            NetAmount = TotalAmount - withheldAmount;
+            UpdateAudit();
         }
     }
 }

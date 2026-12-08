@@ -394,6 +394,29 @@ public sealed class HtxAdminApiClient : GatewayAdminApiClientBase
         var req = await CreateRequestAsync(HttpMethod.Post, $"api/admin/htx/distributions/{runId}/cancel", new { });
         _ = await SendAndReadAsync<object>(HttpClient, req, ct);
     }
+
+    // ── CE-3.2: approve → voucher → mark-paid ──
+
+    public async Task<DistributionRunApiDto> ApproveDistributionRunAsync(Guid runId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, $"api/admin/htx/distributions/{runId}/approve", new { });
+        return await SendAndReadAsync<DistributionRunApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("ApproveDistributionRun returned empty response.");
+    }
+
+    public async Task<PayoutVoucherApiDto> CreatePayoutVoucherAsync(Guid runId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, $"api/admin/htx/distributions/{runId}/voucher", new { });
+        return await SendAndReadAsync<PayoutVoucherApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("CreatePayoutVoucher returned empty response.");
+    }
+
+    public async Task<DistributionRunApiDto> MarkDistributionPaidAsync(Guid runId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, $"api/admin/htx/distributions/{runId}/mark-paid", new { });
+        return await SendAndReadAsync<DistributionRunApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("MarkDistributionPaid returned empty response.");
+    }
 }
 
 // ── API DTOs (camelCase JSON — System.Text.Json default) ────────────────────
@@ -520,11 +543,17 @@ public sealed record ImportedCountApiDto(int Imported);
 public sealed record DistributionDetailApiDto(
     Guid Id, Guid MemberId, string? MemberNumber,
     decimal WeightedShare, decimal CapitalShare,
-    decimal PatronageAmount, decimal CapitalAmount, decimal TotalAmount);
+    decimal PatronageAmount, decimal CapitalAmount, decimal TotalAmount,
+    decimal WithheldAmount, decimal NetAmount);
 
 public sealed record DistributionRunApiDto(
     Guid Id, Guid ResolutionId, string Period, string Status, int Version,
     decimal TotalDistributable, decimal FundTrich, decimal OtherTrich, decimal Remainder,
     decimal PatronagePool, decimal CapitalPool, decimal Undistributed,
     List<string> Warnings, DateTime ComputedAt, Guid ComputedByUserId,
+    Guid? ApprovedByUserId, DateTime? ApprovedAt,
+    Guid? PaidByUserId, DateTime? PaidAt,
+    string? PayoutVoucherNumber, Guid? PayoutJournalEntryId,
     List<DistributionDetailApiDto> Details);
+
+public sealed record PayoutVoucherApiDto(Guid JournalEntryId, string? VoucherNumber, int LineCount);

@@ -215,4 +215,73 @@ public class MemberStatementTests
 
         Assert.Empty(txs);
     }
+
+    // ── CE-3.2: đã quyết toán ──
+
+    [Fact]
+    public async Task Statement_SettledRun_ShowsNetPaid()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxId) = await SeedHtxAsync(scope);
+        var customer = SeedCustomer(db, htxId, "0901111111");
+        var member = SeedMember(db, htxId, MembershipType.OfficialMember,
+            customer.Id, "MEM-test-0000B2");
+        await db.SaveChangesAsync();
+
+        var resSvc = new DistributionResolutionService(db, NullLogger<DistributionResolutionService>.Instance);
+        var draft = await resSvc.CreateDraftAsync(htxId.Value, "2026-Q4", 10_000_000m,
+            0m, 0m, 0.60m, 0.40m, "NQ-01", DateTime.UtcNow.Date, null, null, null, Guid.NewGuid());
+        var approved = await resSvc.ApproveAsync(draft.Id, Guid.NewGuid());
+
+        var run = CoopDistributionRun.Generate(htxId, "2026-Q4", approved.Resolution.Id, "{}",
+            4_500_000m, 0m, 0m, 4_500_000m, 0m, 0m, "[]", 1, Guid.NewGuid());
+        var detail = run.AddDetail(member.Id, member.MemberNumber, 1m, 0m, 4_500_000m, 0m);
+        detail.ApplyWithholding(500_000m); // net 4tr — sau TNCN
+        run.Approve(Guid.NewGuid());
+        run.SetPayoutVoucher(Guid.NewGuid(), "PC-2026-00001");
+        run.MarkPaid(Guid.NewGuid());
+        db.CoopDistributionRuns.Add(run);
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        var s = await svc.GetStatementAsync(member.Id, customer.Id,
+            DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(1));
+
+        Assert.NotNull(s);
+        Assert.Equal(4_000_000m, s!.SettledAmount);
+        Assert.Contains("2026-Q4", s.SettledPeriods);
+        Assert.Contains(s.Disclaimers, d => d.Contains("Đã quyết toán"));
+    }
+
+    [Fact]
+    public async Task Statement_ProposedRun_NotSettled()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxId) = await SeedHtxAsync(scope);
+        var customer = SeedCustomer(db, htxId, "0901111111");
+        var member = SeedMember(db, htxId, MembershipType.OfficialMember,
+            customer.Id, "MEM-test-0000C3");
+        await db.SaveChangesAsync();
+
+        var resSvc = new DistributionResolutionService(db, NullLogger<DistributionResolutionService>.Instance);
+        var draft = await resSvc.CreateDraftAsync(htxId.Value, "2026-Q4", 10_000_000m,
+            0m, 0m, 0.60m, 0.40m, "NQ-01", DateTime.UtcNow.Date, null, null, null, Guid.NewGuid());
+        var approved = await resSvc.ApproveAsync(draft.Id, Guid.NewGuid());
+
+        // run chỉ Approved (chưa Paid) → chưa quyết toán
+        var run = CoopDistributionRun.Generate(htxId, "2026-Q4", approved.Resolution.Id, "{}",
+            4_500_000m, 0m, 0m, 4_500_000m, 0m, 0m, "[]", 1, Guid.NewGuid());
+        run.AddDetail(member.Id, member.MemberNumber, 1m, 0m, 4_500_000m, 0m);
+        run.Approve(Guid.NewGuid());
+        db.CoopDistributionRuns.Add(run);
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        var s = await svc.GetStatementAsync(member.Id, customer.Id,
+            DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(1));
+
+        Assert.NotNull(s);
+        Assert.Null(s!.SettledAmount);
+        Assert.Empty(s.SettledPeriods);
+    }
 }

@@ -138,6 +138,18 @@
                 </VanAnCard>
             }
 
+            @* Đã quyết toán — run Paid thật (CE-3.2) *@
+            @if (s.SettledAmount is not null)
+            {
+                <VanAnCard Shadow="true" CssClass="mb-3" data-testid="coop-settled">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span><i class="bi bi-check2-circle me-1 text-success"></i> Đã quyết toán @string.Join(", ", s.SettledPeriods ?? new())</span>
+                        <strong class="text-success fs-5" data-testid="coop-settled-amount">@s.SettledAmount.Value.ToString("N0")đ</strong>
+                    </div>
+                    <div class="text-muted small mt-1">Số thực nhận sau khấu trừ TNCN.</div>
+                </VanAnCard>
+            }
+
             @* Quỹ chung (GOV-03 — chỉ khi HTX công khai) *@
             @if (s.FinancialsPublished && s.FundClosingBalance is not null)
             {

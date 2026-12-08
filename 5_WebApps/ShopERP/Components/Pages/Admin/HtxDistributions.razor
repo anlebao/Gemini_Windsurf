@@ -107,16 +107,58 @@
                         <VanAnColumn TItem="DistributionDetailApiDto" Title="Tổng" Width="2">
                             <Template Context="d"><strong>@d.TotalAmount.ToString("N0")</strong></Template>
                         </VanAnColumn>
+                        <VanAnColumn TItem="DistributionDetailApiDto" Title="Khấu trừ TNCN" Width="2">
+                            <Template Context="d">
+                                @if (d.WithheldAmount > 0)
+                                {
+                                    <span class="text-danger">−@d.WithheldAmount.ToString("N0")</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </Template>
+                        </VanAnColumn>
+                        <VanAnColumn TItem="DistributionDetailApiDto" Title="Thực chi" Width="2">
+                            <Template Context="d"><strong class="text-success">@d.NetAmount.ToString("N0")</strong></Template>
+                        </VanAnColumn>
                     </Columns>
                 </VanAnDataGrid>
 
-                <div class="d-flex gap-2 mt-2 align-items-center">
+                <div class="d-flex gap-2 mt-2 align-items-center flex-wrap">
                     <small class="text-muted">Tính lúc @run.ComputedAt.ToString("dd/MM/yyyy HH:mm") · @run.Details.Count thành viên</small>
                     @if (run.Status == "Proposed")
                     {
+                        <VanAButton Variant="primary" Size="small" OnClick="@(() => ApproveRun(run.Id))" data-testid="approve-run">
+                            <i class="bi bi-check-circle me-1"></i> Duyệt phương án
+                        </VanAButton>
                         <VanAButton Variant="secondary" Size="small" OnClick="@(() => CancelRun(run.Id))">
                             <i class="bi bi-x-circle me-1"></i> Hủy run
                         </VanAButton>
+                    }
+                    @if (run.Status == "Approved")
+                    {
+                        <small class="text-muted">
+                            Duyệt lúc @run.ApprovedAt?.ToString("dd/MM/yyyy HH:mm")
+                            · TNCN khấu trừ: <strong>@run.Details.Sum(d => d.WithheldAmount).ToString("N0")</strong>
+                        </small>
+                        @if (run.PayoutJournalEntryId is null)
+                        {
+                            <VanAButton Variant="primary" Size="small" OnClick="@(() => CreateVoucher(run.Id))" data-testid="create-voucher">
+                                <i class="bi bi-receipt me-1"></i> Tạo phiếu chi
+                            </VanAButton>
+                        }
+                        else
+                        {
+                            <span class="badge bg-info text-dark">Phiếu chi: @run.PayoutVoucherNumber</span>
+                            <VanAButton Variant="primary" Size="small" OnClick="@(() => MarkPaid(run.Id))" data-testid="mark-paid">
+                                <i class="bi bi-cash-check me-1"></i> Đánh dấu đã chi
+                            </VanAButton>
+                        }
+                    }
+                    @if (run.Status == "Paid")
+                    {
+                        <span class="badge bg-success">Đã chi · @run.PayoutVoucherNumber · @run.PaidAt?.ToString("dd/MM/yyyy HH:mm")</span>
                     }
                 </div>
             </VanACard>
@@ -330,6 +372,58 @@
             Logger.LogError(ex, "Cancel run {RunId} failed", runId);
             _alertType = "error";
             _alertMessage = $"Không hủy được run: {ex.Message}";
+        }
+    }
+
+    private async Task ApproveRun(Guid runId)
+    {
+        try
+        {
+            var run = await HtxAdminApi.ApproveDistributionRunAsync(runId);
+            var withheld = run.Details.Sum(d => d.WithheldAmount);
+            _alertType = "info";
+            _alertMessage = $"Đã duyệt run v{run.Version} — TNCN khấu trừ: {withheld:N0}đ. Tạo phiếu chi để xuất chứng từ.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Approve run {RunId} failed", runId);
+            _alertType = "error";
+            _alertMessage = $"Không duyệt được: {ex.Message}";
+        }
+    }
+
+    private async Task CreateVoucher(Guid runId)
+    {
+        try
+        {
+            var v = await HtxAdminApi.CreatePayoutVoucherAsync(runId);
+            _alertType = "info";
+            _alertMessage = $"Đã tạo phiếu chi {v.VoucherNumber ?? v.JournalEntryId.ToString()[..8]} — chi bank thủ công rồi đánh dấu đã chi.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Create voucher for run {RunId} failed", runId);
+            _alertType = "error";
+            _alertMessage = $"Không tạo được phiếu chi: {ex.Message}";
+        }
+    }
+
+    private async Task MarkPaid(Guid runId)
+    {
+        try
+        {
+            await HtxAdminApi.MarkDistributionPaidAsync(runId);
+            _alertType = "info";
+            _alertMessage = "Đã đánh dấu đã chi — phân phối kỳ hoàn tất.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Mark paid run {RunId} failed", runId);
+            _alertType = "error";
+            _alertMessage = $"Không đánh dấu được: {ex.Message}";
         }
     }
 

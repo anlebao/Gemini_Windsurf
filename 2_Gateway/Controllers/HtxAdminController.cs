@@ -576,6 +576,42 @@ namespace VanAn.Gateway.Controllers
             catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
         }
 
+        /// <summary>CE-3.2: checker duyệt run — maker≠checker; snapshot TNCN withholding per detail.</summary>
+        [HttpPost("distributions/{runId:guid}/approve")]
+        public async Task<IActionResult> ApproveDistributionRun(Guid runId)
+        {
+            try
+            {
+                return Ok(await distributionService.ApproveRunAsync(
+                    runId, GetAdminUserId(), HttpContext.RequestAborted));
+            }
+            catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
+        /// <summary>CE-3.2: tạo phiếu chi PC (JournalEntry) — chỉ run Approved, idempotent.</summary>
+        [HttpPost("distributions/{runId:guid}/voucher")]
+        public async Task<IActionResult> CreatePayoutVoucher(Guid runId)
+        {
+            try
+            {
+                return Ok(await distributionService.CreatePayoutVoucherAsync(
+                    runId, GetAdminUserId(), HttpContext.RequestAborted));
+            }
+            catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
+        /// <summary>CE-3.2: đánh dấu đã chi ngoài hệ thống — chỉ Approved + voucher đã tạo.</summary>
+        [HttpPost("distributions/{runId:guid}/mark-paid")]
+        public async Task<IActionResult> MarkDistributionPaid(Guid runId)
+        {
+            try
+            {
+                return Ok(await distributionService.MarkPaidAsync(
+                    runId, GetAdminUserId(), HttpContext.RequestAborted));
+            }
+            catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
         private Guid GetAdminUserId()
         {
             var claim = User.FindFirst("sub")?.Value

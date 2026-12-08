@@ -318,6 +318,8 @@ public sealed record MemberStatementDto(
     decimal? EstimatedBenefit,
     bool FinancialsPublished,
     decimal? FundClosingBalance,
+    decimal? SettledAmount,
+    List<string>? SettledPeriods,
     DateTime ComputedAt,
     List<string> Disclaimers);
 
