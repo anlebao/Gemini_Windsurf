@@ -22,6 +22,8 @@ namespace VanAn.Gateway.Controllers
         ITransactionClassifier transactionClassifier,
         IPatronageService patronageService,
         IHtxFundService fundService,
+        ICoopRevenueCostService revenueCostService,
+        ICoopDistributionService distributionService,
         ILogger<HtxAdminController> logger) : ControllerBase
     {
         // ── Capital ledger (Đ74–Đ75) ────────────────────────────────────────
@@ -462,6 +464,118 @@ namespace VanAn.Gateway.Controllers
             catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
         }
 
+        // ── Sổ doanh thu / chi phí HTX (CE-3.1 — UC-ECO-02/03, append-only) ──
+
+        /// <summary>Báo cáo sổ thu chi kỳ: entries + tổng theo nguồn/loại + Net.</summary>
+        [HttpGet("revenue-cost")]
+        public async Task<IActionResult> GetRevenueCostReport(
+            [FromQuery] Guid htxTenantId, [FromQuery] string period)
+        {
+            if (htxTenantId == Guid.Empty || string.IsNullOrWhiteSpace(period))
+                return BadRequest(new { error = "htxTenantId + period are required." });
+            return Ok(await revenueCostService.GetReportAsync(htxTenantId, period, HttpContext.RequestAborted));
+        }
+
+        /// <summary>Ghi doanh thu HTX giữ lại (UC-ECO-02). Idempotent theo SourceRef.</summary>
+        [HttpPost("revenue-entries")]
+        public async Task<IActionResult> RecordRevenueEntry([FromBody] RecordRevenueEntryRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            if (!Enum.TryParse<CoopRevenueSource>(request.Source, ignoreCase: true, out var source))
+                return BadRequest(new { error = $"Invalid Source: {request.Source}." });
+            try
+            {
+                var id = await revenueCostService.RecordRevenueAsync(request.HtxTenantId, request.Period,
+                    source, request.Amount, request.SourceRef, request.Description,
+                    GetAdminUserId(), HttpContext.RequestAborted);
+                return Ok(new { id });
+            }
+            catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
+            catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
+        /// <summary>Import commission ledger kỳ → revenue entries Commission (idempotent "CLE:{id}").</summary>
+        [HttpPost("revenue-entries/collect")]
+        public async Task<IActionResult> CollectCommissions([FromBody] CollectCommissionsRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            try
+            {
+                var count = await revenueCostService.CollectCommissionsAsync(request.HtxTenantId,
+                    request.Period, request.From, request.To, GetAdminUserId(), HttpContext.RequestAborted);
+                return Ok(new { imported = count });
+            }
+            catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
+        /// <summary>Ghi chi phí phân bổ HTX (UC-ECO-03). Idempotent theo SourceRef.</summary>
+        [HttpPost("cost-entries")]
+        public async Task<IActionResult> RecordCostEntry([FromBody] RecordCostEntryRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            if (!Enum.TryParse<CoopCostCategory>(request.Category, ignoreCase: true, out var category))
+                return BadRequest(new { error = $"Invalid Category: {request.Category}." });
+            try
+            {
+                var id = await revenueCostService.RecordCostAsync(request.HtxTenantId, request.Period,
+                    category, request.Amount, request.SourceRef, request.Description,
+                    GetAdminUserId(), HttpContext.RequestAborted);
+                return Ok(new { id });
+            }
+            catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
+            catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
+        // ── Distribution runs (CE-3.1 — UC-ECO-06, Proposed only) ──────────
+
+        /// <summary>Sinh phương án phân phối từ Approved resolution (idempotent + supersede).</summary>
+        [HttpPost("distributions/generate")]
+        public async Task<IActionResult> GenerateDistribution([FromBody] GenerateDistributionRequest request)
+        {
+            if (request.HtxTenantId == Guid.Empty)
+                return BadRequest(new { error = "HtxTenantId is required." });
+            try
+            {
+                return Ok(await distributionService.GenerateProposalAsync(request.HtxTenantId,
+                    request.Period, request.PeriodFrom, request.PeriodTo,
+                    GetAdminUserId(), HttpContext.RequestAborted));
+            }
+            catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
+        /// <summary>Danh sách runs của HTX (mọi version kể cả Cancelled) — filter period tuỳ chọn.</summary>
+        [HttpGet("distributions")]
+        public async Task<IActionResult> ListDistributionRuns(
+            [FromQuery] Guid htxTenantId, [FromQuery] string? period = null)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await distributionService.ListRunsAsync(htxTenantId, period, HttpContext.RequestAborted));
+        }
+
+        /// <summary>Chi tiết 1 run + per-member details.</summary>
+        [HttpGet("distributions/{runId:guid}")]
+        public async Task<IActionResult> GetDistributionRun(Guid runId)
+        {
+            var run = await distributionService.GetRunAsync(runId, HttpContext.RequestAborted);
+            return run is null ? NotFound(new { error = $"Run {runId} not found." }) : Ok(run);
+        }
+
+        /// <summary>Hủy run còn Proposed (generate lại sẽ ra version+1, run cũ giữ audit).</summary>
+        [HttpPost("distributions/{runId:guid}/cancel")]
+        public async Task<IActionResult> CancelDistributionRun(Guid runId)
+        {
+            try
+            {
+                await distributionService.CancelRunAsync(runId, HttpContext.RequestAborted);
+                return Ok(new { done = true });
+            }
+            catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
         private Guid GetAdminUserId()
         {
             var claim = User.FindFirst("sub")?.Value
@@ -516,6 +630,34 @@ namespace VanAn.Gateway.Controllers
     public sealed record SetPublishFinancialsRequest(
         Guid HtxTenantId,
         bool Publish);
+
+    public sealed record RecordRevenueEntryRequest(
+        Guid HtxTenantId,
+        string Period,
+        string Source,
+        decimal Amount,
+        string? SourceRef,
+        string? Description);
+
+    public sealed record CollectCommissionsRequest(
+        Guid HtxTenantId,
+        string Period,
+        DateTime From,
+        DateTime To);
+
+    public sealed record RecordCostEntryRequest(
+        Guid HtxTenantId,
+        string Period,
+        string Category,
+        decimal Amount,
+        string? SourceRef,
+        string? Description);
+
+    public sealed record GenerateDistributionRequest(
+        Guid HtxTenantId,
+        string Period,
+        DateTime PeriodFrom,
+        DateTime PeriodTo);
 
     public sealed record CreateResolutionDraftRequest(
         Guid HtxTenantId,

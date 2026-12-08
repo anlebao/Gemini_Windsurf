@@ -299,6 +299,12 @@ namespace VanAn.CoreHub.Infrastructure
         public DbSet<HtxCommonFund> HtxCommonFunds { get; set; }
         public DbSet<FundEntry> FundEntries { get; set; }
 
+        // CEE CE-3.1 (2026-12-08): sổ doanh thu/chi phí HTX + distribution runs (UC-ECO-02/03/06). PG-only.
+        public DbSet<CoopRevenueEntry> CoopRevenueEntries { get; set; }
+        public DbSet<CoopCostEntry> CoopCostEntries { get; set; }
+        public DbSet<CoopDistributionRun> CoopDistributionRuns { get; set; }
+        public DbSet<CoopDistributionDetail> CoopDistributionDetails { get; set; }
+
         // Booking & Staff Scheduling (SRS v1.1 MVP — 2026-10-05, plan booking-scheduling-master-plan.md).
         // PG-ONLY (D1 — Gateway source of truth). KHÔNG thêm vào IVanAnDbContext (tránh ShopERPDbContext SQLite).
         public DbSet<BookingTenantConfig> BookingTenantConfigs { get; set; }

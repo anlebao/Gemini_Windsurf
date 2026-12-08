@@ -1,0 +1,385 @@
+@page "/admin/htx/distributions"
+@rendermode InteractiveServer
+@layout AdminLayout
+@attribute [Authorize(Policy = "SystemAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@using VanAn.UI.Platform.Components.Data
+@using VanAn.Shared.Services
+@using VanAn.ShopERP.Services
+@inject HtxAdminApiClient HtxAdminApi
+@inject MembershipAdminApiClient MembershipAdminApi
+@inject IThemeProvider ThemeProvider
+@inject ILogger<HtxDistributions> Logger
+
+@* CEE CE-3.1 (2026-12-08): Distribution engine — sổ thu/chi HTX + sinh phương án
+   phân phối (UC-ECO-02/03/06). Run ở trạng thái Proposed — CHƯA chi tiền;
+   approve/voucher/paid thuộc CE-3.2. *@
+<div class="report-page @ThemeProvider.CurrentTheme">
+    <header class="page-header">
+        <h1>Phân phối HTX (CE-3.1)</h1>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Type="@_alertType" Message="@_alertMessage" CssClass="mb-3" />
+    }
+
+    <VanACard Header="Chọn Hợp tác xã + kỳ">
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+            <select class="vanan-select" style="min-width:320px;" @bind="_selectedHtxId" @bind:after="LoadAll" data-testid="htx-picker">
+                <option value="">-- Chọn HTX --</option>
+                @foreach (var htx in _htxList)
+                {
+                    <option value="@htx.HtxTenantId">@htx.TenantName</option>
+                }
+            </select>
+            <input class="form-control" style="max-width:130px;" @bind="_period" placeholder="2026-Q4" title="Kỳ phân phối" />
+            <input class="form-control" type="date" style="max-width:160px;" @bind="_from" title="Từ ngày" />
+            <input class="form-control" type="date" style="max-width:160px;" @bind="_to" title="Đến ngày" />
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadAll" Disabled="@(string.IsNullOrEmpty(_selectedHtxId))">
+                <i class="bi bi-arrow-clockwise me-1"></i> Tải lại
+            </VanAButton>
+            <VanAButton Variant="primary" Size="small" OnClick="GenerateRun" Disabled="@(!CanGenerate)" data-testid="generate-btn">
+                <i class="bi bi-gear me-1"></i> Sinh phương án
+            </VanAButton>
+            <a class="btn btn-sm btn-outline-secondary" href="/admin/htx/resolutions">Nghị quyết →</a>
+            <a class="btn btn-sm btn-outline-secondary" href="/admin/patronage">Patronage →</a>
+        </div>
+        <small class="text-muted d-block mt-2">
+            Phương án sinh từ nghị quyết Approved của kỳ — trích quỹ trước → P → pool patronage (Official)
+            + pool vốn (Official + LinkedCapital). Run là PROPOSED, chưa chi tiền.
+        </small>
+    </VanACard>
+
+    @if (_loading)
+    {
+        <VanACard><div class="loading-state"><VanASpinner Size="large" /><p>Đang tải...</p></div></VanACard>
+    }
+
+    @* ── Distribution runs ── *@
+    @if (_runs.Count > 0)
+    {
+        @foreach (var run in _runs)
+        {
+            <VanACard Header="@($"Run v{run.Version} — {run.Period} ({run.Status})")">
+                <div class="d-flex gap-4 flex-wrap mb-2">
+                    <div><small class="text-muted d-block">Tổng phân phối</small><strong>@run.TotalDistributable.ToString("N0")</strong></div>
+                    <div><small class="text-muted d-block">Trích quỹ chung</small><strong>@run.FundTrich.ToString("N0")</strong></div>
+                    <div><small class="text-muted d-block">Trích quỹ khác</small><strong>@run.OtherTrich.ToString("N0")</strong></div>
+                    <div><small class="text-muted d-block">P (còn lại)</small><strong>@run.Remainder.ToString("N0")</strong></div>
+                    <div><small class="text-muted d-block">Pool patronage</small><strong>@run.PatronagePool.ToString("N0")</strong></div>
+                    <div><small class="text-muted d-block">Pool vốn</small><strong>@run.CapitalPool.ToString("N0")</strong></div>
+                    <div><small class="text-muted d-block">Chưa phân bổ</small><strong class="text-warning">@run.Undistributed.ToString("N0")</strong></div>
+                </div>
+
+                @if (run.Warnings.Count > 0)
+                {
+                    <div class="alert alert-warning py-2 px-3 mb-2" data-testid="run-warnings">
+                        <strong><i class="bi bi-exclamation-triangle me-1"></i>Cảnh báo</strong>
+                        <ul class="mb-0 mt-1">
+                            @foreach (var w in run.Warnings)
+                            {
+                                <li>@w</li>
+                            }
+                        </ul>
+                    </div>
+                }
+
+                <VanAnDataGrid TItem="DistributionDetailApiDto" Items="@run.Details" EmptyMessage="Không có thành viên nhận">
+                    <Columns>
+                        <VanAnColumn TItem="DistributionDetailApiDto" Title="Mã thành viên" Width="3">
+                            <Template Context="d">@d.MemberNumber</Template>
+                        </VanAnColumn>
+                        <VanAnColumn TItem="DistributionDetailApiDto" Title="Weighted %" Width="2">
+                            <Template Context="d">@d.WeightedShare.ToString("P1")</Template>
+                        </VanAnColumn>
+                        <VanAnColumn TItem="DistributionDetailApiDto" Title="Vốn %" Width="2">
+                            <Template Context="d">@d.CapitalShare.ToString("P1")</Template>
+                        </VanAnColumn>
+                        <VanAnColumn TItem="DistributionDetailApiDto" Title="R_i (patronage)" Width="2">
+                            <Template Context="d">@d.PatronageAmount.ToString("N0")</Template>
+                        </VanAnColumn>
+                        <VanAnColumn TItem="DistributionDetailApiDto" Title="K_i (vốn)" Width="2">
+                            <Template Context="d">@d.CapitalAmount.ToString("N0")</Template>
+                        </VanAnColumn>
+                        <VanAnColumn TItem="DistributionDetailApiDto" Title="Tổng" Width="2">
+                            <Template Context="d"><strong>@d.TotalAmount.ToString("N0")</strong></Template>
+                        </VanAnColumn>
+                    </Columns>
+                </VanAnDataGrid>
+
+                <div class="d-flex gap-2 mt-2 align-items-center">
+                    <small class="text-muted">Tính lúc @run.ComputedAt.ToString("dd/MM/yyyy HH:mm") · @run.Details.Count thành viên</small>
+                    @if (run.Status == "Proposed")
+                    {
+                        <VanAButton Variant="secondary" Size="small" OnClick="@(() => CancelRun(run.Id))">
+                            <i class="bi bi-x-circle me-1"></i> Hủy run
+                        </VanAButton>
+                    }
+                </div>
+            </VanACard>
+        }
+    }
+    else if (!_loading && _report is not null)
+    {
+        <VanACard><p class="text-muted mb-0">Chưa có run nào cho kỳ @(_period). Nhấn "Sinh phương án" (cần nghị quyết Approved).</p></VanACard>
+    }
+
+    @* ── Sổ thu/chi ── *@
+    @if (_report is not null)
+    {
+        <VanACard Header="@($"Sổ thu/chi kỳ {_period} — Net {_report.Net:N0}đ")">
+            <div class="d-flex gap-4 flex-wrap mb-3">
+                <div><small class="text-muted d-block">Tổng thu</small><strong class="text-success">@_report.TotalRevenue.ToString("N0")</strong></div>
+                <div><small class="text-muted d-block">Tổng chi</small><strong class="text-danger">@_report.TotalCost.ToString("N0")</strong></div>
+                @foreach (var s in _report.RevenueBySource)
+                {
+                    <div><small class="text-muted d-block">Thu · @s.Key</small><strong>@s.Total.ToString("N0")</strong></div>
+                }
+                @foreach (var s in _report.CostByCategory)
+                {
+                    <div><small class="text-muted d-block">Chi · @s.Key</small><strong>@s.Total.ToString("N0")</strong></div>
+                }
+            </div>
+
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <h6>Doanh thu (@_report.Revenues.Count)</h6>
+                    <VanAnDataGrid TItem="RevenueEntryApiDto" Items="@_report.Revenues" EmptyMessage="Chưa ghi">
+                        <Columns>
+                            <VanAnColumn TItem="RevenueEntryApiDto" Title="Nguồn" Width="3">
+                                <Template Context="e">@e.Source</Template>
+                            </VanAnColumn>
+                            <VanAnColumn TItem="RevenueEntryApiDto" Title="Số tiền" Width="2">
+                                <Template Context="e">@e.Amount.ToString("N0")</Template>
+                            </VanAnColumn>
+                            <VanAnColumn TItem="RevenueEntryApiDto" Title="Ref" Width="2">
+                                <Template Context="e">@e.SourceRef</Template>
+                            </VanAnColumn>
+                            <VanAnColumn TItem="RevenueEntryApiDto" Title="Mô tả" Width="3">
+                                <Template Context="e">@e.Description</Template>
+                            </VanAnColumn>
+                        </Columns>
+                    </VanAnDataGrid>
+                </div>
+                <div class="col-md-6">
+                    <h6>Chi phí (@_report.Costs.Count)</h6>
+                    <VanAnDataGrid TItem="CostEntryApiDto" Items="@_report.Costs" EmptyMessage="Chưa ghi">
+                        <Columns>
+                            <VanAnColumn TItem="CostEntryApiDto" Title="Loại" Width="3">
+                                <Template Context="e">@e.Category</Template>
+                            </VanAnColumn>
+                            <VanAnColumn TItem="CostEntryApiDto" Title="Số tiền" Width="2">
+                                <Template Context="e">@e.Amount.ToString("N0")</Template>
+                            </VanAnColumn>
+                            <VanAnColumn TItem="CostEntryApiDto" Title="Ref" Width="2">
+                                <Template Context="e">@e.SourceRef</Template>
+                            </VanAnColumn>
+                            <VanAnColumn TItem="CostEntryApiDto" Title="Mô tả" Width="3">
+                                <Template Context="e">@e.Description</Template>
+                            </VanAnColumn>
+                        </Columns>
+                    </VanAnDataGrid>
+                </div>
+            </div>
+
+            <div class="d-flex gap-2 mt-3 flex-wrap align-items-end border-top pt-3">
+                <div>
+                    <small class="text-muted d-block">Ghi thu tay</small>
+                    <select class="vanan-select" @bind="_newRevSource">
+                        <option value="PlatformFee">PlatformFee</option>
+                        <option value="Commission">Commission</option>
+                        <option value="ShipFee">ShipFee</option>
+                        <option value="OtherService">OtherService</option>
+                        <option value="Manual">Manual</option>
+                    </select>
+                </div>
+                <input class="form-control" type="number" style="max-width:160px;" @bind="_newRevAmount" placeholder="Số tiền" />
+                <input class="form-control" style="max-width:180px;" @bind="_newRevDesc" placeholder="Mô tả" />
+                <VanAButton Variant="secondary" Size="small" OnClick="AddRevenue" Disabled="@(_newRevAmount <= 0)">+ Thu</VanAButton>
+
+                <div class="vr mx-1"></div>
+
+                <div>
+                    <small class="text-muted d-block">Ghi chi tay</small>
+                    <select class="vanan-select" @bind="_newCostCategory">
+                        <option value="DirectCost">DirectCost</option>
+                        <option value="PaymentFee">PaymentFee</option>
+                        <option value="ProcessingFee">ProcessingFee</option>
+                        <option value="AllocatedOverhead">AllocatedOverhead</option>
+                        <option value="PlatformSaasFee">PlatformSaasFee</option>
+                        <option value="CommissionPayout">CommissionPayout</option>
+                    </select>
+                </div>
+                <input class="form-control" type="number" style="max-width:160px;" @bind="_newCostAmount" placeholder="Số tiền" />
+                <input class="form-control" style="max-width:180px;" @bind="_newCostDesc" placeholder="Mô tả" />
+                <VanAButton Variant="secondary" Size="small" OnClick="AddCost" Disabled="@(_newCostAmount <= 0)">+ Chi</VanAButton>
+
+                <div class="vr mx-1"></div>
+                <VanAButton Variant="secondary" Size="small" OnClick="CollectCommissions">
+                    <i class="bi bi-download me-1"></i> Import commission
+                </VanAButton>
+            </div>
+        </VanACard>
+    }
+</div>
+
+@code {
+    private List<HtxProfileSummaryApiDto> _htxList = new();
+    private List<DistributionRunApiDto> _runs = new();
+    private RevenueCostReportApiDto? _report;
+    private string _selectedHtxId = string.Empty;
+    private string _period = $"{DateTime.UtcNow.Year}-Q{(DateTime.UtcNow.Month + 2) / 3}";
+    private DateTime? _from;
+    private DateTime? _to;
+    private bool _loading;
+    private string _alertMessage = string.Empty;
+    private string _alertType = "info";
+
+    private string _newRevSource = "PlatformFee";
+    private decimal _newRevAmount;
+    private string _newRevDesc = string.Empty;
+    private string _newCostCategory = "DirectCost";
+    private decimal _newCostAmount;
+    private string _newCostDesc = string.Empty;
+
+    private bool CanGenerate =>
+        !string.IsNullOrEmpty(_selectedHtxId) && !string.IsNullOrWhiteSpace(_period)
+        && _from.HasValue && _to.HasValue;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _htxList = await MembershipAdminApi.ListHtxProfilesAsync();
+            // default kỳ = quý hiện tại
+            var q = (DateTime.UtcNow.Month + 2) / 3;
+            _from = new DateTime(DateTime.UtcNow.Year, (q - 1) * 3 + 1, 1);
+            _to = _from.Value.AddMonths(3);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load HTX list");
+            _alertType = "error";
+            _alertMessage = $"Không tải được danh sách HTX: {ex.Message}";
+        }
+    }
+
+    private async Task LoadAll()
+    {
+        _runs = new();
+        _report = null;
+        _alertMessage = string.Empty;
+        if (string.IsNullOrEmpty(_selectedHtxId) || !Guid.TryParse(_selectedHtxId, out var htxId)) return;
+
+        _loading = true;
+        try
+        {
+            _runs = await HtxAdminApi.ListDistributionRunsAsync(htxId, _period);
+            _report = await HtxAdminApi.GetRevenueCostReportAsync(htxId, _period);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load distribution data for HTX {HtxId}", htxId);
+            _alertType = "error";
+            _alertMessage = $"Không tải được dữ liệu: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task GenerateRun()
+    {
+        if (!Guid.TryParse(_selectedHtxId, out var htxId) || !_from.HasValue || !_to.HasValue) return;
+        _loading = true;
+        _alertMessage = string.Empty;
+        try
+        {
+            var run = await HtxAdminApi.GenerateDistributionAsync(htxId, _period, _from.Value, _to.Value);
+            _alertType = "info";
+            _alertMessage = $"Đã sinh phương án v{run.Version}: {run.Details.Count} thành viên, P={run.Remainder:N0}đ, {run.Warnings.Count} cảnh báo.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Generate distribution failed for HTX {HtxId}", htxId);
+            _alertType = "error";
+            _alertMessage = $"Không sinh được phương án: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task CancelRun(Guid runId)
+    {
+        try
+        {
+            await HtxAdminApi.CancelDistributionRunAsync(runId);
+            _alertType = "info";
+            _alertMessage = "Đã hủy run — sinh lại sẽ ra version mới.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Cancel run {RunId} failed", runId);
+            _alertType = "error";
+            _alertMessage = $"Không hủy được run: {ex.Message}";
+        }
+    }
+
+    private async Task AddRevenue()
+    {
+        if (!Guid.TryParse(_selectedHtxId, out var htxId) || _newRevAmount <= 0) return;
+        try
+        {
+            await HtxAdminApi.RecordRevenueEntryAsync(htxId, _period, _newRevSource,
+                _newRevAmount, null, _newRevDesc);
+            _newRevAmount = 0; _newRevDesc = string.Empty;
+            _alertType = "info"; _alertMessage = "Đã ghi doanh thu.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            _alertType = "error"; _alertMessage = $"Lỗi ghi thu: {ex.Message}";
+        }
+    }
+
+    private async Task AddCost()
+    {
+        if (!Guid.TryParse(_selectedHtxId, out var htxId) || _newCostAmount <= 0) return;
+        try
+        {
+            await HtxAdminApi.RecordCostEntryAsync(htxId, _period, _newCostCategory,
+                _newCostAmount, null, _newCostDesc);
+            _newCostAmount = 0; _newCostDesc = string.Empty;
+            _alertType = "info"; _alertMessage = "Đã ghi chi phí.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            _alertType = "error"; _alertMessage = $"Lỗi ghi chi: {ex.Message}";
+        }
+    }
+
+    private async Task CollectCommissions()
+    {
+        if (!Guid.TryParse(_selectedHtxId, out var htxId) || !_from.HasValue || !_to.HasValue) return;
+        try
+        {
+            var count = await HtxAdminApi.CollectCommissionsAsync(htxId, _period, _from.Value, _to.Value);
+            _alertType = "info";
+            _alertMessage = $"Đã import {count} commission entries.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            _alertType = "error"; _alertMessage = $"Lỗi import: {ex.Message}";
+        }
+    }
+}

@@ -308,6 +308,92 @@ public sealed class HtxAdminApiClient : GatewayAdminApiClientBase
             new { HtxTenantId = htxTenantId, Publish = publish });
         _ = await SendAndReadAsync<object>(HttpClient, req, ct);
     }
+
+    // ── CE-3.1: Revenue/cost ledger + distribution runs ──
+
+    public async Task<RevenueCostReportApiDto> GetRevenueCostReportAsync(
+        Guid htxTenantId, string period, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get,
+            $"api/admin/htx/revenue-cost?htxTenantId={htxTenantId}&period={Uri.EscapeDataString(period)}");
+        return await SendAndReadAsync<RevenueCostReportApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("GetRevenueCostReport returned empty response.");
+    }
+
+    public async Task<Guid> RecordRevenueEntryAsync(
+        Guid htxTenantId, string period, string source, decimal amount,
+        string? sourceRef, string? description, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/revenue-entries",
+            new
+            {
+                HtxTenantId = htxTenantId,
+                Period = period,
+                Source = source,
+                Amount = amount,
+                SourceRef = sourceRef,
+                Description = description
+            });
+        var result = await SendAndReadAsync<CreatedIdResult>(HttpClient, req, ct);
+        return result?.Id ?? Guid.Empty;
+    }
+
+    public async Task<Guid> RecordCostEntryAsync(
+        Guid htxTenantId, string period, string category, decimal amount,
+        string? sourceRef, string? description, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/cost-entries",
+            new
+            {
+                HtxTenantId = htxTenantId,
+                Period = period,
+                Category = category,
+                Amount = amount,
+                SourceRef = sourceRef,
+                Description = description
+            });
+        var result = await SendAndReadAsync<CreatedIdResult>(HttpClient, req, ct);
+        return result?.Id ?? Guid.Empty;
+    }
+
+    public async Task<int> CollectCommissionsAsync(
+        Guid htxTenantId, string period, DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/revenue-entries/collect",
+            new { HtxTenantId = htxTenantId, Period = period, From = from, To = to });
+        var result = await SendAndReadAsync<ImportedCountApiDto>(HttpClient, req, ct);
+        return result?.Imported ?? 0;
+    }
+
+    public async Task<DistributionRunApiDto> GenerateDistributionAsync(
+        Guid htxTenantId, string period, DateTime periodFrom, DateTime periodTo, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/htx/distributions/generate",
+            new { HtxTenantId = htxTenantId, Period = period, PeriodFrom = periodFrom, PeriodTo = periodTo });
+        return await SendAndReadAsync<DistributionRunApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("GenerateDistribution returned empty response.");
+    }
+
+    public async Task<List<DistributionRunApiDto>> ListDistributionRunsAsync(
+        Guid htxTenantId, string? period = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/distributions?htxTenantId={htxTenantId}";
+        if (!string.IsNullOrWhiteSpace(period)) uri += $"&period={Uri.EscapeDataString(period)}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<List<DistributionRunApiDto>>(HttpClient, req, ct) ?? new();
+    }
+
+    public async Task<DistributionRunApiDto?> GetDistributionRunAsync(Guid runId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get, $"api/admin/htx/distributions/{runId}");
+        return await SendAndReadAsync<DistributionRunApiDto>(HttpClient, req, ct);
+    }
+
+    public async Task CancelDistributionRunAsync(Guid runId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, $"api/admin/htx/distributions/{runId}/cancel", new { });
+        _ = await SendAndReadAsync<object>(HttpClient, req, ct);
+    }
 }
 
 // ── API DTOs (camelCase JSON — System.Text.Json default) ────────────────────
@@ -407,3 +493,38 @@ public sealed record FundReportApiDto(
     string? DissolutionDisposition, bool PublishFinancials,
     List<FundSourceTotalApiDto> BySource,
     List<FundEntryApiDto> Entries);
+
+// ── CE-3.1: Revenue/cost ledger + distribution run DTOs ──
+
+public sealed record RevenueEntryApiDto(
+    Guid Id, string Period, string Source, decimal Amount,
+    string? SourceRef, string? Description, DateTime CreatedAt);
+
+public sealed record CostEntryApiDto(
+    Guid Id, string Period, string Category, decimal Amount,
+    string? SourceRef, string? Description, DateTime CreatedAt);
+
+public sealed record SourceTotalApiDto(string Key, decimal Total);
+
+public sealed record RevenueCostReportApiDto(
+    List<RevenueEntryApiDto> Revenues,
+    List<CostEntryApiDto> Costs,
+    List<SourceTotalApiDto> RevenueBySource,
+    List<SourceTotalApiDto> CostByCategory,
+    decimal TotalRevenue, decimal TotalCost, decimal Net);
+
+public sealed record CreatedIdResult(Guid Id);
+
+public sealed record ImportedCountApiDto(int Imported);
+
+public sealed record DistributionDetailApiDto(
+    Guid Id, Guid MemberId, string? MemberNumber,
+    decimal WeightedShare, decimal CapitalShare,
+    decimal PatronageAmount, decimal CapitalAmount, decimal TotalAmount);
+
+public sealed record DistributionRunApiDto(
+    Guid Id, Guid ResolutionId, string Period, string Status, int Version,
+    decimal TotalDistributable, decimal FundTrich, decimal OtherTrich, decimal Remainder,
+    decimal PatronagePool, decimal CapitalPool, decimal Undistributed,
+    List<string> Warnings, DateTime ComputedAt, Guid ComputedByUserId,
+    List<DistributionDetailApiDto> Details);

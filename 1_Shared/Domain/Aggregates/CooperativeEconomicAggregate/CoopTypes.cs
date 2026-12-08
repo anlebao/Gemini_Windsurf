@@ -98,4 +98,55 @@ namespace VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate
         /// <summary>Chi từ quỹ — Amount ÂM (không thuộc Đ84 nguồn hình thành; theo dõi outflow).</summary>
         Usage = 5,
     }
+
+    /// <summary>
+    /// Cooperative Economic Engine CE-3.1 (2026-12-08): Nguồn doanh thu dịch vụ HTX (UC-ECO-02).
+    /// Chỉ ghi phần HTX GIỮ LẠI — không ghi doanh số shop thành viên.
+    /// </summary>
+    public enum CoopRevenueSource
+    {
+        /// <summary>Phí nền tảng HTX thu trên giao dịch thành viên.</summary>
+        PlatformFee = 1,
+        /// <summary>Hoa hồng dịch vụ HTX giữ lại.</summary>
+        Commission = 2,
+        /// <summary>Phí giao hàng HTX thu.</summary>
+        ShipFee = 3,
+        /// <summary>Doanh thu dịch vụ khác.</summary>
+        OtherService = 4,
+        /// <summary>Ghi tay (adjustment/kết chuyển kế toán).</summary>
+        Manual = 5,
+    }
+
+    /// <summary>CE-3.1: Loại chi phí phân bổ của HTX (UC-ECO-03).</summary>
+    public enum CoopCostCategory
+    {
+        /// <summary>Chi phí trực tiếp gắn với giao dịch dịch vụ.</summary>
+        DirectCost = 1,
+        /// <summary>Phí thanh toán (gateway/ngân hàng).</summary>
+        PaymentFee = 2,
+        /// <summary>Phí xử lý giao dịch/vận hành.</summary>
+        ProcessingFee = 3,
+        /// <summary>Chi phí chung phân bổ theo kỳ.</summary>
+        AllocatedOverhead = 4,
+        /// <summary>Phí SaaS/nền tảng LBA theo hợp đồng.</summary>
+        PlatformSaasFee = 5,
+        /// <summary>Thù lao/hoa hồng chi cho CTV-thành viên (import từ CommissionLedgerEntry).</summary>
+        CommissionPayout = 6,
+    }
+
+    /// <summary>
+    /// CE-3.1: Lifecycle của 1 distribution run (phương án phân phối).
+    /// Proposed = đã sinh proposal (CE-3.1) · Approved/Paid = CE-3.2 (maker≠checker + voucher).
+    /// </summary>
+    public enum CoopDistributionRunStatus
+    {
+        /// <summary>Proposal đã sinh, chờ duyệt (CE-3.2).</summary>
+        Proposed = 1,
+        /// <summary>Đã duyệt bởi checker khác maker (CE-3.2).</summary>
+        Approved = 2,
+        /// <summary>Đã chi trả hết (CE-3.2).</summary>
+        Paid = 3,
+        /// <summary>Đã hủy — superseded bởi run version mới hoặc hủy tay.</summary>
+        Cancelled = 4,
+    }
 }
