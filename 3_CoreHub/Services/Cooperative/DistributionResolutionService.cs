@@ -3,13 +3,17 @@ using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate;
+using VanAn.Shared.Domain.Aggregates.MembershipAggregate;
 
 namespace VanAn.CoreHub.Services.Cooperative
 {
     /// <summary>Implementation — xem <see cref="IDistributionResolutionService"/> cho contract.</summary>
     public class DistributionResolutionService(
         VanAnDbContext dbContext,
-        ILogger<DistributionResolutionService> logger) : IDistributionResolutionService
+        ILogger<DistributionResolutionService> logger,
+        // UC-POR-04 (CE-2.3): notify members khi NQ phân phối được duyệt — optional
+        // (test seed không bắt buộc; DI inject khi chạy thật). Notify non-fatal.
+        INotificationCenterService? notificationCenter = null) : IDistributionResolutionService
     {
         // Ngưỡng luật mặc định (dùng khi config không có/cho checks bắt buộc của luật).
         private const decimal LegalQuorumMinPct = 0.50m;    // Đ59.7 Đại hội lần 1 ≥50% TV chính thức
@@ -136,6 +140,38 @@ namespace VanAn.CoreHub.Services.Cooperative
             logger.LogInformation(
                 "DistributionResolution {Id} approved by {UserId} (warnings: {WarnCount})",
                 resolutionId, approvedByUserId, warnings.Count);
+
+            // UC-POR-04: notify official members (có customer link) — "điểm đóng góp kỳ đã cập nhật".
+            if (notificationCenter is not null)
+            {
+                try
+                {
+                    var customerIds = await dbContext.Members
+                        .IgnoreQueryFilters().AsNoTracking()
+                        .Where(m => m.TenantId == r.TenantId
+                            && m.MembershipType == MembershipType.OfficialMember
+                            && m.MemberCustomerId != null)
+                        .Select(m => m.MemberCustomerId!.Value)
+                        .ToListAsync(ct);
+                    foreach (var customerId in customerIds)
+                    {
+                        await notificationCenter.CreateForCustomerAsync(
+                            customerId,
+                            NotificationCategory.System,
+                            $"Nghị quyết phân phối {r.Period} đã được phê duyệt",
+                            $"Điểm đóng góp và quyền lợi minh họa kỳ {r.Period} đã cập nhật trên trang Quyền lợi HTX.",
+                            actionUrl: "/coop/statement",
+                            referenceType: "DistributionResolution",
+                            referenceId: r.Id,
+                            ct: CancellationToken.None);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Notify members for resolution {Id} failed (non-fatal)", resolutionId);
+                }
+            }
+
             return new ResolutionMutationResult(ToDto(r), warnings);
         }
 

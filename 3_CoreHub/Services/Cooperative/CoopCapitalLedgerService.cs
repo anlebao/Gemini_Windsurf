@@ -10,7 +10,10 @@ namespace VanAn.CoreHub.Services.Cooperative
     /// <summary>Implementation — xem <see cref="ICoopCapitalLedgerService"/> cho contract.</summary>
     public class CoopCapitalLedgerService(
         VanAnDbContext dbContext,
-        ILogger<CoopCapitalLedgerService> logger) : ICoopCapitalLedgerService
+        ILogger<CoopCapitalLedgerService> logger,
+        // UC-POR-04 (CE-2.3): notify member khi vốn thay đổi — optional để test seed không bắt buộc;
+        // DI inject khi chạy thật. Notify non-fatal (best-effort).
+        INotificationCenterService? notificationCenter = null) : ICoopCapitalLedgerService
     {
         /// <summary>Đ74.1 Luật HTX 2023: trần vốn góp 1 thành viên = 30% vốn điều lệ.</summary>
         private const decimal MaxMemberCapitalPct = 0.30m;
@@ -75,6 +78,27 @@ namespace VanAn.CoreHub.Services.Cooperative
             logger.LogInformation(
                 "CoopCapital {Kind} {Amount} recorded: member {MemberId} HTX {HtxId} effective {EffectiveAt} by {UserId} (warnings: {WarnCount})",
                 kind, entry.Amount, memberId, htxTenantId, effectiveAt, recordedByUserId, warnings.Count);
+
+            // UC-POR-04: notify member (customer-side) khi vốn góp thay đổi — best-effort.
+            if (notificationCenter is not null && member.MemberCustomerId is not null)
+            {
+                try
+                {
+                    await notificationCenter.CreateForCustomerAsync(
+                        member.MemberCustomerId.Value,
+                        NotificationCategory.System,
+                        "Vốn góp HTX đã cập nhật",
+                        $"Bút toán {kind} {entry.Amount:N0}đ đã ghi nhận — số dư vốn mới {newTotal:N0}đ.",
+                        actionUrl: "/coop/statement",
+                        referenceType: "CoopCapitalEntry",
+                        referenceId: entry.Id,
+                        ct: CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Notify member {MemberId} for capital entry failed (non-fatal)", memberId);
+                }
+            }
 
             return new CoopCapitalMutationResult(ToDto(entry, member.MemberNumber), warnings);
         }

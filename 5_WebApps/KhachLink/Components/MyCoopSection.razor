@@ -1,0 +1,61 @@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Services.Http
+@inject MembershipHttpService MembershipHttp
+@inject IJSRuntime JSRuntime
+@inject NavigationManager Navigation
+
+@* CEE CE-2.3 (2026-12-21): "Hợp tác xã — Quyền lợi" entry point trên Profile (UC-POR-02).
+   Self-loading như MyStoresSection: GET /api/membership/members/my (X-Customer-Token);
+   ẩn hẳn khi user không phải member của HTX nào — KHÔNG giấu route với member. *@
+
+@if (_memberships.Count > 0)
+{
+    <h6 class="text-muted text-uppercase small fw-semibold mb-2 mt-3" data-testid="my-coop-title">
+        <i class="bi bi-buildings me-1"></i> Hợp tác xã của tôi
+    </h6>
+    <VanAnCard Shadow="true" CssClass="mb-3" data-testid="my-coop-section">
+        @foreach (var m in _memberships)
+        {
+            <div class="d-flex align-items-center gap-3 py-2 border-bottom" data-testid="@($"my-coop-{m.Id}")">
+                <div class="rounded-circle bg-success-subtle text-success d-flex align-items-center justify-content-center flex-shrink-0"
+                     style="width:40px;height:40px;">
+                    <i class="bi bi-buildings"></i>
+                </div>
+                <div class="flex-grow-1" style="min-width:0;">
+                    <div class="fw-semibold text-truncate">@m.MemberNumber</div>
+                    <div class="text-muted small">@MemberTypeVi(m.MembershipType) · @m.Status</div>
+                </div>
+                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" CssClass="text-nowrap flex-shrink-0"
+                             OnClick='() => Navigation.NavigateTo("/coop/statement")'>
+                    Quyền lợi
+                </VanAnButton>
+            </div>
+        }
+    </VanAnCard>
+}
+
+@code {
+    private List<MyMembershipDto> _memberships = new();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (string.IsNullOrEmpty(token)) return;  // guest → ẩn section
+            _memberships = await MembershipHttp.GetMyMembershipsAsync(token);
+            if (_memberships.Count > 0)
+                StateHasChanged();
+        }
+        catch { /* non-critical — ẩn section khi lỗi */ }
+    }
+
+    private static string MemberTypeVi(string type) => type switch
+    {
+        "OfficialMember" => "Thành viên chính thức",
+        "LinkedCapitalMember" => "Liên kết góp vốn",
+        "LinkedNonCapitalMember" => "Liên kết không góp vốn",
+        _ => type
+    };
+}

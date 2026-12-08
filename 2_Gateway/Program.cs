@@ -1573,6 +1573,7 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.ITransactionClassifier, VanAn.CoreHub.Services.Cooperative.TransactionClassifierService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.IPatronageService, VanAn.CoreHub.Services.Cooperative.PatronageService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.IHtxFundService, VanAn.CoreHub.Services.Cooperative.HtxFundService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.IMemberStatementService, VanAn.CoreHub.Services.Cooperative.MemberStatementService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IConsentService, VanAn.CoreHub.Services.Membership.ConsentService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IHtxProfileService, VanAn.CoreHub.Services.Membership.HtxProfileService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IMembershipDocumentService, VanAn.CoreHub.Services.Membership.MembershipDocumentService>();
