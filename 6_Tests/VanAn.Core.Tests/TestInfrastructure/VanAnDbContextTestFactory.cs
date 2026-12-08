@@ -40,7 +40,7 @@ namespace VanAn.CoreHub.Tests.TestInfrastructure
                 .UseSqlite(connection)
                 .EnableSensitiveDataLogging()
                 .EnableDetailedErrors()
-                .LogTo(Console.WriteLine, LogLevel.Information)
+                .LogTo(Console.WriteLine, LogLevel.Warning)
                 .Options;
 
             TestTenantProvider tenantProvider = new();

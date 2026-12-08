@@ -1,0 +1,321 @@
+{
+  "version": 1,
+  "description": "Test slicing map for guard-check.ps1. Changed source paths -> xUnit FullyQualifiedName~ substrings. CI ci.yml still runs FULL Core.Tests on every push; this only narrows the LOCAL gate. Unmapped code files fall back to a basename-stem heuristic (FooService.cs -> tests containing 'Foo').",
+
+  "blastRadius": [
+    "1_Shared/Domain/BaseEntity.cs",
+    "1_Shared/Domain/Base/**",
+    "1_Shared/Domain/Common/**",
+    "1_Shared/Domain/Domain.cs",
+    "3_CoreHub/Infrastructure/VanAnDbContext.cs",
+    "3_CoreHub/Infrastructure/IVanAnDbContext.cs",
+    "3_CoreHub/Infrastructure/AccountingDbContext.cs",
+    "3_CoreHub/Infrastructure/ShopERPDbContext.cs",
+    "3_CoreHub/Infrastructure/ModelBuilder*.cs",
+    "3_CoreHub/Infrastructure/Configurations/**",
+    "3_CoreHub/Infrastructure/Interceptors/**",
+    "3_CoreHub/Migrations/**",
+    "2_Gateway/Program.cs",
+    "6_Tests/VanAn.Core.Tests/TestInfrastructure/**",
+    "6_Tests/VanAn.Core.Tests/Helpers/**",
+    "6_Tests/VanAn.Core.Tests/IntegrationTestBase.cs",
+    "6_Tests/VanAn.Core.Tests/TestDataSeeder.cs",
+    "Directory.Build.props",
+    "**/*.csproj",
+    "**/*.sln",
+    "**/GlobalUsings.cs"
+  ],
+
+  "noImpact": [
+    "5_WebApps/**",
+    "8_Metering/**",
+    "9_TenantAI/**",
+    "10_Voice/**",
+    "11_Atrs/**",
+    "docs/**",
+    "scripts/**",
+    ".github/**",
+    ".devin/**",
+    "*.ps1",
+    "*.md",
+    "*.json",
+    "*.yml",
+    "*.yaml",
+    "*.txt",
+    "*.log"
+  ],
+
+  "slices": [
+    {
+      "name": "payments-gateway",
+      "source": [
+        "1_Shared/Domain/Aggregates/PaymentAggregate/**",
+        "3_CoreHub/Services/Payments/**",
+        "3_CoreHub/Services/Payment/**",
+        "3_CoreHub/Services/Payment*.cs",
+        "2_Gateway/Controllers/PaymentsWebhookController.cs",
+        "2_Gateway/Controllers/Payment*.cs"
+      ],
+      "tests": [".Payments.", "Payment", "VietQr", "Tingee", "GatewayPayment"]
+    },
+    {
+      "name": "wallet-ledger",
+      "source": [
+        "1_Shared/Domain/Aggregates/WalletAggregate/**",
+        "3_CoreHub/Services/WalletService.cs",
+        "3_CoreHub/Services/IWalletService.cs",
+        "3_CoreHub/Services/InternalTransferService.cs",
+        "3_CoreHub/Services/AllianceWalletService.cs",
+        "3_CoreHub/Services/Withdrawal*.cs"
+      ],
+      "tests": ["Wallet", "Withdrawal", "Ledger", "InternalTransfer", "AllianceWallet"]
+    },
+    {
+      "name": "documents",
+      "source": [
+        "1_Shared/Domain/Aggregates/DocumentAggregate/**",
+        "3_CoreHub/Services/Documents/**",
+        "3_CoreHub/Services/Document*.cs"
+      ],
+      "tests": [".Documents.", "DocumentTemplate", "GeneratedDocument"]
+    },
+    {
+      "name": "cooperative",
+      "source": [
+        "1_Shared/Domain/Aggregates/CooperativeEconomicAggregate/**",
+        "3_CoreHub/Services/Cooperative/**",
+        "3_CoreHub/Services/Coop*.cs",
+        "3_CoreHub/Services/Htx*.cs",
+        "2_Gateway/Controllers/Htx*.cs",
+        "2_Gateway/Controllers/Coop*.cs",
+        "2_Gateway/Controllers/MemberStatementController.cs"
+      ],
+      "tests": [".Cooperatives.", "Coop", "Htx", "Distribution", "MemberStatement", "Patronage"]
+    },
+    {
+      "name": "membership",
+      "source": [
+        "1_Shared/Domain/Aggregates/MembershipAggregate/**",
+        "3_CoreHub/Services/Membership/**",
+        "3_CoreHub/Services/Member*.cs",
+        "2_Gateway/Controllers/Member*.cs"
+      ],
+      "tests": [".Membership.", "Membership", "Member"]
+    },
+    {
+      "name": "compliance-tax",
+      "source": [
+        "1_Shared/Domain/Aggregates/ComplianceAggregate/**",
+        "3_CoreHub/Services/Compliance/**",
+        "3_CoreHub/Services/Tncn*.cs",
+        "3_CoreHub/Services/InvoiceObligation*.cs",
+        "3_CoreHub/Services/*Hkd*.cs",
+        "3_CoreHub/Services/HKD*.cs",
+        "2_Gateway/Controllers/Compliance*.cs",
+        "2_Gateway/Controllers/Tncn*.cs"
+      ],
+      "tests": [".Compliance.", "Tncn", "InvoiceObligation", "Hkd", "HKD", "Withholding", "Tax"]
+    },
+    {
+      "name": "accounting",
+      "source": [
+        "1_Shared/Domain/Accounting*/**",
+        "3_CoreHub/Services/Journal/**",
+        "3_CoreHub/Services/Template/**",
+        "3_CoreHub/Services/Vouchers/**",
+        "3_CoreHub/Services/CongNo/**",
+        "3_CoreHub/Services/PreAggregation/**",
+        "3_CoreHub/Services/Account*.cs",
+        "3_CoreHub/Services/BalanceSheet*.cs",
+        "3_CoreHub/Services/CashFlow*.cs",
+        "3_CoreHub/Services/IncomeStatement*.cs",
+        "3_CoreHub/Services/PeriodClosing*.cs",
+        "3_CoreHub/Services/Reversal*.cs",
+        "3_CoreHub/Services/TrialBalance*.cs",
+        "3_CoreHub/Services/Voucher*.cs",
+        "3_CoreHub/Services/Journal*.cs",
+        "3_CoreHub/Services/Ledger*.cs",
+        "3_CoreHub/Services/Formula*.cs",
+        "3_CoreHub/Services/Template*.cs"
+      ],
+      "tests": [".Accounting.", ".Formula.", "Account", "Journal", "Voucher", "Ledger", "BalanceSheet", "TrialBalance", "IncomeStatement", "CashFlow", "PeriodClosing", "Formula", "Template", "Reversal"]
+    },
+    {
+      "name": "orders-workflow",
+      "source": [
+        "1_Shared/Domain/Aggregates/OrderAggregate/**",
+        "3_CoreHub/Services/Order*.cs",
+        "3_CoreHub/Services/Omnichannel*.cs",
+        "2_Gateway/Controllers/Order*.cs",
+        "2_Gateway/Controllers/Checkout*.cs"
+      ],
+      "tests": ["Order", "Checkout", "Omnichannel", "Kitchen", "OF-"]
+    },
+    {
+      "name": "khachlink",
+      "source": [
+        "1_Shared/Domain/Aggregates/KhachLinkAggregate/**",
+        "3_CoreHub/Services/KhachLink*.cs",
+        "2_Gateway/Controllers/KhachLink*.cs",
+        "2_Gateway/Controllers/Catalog*.cs"
+      ],
+      "tests": [".KhachLink.", "KhachLink", "Catalog", "ProductSearch"]
+    },
+    {
+      "name": "community",
+      "source": [
+        "1_Shared/Domain/Aggregates/CommunityFundAggregate/**",
+        "3_CoreHub/Services/Community*.cs",
+        "2_Gateway/Controllers/Community*.cs"
+      ],
+      "tests": [".Community.", "Community"]
+    },
+    {
+      "name": "tenant-domain",
+      "source": [
+        "1_Shared/Domain/Aggregates/TenantAggregate/**",
+        "1_Shared/Domain/Aggregates/DomainResellerAggregate/**",
+        "3_CoreHub/Services/Tenant*.cs",
+        "3_CoreHub/Services/Reseller*.cs",
+        "3_CoreHub/Services/Shop*.cs",
+        "3_CoreHub/Services/Slug*.cs",
+        "2_Gateway/Controllers/Tenant*.cs",
+        "2_Gateway/Controllers/Reseller*.cs"
+      ],
+      "tests": ["Tenant", "Reseller", "Domain", "ShopInstance", "Slug", ".Domain."]
+    },
+    {
+      "name": "user-identity",
+      "source": [
+        "1_Shared/Domain/Aggregates/UserAggregate/**",
+        "3_CoreHub/Services/User*.cs",
+        "3_CoreHub/Services/JwtTokenService.cs",
+        "3_CoreHub/Services/MfaService.cs",
+        "3_CoreHub/Services/Permission*.cs",
+        "3_CoreHub/Services/Role*.cs",
+        "3_CoreHub/Services/PlatformUserLoginService.cs",
+        "2_Gateway/Controllers/Auth*.cs",
+        "2_Gateway/Controllers/User*.cs"
+      ],
+      "tests": ["User", "Jwt", "Auth", "Mfa", "Permission", "Role", "Login"]
+    },
+    {
+      "name": "booking",
+      "source": [
+        "3_CoreHub/Services/Booking/**",
+        "3_CoreHub/Services/Booking*.cs",
+        "2_Gateway/Controllers/Booking*.cs"
+      ],
+      "tests": [".Booking.", "Booking"]
+    },
+    {
+      "name": "metering-client",
+      "source": [
+        "3_CoreHub/Services/Metering*.cs",
+        "3_CoreHub/Services/**/Metering*.cs",
+        "2_Gateway/Controllers/Metering*.cs"
+      ],
+      "tests": [".Metering.", "Metering", "Topup", "RateCard"]
+    },
+    {
+      "name": "einvoice",
+      "source": [
+        "3_CoreHub/Services/**/EInvoice*.cs",
+        "3_CoreHub/Services/EInvoice*.cs",
+        "3_CoreHub/Services/BatchInvoice*.cs",
+        "2_Gateway/Controllers/EInvoice*.cs",
+        "2_Gateway/Controllers/Invoice*.cs"
+      ],
+      "tests": ["EInvoice", "ElectronicInvoice", "Invoice"]
+    },
+    {
+      "name": "realtime-sync",
+      "source": [
+        "3_CoreHub/Services/RealtimeMessagingService.cs",
+        "3_CoreHub/Services/RealTimeSyncService.cs",
+        "3_CoreHub/Services/RealtimeSubjectResolver.cs",
+        "3_CoreHub/Services/NatsSyncWorker.cs",
+        "3_CoreHub/Services/DataSync*.cs",
+        "3_CoreHub/Services/SyncStrategy*.cs",
+        "2_Gateway/Hubs/**"
+      ],
+      "tests": [".Realtime.", ".DataSyncSubscriber.", "Realtime", "Nats", "DataSync", "Outbox"]
+    },
+    {
+      "name": "inventory",
+      "source": [
+        "3_CoreHub/Services/InventoryIntelligence/**",
+        "3_CoreHub/Services/Inventory*.cs",
+        "3_CoreHub/Services/Stock/**",
+        "3_CoreHub/Services/Purchase/**",
+        "1_Shared/Domain/Aggregates/ProductCostPriceAggregate/**"
+      ],
+      "tests": [".InventoryIntelligence.", "Inventory", "Stock", "Purchase", "Ingredient", "Recipe", "CostPrice"]
+    },
+    {
+      "name": "notifications",
+      "source": [
+        "3_CoreHub/Services/Notification*.cs",
+        "3_CoreHub/Services/PushNotification*.cs",
+        "3_CoreHub/Services/BrevoEmailService.cs",
+        "3_CoreHub/Services/CompositeNotification*.cs",
+        "3_CoreHub/Services/LiveNotify*.cs"
+      ],
+      "tests": ["Notification", "Push", "Brevo", "Email"]
+    },
+    {
+      "name": "onboarding-registration",
+      "source": [
+        "3_CoreHub/Services/Onboarding/**",
+        "3_CoreHub/Services/Onboarding*.cs",
+        "3_CoreHub/Services/Registrations/**",
+        "3_CoreHub/Services/CustomerOnboarding*.cs",
+        "3_CoreHub/Services/Lead*.cs",
+        "2_Gateway/Controllers/Onboarding*.cs",
+        "2_Gateway/Controllers/Registration*.cs",
+        "2_Gateway/Controllers/BusinessRegistration*.cs"
+      ],
+      "tests": [".Onboarding.", "Onboarding", "Registration", "Lead", "BizReg"]
+    },
+    {
+      "name": "audit",
+      "source": [
+        "3_CoreHub/Services/Audit*.cs",
+        "2_Gateway/Controllers/Audit*.cs"
+      ],
+      "tests": [".Audit.", "Audit"]
+    },
+    {
+      "name": "system-settings",
+      "source": [
+        "1_Shared/Domain/Aggregates/SystemSettingAggregate/**",
+        "3_CoreHub/Services/ShopFeatureSettings*.cs",
+        "3_CoreHub/Services/InstanceFeatureGate*.cs",
+        "3_CoreHub/Services/VasFeatureFlag*.cs",
+        "3_CoreHub/Services/BackgroundServiceToggle*.cs",
+        "2_Gateway/Controllers/SystemSetting*.cs",
+        "2_Gateway/Controllers/FeatureFlag*.cs"
+      ],
+      "tests": ["SystemSetting", "FeatureFlag", "FeatureGate", "ShopFeature"]
+    },
+    {
+      "name": "seed-migration",
+      "source": [
+        "3_CoreHub/Services/Seed*.cs",
+        "3_CoreHub/Infrastructure/Seed*.cs",
+        "3_CoreHub/Data/**"
+      ],
+      "tests": [".Seed.", "Seed"]
+    },
+    {
+      "name": "financial-intelligence",
+      "source": [
+        "3_CoreHub/Services/Dashboard*.cs",
+        "3_CoreHub/Services/Risk*.cs",
+        "3_CoreHub/Services/BalanceAlert*.cs",
+        "3_CoreHub/Services/Loyalty*.cs"
+      ],
+      "tests": [".FinancialIntelligence.", "Dashboard", "Risk", "Loyalty", "BalanceAlert"]
+    }
+  ]
+}

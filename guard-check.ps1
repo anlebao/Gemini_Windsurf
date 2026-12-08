@@ -1,4 +1,9 @@
 ﻿# guard-check.ps1 - Van An Strict Guard v7.2 (Updated June 2026)
+# v7.4 (2026-12-09): TEST SLICING — Core.Tests gate runs only the slices impacted by
+# changed files (scripts/test-slice-map.json: path globs -> FQN filters; unmapped code
+# falls back to basename-stem heuristic). Blast-radius paths (shared DbContext/model/
+# migrations/test-infra/csproj) force a FULL run, as do -FullScan and GUARD_TEST_MODE=full.
+# Full coverage still guaranteed by CI (ci.yml runs unfiltered Core.Tests on push).
 # v7.3 (2026-11-16): SPEED-UP — (1) single build merged from the two sequential full builds
 # (analyzer gate + build gate), (2) --no-build on every dotnet test (reuse build output),
 # (3) incremental static scans (raw SQL + UTF-8) over git-changed files only. Same checks,
@@ -59,6 +64,37 @@ function Get-ChangedFiles {
     $files += git diff --name-only --diff-filter=ACMRT HEAD 2>$null
     $files += git ls-files --others --exclude-standard 2>$null
     return $files | Where-Object { $_ } | Sort-Object -Unique
+}
+
+# Helper: match a normalized path (forward slashes) against a gitignore-style glob.
+# Supports ** (any depth), * (within a segment), ? (single char).
+function Test-Glob {
+    param([string]$Path, [string]$Glob)
+    $g = $Glob.Replace('\', '/')
+    # Gitignore semantics: a pattern without '/' matches the basename at any depth.
+    if ($g -notmatch '/') { return [IO.Path]::GetFileName($Path) -like $g }
+    $rx = ''
+    $i = 0
+    while ($i -lt $g.Length) {
+        $c = $g[$i]
+        if ($c -eq '*') {
+            if ($i + 1 -lt $g.Length -and $g[$i + 1] -eq '*') {
+                $i += 2
+                if ($i -lt $g.Length -and $g[$i] -eq '/') { $rx += '(?:.*/)?'; $i++ } else { $rx += '.*' }
+                continue
+            }
+            $rx += '[^/]*'; $i++; continue
+        }
+        if ($c -eq '?') { $rx += '[^/]'; $i++; continue }
+        $rx += [regex]::Escape([string]$c); $i++
+    }
+    return $Path -match "^$rx`$"
+}
+
+function Test-GlobAny {
+    param([string]$Path, [object[]]$Globs)
+    foreach ($g in $Globs) { if (Test-Glob $Path $g) { return $true } }
+    return $false
 }
 
 # 0. PRE-CHECK: Untracked source files (Local Developer Discipline)
@@ -240,11 +276,75 @@ Write-Host "Running test gate `(Core + Architecture + Integration`)..." -Foregro
 
 $amp = [char]38
 $coreTestFilter = "Category!=Performance$amp" + "Category!=Integration$amp" + "Category!=E2E"
-dotnet test 6_Tests\VanAn.Core.Tests\VanAn.Core.Tests.csproj --no-build --verbosity quiet --configuration Release --filter $coreTestFilter 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "FAST TEST GATE FAILED: Core.Tests" -ForegroundColor Red
-    Write-Host "Run: dotnet test 6_Tests\VanAn.Core.Tests\VanAn.Core.Tests.csproj for details" -ForegroundColor Yellow
-    exit 1
+
+# --- Test slicing (v7.4) -----------------------------------------------------
+# Resolve which Core.Tests slices the changed files touch. Full coverage still
+# runs on CI (ci.yml runs unfiltered Core.Tests on every push); this narrows the
+# LOCAL gate only. Force full with: -FullScan, $env:GUARD_TEST_MODE='full', or
+# when a blast-radius path changed (shared DbContext/model/test-infra).
+$sliceMapPath = "scripts/test-slice-map.json"
+$runFullCore = $true
+$sliceFilters = @()
+
+if (-not $FullScan -and $env:GUARD_TEST_MODE -ne 'full' -and (Test-Path $sliceMapPath)) {
+    $sliceMap = Get-Content $sliceMapPath -Raw | ConvertFrom-Json
+    $changedFiles = Get-ChangedFiles
+    $runFullCore = $false
+
+    foreach ($f in $changedFiles) {
+        $fn = $f -replace '\\', '/'
+
+        if (Test-GlobAny $fn $sliceMap.blastRadius) { $runFullCore = $true; break }
+        if (Test-GlobAny $fn $sliceMap.noImpact) { continue }
+
+        $matched = $false
+        foreach ($s in $sliceMap.slices) {
+            if (Test-GlobAny $fn $s.source) { $sliceFilters += $s.tests; $matched = $true }
+        }
+        if ($matched) { continue }
+
+        if ($fn -like '6_Tests/VanAn.Core.Tests/*') {
+            # Changed/added test file -> run its own class (filename == class name convention)
+            if ($fn -like '*.cs') {
+                $sliceFilters += [IO.Path]::GetFileNameWithoutExtension($fn)
+            } else {
+                $runFullCore = $true; break
+            }
+        }
+        elseif ($fn -match '^(1_Shared|2_Gateway|3_CoreHub|4_[^/]+|6_Tests|7_[^/]+)/.*\.(cs|razor)$') {
+            # Unmapped core code -> basename-stem heuristic (FooService.cs -> 'Foo')
+            $base = [IO.Path]::GetFileNameWithoutExtension($fn)
+            $stem = $base -replace '(Service|Controller|Repository|Configuration|Validator|Worker|Processor|Job|Helpers?|Extensions|Provider|Tests|Factory|Manager|Client|Handler|Resolver|Engine|Builder|Calculator|Publisher|Subscriber|Detector|Queue|Writer|Reader|Mapper|Lookup|Result|Dto|Response|Request)$', ''
+            $sliceFilters += $(if ($stem.Length -ge 4) { $stem } else { $base })
+            Write-Host "   [slice] unmapped path -> heuristic '$stem' ($fn) — consider adding to test-slice-map.json" -ForegroundColor DarkYellow
+        }
+        # anything else (docs/scripts/etc.) contributes no slice
+    }
+}
+
+if ($runFullCore) {
+    Write-Host "Core.Tests: FULL run (blast-radius/shared change, -FullScan, or GUARD_TEST_MODE=full)" -ForegroundColor Yellow
+    dotnet test 6_Tests\VanAn.Core.Tests\VanAn.Core.Tests.csproj --no-build --verbosity quiet --configuration Release --filter $coreTestFilter --blame-hang --blame-hang-timeout 15m 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "FAST TEST GATE FAILED: Core.Tests" -ForegroundColor Red
+        Write-Host "Run: dotnet test 6_Tests\VanAn.Core.Tests\VanAn.Core.Tests.csproj for details" -ForegroundColor Yellow
+        exit 1
+    }
+}
+elseif ($sliceFilters.Count -eq 0) {
+    Write-Host "Core.Tests: no impacted test slices — skipped (CI ci.yml runs the full suite on push)" -ForegroundColor Green
+}
+else {
+    $uniqueFilters = $sliceFilters | Sort-Object -Unique
+    $fqnFilter = ($uniqueFilters | ForEach-Object { "FullyQualifiedName~$_" }) -join '|'
+    $slicedFilter = "($fqnFilter)$amp$coreTestFilter"
+    Write-Host "Core.Tests: SLICED run — $($uniqueFilters.Count) pattern(s): $($uniqueFilters -join ', ')" -ForegroundColor Cyan
+    dotnet test 6_Tests\VanAn.Core.Tests\VanAn.Core.Tests.csproj --no-build --verbosity quiet --configuration Release --filter $slicedFilter --blame-hang --blame-hang-timeout 15m 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "FAST TEST GATE FAILED: Core.Tests (sliced)" -ForegroundColor Red
+        Write-Host "Re-run full: `$env:GUARD_TEST_MODE='full'; .\guard-check.ps1" -ForegroundColor Yellow
+        exit 1
+    }
 }
 
 dotnet test 6_Tests\VanAn.Architecture.Tests\VanAn.Architecture.Tests.csproj --no-build --verbosity quiet --configuration Release 2>&1 | Out-Null
