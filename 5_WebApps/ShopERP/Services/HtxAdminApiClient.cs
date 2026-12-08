@@ -417,6 +417,43 @@ public sealed class HtxAdminApiClient : GatewayAdminApiClientBase
         return await SendAndReadAsync<DistributionRunApiDto>(HttpClient, req, ct)
             ?? throw new InvalidOperationException("MarkDistributionPaid returned empty response.");
     }
+    // ── B4: document templates ──
+
+    public async Task<DocumentTemplateListApiDto?> ListDocumentTemplatesAsync(
+        Guid htxTenantId, int? sector = null, CancellationToken ct = default)
+    {
+        var uri = $"api/admin/htx/document-templates?htxTenantId={htxTenantId}";
+        if (sector is not null) uri += $"&sector={sector}";
+        var req = await CreateRequestAsync(HttpMethod.Get, uri);
+        return await SendAndReadAsync<DocumentTemplateListApiDto>(HttpClient, req, ct);
+    }
+
+    public async Task<DocumentTemplateApiDto?> CloneTemplateAsync(
+        Guid templateId, Guid htxTenantId, string? newName = null, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post,
+            $"api/admin/htx/document-templates/{templateId}/clone",
+            JsonContent.Create(new { htxTenantId, newName }));
+        return await SendAndReadAsync<DocumentTemplateApiDto>(HttpClient, req, ct);
+    }
+
+    public async Task<GeneratedDocumentApiDto?> RenderDocumentAsync(
+        Guid templateId, Guid htxTenantId, Dictionary<string, string> pars,
+        string? sourceRef = null, int? annexSector = null, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post,
+            $"api/admin/htx/document-templates/{templateId}/render",
+            JsonContent.Create(new { htxTenantId, @params = pars, sourceRef, annexSector }));
+        return await SendAndReadAsync<GeneratedDocumentApiDto>(HttpClient, req, ct);
+    }
+
+    public async Task<List<GeneratedDocumentApiDto>> ListGeneratedDocumentsAsync(
+        Guid htxTenantId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get,
+            $"api/admin/htx/documents?htxTenantId={htxTenantId}");
+        return await SendAndReadAsync<List<GeneratedDocumentApiDto>>(HttpClient, req, ct) ?? new();
+    }
 }
 
 // ── API DTOs (camelCase JSON — System.Text.Json default) ────────────────────
@@ -538,6 +575,7 @@ public sealed record RevenueCostReportApiDto(
 
 public sealed record CreatedIdResult(Guid Id);
 
+
 public sealed record ImportedCountApiDto(int Imported);
 
 public sealed record DistributionDetailApiDto(
@@ -557,3 +595,17 @@ public sealed record DistributionRunApiDto(
     List<DistributionDetailApiDto> Details);
 
 public sealed record PayoutVoucherApiDto(Guid JournalEntryId, string? VoucherNumber, int LineCount);
+
+public sealed record DocumentTemplateApiDto(
+    Guid Id, string Code, string Name, int Kind, int Version,
+    DateTime EffectiveFrom, int Sector, string? ParentCode,
+    string BodyMarkdown, string ParamSchemaJson,
+    bool IsPlatformDefault, bool IsActive);
+
+public sealed record DocumentTemplateListApiDto(
+    List<DocumentTemplateApiDto> Platform, List<DocumentTemplateApiDto> Clones);
+
+public sealed record GeneratedDocumentApiDto(
+    Guid Id, Guid TemplateId, int TemplateVersion, string Title,
+    string ParamsJson, string? SourceRef, string RenderedMarkdown,
+    string RenderedHash, Guid? GeneratedByUserId, DateTime GeneratedAt);

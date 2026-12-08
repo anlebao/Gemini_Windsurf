@@ -49,3 +49,13 @@
 - [ ] Nghị quyết phân phối sinh 1-click từ resolution Approved (prefill)
 - [ ] Template list phân sector annex đúng loại HTX
 - [ ] Footer "mẫu tham khảo — đã được luật sư review ngày X" trên mọi output
+
+## 6. IMPLEMENTATION LOG — v1 2026-12-08
+
+- **Domain** `DocumentAggregate/DocumentTemplates.cs`: `DocumentTemplate` (Code/Kind/Sector/ParentCode/EffectiveFrom versioned, IsPlatformDefault) + `GeneratedDocument` (append-only snapshot RenderedMarkdown+SHA256) + `TemplateParamFiller` (placeholder `[P.x]`/`[P.x — gợi ý]`, validate required, MergeAnnex).
+- **Service** `DocumentTemplateService`: Resolve (latest effective), ListPlatform (+sector annex), ListTenantClones, Clone (platform→tenant copy), Render (ownership check → merge annex → validate missing → render → save snapshot), ListGenerated/GetGenerated. `DocumentTemplateSeed.EnsureSeededAsync` — idempotent, gọi trong list endpoint.
+- **API** `HtxAdminController`: GET document-templates · POST {id}/clone · POST {id}/render · GET documents · GET documents/{id} — SystemAdmin.
+- **UI** `/admin/htx/documents`: picker HTX+sector → thư viện mẫu (platform+clone) → form params theo schema → render preview markdown+hash → **tải .docx** (`DocxExportService` OpenXml: headings/bullets/bold/italic + footer "Mẫu tham khảo"). Nav "Văn bản mẫu HTX".
+- **EF** `20261208210127_DocumentTemplates` — unique (Code,Version,TenantId), index (TenantId,GeneratedAt). ShopERPDbContext Ignore (PG-only).
+- **Seed v1**: điều lệ skeleton P.1–17 (d3 rút gọn) + 3 annex (TMDV/NN/TTCN) + nghị quyết phân phối — tất cả footer "mẫu tham khảo".
+- **Tests:** 10 core + 2 bUnit green. Còn: prefill từ resolution Approved (nút trên /admin/htx/resolutions), pdf, chữ ký.

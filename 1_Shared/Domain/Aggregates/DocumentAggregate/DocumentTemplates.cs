@@ -1,0 +1,183 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using VanAn.Shared.Domain.Common;
+
+namespace VanAn.Shared.Domain.Aggregates.DocumentAggregate;
+
+/// <summary>Loại văn bản mẫu HTX.</summary>
+public enum DocumentKind
+{
+    DieuLe = 1,
+    NghiQuyet = 2,
+    QuyetDinh = 3,
+    BienBan = 4,
+    HopDong = 5
+}
+
+/// <summary>Sector annex — Common = khung chung, còn lại = phụ lục ngành.</summary>
+public enum HtxSector
+{
+    Common = 0,
+    TradeService = 1,
+    Agriculture = 2,
+    SmallIndustry = 3
+}
+
+/// <summary>
+/// B4: văn bản mẫu có tham số (điều lệ/nghị quyết/…). Versioned theo EffectiveFrom
+/// (pattern HtxDistributionConfig) — văn bản đã sinh giữ đúng nội dung lúc sinh.
+/// BodyMarkdown chứa placeholder [P.x] hoặc [P.x — gợi ý]; ParamSchemaJson định nghĩa
+/// params bắt buộc. IsPlatformDefault = mẫu gốc platform (read-only, HTX chỉ clone).
+/// Annex = template có ParentCode → merge vào skeleton khi render.
+/// </summary>
+public class DocumentTemplate : BaseEntity, IMustHaveTenant
+{
+    public string Code { get; private set; } = string.Empty;
+    public string Name { get; private set; } = string.Empty;
+    public DocumentKind Kind { get; private set; }
+    public int Version { get; private set; }
+    public DateTime EffectiveFrom { get; private set; }
+    public HtxSector Sector { get; private set; }
+    /// <summary>Code của skeleton mà annex này merge vào (null = skeleton/mẫu độc lập).</summary>
+    public string? ParentCode { get; private set; }
+    public string BodyMarkdown { get; private set; } = string.Empty;
+    /// <summary>[{"key":"P.1","label":"Tên HTX","required":true}]</summary>
+    public string ParamSchemaJson { get; private set; } = "[]";
+    public bool IsPlatformDefault { get; private set; }
+    public bool IsActive { get; private set; } = true;
+
+    protected DocumentTemplate() { }
+
+    public DocumentTemplate(TenantId tenantId, string code, string name, DocumentKind kind,
+        int version, DateTime effectiveFrom, HtxSector sector, string? parentCode,
+        string bodyMarkdown, string paramSchemaJson, bool isPlatformDefault)
+        : base(tenantId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(bodyMarkdown);
+        if (version <= 0) throw new ArgumentOutOfRangeException(nameof(version));
+        if (sector == HtxSector.Common && parentCode != null)
+            throw new ArgumentException("Common skeleton cannot have ParentCode", nameof(parentCode));
+        if (sector != HtxSector.Common && parentCode == null)
+            throw new ArgumentException("Sector annex must link to a ParentCode", nameof(parentCode));
+
+        Code = code;
+        Name = name;
+        Kind = kind;
+        Version = version;
+        EffectiveFrom = effectiveFrom;
+        Sector = sector;
+        ParentCode = parentCode;
+        BodyMarkdown = bodyMarkdown;
+        ParamSchemaJson = paramSchemaJson;
+        IsPlatformDefault = isPlatformDefault;
+    }
+
+    public void SetActive(bool active)
+    {
+        IsActive = active;
+        UpdateAudit();
+    }
+}
+
+/// <summary>
+/// B4: văn bản đã sinh — append-only audit. RenderedMarkdown + RenderedHash là snapshot
+/// nội dung lúc sinh (docx regenerate từ markdown này, không re-render theo mẫu mới).
+/// </summary>
+public class GeneratedDocument : BaseEntity, IMustHaveTenant
+{
+    public Guid TemplateId { get; private set; }
+    public int TemplateVersion { get; private set; }
+    public string Title { get; private set; } = string.Empty;
+    public string ParamsJson { get; private set; } = "{}";
+    /// <summary>Nghiệp vụ nguồn — vd "RES:{resolutionId}" khi sinh từ nghị quyết phân phối.</summary>
+    public string? SourceRef { get; private set; }
+    public string RenderedMarkdown { get; private set; } = string.Empty;
+    public string RenderedHash { get; private set; } = string.Empty;
+    public Guid? GeneratedByUserId { get; private set; }
+    public DateTime GeneratedAt { get; private set; }
+
+    protected GeneratedDocument() { }
+
+    private GeneratedDocument(TenantId tenantId) : base(tenantId) { }
+
+    public static GeneratedDocument Create(TenantId tenantId, DocumentTemplate template,
+        string title, string paramsJson, string? sourceRef, string renderedMarkdown,
+        Guid? generatedByUserId)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        ArgumentException.ThrowIfNullOrWhiteSpace(renderedMarkdown);
+
+        return new GeneratedDocument(tenantId)
+        {
+            TemplateId = template.Id,
+            TemplateVersion = template.Version,
+            Title = title,
+            ParamsJson = paramsJson,
+            SourceRef = sourceRef,
+            RenderedMarkdown = renderedMarkdown,
+            RenderedHash = ComputeHash(renderedMarkdown),
+            GeneratedByUserId = generatedByUserId,
+            GeneratedAt = DateTime.UtcNow
+        };
+    }
+
+    private static string ComputeHash(string content)
+        => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
+}
+
+/// <summary>
+/// B4: param filler — domain pure. Placeholder dạng [P.x] hoặc [P.x — gợi ý]
+/// được thay bằng giá trị điền. Validate đủ params trước khi render —
+/// thiếu → liệt kê params thiếu, không render nửa vời.
+/// </summary>
+public static partial class TemplateParamFiller
+{
+    public sealed record ParamSpec(string Key, string Label, bool Required);
+
+    public static IReadOnlyList<ParamSpec> ParseSchema(string schemaJson)
+    {
+        if (string.IsNullOrWhiteSpace(schemaJson)) return Array.Empty<ParamSpec>();
+        using var doc = JsonDocument.Parse(schemaJson);
+        var list = new List<ParamSpec>();
+        foreach (var el in doc.RootElement.EnumerateArray())
+        {
+            var key = el.GetProperty("key").GetString()!;
+            var label = el.TryGetProperty("label", out var l) ? l.GetString() ?? key : key;
+            var required = el.TryGetProperty("required", out var r) && r.GetBoolean();
+            list.Add(new ParamSpec(key, label, required));
+        }
+        return list;
+    }
+
+    /// <summary>Trả danh sách key params bắt buộc còn thiếu/rỗng.</summary>
+    public static IReadOnlyList<string> MissingParams(
+        string schemaJson, IReadOnlyDictionary<string, string> values)
+        => ParseSchema(schemaJson)
+            .Where(p => p.Required && (!values.TryGetValue(p.Key, out var v) || string.IsNullOrWhiteSpace(v)))
+            .Select(p => p.Key)
+            .ToList();
+
+    /// <summary>
+    /// Render body: thay mọi placeholder [P.x] / [P.x — gợi ý] bằng value.
+    /// Placeholder không có trong schema nhưng có trong body cũng được thay nếu có value.
+    /// Placeholder còn sót lại sau render (không required nhưng không điền) → giữ nguyên.
+    /// </summary>
+    public static string Render(string bodyMarkdown, IReadOnlyDictionary<string, string> values)
+        => PlaceholderRegex().Replace(bodyMarkdown, m =>
+        {
+            var key = $"P.{m.Groups[1].Value}";
+            return values.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : m.Value;
+        });
+
+    /// <summary>Merge sector annex vào cuối skeleton dưới heading Phụ lục.</summary>
+    public static string MergeAnnex(string skeletonBody, string annexBody)
+        => $"{skeletonBody}\n\n---\n\n# PHỤ LỤC — ĐẶC THÙ NGÀNH\n\n{annexBody}";
+
+    [GeneratedRegex(@"\[P\.(\d+)(?:\s*[—\-][^\]]*)?\]")]
+    private static partial Regex PlaceholderRegex();
+}

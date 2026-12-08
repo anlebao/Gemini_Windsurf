@@ -1403,6 +1403,9 @@ namespace VanAn.Gateway
             _ = builder.Services.AddHttpClient<VanAn.CoreHub.Services.Providers.Payments.IPaymentProvider, VanAn.CoreHub.Services.Providers.Payments.TingeeProvider>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Payments.PaymentGatewayService>();
 
+            // B4 — document template subsystem (render + clone + generated snapshot)
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Documents.DocumentTemplateService>();
+
             // F3 fix 2026-07-26: DeviceRegistrationService — max 3 active devices per Customer enforcement
 
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IDeviceRegistrationService, VanAn.CoreHub.Services.DeviceRegistrationService>();

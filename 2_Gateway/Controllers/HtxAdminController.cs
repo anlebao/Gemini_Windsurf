@@ -24,6 +24,7 @@ namespace VanAn.Gateway.Controllers
         IHtxFundService fundService,
         ICoopRevenueCostService revenueCostService,
         ICoopDistributionService distributionService,
+        VanAn.CoreHub.Services.Documents.DocumentTemplateService documentService,
         ILogger<HtxAdminController> logger) : ControllerBase
     {
         // ── Capital ledger (Đ74–Đ75) ────────────────────────────────────────
@@ -612,6 +613,73 @@ namespace VanAn.Gateway.Controllers
             catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
         }
 
+
+        // ── B4: document templates + generated docs ────────────────────────
+
+        /// <summary>Mẫu platform (kèm annex theo sector) + clone riêng của HTX. Seed idempotent khi chưa có.</summary>
+        [HttpGet("document-templates")]
+        public async Task<IActionResult> ListDocumentTemplates([FromQuery] Guid htxTenantId, [FromQuery] int? sector = null)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            await VanAn.CoreHub.Services.Documents.DocumentTemplateSeed.EnsureSeededAsync(
+                HttpContext.RequestServices.GetRequiredService<VanAn.CoreHub.Infrastructure.IVanAnDbContext>(),
+                HttpContext.RequestAborted);
+            var platform = await documentService.ListPlatformAsync(
+                sector is int s ? (VanAn.Shared.Domain.Aggregates.DocumentAggregate.HtxSector)s : null,
+                HttpContext.RequestAborted);
+            var clones = await documentService.ListTenantClonesAsync(htxTenantId, HttpContext.RequestAborted);
+            return Ok(new { platform, clones });
+        }
+
+        /// <summary>Clone mẫu platform thành bản riêng của HTX.</summary>
+        [HttpPost("document-templates/{templateId:guid}/clone")]
+        public async Task<IActionResult> CloneTemplate(Guid templateId, [FromBody] CloneTemplateRequest request)
+        {
+            try
+            {
+                var clone = await documentService.CloneAsync(
+                    request.HtxTenantId, templateId, request.NewName ?? string.Empty, HttpContext.RequestAborted);
+                return Ok(clone);
+            }
+            catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
+        /// <summary>Render mẫu → GeneratedDocument (snapshot append-only). annexSector merge phụ lục ngành.</summary>
+        [HttpPost("document-templates/{templateId:guid}/render")]
+        public async Task<IActionResult> RenderDocument(Guid templateId, [FromBody] RenderDocumentRequest request)
+        {
+            try
+            {
+                var doc = await documentService.RenderAsync(
+                    request.HtxTenantId, templateId, request.Params ?? new Dictionary<string, string>(),
+                    request.SourceRef, GetAdminUserId(),
+                    request.AnnexSector is int s ? (VanAn.Shared.Domain.Aggregates.DocumentAggregate.HtxSector)s : null,
+                    HttpContext.RequestAborted);
+                return Ok(doc);
+            }
+            catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+        }
+
+        /// <summary>Văn bản đã sinh của HTX (mới nhất trước).</summary>
+        [HttpGet("documents")]
+        public async Task<IActionResult> ListGeneratedDocuments([FromQuery] Guid htxTenantId)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await documentService.ListGeneratedAsync(htxTenantId, HttpContext.RequestAborted));
+        }
+
+        /// <summary>1 văn bản đã sinh — markdown snapshot (docx render client-side).</summary>
+        [HttpGet("documents/{docId:guid}")]
+        public async Task<IActionResult> GetGeneratedDocument([FromQuery] Guid htxTenantId, Guid docId)
+        {
+            if (htxTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            var doc = await documentService.GetGeneratedAsync(htxTenantId, docId, HttpContext.RequestAborted);
+            return doc == null ? NotFound(new { error = "document not found" }) : Ok(doc);
+        }
+
         private Guid GetAdminUserId()
         {
             var claim = User.FindFirst("sub")?.Value
@@ -720,4 +788,12 @@ namespace VanAn.Gateway.Controllers
     public sealed record ClassifyPeriodRequest(Guid HtxTenantId, DateTime? From, DateTime? To);
 
     public sealed record ClassifyOrderRequest(Guid HtxTenantId);
+
+    public sealed record CloneTemplateRequest(Guid HtxTenantId, string? NewName);
+
+    public sealed record RenderDocumentRequest(
+        Guid HtxTenantId,
+        Dictionary<string, string>? Params,
+        string? SourceRef,
+        int? AnnexSector);
 }

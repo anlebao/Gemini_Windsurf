@@ -454,6 +454,7 @@ public sealed class ShopErpMenuService : IShopErpMenuService
                     new() { Title = "Quỹ chung HTX", Icon = "safe", Url = "/admin/htx/fund" },
                     // CEE CE-3.1 (2026-12-08): sổ thu/chi + distribution runs (proposal, chưa chi)
                     new() { Title = "Phân phối HTX", Icon = "cash-coin", Url = "/admin/htx/distributions" },
+                    new() { Title = "Văn bản mẫu HTX", Icon = "file-earmark-richtext", Url = "/admin/htx/documents" },
                     new() { Title = "Hàng đợi Claim", Icon = "shield-check", Url = "/admin/claims" },
                     new() { Title = "Kích hoạt Crawl", Icon = "download", Url = "/admin/crawl-trigger" },
                     new() { Title = "Tenant Registrations", Icon = "person-plus", Url = "/admin/tenant-registrations" },

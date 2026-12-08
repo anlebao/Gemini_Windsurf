@@ -128,6 +128,8 @@ namespace VanAn.CoreHub.Infrastructure
         DbSet<VanAn.Shared.Domain.Aggregates.WalletAggregate.TncnWithholding> TncnWithholdings { get; } // A1 — TNCN khấu trừ tại nguồn
         DbSet<VanAn.Shared.Domain.Aggregates.PaymentAggregate.PaymentProviderConfig> PaymentProviderConfigs { get; } // A3 — per-tenant gateway (Tingee Model D)
         DbSet<VanAn.Shared.Domain.Aggregates.PaymentAggregate.GatewayPayment> GatewayPayments { get; } // A3 — payment link lifecycle + webhook idempotency
+        DbSet<VanAn.Shared.Domain.Aggregates.DocumentAggregate.DocumentTemplate> DocumentTemplates { get; } // B4 — văn bản mẫu versioned
+        DbSet<VanAn.Shared.Domain.Aggregates.DocumentAggregate.GeneratedDocument> GeneratedDocuments { get; } // B4 — văn bản đã sinh (append-only)
         DbSet<ProductReferralConfig> ProductReferralConfigs { get; } // v1.1 NEW
         DbSet<AppInstallAttribution> AppInstallAttributions { get; } // v1.1 NEW
         DbSet<DeviceRegistration> DeviceRegistrations { get; } // v1.2 NEW

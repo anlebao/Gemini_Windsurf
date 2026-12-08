@@ -183,6 +183,8 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<VanAn.Shared.Domain.Aggregates.WalletAggregate.TncnWithholding> TncnWithholdings { get; set; } // A1 TNCN — PG-only, Ignored below
         public DbSet<VanAn.Shared.Domain.Aggregates.PaymentAggregate.PaymentProviderConfig> PaymentProviderConfigs { get; set; } // A3 — PG-only, Ignored below
         public DbSet<VanAn.Shared.Domain.Aggregates.PaymentAggregate.GatewayPayment> GatewayPayments { get; set; } // A3 — PG-only, Ignored below
+        public DbSet<VanAn.Shared.Domain.Aggregates.DocumentAggregate.DocumentTemplate> DocumentTemplates { get; set; } // B4 — PG-only, Ignored below
+        public DbSet<VanAn.Shared.Domain.Aggregates.DocumentAggregate.GeneratedDocument> GeneratedDocuments { get; set; } // B4 — PG-only, Ignored below
         public DbSet<ProductReferralConfig> ProductReferralConfigs { get; set; }
         public DbSet<AppInstallAttribution> AppInstallAttributions { get; set; }
         public DbSet<DeviceRegistration> DeviceRegistrations { get; set; }
@@ -444,6 +446,8 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.WalletAggregate.TncnWithholding>(); // A1 — TNCN withholding is PG-only
             _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.PaymentAggregate.PaymentProviderConfig>(); // A3 — gateway config is PG-only
             _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.PaymentAggregate.GatewayPayment>(); // A3 — payment links are PG-only
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.DocumentAggregate.DocumentTemplate>(); // B4 — PG-only
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.DocumentAggregate.GeneratedDocument>(); // B4 — PG-only
             _ = modelBuilder.Ignore<ProductReferralConfig>();
             _ = modelBuilder.Ignore<AppInstallAttribution>();
             _ = modelBuilder.Ignore<DeviceRegistration>();
