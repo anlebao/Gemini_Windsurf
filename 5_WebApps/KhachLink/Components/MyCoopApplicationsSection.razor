@@ -1,0 +1,71 @@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Services.Http
+@inject MembershipHttpService MembershipHttp
+@inject IJSRuntime JSRuntime
+@inject NavigationManager Navigation
+
+@* CE-2.4 (2026-12-30): "Hồ sơ gia nhập" entry point trên Profile — self-loading như
+   MyCoopSection. Chỉ hiện khi user có application đang trong vòng xét duyệt
+   (Draft/Submitted/NeedInfo) — hồ sơ Approved đã có MyCoopSection lo quyền lợi. *@
+
+@if (_activeApplications.Count > 0)
+{
+    <h6 class="text-muted text-uppercase small fw-semibold mb-2 mt-3" data-testid="my-apps-title">
+        <i class="bi bi-file-earmark-text me-1"></i> Hồ sơ gia nhập HTX
+    </h6>
+    <VanAnCard Shadow="true" CssClass="mb-3" data-testid="my-apps-section">
+        @foreach (var app in _activeApplications.Take(3))
+        {
+            <div class="d-flex align-items-center gap-3 py-2 border-bottom" data-testid="@($"my-app-{app.Id}")">
+                <div class="rounded-circle bg-primary-subtle text-primary d-flex align-items-center justify-content-center flex-shrink-0"
+                     style="width:40px;height:40px;">
+                    <i class="bi bi-file-earmark-text"></i>
+                </div>
+                <div class="flex-grow-1" style="min-width:0;">
+                    <div class="fw-semibold text-truncate">Hồ sơ thành viên</div>
+                    <div class="text-muted small">@StatusVi(app.Status)</div>
+                </div>
+                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" CssClass="text-nowrap flex-shrink-0"
+                             OnClick='() => Navigation.NavigateTo("/membership/my")'>
+                    Theo dõi
+                </VanAnButton>
+            </div>
+        }
+        @if (_activeApplications.Count > 3)
+        {
+            <div class="text-center pt-2">
+                <a href="/membership/my" class="small text-decoration-none">Xem tất cả @_activeApplications.Count hồ sơ →</a>
+            </div>
+        }
+    </VanAnCard>
+}
+
+@code {
+    private List<MyApplicationDto> _activeApplications = new();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (string.IsNullOrEmpty(token)) return;  // guest → ẩn section
+            var all = await MembershipHttp.GetMyApplicationsAsync(token);
+            // Chỉ hồ sơ đang trong vòng đời xét duyệt — Rejected/Approved không cần nhắc trên Profile.
+            _activeApplications = all
+                .Where(a => a.Status is "Draft" or "Submitted" or "NeedInfo")
+                .ToList();
+            if (_activeApplications.Count > 0)
+                StateHasChanged();
+        }
+        catch { /* non-critical — ẩn section khi lỗi */ }
+    }
+
+    private static string StatusVi(string status) => status switch
+    {
+        "Draft" => "Bản nháp — chưa nộp",
+        "Submitted" => "Đang chờ HTX duyệt",
+        "NeedInfo" => "Cần bổ sung thông tin",
+        _ => status
+    };
+}

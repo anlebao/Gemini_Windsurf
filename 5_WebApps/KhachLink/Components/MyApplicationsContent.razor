@@ -1,0 +1,325 @@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Services.Http
+@inject IJSRuntime JSRuntime
+@inject NavigationManager Navigation
+@inject MembershipHttpService MembershipHttp
+@inject CooperativeHttpService CooperativeHttp
+@inject ImageUploadService ImageUpload
+@inject ILogger<MyApplicationsContent> Logger
+
+@* CE-2.4 (2026-12-30): "Hồ sơ gia nhập của tôi" — applicant tracking endpoint đã có sẵn
+   (GET /api/membership/applications/my) nhưng chưa có UI nào gọi. Tách content khỏi page
+   để bUnit độc lập layout (pattern CoopStatementContent).
+   NeedInfo flow MVP: đính kèm giấy tờ bổ sung (documents endpoint) → Resubmit (state transition). *@
+
+<div class="container py-4">
+    <h3 class="mb-1">
+        <i class="bi bi-file-earmark-text text-primary"></i> Hồ sơ gia nhập HTX
+    </h3>
+    <p class="text-muted small mb-3">Theo dõi trạng thái xét duyệt hồ sơ thành viên hợp tác xã của bạn.</p>
+
+    @if (_loading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Đang tải...</span></div>
+        </div>
+    }
+    else if (!_isLoggedIn)
+    {
+        <VanAnCard Shadow="true" CssClass="text-center p-5" data-testid="myapps-login">
+            <i class="bi bi-person-lock text-muted" style="font-size:3rem;"></i>
+            <h5 class="mt-3">Đăng nhập để xem hồ sơ</h5>
+            <VanAnButton Variant="ButtonVariant.Primary" OnClick='() => Navigation.NavigateTo("/login")'>Đăng nhập</VanAnButton>
+        </VanAnCard>
+    }
+    else if (_applications.Count == 0)
+    {
+        <VanAnCard Shadow="true" CssClass="text-center p-5" data-testid="myapps-empty">
+            <i class="bi bi-inbox text-muted" style="font-size:3rem;"></i>
+            <h5 class="mt-3">Bạn chưa có hồ sơ gia nhập nào</h5>
+            <p class="text-muted">Chọn một hợp tác xã và nhấn "Gia nhập HTX" để bắt đầu đăng ký.</p>
+            <VanAnButton Variant="ButtonVariant.Primary" OnClick='() => Navigation.NavigateTo("/")'>
+                <i class="bi bi-buildings me-1"></i> Khám phá hợp tác xã
+            </VanAnButton>
+        </VanAnCard>
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(_actionError))
+        {
+            <VanAnAlert Variant="AlertVariant.Error" Message="@_actionError" CssClass="mb-3" />
+        }
+
+        <div data-testid="myapps-list">
+            @foreach (var app in _applications)
+            {
+                <VanAnCard Shadow="true" CssClass="mb-3" data-testid="@($"myapp-card-{app.Id}")">
+                    <div class="d-flex align-items-start gap-3">
+                        <div class="rounded-circle bg-primary-subtle text-primary d-flex align-items-center justify-content-center flex-shrink-0"
+                             style="width:44px;height:44px;">
+                            <i class="bi bi-buildings" style="font-size:1.2rem;"></i>
+                        </div>
+                        <div class="flex-grow-1" style="min-width:0;">
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <span class="fw-semibold">@HtxName(app.HtxTenantId)</span>
+                                <span class="badge @StatusBadge(app.Status)" data-testid="@($"myapp-status-{app.Id}")">@StatusVi(app.Status)</span>
+                            </div>
+                            <div class="text-muted small mt-1">
+                                @MemberTypeVi(app.MembershipType) · @RoleVi(app.ExpectedRole)
+                            </div>
+                            <div class="text-muted small">
+                                Tạo @app.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")
+                                @if (app.SubmittedAt is not null)
+                                {
+                                    <span> · Nộp @app.SubmittedAt.Value.ToLocalTime().ToString("dd/MM/yyyy")</span>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    @* ── Draft: chưa nộp — cho phép nộp tiếp (submit endpoint đã có) ── *@
+                    @if (app.Status == "Draft")
+                    {
+                        <div class="alert alert-secondary small py-2 px-3 mt-3 mb-2 mb-0">
+                            <i class="bi bi-info-circle me-1"></i> Hồ sơ đang ở bản nháp — chưa được gửi tới HTX.
+                        </div>
+                        <VanAnButton Variant="ButtonVariant.Primary" Size="ButtonSize.Small" CssClass="mt-2"
+                                     Disabled="@_acting" OnClick="() => SubmitDraftAsync(app)"
+                                     data-testid="@($"myapp-submit-{app.Id}")">
+                            <i class="bi bi-send me-1"></i> Nộp hồ sơ
+                        </VanAnButton>
+                    }
+
+                    @* ── Submitted: đang chờ ── *@
+                    @if (app.Status == "Submitted")
+                    {
+                        <div class="text-muted small mt-3 mb-0">
+                            <i class="bi bi-hourglass-split me-1"></i> HTX đang xem xét hồ sơ của bạn. Bạn sẽ thấy kết quả tại đây.
+                        </div>
+                    }
+
+                    @* ── NeedInfo: hiện lý do + upload giấy tờ bổ sung + nộp lại ── *@
+                    @if (app.Status == "NeedInfo")
+                    {
+                        <div class="alert alert-warning small py-2 px-3 mt-3 mb-2" data-testid="@($"myapp-reason-{app.Id}")">
+                            <i class="bi bi-exclamation-triangle me-1"></i>
+                            <strong>HTX yêu cầu bổ sung:</strong> @(app.NeedInfoReason ?? "Vui lòng bổ sung thông tin theo yêu cầu của HTX.")
+                        </div>
+
+                        <div class="d-flex gap-2 flex-wrap align-items-center mt-2">
+                            <select class="form-select form-select-sm" style="max-width:180px;"
+                                    value="@GetDocType(app.Id)" @onchange="e => SetDocType(app.Id, e.Value?.ToString())"
+                                    data-testid="@($"myapp-doctype-{app.Id}")">
+                                <option value="IdProof">Giấy tờ định danh</option>
+                                <option value="PaperApplication">Form giấy ký tay</option>
+                                <option value="Other">Tài liệu khác</option>
+                            </select>
+                            <InputFile OnChange="e => OnSupplementDocSelectedAsync(app, e)" accept=".jpg,.jpeg,.png,.webp"
+                                       hidden id="@($"supp-file-{app.Id}")" />
+                            <label for="@($"supp-file-{app.Id}")" class="btn btn-sm btn-outline-primary mb-0"
+                                   data-testid="@($"myapp-upload-{app.Id}")">
+                                <i class="bi bi-upload me-1"></i> Tải giấy tờ bổ sung
+                            </label>
+                        </div>
+                        @if (_docStatus.TryGetValue(app.Id, out var docStatus))
+                        {
+                            <div class="small mt-1 @(docStatus.StartsWith("✅") ? "text-success" : "text-danger")">@docStatus</div>
+                        }
+
+                        <VanAnButton Variant="ButtonVariant.Primary" Size="ButtonSize.Small" CssClass="mt-2"
+                                     Disabled="@_acting" OnClick="() => ResubmitAsync(app)"
+                                     data-testid="@($"myapp-resubmit-{app.Id}")">
+                            <i class="bi bi-arrow-repeat me-1"></i> Nộp lại hồ sơ
+                        </VanAnButton>
+                    }
+
+                    @* ── Approved: link quyền lợi ── *@
+                    @if (app.Status == "Approved")
+                    {
+                        <div class="alert alert-success small py-2 px-3 mt-3 mb-2 mb-0">
+                            <i class="bi bi-check-circle me-1"></i> Chúc mừng — bạn đã là thành viên của HTX.
+                        </div>
+                        <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" CssClass="mt-2"
+                                     OnClick='() => Navigation.NavigateTo("/coop/statement")'
+                                     data-testid="@($"myapp-benefits-{app.Id}")">
+                            <i class="bi bi-award me-1"></i> Xem quyền lợi thành viên
+                        </VanAnButton>
+                    }
+
+                    @* ── Rejected: lý do + đăng ký lại (backend cho phép hồ sơ mới sau reject) ── *@
+                    @if (app.Status == "Rejected")
+                    {
+                        <div class="alert alert-danger small py-2 px-3 mt-3 mb-2" data-testid="@($"myapp-reason-{app.Id}")">
+                            <i class="bi bi-x-circle me-1"></i>
+                            <strong>Lý do từ chối:</strong> @(app.RejectionReason ?? "Không có thông tin.")
+                        </div>
+                        <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" CssClass="mt-2"
+                                     OnClick="@(() => Navigation.NavigateTo($"/membership/register/{app.HtxTenantId}"))"
+                                     data-testid="@($"myapp-reapply-{app.Id}")">
+                            <i class="bi bi-arrow-counterclockwise me-1"></i> Đăng ký lại
+                        </VanAnButton>
+                    }
+                </VanAnCard>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private List<MyApplicationDto> _applications = new();
+    private Dictionary<Guid, string> _htxNames = new();
+    private readonly Dictionary<Guid, string> _docStatus = new();
+    private readonly Dictionary<Guid, string> _docTypes = new();
+    private string? _customerToken;
+    private string? _actionError;
+    private bool _loading = true;
+    private bool _isLoggedIn;
+    private bool _acting;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _customerToken = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (string.IsNullOrEmpty(_customerToken))
+            {
+                _isLoggedIn = false;
+                _loading = false;
+                StateHasChanged();
+                return;
+            }
+
+            _isLoggedIn = true;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "MyApplications load failed");
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _applications = await MembershipHttp.GetMyApplicationsAsync(_customerToken!);
+
+        // Resolve tên HTX từ public directory — applicant có thể apply vào HTX domain khác.
+        if (_applications.Count > 0)
+        {
+            var coops = await CooperativeHttp.GetAllAsync();
+            _htxNames = coops
+                .GroupBy(c => c.TenantId)
+                .ToDictionary(g => g.Key, g => g.First().Name);
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        _acting = false;
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task SubmitDraftAsync(MyApplicationDto app)
+    {
+        _acting = true;
+        _actionError = null;
+        var (ok, error) = await MembershipHttp.SubmitApplicationAsync(_customerToken!, app.Id);
+        if (!ok)
+        {
+            _actionError = error;
+            _acting = false;
+            return;
+        }
+        await ReloadAsync();
+    }
+
+    private async Task ResubmitAsync(MyApplicationDto app)
+    {
+        _acting = true;
+        _actionError = null;
+        var (ok, error) = await MembershipHttp.ResubmitApplicationAsync(_customerToken!, app.Id);
+        if (!ok)
+        {
+            _actionError = error;
+            _acting = false;
+            return;
+        }
+        await ReloadAsync();
+    }
+
+    private async Task OnSupplementDocSelectedAsync(MyApplicationDto app, InputFileChangeEventArgs e)
+    {
+        if (e.File is null || string.IsNullOrEmpty(_customerToken)) return;
+        _docStatus.Remove(app.Id);
+        try
+        {
+            var upload = await ImageUpload.UploadGpkdAsync(e.File, "membership-supplements");
+            if (!upload.Success || string.IsNullOrEmpty(upload.Url))
+            {
+                _docStatus[app.Id] = $"❌ {upload.Error ?? "Upload thất bại."}";
+                return;
+            }
+
+            var (attached, attachError) = await MembershipHttp.AttachDocumentAsync(
+                _customerToken, app.Id, GetDocType(app.Id), app.CharterVersion, upload.Url);
+            _docStatus[app.Id] = attached
+                ? "✅ Đã đính kèm giấy tờ. Bạn có thể nộp lại hồ sơ."
+                : $"❌ {attachError ?? "Không đính kèm được tài liệu."}";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Supplement doc upload failed for {AppId}", app.Id);
+            _docStatus[app.Id] = "❌ Có lỗi khi tải tài liệu. Vui lòng thử lại.";
+        }
+    }
+
+    private string GetDocType(Guid appId) => _docTypes.GetValueOrDefault(appId, "IdProof");
+    private void SetDocType(Guid appId, string? value) => _docTypes[appId] = string.IsNullOrEmpty(value) ? "IdProof" : value;
+
+    private string HtxName(Guid htxTenantId)
+        => _htxNames.TryGetValue(htxTenantId, out var name) ? name : "Hợp tác xã";
+
+    private static string StatusVi(string status) => status switch
+    {
+        "Draft" => "Bản nháp",
+        "Submitted" => "Đang chờ duyệt",
+        "NeedInfo" => "Cần bổ sung",
+        "Approved" => "Đã duyệt",
+        "Rejected" => "Bị từ chối",
+        _ => status
+    };
+
+    private static string StatusBadge(string status) => status switch
+    {
+        "Draft" => "bg-secondary",
+        "Submitted" => "bg-primary",
+        "NeedInfo" => "bg-warning text-dark",
+        "Approved" => "bg-success",
+        "Rejected" => "bg-danger",
+        _ => "bg-secondary"
+    };
+
+    private static string MemberTypeVi(string type) => type switch
+    {
+        "OfficialMember" => "Thành viên chính thức",
+        "LinkedCapitalMember" => "Liên kết góp vốn",
+        "LinkedNonCapitalMember" => "Liên kết không góp vốn",
+        _ => type
+    };
+
+    private static string RoleVi(string role) => role switch
+    {
+        "Seller" => "Người bán",
+        "Ctv" => "CTV/Sales",
+        "Shipper" => "Shipper",
+        "Supplier" => "Nhà cung cấp",
+        "Customer" => "Khách hàng",
+        _ => role
+    };
+}

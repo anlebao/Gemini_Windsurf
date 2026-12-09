@@ -45,6 +45,23 @@ namespace VanAn.KhachLink.Services.Http
             }
         }
 
+        /// <summary>CE-2.4: Tất cả HTX trên nền tảng (GET /api/cooperatives) — resolve tên HTX
+        /// cho "Hồ sơ gia nhập của tôi" (applicant có thể apply vào HTX thuộc domain khác).</summary>
+        public async Task<List<CooperativeDto>> GetAllAsync()
+        {
+            try
+            {
+                var result = await _httpClient.GetFromJsonAsync<List<CooperativeDto>>(
+                    "api/cooperatives", _jsonOpts);
+                return result ?? new List<CooperativeDto>();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "CooperativeHttpService: all-cooperatives fetch failed");
+                return new List<CooperativeDto>();
+            }
+        }
+
         /// <summary>Member shops (tenant-member Active) của 1 HTX.</summary>
         public async Task<List<CooperativeMemberDto>> GetMembersAsync(Guid htxTenantId)
         {

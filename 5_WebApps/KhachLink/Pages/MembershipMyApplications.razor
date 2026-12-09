@@ -1,0 +1,12 @@
+@page "/membership/my"
+@using VanAn.KhachLink.Components.Layout
+@using VanAn.KhachLink.Components
+@using Microsoft.AspNetCore.Components.Web
+
+<PageTitle>Hồ sơ gia nhập HTX — Shop AI</PageTitle>
+
+@* CE-2.4 (2026-12-30): Applicant tracking — xem trạng thái + resubmit NeedInfo.
+   Logic/render trong MyApplicationsContent (tách để bUnit độc lập layout). *@
+<KhachLinkLayout>
+    <MyApplicationsContent />
+</KhachLinkLayout>
