@@ -3,6 +3,8 @@
 > **SRS:** §3.7, FR-11..FR-16 · **Master plan:** phase BR-6 · **Mode:** IMPLEMENT · **Phụ thuộc:** BR-5
 > **Audit evidence:** D1–D4 (onboarding reuse, dedup MST), H (notify/metering)
 
+> **Status: DONE (code mới nhất — xem git log)** — 12/12 tests, tổng 110/110 bizreg tests. Còn lại: retention job dry-run → confirm rồi bật `BizReg.Retention.Enabled`; Brevo email notify (chỉ badge); eSMS flag sau.
+
 ## 1. OBJECTIVE
 
 Đóng vòng: ① Amendment cases (prefill từ tenant → biên bản phù hợp → sau Issued sync `Tenant.Settings`/`ChangeBusinessType`) ② Post-issuance (GCN → OCR → tạo/link tenant) ③ checklist hậu kiểm động ④ notify.
