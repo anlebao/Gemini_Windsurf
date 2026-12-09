@@ -36,19 +36,22 @@ public sealed class PaymentGatewayService
     private readonly IWalletService _wallet;
     private readonly ILogger<PaymentGatewayService> _logger;
     private readonly IMeteringClient? _metering;
+    private readonly INotificationCenterService? _notify;
 
     public PaymentGatewayService(
         IVanAnDbContext db,
         IEnumerable<IPaymentProvider> providers,
         IWalletService wallet,
         ILogger<PaymentGatewayService> logger,
-        IMeteringClient? metering = null)
+        IMeteringClient? metering = null,
+        INotificationCenterService? notify = null)
     {
         _db = db;
         _providers = providers;
         _wallet = wallet;
         _logger = logger;
         _metering = metering;
+        _notify = notify;
     }
 
     /// <summary>
@@ -169,6 +172,29 @@ public sealed class PaymentGatewayService
             // Order đã confirm bởi kênh khác (VietQR thủ công) — coi như replay an toàn.
             _logger.LogWarning(ex, "{Provider} webhook confirm failed for ref={Ref}", pid, evt.OrderRef);
             return WebhookResult.AlreadyProcessed;
+        }
+
+        // Thông báo owner "đã nhận tiền" — nguồn cho bell badge + TTS announce (ShopERP).
+        // Idempotent tự nhiên: replay thoát sớm ở AlreadyProcessed phía trên;
+        // CreateForOwnerAsync cũng dedupe theo (ReferenceType, ReferenceId).
+        if (_notify != null)
+        {
+            try
+            {
+                var shortId = gp.OrderId.ToString()[..8];
+                await _notify.CreateForOwnerAsync(
+                    gp.TenantId,
+                    NotificationCategory.Payment,
+                    "Đã nhận thanh toán",
+                    $"Đã nhận {gp.Amount:N0}đ qua {pid} — đơn #{shortId}",
+                    $"/orders/{gp.OrderId}",
+                    "GatewayPayment", gp.Id, ct: ct);
+            }
+            catch (Exception ex)
+            {
+                // Notify fail không được làm webhook trả 500 (Tingee sẽ retry → spam).
+                _logger.LogWarning(ex, "Owner notification failed for GatewayPayment {Id}", gp.Id);
+            }
         }
         return WebhookResult.Success;
     }

@@ -659,6 +659,22 @@
                     </div>
                 </VanACard>
 
+                @* A3-C: payment gateway — thông báo + đọc số tiền khi nhận chuyển khoản *@
+                <VanACard Header="💳 Thanh toán online (payment gateway)" CssClass="mt-4" data-testid="payment-gateway-card">
+                    <div class="features-form">
+                        <div class="feature-row" data-testid="toggle-payment-announce">
+                            <div class="feature-info">
+                                <strong>Thông báo + đọc to số tiền khi nhận chuyển khoản</strong>
+                                <p class="text-muted small">Khi khách chuyển khoản thành công qua payment gateway (Tingee), hệ thống tự xác nhận đơn + bắn thông báo và đọc to "Đã nhận X đồng" trên ShopERP. Mặc định TẮT — SystemAdmin bật cho tenant đã onboard Tingee (Tingee có thu phí).</p>
+                            </div>
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch"
+                                       id="payment-announce" @bind="_paymentAnnounce" />
+                            </div>
+                        </div>
+                    </div>
+                </VanACard>
+
                 <div class="feature-row mt-4 pt-3 border-top" data-testid="setting-polling-interval">
                     <div class="feature-info">
                         <strong>Thời gian làm mới theo dõi đơn hàng (giây)</strong>
@@ -702,6 +718,7 @@
     // G5/G2: ops-managed flags (SystemSetting rows, không nằm trong DTO)
     private bool _smartEntryEnabled;
     private bool _customerContextDisabled;
+    private bool _paymentAnnounce;
     // CC-W4-V6-F1: greeting required/optional config — SystemSetting "ShopFeature:{tenant}:Greeting_Require*"
     private bool _reqPlateText, _reqPlatePhoto, _reqCustomerPhoto, _reqPhone, _reqName;
     private bool _dedupeEnabled, _ocrEnabled;
@@ -771,6 +788,7 @@
             _smartEntryLlmEnabled = await SettingsService.IsEnabledAsync(tenantId, "SmartEntryLlmEnabled");
             _tenantAiEnabled = await SettingsService.IsEnabledAsync(tenantId, "TenantAiEnabled");
             _ocrMenuKnowledgeAuto = await SettingsService.IsEnabledAsync(tenantId, "OcrMenuKnowledgeAuto");
+            _paymentAnnounce = await SettingsService.IsEnabledAsync(tenantId, "Payment_Announce_Enabled");
             _savedOpsFlags = (_smartEntryEnabled, _smartEntryLlmEnabled, _tenantAiEnabled, _ocrMenuKnowledgeAuto);
 
             // #185-4: read-only budget caps snapshot (set by SystemAdmin in /admin/loyalty-config)
@@ -821,6 +839,7 @@
             await SettingsService.SetToggleAsync(tenantId, "SmartEntryLlmEnabled", _smartEntryLlmEnabled);
             await SettingsService.SetToggleAsync(tenantId, "TenantAiEnabled", _tenantAiEnabled);
             await SettingsService.SetToggleAsync(tenantId, "OcrMenuKnowledgeAuto", _ocrMenuKnowledgeAuto);
+            await SettingsService.SetToggleAsync(tenantId, "Payment_Announce_Enabled", _paymentAnnounce);
 
             _savedSnapshot = settings with { };
             _savedOpsFlags = (_smartEntryEnabled, _smartEntryLlmEnabled, _tenantAiEnabled, _ocrMenuKnowledgeAuto);

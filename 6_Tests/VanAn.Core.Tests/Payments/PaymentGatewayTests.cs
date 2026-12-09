@@ -173,11 +173,13 @@ public class PaymentGatewayTests
     }
 
     private static PaymentGatewayService NewSvc(
-        VanAnDbContext db, IPaymentProvider provider, IMeteringClient? metering = null)
-        => NewSvc(db, new[] { provider }, metering);
+        VanAnDbContext db, IPaymentProvider provider, IMeteringClient? metering = null,
+        INotificationCenterService? notify = null)
+        => NewSvc(db, new[] { provider }, metering, notify);
 
     private static PaymentGatewayService NewSvc(
-        VanAnDbContext db, IPaymentProvider[]? providers = null, IMeteringClient? metering = null)
+        VanAnDbContext db, IPaymentProvider[]? providers = null, IMeteringClient? metering = null,
+        INotificationCenterService? notify = null)
     {
         var wallet = new WalletService(db, new TestTenantProvider(), NullLogger<WalletService>.Instance,
             Mock.Of<IOrderService>(), Mock.Of<IOutboxRepository>());
@@ -187,7 +189,8 @@ public class PaymentGatewayTests
                 : new[] { new TingeeProvider(new HttpClient(), Opts(), NullLogger<TingeeProvider>.Instance) },
             wallet,
             NullLogger<PaymentGatewayService>.Instance,
-            metering);
+            metering,
+            notify);
     }
 
     private sealed class FakeProvider : IPaymentProvider
@@ -579,6 +582,96 @@ public class PaymentGatewayTests
         var gp = await svc.CreateLinkAsync(tid.Value, order.Id, "https://a");
 
         Assert.Equal(GatewayPaymentStatus.Pending, gp.Status);
+    }
+
+    // ══════════════ Payment-received notification → owner (TTS announce nguồn) ══════════════
+
+    private sealed record OwnerNotification(
+        NotificationCategory Category, string Title, string Body,
+        string? ActionUrl, string? ReferenceType, Guid? ReferenceId);
+
+    private sealed class FakeNotificationCenter : INotificationCenterService
+    {
+        public List<OwnerNotification> OwnerCalls { get; } = new();
+
+        public Task CreateForOwnerAsync(
+            TenantId tenantId, NotificationCategory category, string title, string body,
+            string? actionUrl = null, string? referenceType = null, Guid? referenceId = null,
+            TenantNotificationSeverity severity = TenantNotificationSeverity.Info,
+            CancellationToken ct = default)
+        {
+            OwnerCalls.Add(new OwnerNotification(category, title, body, actionUrl, referenceType, referenceId));
+            return Task.CompletedTask;
+        }
+
+        public Task<List<TenantNotification>> ListForOwnerAsync(
+            TenantId tenantId, NotificationCategory? category = null, bool unreadOnly = false,
+            int take = 100, CancellationToken ct = default) => Task.FromResult(new List<TenantNotification>());
+        public Task<int> UnreadCountForOwnerAsync(TenantId tenantId, CancellationToken ct = default) => Task.FromResult(0);
+        public Task MarkOwnerReadAsync(Guid notificationId, TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task MarkAllOwnerReadAsync(TenantId tenantId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task CreateForCustomerAsync(Guid customerId, NotificationCategory category, string title, string body,
+            string? actionUrl = null, string? referenceType = null, Guid? referenceId = null, CancellationToken ct = default)
+            => Task.CompletedTask;
+        public Task<List<PushNotificationDelivery>> ListForCustomerAsync(Guid customerId, int take = 100, CancellationToken ct = default)
+            => Task.FromResult(new List<PushNotificationDelivery>());
+        public Task<int> UnreadCountForCustomerAsync(Guid customerId, CancellationToken ct = default) => Task.FromResult(0);
+        public Task MarkCustomerReadAsync(Guid notificationId, Guid customerId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task MarkAllCustomerReadAsync(Guid customerId, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    /// <summary>Webhook paid → bắn thông báo owner category Payment (nguồn cho TTS "đã nhận Xđ").</summary>
+    [Fact]
+    public async Task Webhook_Happy_NotifiesOwner()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
+        var notify = new FakeNotificationCenter();
+        var svc = NewSvc(db, new FakeProvider(), notify: notify);
+        var gp = await svc.CreateLinkAsync(tid.Value, order.Id, "https://a");
+        var (body, ts, sig) = BuildSignedWebhook(RefOf(order.Id), 165_000m);
+
+        var result = await svc.HandleWebhookAsync("tingee", body, Headers(ts, sig));
+
+        Assert.Equal(WebhookResult.Success, result);
+        var call = Assert.Single(notify.OwnerCalls);
+        Assert.Equal(NotificationCategory.Payment, call.Category);
+        Assert.Contains("165", call.Body);
+        Assert.Equal("GatewayPayment", call.ReferenceType);
+        Assert.Equal(gp.Id, call.ReferenceId);
+    }
+
+    /// <summary>Replay (đã Paid) → không bắn thông báo lần 2.</summary>
+    [Fact]
+    public async Task Webhook_Replay_NoDuplicateNotification()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
+        var notify = new FakeNotificationCenter();
+        var svc = NewSvc(db, new FakeProvider(), notify: notify);
+        await svc.CreateLinkAsync(tid.Value, order.Id, "https://a");
+        var (body, ts, sig) = BuildSignedWebhook(RefOf(order.Id), 165_000m);
+
+        await svc.HandleWebhookAsync("tingee", body, Headers(ts, sig));
+        await svc.HandleWebhookAsync("tingee", body, Headers(ts, sig));
+
+        Assert.Single(notify.OwnerCalls);
+    }
+
+    /// <summary>Signature sai → không notify.</summary>
+    [Fact]
+    public async Task Webhook_BadSignature_NoNotification()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
+        var notify = new FakeNotificationCenter();
+        var svc = NewSvc(db, new FakeProvider(), notify: notify);
+        await svc.CreateLinkAsync(tid.Value, order.Id, "https://a");
+        var (body, ts, sig) = BuildSignedWebhook(RefOf(order.Id), 165_000m, secret: "wrong-key");
+
+        await svc.HandleWebhookAsync("tingee", body, Headers(ts, sig));
+
+        Assert.Empty(notify.OwnerCalls);
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)

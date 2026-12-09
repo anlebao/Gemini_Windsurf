@@ -71,6 +71,61 @@ namespace VanAn.ShopERP.Services
             return await resp.Content.ReadFromJsonAsync<ConfirmExternalPaymentResult>(GatewayJsonOptions, ct)
                    ?? new ConfirmExternalPaymentResult();
         }
+
+        // ── A3-C: payment gateway admin (Tingee sub-merchant config + link) ──
+
+        /// <summary>GET /api/admin/payments/config/{tenantId} — config provider của tenant.</summary>
+        public async Task<List<PaymentProviderConfigItem>> GetPaymentConfigsAsync(Guid tenantId, CancellationToken ct = default)
+        {
+            var req = await CreateRequestAsync(HttpMethod.Get, $"api/admin/payments/config/{tenantId}");
+            return await SendAndReadAsync<List<PaymentProviderConfigItem>>(HttpClient, req, ct) ?? new();
+        }
+
+        /// <summary>PUT /api/admin/payments/config — onboard/update merchant config.</summary>
+        public async Task<PaymentProviderConfigItem> UpsertPaymentConfigAsync(
+            Guid tenantId, string provider, string? merchantId, string? shopId,
+            string? vaAccountNumber, string? vaBankBin, bool isActive, CancellationToken ct = default)
+        {
+            var req = await CreateRequestAsync(HttpMethod.Put, "api/admin/payments/config", new
+            {
+                TenantId = tenantId, Provider = provider, MerchantId = merchantId, ShopId = shopId,
+                VaAccountNumber = vaAccountNumber, VaBankBin = vaBankBin, IsActive = isActive
+            });
+            var resp = await HttpClient.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                var errorBody = await resp.Content.ReadAsStringAsync(ct);
+                throw new HttpRequestException($"Upsert payment config failed ({resp.StatusCode}): {errorBody}");
+            }
+            return await resp.Content.ReadFromJsonAsync<PaymentProviderConfigItem>(GatewayJsonOptions, ct)
+                   ?? new PaymentProviderConfigItem();
+        }
+
+        /// <summary>POST /api/admin/payments/link — tạo/lấy payment link + QR cho đơn Reseller.</summary>
+        public async Task<PaymentLinkResult> CreatePaymentLinkAsync(
+            Guid tenantId, Guid orderId, CancellationToken ct = default)
+        {
+            var req = await CreateRequestAsync(HttpMethod.Post, "api/admin/payments/link",
+                new { TenantId = tenantId, OrderId = orderId });
+            var resp = await HttpClient.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                var errorBody = await resp.Content.ReadAsStringAsync(ct);
+                throw new HttpRequestException($"Create payment link failed ({resp.StatusCode}): {errorBody}");
+            }
+            return await resp.Content.ReadFromJsonAsync<PaymentLinkResult>(GatewayJsonOptions, ct)
+                   ?? new PaymentLinkResult();
+        }
+
+        /// <summary>GET /api/admin/payments/link/{orderId} — payment mới nhất của đơn; null nếu chưa có.</summary>
+        public async Task<PaymentLinkResult?> GetPaymentLinkAsync(Guid orderId, CancellationToken ct = default)
+        {
+            var req = await CreateRequestAsync(HttpMethod.Get, $"api/admin/payments/link/{orderId}");
+            var resp = await HttpClient.SendAsync(req, ct);
+            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+            resp.EnsureSuccessStatusCode();
+            return await resp.Content.ReadFromJsonAsync<PaymentLinkResult>(GatewayJsonOptions, ct);
+        }
     }
 
     // DTOs matching Gateway response shapes
@@ -101,5 +156,29 @@ namespace VanAn.ShopERP.Services
     {
         public Guid TransactionId { get; set; }
         public decimal BalanceAfter { get; set; }
+    }
+
+    public class PaymentProviderConfigItem
+    {
+        public string Provider { get; set; } = string.Empty;
+        public string? MerchantId { get; set; }
+        public string? ShopId { get; set; }
+        public string? VaAccountNumber { get; set; }
+        public string? VaBankBin { get; set; }
+        public bool IsActive { get; set; }
+        public DateTime? UpdatedAt { get; set; }
+    }
+
+    public class PaymentLinkResult
+    {
+        public Guid OrderId { get; set; }
+        public string Provider { get; set; } = string.Empty;
+        public string ProviderOrderRef { get; set; } = string.Empty;
+        public decimal Amount { get; set; }
+        public string? CheckoutUrl { get; set; }
+        public string? QrCodeContent { get; set; }
+        public string Status { get; set; } = string.Empty;
+        public DateTime? PaidAt { get; set; }
+        public string? ProviderReference { get; set; }
     }
 }

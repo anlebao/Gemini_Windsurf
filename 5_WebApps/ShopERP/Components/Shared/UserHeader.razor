@@ -202,6 +202,8 @@
     [Inject] private NotificationApiClient NotificationApi { get; set; } = null!;
     [Inject] private ShopInboxApiClient ShopInboxApi { get; set; } = null!;
     [Inject] private NavigationManager NavigationManager { get; set; } = null!;
+    [Inject] private IJSRuntime JS { get; set; } = null!;
+    [Inject] private VanAn.Shared.Services.IShopFeatureSettingsService FeatureSettings { get; set; } = null!;
 
     private string _displayName = string.Empty;
     private string _role = string.Empty;
@@ -211,6 +213,8 @@
     private int _unreadCount;
     private int _chatUnread;
     private bool _isDisposed;
+    private bool _baselineSet;
+    private readonly HashSet<Guid> _announcedPaymentIds = new();
     private System.Threading.Timer? _pollTimer;
 
     protected override async Task OnInitializedAsync()
@@ -272,16 +276,44 @@
         {
             int count = await NotificationApi.GetUnreadCountAsync();
             int chatUnread = (await ShopInboxApi.GetConversationsAsync()).TotalUnread;
+            bool increased = _baselineSet && count > _unreadCount;
+            _baselineSet = true;
             if (_unreadCount != count || _chatUnread != chatUnread)
             {
                 _unreadCount = count;
                 _chatUnread = chatUnread;
                 await InvokeAsync(StateHasChanged);
             }
+            if (increased)
+                await AnnounceNewPaymentsAsync();
         }
         catch
         {
             // Gateway không truy cập được — giữ badge cũ (không làm hỏng header).
+        }
+    }
+
+    // A3-C: "đã nhận Xđ" — thông báo Payment mới (webhook auto-confirm) → đọc to số tiền.
+    // voice-tts.js tự chuyển "165.000đ" → "một trăm sáu mươi lăm nghìn đồng".
+    // Gate: ops flag ShopFeature:{tenantId}:Payment_Announce_Enabled (SystemAdmin set per tenant
+    // tại /settings/shop-features). Dedupe per-session theo notification Id — không đọc lại.
+    private async Task AnnounceNewPaymentsAsync()
+    {
+        try
+        {
+            if (!await FeatureSettings.IsEnabledAsync(_tenantId, "Payment_Announce_Enabled"))
+                return;
+
+            var unread = await NotificationApi.GetListAsync(category: "payment", unreadOnly: true);
+            foreach (var n in unread.Where(n => !_announcedPaymentIds.Contains(n.Id)).Take(3))
+            {
+                _announcedPaymentIds.Add(n.Id);
+                await InvokeAsync(() => JS.InvokeVoidAsync("vananVoiceTts.speak", n.Body).AsTask());
+            }
+        }
+        catch
+        {
+            // TTS/announce fail không được làm hỏng badge poll.
         }
     }
 

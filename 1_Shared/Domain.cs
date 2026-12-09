@@ -1422,7 +1422,8 @@ namespace VanAn.Shared.Domain
         System = 5,      // Hệ thống (cảnh báo tồn kho, e-invoice, đóng kỳ...)
         Security = 6,    // Bảo mật (claim, login thiết bị mới, thay đổi quyền...)
         Chat = 7,        // Tin nhắn chat khách hàng
-        Booking = 8      // Đặt lịch hẹn
+        Booking = 8,     // Đặt lịch hẹn
+        Payment = 9      // Thanh toán (payment gateway auto-confirm — A3)
     }
 
     /// <summary>Mức độ nghiêm trọng của thông báo owner.</summary>

@@ -155,6 +155,91 @@
                 </div>
             }
         </VanACard>
+
+        <!-- A3-C: Payment Gateway (Tingee) — onboard sub-merchant + tạo link auto-confirm -->
+        <VanACard Header="💳 Payment Gateway (Tingee — auto-confirm chuyển khoản)" data-testid="payment-gateway-card">
+            <div class="text-muted small mb-3">
+                Onboard tenant lên Tingee: nhập merchantId/shopId/VA sau khi Master Merchant tạo sub-merchant.
+                Tạo payment link cho đơn Reseller → webhook tự xác nhận (khỏi bấm tay ở card trên).
+                Tenant chỉ tạo được link khi ví nền tảng còn dương (Tingee thu phí).
+            </div>
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label" for="pg-tenant">Tenant ID *</label>
+                    <input type="text" class="form-control" id="pg-tenant" @bind="_pgTenantId" placeholder="guid tenant" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label" for="pg-provider">Provider</label>
+                    <input type="text" class="form-control" id="pg-provider" @bind="_pgProvider" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="pg-merchant">Merchant ID</label>
+                    <input type="text" class="form-control" id="pg-merchant" @bind="_pgMerchantId" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label" for="pg-shop">Shop ID</label>
+                    <input type="text" class="form-control" id="pg-shop" @bind="_pgShopId" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label" for="pg-va">VA số tài khoản</label>
+                    <input type="text" class="form-control" id="pg-va" @bind="_pgVaAccount" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label" for="pg-bin">VA Bank BIN</label>
+                    <input type="text" class="form-control" id="pg-bin" @bind="_pgVaBin" />
+                </div>
+                <div class="col-md-2 d-flex align-items-end">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="pg-active" @bind="_pgActive" />
+                        <label class="form-check-label" for="pg-active">Active</label>
+                    </div>
+                </div>
+                <div class="col-md-4 d-flex align-items-end gap-2">
+                    <VanAButton Variant="primary" OnClick="SavePaymentConfig" IsLoading="@_pgSaving">Lưu config</VanAButton>
+                    <VanAButton Variant="outline" OnClick="LoadPaymentConfigs">Xem config</VanAButton>
+                </div>
+            </div>
+            @if (_pgConfigs.Count > 0)
+            {
+                <table class="table table-sm mt-3">
+                    <thead><tr><th>Provider</th><th>Merchant</th><th>Shop</th><th>VA</th><th>Active</th></tr></thead>
+                    <tbody>
+                        @foreach (var c in _pgConfigs)
+                        {
+                            <tr>
+                                <td>@c.Provider</td><td>@c.MerchantId</td><td>@c.ShopId</td>
+                                <td>@c.VaAccountNumber (@c.VaBankBin)</td><td>@(c.IsActive ? "✓" : "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            <hr class="my-3" />
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label" for="pg-order">Order ID (Reseller) *</label>
+                    <input type="text" class="form-control" id="pg-order" @bind="_pgOrderId" placeholder="guid đơn" />
+                </div>
+                <div class="col-md-3 d-flex align-items-end gap-2">
+                    <VanAButton Variant="primary" OnClick="CreatePaymentLink" IsLoading="@_pgLinkLoading">Tạo link thanh toán</VanAButton>
+                    <VanAButton Variant="outline" OnClick="LoadPaymentLink">Xem link</VanAButton>
+                </div>
+            </div>
+            @if (_pgLink != null)
+            {
+                <div class="alert alert-info mt-3">
+                    <div><strong>Status:</strong> @_pgLink.Status — <strong>Số tiền:</strong> @_pgLink.Amount.ToString("N0")đ — ref <code>@_pgLink.ProviderOrderRef</code></div>
+                    @if (!string.IsNullOrEmpty(_pgLink.CheckoutUrl))
+                    {
+                        <div class="mt-1"><a href="@_pgLink.CheckoutUrl" target="_blank" rel="noopener">@_pgLink.CheckoutUrl</a></div>
+                    }
+                    @if (!string.IsNullOrEmpty(_pgLink.QrCodeContent))
+                    {
+                        <div class="mt-1"><strong>QR payload:</strong> <code style="word-break:break-all">@_pgLink.QrCodeContent</code></div>
+                    }
+                </div>
+            }
+        </VanACard>
     }
 </div>
 
@@ -205,6 +290,20 @@
     private string _extPayRef = string.Empty;
     private bool _isConfirmingPay;
     private ConfirmExternalPaymentResult? _extPayResult;
+
+    // A3-C: Payment Gateway (Tingee)
+    private string _pgTenantId = string.Empty;
+    private string _pgProvider = "tingee";
+    private string? _pgMerchantId;
+    private string? _pgShopId;
+    private string? _pgVaAccount;
+    private string? _pgVaBin;
+    private bool _pgActive = true;
+    private bool _pgSaving;
+    private bool _pgLinkLoading;
+    private string _pgOrderId = string.Empty;
+    private List<PaymentProviderConfigItem> _pgConfigs = new();
+    private PaymentLinkResult? _pgLink;
 
     protected override async Task OnInitializedAsync()
     {
@@ -322,6 +421,123 @@
         finally
         {
             _isConfirmingPay = false;
+        }
+    }
+
+    // ── A3-C: payment gateway admin ──────────────────────────────────────────
+
+    private bool TryParsePgIds(out Guid tenantId)
+    {
+        tenantId = Guid.Empty;
+        if (!Guid.TryParse(_pgTenantId, out tenantId) || tenantId == Guid.Empty)
+        {
+            _alertMessage = "Tenant ID không hợp lệ.";
+            _alertType = "danger";
+            return false;
+        }
+        return true;
+    }
+
+    private async Task LoadPaymentConfigs()
+    {
+        if (!TryParsePgIds(out var tenantId)) return;
+        try
+        {
+            _pgConfigs = await CommerceModeApi.GetPaymentConfigsAsync(tenantId);
+            var first = _pgConfigs.FirstOrDefault();
+            if (first != null)
+            {
+                _pgProvider = first.Provider;
+                _pgMerchantId = first.MerchantId;
+                _pgShopId = first.ShopId;
+                _pgVaAccount = first.VaAccountNumber;
+                _pgVaBin = first.VaBankBin;
+                _pgActive = first.IsActive;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "LoadPaymentConfigs failed");
+            _alertMessage = $"Lỗi tải config: {ex.Message}";
+            _alertType = "danger";
+        }
+    }
+
+    private async Task SavePaymentConfig()
+    {
+        if (!TryParsePgIds(out var tenantId)) return;
+        _pgSaving = true;
+        try
+        {
+            await CommerceModeApi.UpsertPaymentConfigAsync(
+                tenantId, _pgProvider, _pgMerchantId, _pgShopId, _pgVaAccount, _pgVaBin, _pgActive);
+            _alertMessage = $"Đã lưu payment config ({_pgProvider}) cho tenant.";
+            _alertType = "success";
+            await LoadPaymentConfigs();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "SavePaymentConfig failed");
+            _alertMessage = $"Lỗi lưu config: {ex.Message}";
+            _alertType = "danger";
+        }
+        finally
+        {
+            _pgSaving = false;
+        }
+    }
+
+    private async Task CreatePaymentLink()
+    {
+        if (!TryParsePgIds(out var tenantId)) return;
+        if (!Guid.TryParse(_pgOrderId, out var orderId) || orderId == Guid.Empty)
+        {
+            _alertMessage = "Order ID không hợp lệ.";
+            _alertType = "danger";
+            return;
+        }
+        _pgLinkLoading = true;
+        _pgLink = null;
+        try
+        {
+            _pgLink = await CommerceModeApi.CreatePaymentLinkAsync(tenantId, orderId);
+            _alertMessage = "Đã tạo payment link — gửi CheckoutUrl/QR cho khách.";
+            _alertType = "success";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "CreatePaymentLink failed");
+            _alertMessage = $"Lỗi tạo link: {ex.Message}";
+            _alertType = "danger";
+        }
+        finally
+        {
+            _pgLinkLoading = false;
+        }
+    }
+
+    private async Task LoadPaymentLink()
+    {
+        if (!Guid.TryParse(_pgOrderId, out var orderId) || orderId == Guid.Empty)
+        {
+            _alertMessage = "Order ID không hợp lệ.";
+            _alertType = "danger";
+            return;
+        }
+        try
+        {
+            _pgLink = await CommerceModeApi.GetPaymentLinkAsync(orderId);
+            if (_pgLink == null)
+            {
+                _alertMessage = "Đơn chưa có payment link.";
+                _alertType = "info";
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "LoadPaymentLink failed");
+            _alertMessage = $"Lỗi tải link: {ex.Message}";
+            _alertType = "danger";
         }
     }
 }
