@@ -11,6 +11,7 @@ using VanAn.CoreHub.Services.Providers.Payments;
 using VanAn.CoreHub.Tests.TestInfrastructure;
 using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Aggregates.PaymentAggregate;
+using VanAn.Shared.Domain.Common;
 using Xunit;
 using TenantAggregate = VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant;
 
@@ -172,16 +173,21 @@ public class PaymentGatewayTests
     }
 
     private static PaymentGatewayService NewSvc(
-        VanAnDbContext db, params IPaymentProvider[] providers)
+        VanAnDbContext db, IPaymentProvider provider, IMeteringClient? metering = null)
+        => NewSvc(db, new[] { provider }, metering);
+
+    private static PaymentGatewayService NewSvc(
+        VanAnDbContext db, IPaymentProvider[]? providers = null, IMeteringClient? metering = null)
     {
         var wallet = new WalletService(db, new TestTenantProvider(), NullLogger<WalletService>.Instance,
             Mock.Of<IOrderService>(), Mock.Of<IOutboxRepository>());
         return new PaymentGatewayService(
             db,
-            providers.Length > 0 ? providers
+            providers is { Length: > 0 } ? providers
                 : new[] { new TingeeProvider(new HttpClient(), Opts(), NullLogger<TingeeProvider>.Instance) },
             wallet,
-            NullLogger<PaymentGatewayService>.Instance);
+            NullLogger<PaymentGatewayService>.Instance,
+            metering);
     }
 
     private sealed class FakeProvider : IPaymentProvider
@@ -370,7 +376,7 @@ public class PaymentGatewayTests
         using var scope = VanAnDbContextTestFactory.Create();
         var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
         var payos = new SecondFakeProvider();
-        var svc = NewSvc(db, new FakeProvider(), payos);
+        var svc = NewSvc(db, new IPaymentProvider[] { new FakeProvider(), payos });
 
         // Seed 1 GatewayPayment provider "payos" thủ công (CreateLink cần config payos)
         db.PaymentProviderConfigs.Add(new PaymentProviderConfig(tid, "payos", "pm-1", "ps-1"));
@@ -409,7 +415,7 @@ public class PaymentGatewayTests
         var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
         db.PaymentProviderConfigs.Add(new PaymentProviderConfig(tid, "payos", "pm-1"));
         await db.SaveChangesAsync();
-        var svc = NewSvc(db, new FakeProvider(), new SecondFakeProvider());
+        var svc = NewSvc(db, new IPaymentProvider[] { new FakeProvider(), new SecondFakeProvider() });
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             svc.CreateLinkAsync(tid.Value, order.Id, "https://a"));
@@ -424,7 +430,7 @@ public class PaymentGatewayTests
         var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
         db.PaymentProviderConfigs.Add(new PaymentProviderConfig(tid, "payos", "pm-1"));
         await db.SaveChangesAsync();
-        var svc = NewSvc(db, new FakeProvider(), new SecondFakeProvider());
+        var svc = NewSvc(db, new IPaymentProvider[] { new FakeProvider(), new SecondFakeProvider() });
 
         var gp = await svc.CreateLinkAsync(tid.Value, order.Id, "https://a", "payos");
 
@@ -438,7 +444,7 @@ public class PaymentGatewayTests
     {
         using var scope = VanAnDbContextTestFactory.Create();
         var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
-        var svc = NewSvc(db, new FakeProvider(), new SecondFakeProvider());
+        var svc = NewSvc(db, new IPaymentProvider[] { new FakeProvider(), new SecondFakeProvider() });
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             svc.CreateLinkAsync(tid.Value, order.Id, "https://a", "payos"));
@@ -508,6 +514,71 @@ public class PaymentGatewayTests
         Assert.Single(list);
         Assert.Equal("tingee", list[0].Provider);
         Assert.Empty(await svc.GetProviderConfigsAsync(Guid.NewGuid()));
+    }
+
+    // ══════════════ Wallet gate — Tingee có phí → ví nền tảng dương mới được tạo link ══════════════
+
+    private sealed class FakeMetering(decimal? balance) : IMeteringClient
+    {
+        public Task<bool> RecordUsageAsync(MeteringUsageEvent evt, MeteringTenantAttributes? attributes = null, CancellationToken ct = default)
+            => Task.FromResult(true);
+        public Task<bool> RecordUsageBatchAsync(IReadOnlyList<MeteringUsageEvent> events, MeteringTenantAttributes? attributes = null, CancellationToken ct = default)
+            => Task.FromResult(true);
+        public Task<MeteringBalanceCheck?> CheckBalanceAsync(Guid tenantId, string serviceCode, MeteringTenantAttributes? attributes = null, CancellationToken ct = default)
+            => Task.FromResult<MeteringBalanceCheck?>(null);
+        public Task<MeteringWalletInfo?> GetWalletAsync(Guid tenantId, CancellationToken ct = default)
+            => Task.FromResult(balance == null ? null : new MeteringWalletInfo(balance.Value, null));
+    }
+
+    /// <summary>Ví nền tảng = 0 → chặn tạo link (Tingee thu phí, không cho chạy nợ).</summary>
+    [Fact]
+    public async Task CreateLink_WalletEmpty_Throws()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
+        var svc = NewSvc(db, new FakeProvider(), metering: new FakeMetering(0m));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            svc.CreateLinkAsync(tid.Value, order.Id, "https://a"));
+        Assert.Contains("wallet", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Ví âm (nợ phí) → cũng chặn.</summary>
+    [Fact]
+    public async Task CreateLink_WalletNegative_Throws()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
+        var svc = NewSvc(db, new FakeProvider(), metering: new FakeMetering(-50_000m));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            svc.CreateLinkAsync(tid.Value, order.Id, "https://a"));
+    }
+
+    /// <summary>Ví dương → tạo link bình thường.</summary>
+    [Fact]
+    public async Task CreateLink_WalletPositive_Passes()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
+        var svc = NewSvc(db, new FakeProvider(), metering: new FakeMetering(100_000m));
+
+        var gp = await svc.CreateLinkAsync(tid.Value, order.Id, "https://a");
+
+        Assert.Equal(GatewayPaymentStatus.Pending, gp.Status);
+    }
+
+    /// <summary>G9 fail-open: metering lỗi/null wallet → cho qua (không chặn business vì metering down).</summary>
+    [Fact]
+    public async Task CreateLink_MeteringUnreachable_Allows()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
+        var svc = NewSvc(db, new FakeProvider(), metering: new FakeMetering(null));
+
+        var gp = await svc.CreateLinkAsync(tid.Value, order.Id, "https://a");
+
+        Assert.Equal(GatewayPaymentStatus.Pending, gp.Status);
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)

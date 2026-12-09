@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Services.Providers.Payments;
 using VanAn.Shared.Domain;
+using VanAn.Shared.Domain.Common;
 using VanAn.Shared.Domain.Aggregates.PaymentAggregate;
 
 namespace VanAn.CoreHub.Services.Payments;
@@ -34,17 +35,20 @@ public sealed class PaymentGatewayService
     private readonly IEnumerable<IPaymentProvider> _providers;
     private readonly IWalletService _wallet;
     private readonly ILogger<PaymentGatewayService> _logger;
+    private readonly IMeteringClient? _metering;
 
     public PaymentGatewayService(
         IVanAnDbContext db,
         IEnumerable<IPaymentProvider> providers,
         IWalletService wallet,
-        ILogger<PaymentGatewayService> logger)
+        ILogger<PaymentGatewayService> logger,
+        IMeteringClient? metering = null)
     {
         _db = db;
         _providers = providers;
         _wallet = wallet;
         _logger = logger;
+        _metering = metering;
     }
 
     /// <summary>
@@ -81,6 +85,17 @@ public sealed class PaymentGatewayService
         var amount = (order.SellPrice ?? 0m) + (order.DeliveryFee ?? 0m);
         if (amount <= 0)
             throw new InvalidOperationException($"Order {orderId} has no positive SellPrice+DeliveryFee to collect.");
+
+        // Wallet gate: Tingee thu phí → tenant chỉ được tạo link khi ví nền tảng
+        // còn dương. G9 fail-open: metering lỗi/trả null → cho qua, chỉ chặn khi
+        // balance xác định ≤ 0.
+        var walletInfo = _metering == null ? null : await _metering.GetWalletAsync(tenantId, ct);
+        if (walletInfo != null && walletInfo.Balance <= 0)
+            throw new InvalidOperationException(
+                $"Tenant {tenantId} platform wallet balance is {walletInfo.Balance:0} — " +
+                "top up phí nền tảng before creating payment links.");
+        if (walletInfo == null && _metering != null)
+            _logger.LogWarning("Metering wallet check returned null for tenant {Tenant} — allowing (fail-open)", tenantId);
 
         var existing = await _db.GatewayPayments.IgnoreQueryFilters()
             .Where(g => g.OrderId == orderId && g.Provider == cfg.Provider

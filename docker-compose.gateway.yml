@@ -105,6 +105,13 @@ services:
       - Metering__BaseUrl=https://app2.${VANAN_DOMAIN}/admin/metering/api/
       - Metering__CallerId=gateway
       - Metering__CallerKey=${METERING_KEY_GATEWAY}
+      # A3 — Tingee payment gateway (order payments). Same GH secrets as metering's
+      # Tingee block; empty → TingeeProvider self-disables (IsEnabled=false).
+      - Tingee__ClientId=${TINGEE_CLIENT_ID:-}
+      - Tingee__ClientSecret=${TINGEE_CLIENT_SECRET:-}
+      - Tingee__BaseUrl=${TINGEE_BASE_URL:-https://uat-open-api.tingee.vn}
+      - Tingee__WebhookSecret=${TINGEE_WEBHOOK_SECRET:-}
+      - Tingee__ReturnUrl=${TINGEE_RETURN_URL:-}
       # task_ai_p4: vanan-ai forwarder — public-chat caller + HMAC ctx signing.
       # Missing TENANTAI_* → forwarder self-disables (widget-config 200 aiEnabled:false).
       - TenantAi__BaseUrl=${TENANTAI_BASE_URL:-}
