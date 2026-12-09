@@ -53,6 +53,58 @@ public class PaymentGatewayTests
             ["x-signature"] = sig
         };
 
+    // ══════════════ Tingee url-validation handshake (dashboard webhook registration) ══════════════
+
+    /// <summary>Tingee gửi {plainToken} → phải trả {plainToken, encryptedToken=HMAC-SHA256}.</summary>
+    [Fact]
+    public void Tingee_UrlValidation_ReturnsEncryptedToken()
+    {
+        var provider = new TingeeProvider(new HttpClient(), Opts(), NullLogger<TingeeProvider>.Instance);
+
+        var ok = provider.TryHandleUrlValidation("{\"plainToken\":\"challenge-abc\"}", out var resp);
+
+        Assert.True(ok);
+        var json = System.Text.Json.JsonSerializer.Serialize(resp);
+        var expected = TingeeGatewaySignature.EncryptedToken("challenge-abc", Secret);
+        Assert.Contains("challenge-abc", json);
+        Assert.Contains(expected, json);
+    }
+
+    /// <summary>Thiếu plainToken → fail (controller map 400).</summary>
+    [Fact]
+    public void Tingee_UrlValidation_MissingToken_Fails()
+    {
+        var provider = new TingeeProvider(new HttpClient(), Opts(), NullLogger<TingeeProvider>.Instance);
+
+        Assert.False(provider.TryHandleUrlValidation("{}", out _));
+        Assert.False(provider.TryHandleUrlValidation("not-json", out _));
+    }
+
+    /// <summary>Provider không hỗ trợ challenge (payOS...) → false qua service.</summary>
+    [Fact]
+    public void UrlValidation_UnsupportedProvider_False()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, _, _, _) = SeedResellerOrderAsync(scope).GetAwaiter().GetResult();
+        var svc = NewSvc(db, new SecondFakeProvider());
+
+        Assert.False(svc.TryHandleUrlValidation("payos", "{}", out _));
+    }
+
+    /// <summary>Service-level: tingee challenge route → response có encryptedToken.</summary>
+    [Fact]
+    public void UrlValidation_Tingee_ViaService_Ok()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, _, _, _) = SeedResellerOrderAsync(scope).GetAwaiter().GetResult();
+        var svc = NewSvc(db, new FakeProvider());
+
+        var ok = svc.TryHandleUrlValidation("tingee", "{\"plainToken\":\"xyz\"}", out var resp);
+
+        Assert.True(ok);
+        Assert.Contains("xyz", System.Text.Json.JsonSerializer.Serialize(resp));
+    }
+
     [Fact]
     public void Tingee_VerifyWebhook_Valid_Parses()
     {
@@ -209,6 +261,12 @@ public class PaymentGatewayTests
         {
             var real = new TingeeProvider(new HttpClient(), Opts(), NullLogger<TingeeProvider>.Instance);
             return real.TryVerifyAndParseWebhook(rawBody, headers, out evt);
+        }
+
+        public bool TryHandleUrlValidation(string rawBody, out object? response)
+        {
+            var real = new TingeeProvider(new HttpClient(), Opts(), NullLogger<TingeeProvider>.Instance);
+            return real.TryHandleUrlValidation(rawBody, out response);
         }
     }
 

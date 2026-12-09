@@ -199,6 +199,17 @@ public sealed class PaymentGatewayService
         return WebhookResult.Success;
     }
 
+    /// <summary>Challenge handshake khi đăng ký webhook URL trên dashboard provider.</summary>
+    public bool TryHandleUrlValidation(string providerId, string rawBody, out object? response)
+    {
+        response = null;
+        try
+        {
+            return ResolveProvider(providerId.ToLowerInvariant()).TryHandleUrlValidation(rawBody, out response);
+        }
+        catch (InvalidOperationException) { return false; }
+    }
+
     /// <summary>Payment link mới nhất của đơn — UI hiện QR/status.</summary>
     public async Task<GatewayPayment?> GetPaymentForOrderAsync(Guid orderId, CancellationToken ct = default)
         => await _db.GatewayPayments.IgnoreQueryFilters()

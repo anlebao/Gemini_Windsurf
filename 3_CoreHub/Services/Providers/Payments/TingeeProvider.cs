@@ -61,6 +61,13 @@ public static class TingeeGatewaySignature
             Encoding.ASCII.GetBytes(expected),
             Encoding.ASCII.GetBytes(signature.Trim().ToLowerInvariant()));
     }
+
+    /// <summary>url-validation challenge: encryptedToken = HMAC-SHA256(plainToken, verifySecret).</summary>
+    public static string EncryptedToken(string plainToken, string secret)
+    {
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
+        return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(plainToken))).ToLowerInvariant();
+    }
 }
 
 /// <summary>
@@ -195,6 +202,31 @@ public sealed class TingeeProvider : IPaymentProvider
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Tingee url-validation handshake khi đăng ký webhook URL trên dashboard:
+    /// nhận {plainToken} → trả {plainToken, encryptedToken=HMAC-SHA256(token, VerifySecret)}.
+    /// Mirror TingeeWebhookService.HandleUrlValidation của metering.
+    /// </summary>
+    public bool TryHandleUrlValidation(string rawBody, out object? response)
+    {
+        response = null;
+        string? plainToken = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(rawBody);
+            plainToken = doc.RootElement.TryGetProperty("plainToken", out var p) ? p.GetString() : null;
+        }
+        catch (JsonException) { /* → false */ }
+        if (string.IsNullOrEmpty(plainToken)) return false;
+
+        response = new
+        {
+            plainToken,
+            encryptedToken = TingeeGatewaySignature.EncryptedToken(plainToken, _opt.VerifySecret)
+        };
+        return true;
     }
 
     private static string Truncate(string? s, int max)
