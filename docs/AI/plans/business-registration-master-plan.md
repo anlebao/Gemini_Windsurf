@@ -43,13 +43,13 @@
 
 | Phase | Nội dung | Card | Phụ thuộc |
 |---|---|---|---|
-| **BR-0** | **CODEBASE AUDIT** — verify mọi giả định tái dùng (DocumentTemplate pipeline, OcrAssistKind, upload R2, onboarding reuse, pseudo-tenant, registry pattern, admin UI patterns, VSIC data, mẫu pháp lý) → `br0_audit_report.md` → giải quyết [G1]–[G7] + Q1–Q5 → sửa SRS nếu sai | `task_br0_codebase_audit.md` ✅ sẵn | — |
-| **BR-1** | Domain `BusinessRegistrationAggregate` + state machine + EF + migration | _viết sau audit_ | BR-0 + Q1 |
-| **BR-2** | Intake: case service + procedure registry + **6 strategies** (TNHH1/TNHH2/CP/DNTN/HKD/HTX) + OCR Cccd + VSIC + members | _viết sau audit_ | BR-1 |
-| **BR-3** | Dossier generation: mẫu NĐ 168 + pack + print view + submission guide + metering | _viết sau audit_ | BR-2 |
-| **BR-4** | Sysadmin console UI `/admin/business-registration` + bUnit + E2E (Gate 4) | _viết sau audit_ | BR-3 |
-| **BR-5** | **Email ingest lane** — Brevo inbound webhook endpoint (anonymous + signature verify) · `RegistrationMailIngestService` + parser rules (cần mail mẫu thật — [G8]) · per-case alias + match · `MailSuggestion` confirm UI · `.eml` → CaseDocument · attachment → OCR Gpdk · resync worker | _viết sau audit_ | BR-4 + verify Brevo plan + mail mẫu |
-| **BR-6** | Amendment đầy đủ + post-issuance (GCN→tenant sync) + hậu kiểm + notify | _viết sau audit_ | BR-5 |
+| **BR-0** | **CODEBASE AUDIT** → `br0_audit_report.md` + 4 corrections + domain bundle Q1 | `task_br0_codebase_audit.md` | ✅ DONE |
+| **BR-1** | Domain `BusinessRegistrationAggregate` (4 entities) + state machine + enums (`DocumentKind`/`AuditableEntityType`/`NotificationCategory.BizReg`/`OcrAssistKind.Cccd`) + `PlatformTenantId` extract + EF + migration | `task_br1_domain_case_engine.md` | BR-0 ✅ + Q1 duyệt |
+| **BR-2** | Intake: case service + procedure registry + **6 strategies** (TNHH1/TNHH2/CP/DNTN/HKD/HTX) + OCR Cccd + VSIC + members + API | `task_br2_intake_ocr_vsic.md` | BR-1 |
+| **BR-3** | Dossier: 19 mẫu seed (NĐ168/TT68/NĐ295) + `DossierPackService` + mini-md→HTML A4 + submission guide + metering | `task_br3_dossier_generation.md` | BR-2 |
+| **BR-4** | Sysadmin console `/admin/business-registration` + bUnit + E2E (Gate 4) | `task_br4_sysadmin_console.md` | BR-3 |
+| **BR-5** | Email ingest: `IRegistrationMailSource` (Gmail IMAP primary/Brevo/CF) + SystemSetting toggle + parser + `MailSuggestion` + `.eml`→CaseDocument + OCR Gpdk + resync | `task_br5_mail_ingest.md` | BR-4 + [G8] mail mẫu + Gmail app password |
+| **BR-6** | Amendment + post-issuance (GCN→tenant) + checklist hậu kiểm + notify + retention job | `task_br6_amendment_post_issuance.md` | BR-5 |
 | **BR-7 (spike)** | Assisted submission feasibility — báo cáo go/no-go, KHÔNG production code | _viết khi cần_ | BR-6 |
 
 ## 4. VALIDATION MỖI PHASE
