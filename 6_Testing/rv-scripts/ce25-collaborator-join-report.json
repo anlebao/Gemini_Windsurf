@@ -1,0 +1,241 @@
+{
+  "feature": "CE-2.5 collaborator join requests",
+  "at": "2026-12-09T21:38:59.469Z",
+  "gw": "https://api2.khachvip.online",
+  "kl": "https://commienphi.timlathay.com",
+  "tenantId": "a5b6c7d8-1234-5678-9abc-def012345678",
+  "passed": 46,
+  "failed": 0,
+  "results": [
+    {
+      "name": "L1 POST submit no token → 401",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "L1 POST submit bad token → 401",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "L1 GET my no token → 401",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "L1 GET pending no token → 401",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "L1 POST approve no token → 401",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "L1 POST reject no token → 401",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "L1 dev-token no secret → 404/401 (never 200)",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "L1 dev-token wrong secret → 401/404",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "L1 verification status no token → 401",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "L2 /profile serves shell",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "L2 KhachLink.dll in boot.json",
+      "ok": true,
+      "detail": "dll=VanAn.KhachLink.wasm"
+    },
+    {
+      "name": "L2 DLL fetched",
+      "ok": true,
+      "detail": "2.5MB"
+    },
+    {
+      "name": "L2 WASM contains \"my-joins-section\"",
+      "ok": true,
+      "detail": "found"
+    },
+    {
+      "name": "L2 WASM contains \"join-submit\"",
+      "ok": true,
+      "detail": "found"
+    },
+    {
+      "name": "L2 WASM contains \"owner-joins-section\"",
+      "ok": true,
+      "detail": "found"
+    },
+    {
+      "name": "L2 WASM contains \"my-apps-section\"",
+      "ok": true,
+      "detail": "found"
+    },
+    {
+      "name": "L3 submit join request → 200",
+      "ok": true,
+      "detail": "status=200 {\"id\":\"c65d8eed-4dcd-4a1c-bef2-a458800fe7d7\",\"customerId\":\"f2367539-50ee-4da8-9093-7f1bd92c35fd\",\"customerFullName\":\"Loading…\",\"tenantId\":\"00000000-0000-0000-0000-000000000000\",\"tenantFullName\":\"Vạn An Trading Co. (DN vừa TT 133)\",\"desiredRole\":\"Shipper\",\"status\":\"Submitted\",\"note\":\"RV sweep CE-2.5 "
+    },
+    {
+      "name": "L3 submit returns id + Submitted status",
+      "ok": true,
+      "detail": "id=c65d8eed-4dcd-4a1c-bef2-a458800fe7d7 status=Submitted"
+    },
+    {
+      "name": "L3 duplicate submit → 4xx (not 500, no dup row)",
+      "ok": true,
+      "detail": "status=400 {\"error\":\"You already have an active join request for Shipper with tenant a5b6c7d8-1234-5678-9abc-def012345678.\"}"
+    },
+    {
+      "name": "L3 submit second (Salesman) → 200",
+      "ok": true,
+      "detail": "status=200 id=1983722e-2963-4968-b3ad-2b5a8b73c140"
+    },
+    {
+      "name": "L3 GET my → 200 + >=2 items",
+      "ok": true,
+      "detail": "status=200 count=2"
+    },
+    {
+      "name": "L3 my contains submitted request",
+      "ok": true,
+      "detail": "ids=1983722e-2963-4968-b3ad-2b5a8b73c140,c65d8eed-4dcd-4a1c-bef2-a458800fe7d7"
+    },
+    {
+      "name": "L3 pending as non-owner → 403",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "L3 approve as non-owner → 403",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "L3 reject as non-owner → 403",
+      "ok": true,
+      "detail": "status=403"
+    },
+    {
+      "name": "L3 owner GET pending → 200 + contains new request",
+      "ok": true,
+      "detail": "status=200 count=2"
+    },
+    {
+      "name": "L3 reject empty reason → 400",
+      "ok": true,
+      "detail": "status=400"
+    },
+    {
+      "name": "L3 owner reject → 200 + Rejected",
+      "ok": true,
+      "detail": "status=200 {\"requestId\":\"1983722e-2963-4968-b3ad-2b5a8b73c140\",\"customerId\":\"f2367539-50ee-4da8-9093-7f1bd92c35fd\",\"customerFullName\":\"RV PerProduct Buyer\",\"desiredRole\":\"Salesman\",\"status\":\"Rejected\",\"note\":\"RV sweep CE-2.5 reject\",\"submittedAt\":\"2026-12-09T21:38:33.5017\",\"tenantId\":\"a5b6c7d8-1234-5678-9abc-d"
+    },
+    {
+      "name": "L3 owner approve → 200 + Approved",
+      "ok": true,
+      "detail": "status=200 {\"requestId\":\"c65d8eed-4dcd-4a1c-bef2-a458800fe7d7\",\"customerId\":\"f2367539-50ee-4da8-9093-7f1bd92c35fd\",\"customerFullName\":\"RV PerProduct Buyer\",\"desiredRole\":\"Shipper\",\"status\":\"Approved\",\"note\":\"RV sweep CE-2.5 approve\",\"submittedAt\":\"2026-12-09T21:38:33.359217\",\"tenantId\":\"a5b6c7d8-1234-5678-9abc"
+    },
+    {
+      "name": "L3 approved persisted on reload",
+      "ok": true,
+      "detail": "status=Approved"
+    },
+    {
+      "name": "L3 rejected persisted + reason kept",
+      "ok": true,
+      "detail": "status=Rejected reason=RV reject"
+    },
+    {
+      "name": "L3 community/role shows Shipper active after approve",
+      "ok": true,
+      "detail": "status=200 {\"isShipper\":true,\"isSalesman\":false,\"isShopOwner\":false}"
+    },
+    {
+      "name": "L3 re-approve approved request → 4xx (not 500)",
+      "ok": true,
+      "detail": "status=400"
+    },
+    {
+      "name": "L4 guest: my-joins-section hidden",
+      "ok": true,
+      "detail": "count=0"
+    },
+    {
+      "name": "L4 guest: owner-joins-section hidden",
+      "ok": true,
+      "detail": "count=0"
+    },
+    {
+      "name": "L4 guest: profile rendered without fatal",
+      "ok": true,
+      "detail": "consoleErrs=none"
+    },
+    {
+      "name": "L4 customer: my-joins-section rendered",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "L4 customer: existing request rows rendered",
+      "ok": true,
+      "detail": "my-join-c65d8eed-4dcd-4a1c-bef2-a458800fe7d7"
+    },
+    {
+      "name": "L4 customer: submit entry point present (form or open-btn)",
+      "ok": true,
+      "detail": "count=1"
+    },
+    {
+      "name": "L4 customer: no JS fatal errors",
+      "ok": true,
+      "detail": "none"
+    },
+    {
+      "name": "L4 owner: fresh pending request for UI",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "L4 owner: owner-joins-section rendered",
+      "ok": true,
+      "detail": "failedReqs=401 https://api2.khachvip.online/api/customers/my-stores"
+    },
+    {
+      "name": "L4 owner: title shows count",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "L4 owner: pending row rendered",
+      "ok": true,
+      "detail": "owner-join-cbec7c67-fe65-4ba2-9622-df8c6d6aa811"
+    },
+    {
+      "name": "L4 owner: approve + reject buttons actionable",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "L4 owner: no JS fatal errors",
+      "ok": true,
+      "detail": "none"
+    }
+  ]
+}

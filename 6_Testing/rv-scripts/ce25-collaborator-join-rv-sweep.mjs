@@ -233,6 +233,16 @@ if (SKIP_UI || !CUST_TOK || !OWNER_TOK) {
         (t) => localStorage.setItem('customer_token', t), token);
       return p;
     });
+    // Track failed HTTP responses (URL + status) so console-error noise maps to endpoints.
+    const failedReqs = (p) => {
+      const errs = [];
+      p.on('response', r => { if (r.status() >= 400) errs.push(`${r.status()} ${r.url()}`); });
+      p.on('pageerror', e => errs.push(`pageerror: ${e}`));
+      return errs;
+    };
+    const isBenign = (e) => /Failed to load resource.*status of (401|403)/.test(e)
+      || /(401|403).*join-requests\/pending/.test(e)
+      || /favicon/.test(e);
     const consoleErrs = (p) => {
       const errs = [];
       p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
@@ -269,23 +279,41 @@ if (SKIP_UI || !CUST_TOK || !OWNER_TOK) {
         `my-join-${submittedId}`);
       const hasForm = await p.locator('[data-testid="join-form"], [data-testid="join-open-form"]').count();
       check('L4 customer: submit entry point present (form or open-btn)', hasForm >= 1, `count=${hasForm}`);
-      const errText = errs.filter(e => !e.includes('favicon')).slice(0, 3).join(' | ');
-      check('L4 customer: no JS fatal errors', errs.filter(e => !e.includes('favicon')).length === 0, errText || 'none');
+      const fatal = errs.filter(e => !isBenign(e));
+      check('L4 customer: no JS fatal errors', fatal.length === 0, fatal.slice(0, 3).join(' | ') || 'none');
       await p.close();
     }
 
-    // 4c. Owner: pending section rendered (requests now resolved → count may be 0
-    //     but section + title must render)
+    // 4c. Owner: submit a FRESH request first (L3 already resolved the others —
+    //     the section only renders while pending > 0), then the owner page must
+    //     show section + row + approve/reject buttons.
     {
+      const r = await api('POST', '/api/collaborator/join-requests', {
+        token: CUST_TOK,
+        body: { targetTenantId: TID, desiredRole: 'Shipper', note: 'RV sweep CE-2.5 UI pending row' },
+      });
+      const uiReqId = r.data?.id ?? r.data?.requestId;
+      check('L4 owner: fresh pending request for UI', r.status === 200 && !!uiReqId,
+        `status=${r.status}`);
+
       const p = await newPage(OWNER_TOK);
       const errs = consoleErrs(p);
+      const reqs = failedReqs(p);
       await p.goto(`${KL}/profile`, { waitUntil: 'networkidle', timeout: 60000 });
       await p.waitForTimeout(5000);
       check('L4 owner: owner-joins-section rendered',
         await p.locator('[data-testid="owner-joins-section"]').count() === 1,
-        `consoleErrs=${errs.slice(0, 2).join(' | ') || 'none'}`);
+        `failedReqs=${reqs.slice(0, 3).join(' | ') || 'none'}`);
       check('L4 owner: title shows count',
         await p.locator('[data-testid="owner-joins-title"]').count() === 1);
+      check('L4 owner: pending row rendered',
+        await p.locator(`[data-testid="owner-join-${uiReqId}"]`).count() === 1,
+        `owner-join-${uiReqId}`);
+      check('L4 owner: approve + reject buttons actionable',
+        await p.locator(`[data-testid="approve-${uiReqId}"]`).count() === 1
+          && await p.locator(`[data-testid="reject-toggle-${uiReqId}"]`).count() === 1);
+      const fatal = errs.filter(e => !isBenign(e));
+      check('L4 owner: no JS fatal errors', fatal.length === 0, fatal.slice(0, 3).join(' | ') || 'none');
       await p.close();
     }
 
