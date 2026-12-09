@@ -1,4 +1,7 @@
+using System.Net.Http;
 using System.Net.Http.Json;
+using VanAn.UI.Platform.Components.Atomic;
+using VanAn.Shared.Services;
 
 namespace VanAn.KhachLink.Services.Http;
 
@@ -43,6 +46,60 @@ public class CollaboratorVerificationHttpService(IHttpClientFactory httpClientFa
         {
             _logger.LogError(ex, "Error getting verification status");
             return new VerificationStatusResult { Success = false, ErrorMessage = "Lỗi kết nối." };
+        }
+    }
+
+    /// <summary>GET /api/collaborator/join-requests/my — customer's pending join requests.</summary>
+    public async Task<PagedResult<CollaboratorJoinRequestDto>> GetMyJoinRequestsAsync(string customerToken)
+    {
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, "/api/collaborator/join-requests/my");
+            request.Headers.Add("X-Customer-Token", customerToken);
+
+            var resp = await _httpClient.SendAsync(request);
+            var body = await resp.Content.ReadAsStringAsync();
+
+            if (resp.IsSuccessStatusCode)
+            {
+                var data = System.Text.Json.JsonSerializer.Deserialize<PagedResultResponse<CollaboratorJoinRequestDto>>(body,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                return data ?? new PagedResult<CollaboratorJoinRequestDto> { Total = 0, Items = new List<CollaboratorJoinRequestDto>() };
+            }
+
+            return new PagedResult<CollaboratorJoinRequestDto> { Total = 0, Items = new List<CollaboratorJoinRequestDto>(), ErrorMessage = body };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting my join requests");
+            return new PagedResult<CollaboratorJoinRequestDto> { Total = 0, Items = new List<CollaboratorJoinRequestDto>(), ErrorMessage = "Lỗi kết nối." };
+        }
+    }
+
+    /// <summary>GET /api/collaborator/join-requests/pending/{tenantId} — owner's pending requests.</summary>
+    public async Task<PagedResult<OwnerCollaboratorRequestDto>> GetPendingRequestsAsync(string customerToken, Guid tenantId)
+    {
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, $"/api/collaborator/join-requests/pending/{tenantId}");
+            request.Headers.Add("X-Customer-Token", customerToken);
+
+            var resp = await _httpClient.SendAsync(request);
+            var body = await resp.Content.ReadAsStringAsync();
+
+            if (resp.IsSuccessStatusCode)
+            {
+                var data = System.Text.Json.JsonSerializer.Deserialize<PagedResultResponse<OwnerCollaboratorRequestDto>>(body,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                return data ?? new PagedResult<OwnerCollaboratorRequestDto> { Total = 0, Items = new List<OwnerCollaboratorRequestDto>() };
+            }
+
+            return new PagedResult<OwnerCollaboratorRequestDto> { Total = 0, Items = new List<OwnerCollaboratorRequestDto>(), ErrorMessage = body };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting pending requests for tenant {TenantId}", tenantId);
+            return new PagedResult<OwnerCollaboratorRequestDto> { Total = 0, Items = new List<OwnerCollaboratorRequestDto>(), ErrorMessage = "Lỗi kết nối." };
         }
     }
 
@@ -179,4 +236,46 @@ public class CollaboratorVerificationHttpService(IHttpClientFactory httpClientFa
         public bool Success { get; set; }
         public string ErrorMessage { get; set; } = string.Empty;
     }
+}
+
+// Shared DTOs for collaborator join-request endpoints
+public sealed record CollaboratorJoinRequestDto
+{
+    public Guid Id { get; init; }
+    public Guid CustomerId { get; init; }
+    public string CustomerFullName { get; init; } = string.Empty;
+    public Guid TenantId { get; init; }
+    public string TenantFullName { get; init; } = string.Empty;
+    public string DesiredRole { get; init; } = string.Empty;
+    public string Status { get; init; } = string.Empty;
+    public string? Note { get; init; }
+    public DateTime? SubmittedAt { get; init; }
+    public DateTime? ReviewedAt { get; init; }
+    public string? RejectionReason { get; init; }
+}
+
+public sealed record OwnerCollaboratorRequestDto
+{
+    public Guid RequestId { get; init; }
+    public Guid CustomerId { get; init; }
+    public string CustomerFullName { get; init; } = string.Empty;
+    public string DesiredRole { get; init; } = string.Empty;
+    public string Status { get; init; } = string.Empty;
+    public string? Note { get; init; }
+    public DateTime SubmittedAt { get; init; }
+    public Guid TenantId { get; init; }
+}
+
+/// <summary>Pager result wrapper — reused by HTTP service DTOs.</summary>
+public class PagedResult<T>
+{
+    public int Total { get; set; }
+    public List<T> Items { get; set; } = new();
+}
+
+/// <summary>Wrapper matching Gateway PagedResult<CollaboratorJoinRequestDto> payload.</summary>
+private class PagedResultResponse<T>
+{
+    public int Total { get; set; }
+    public List<T> Items { get; set; } = new();
 }

@@ -13,16 +13,19 @@ namespace VanAn.Gateway.Controllers
     /// CC-S6-T5: Collaborator SMS OTP verification + deposit wallet endpoints.
     /// Admin endpoints (settings): SystemAdmin Bearer JWT.
     /// Collaborator endpoints (init/verify/deposit): X-Customer-Token header (same as CommunityController).
+    /// CE-2.5: Collaborator join-request endpoints.
     /// </summary>
     [ApiController]
     [Route("api")]
     public class CollaboratorVerificationController(
         ICollaboratorVerificationService verificationService,
+        ICollaboratorJoinRequestService joinRequestService,
         IVanAnDbContext dbContext,
         IHttpClientFactory httpClientFactory,
         ILogger<CollaboratorVerificationController> logger) : ControllerBase
     {
         private readonly ICollaboratorVerificationService _verificationService = verificationService;
+        private readonly ICollaboratorJoinRequestService _joinRequestService = joinRequestService;
         private readonly IVanAnDbContext _dbContext = dbContext;
         private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
         private readonly ILogger<CollaboratorVerificationController> _logger = logger;
@@ -163,6 +166,95 @@ namespace VanAn.Gateway.Controllers
                 feePerVerification = settings.FeePerVerification,
                 minDeposit = settings.MinDeposit
             });
+        }
+
+        // === CE-2.5: Customer's own join requests (Draft/Submitted) ===
+
+        /// <summary>
+        /// GET /api/collaborator/join-requests/my
+        /// Customer sees their pending join requests (Draft/Submitted) for self-service activation.
+        /// </summary>
+        [HttpGet("collaborator/join-requests/my")]
+        public async Task<IActionResult> GetMyJoinRequests()
+        {
+            var (customerId, error) = await ValidateTokenAndGetCustomerIdAsync();
+            if (customerId == null) return error!;
+
+            var requests = await _collaboratorJoinRequestService.MyAsync(customerId.Value);
+            return Ok(requests);
+        }
+
+        /// <summary>
+        /// GET /api/collaborator/join-requests/pending/{tenantId}
+        /// Owner (tenant admin) sees pending join requests for their tenant.
+        /// </summary>
+        [HttpGet("collaborator/join-requests/pending/{tenantId}")]
+        public async Task<IActionResult> GetPendingJoinRequests(Guid tenantId)
+        {
+            var (customerId, error) = await ValidateTokenAndGetCustomerIdAsync();
+            if (customerId == null) return error!;
+
+            var requests = await _collaboratorJoinRequestService.PendingForTenantAsync(tenantId);
+            return Ok(requests);
+        }
+
+        /// <summary>
+        /// POST /api/collaborator/join-requests/approve/{requestId}
+        /// Owner approves a pending join request (activates CommunityRole).
+        /// </summary>
+        [HttpPost("collaborator/join-requests/approve/{requestId}")]
+        public async Task<IActionResult> ApproveJoinRequest(Guid requestId)
+        {
+            var (customerId, error) = await ValidateTokenAndGetCustomerIdAsync();
+            if (customerId == null) return error!;
+
+            try
+            {
+                // Note: Owner's userId is used as activatedBy; tenant guard is in the service
+                var dto = await _collaboratorJoinRequestService.ApproveAsync(requestId, customerId.Value);
+                return Ok(dto);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Forbid(ex.Message);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (KeyNotFoundException)
+            {
+                return NotFound(new { error = "Request not found." });
+            }
+        }
+
+        /// <summary>
+        /// POST /api/collaborator/join-requests/reject/{requestId}
+        /// Owner rejects a pending join request.
+        /// </summary>
+        [HttpPost("collaborator/join-requests/reject/{requestId}")]
+        public async Task<IActionResult> RejectJoinRequest(Guid requestId, [FromBody] RejectJoinRequestRequest request)
+        {
+            var (customerId, error) = await ValidateTokenAndGetCustomerIdAsync();
+            if (customerId == null) return error!;
+
+            try
+            {
+                var dto = await _collaboratorJoinRequestService.RejectAsync(requestId, customerId.Value, request.Reason);
+                return Ok(dto);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Forbid(ex.Message);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (KeyNotFoundException)
+            {
+                return NotFound(new { error = "Request not found." });
+            }
         }
 
         // === Private helpers ===

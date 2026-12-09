@@ -1,0 +1,91 @@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Services.Http
+@inject CollaboratorVerificationHttpService CollaboratorVerificationHttp
+@inject IJSRuntime JSRuntime
+@inject NavigationManager Navigation
+@inject ILogger<MyCollaboratorJoinRequestsSection> Logger
+
+@* CE-2.5 (2026-12-31): "Kịch bản gia nhập cộng tác viên" entry point trên Profile —
+   self-loading như MyCoopApplicationsSection. Chỉ hiện khi user có request
+   Draft/Submitted chờ duyệt — request Approved/Rejected đã xong quy trình. *@
+
+@if (_hasActiveRequests)
+{
+    <h6 class="text-muted text-uppercase small fw-semibold mb-2 mt-3" data-testid="my-joins-title">
+        <i class="bi bi-person-plus me-1"></i> Kịch bản cộng tác viên
+    </h6>
+    <VanAnCard Shadow="true" CssClass="mb-3" data-testid="my-joins-section">
+        <div class="p-3">
+            <p class="text-muted small mb-3">
+                Khách hàng tạo kịch bản cộng tác viên (Shipper/Salesman) → Owner duyệt → 
+                <strong>Phone OTP verification</strong> (miễn phí nếu FeePerVerification=0).
+            </p>
+            @if (_pendingRequests.Count > 0)
+            {
+                <VanAnListGroup>
+                    @foreach (var req in _pendingRequests)
+                    {
+                        <VanAnListGroupItem>
+                            <div class="d-flex w-100 justify-content-between align-items-center">
+                                <h6 class="mb-1">@req.CustomerFullName</h6>
+                                <small class="text-muted">@req.DesiredRole</small>
+                            </div>
+                            <p class="mb-1 text-truncate small">@req.Note</p>
+                            <div class="text-end">
+                                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small"
+                                            OnClick='() => Navigation.NavigateTo($"/owner/join-requests/approve/{req.RequestId}")'>
+                                    Duyệt
+                                </VanAnButton>
+                                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" CssClass="ms-2"
+                                            OnClick='() => Navigation.NavigateTo($"/owner/join-requests/reject/{req.RequestId}")'>
+                                    Từ chối
+                                </VanAnButton>
+                            </div>
+                        </VanAnListGroupItem>
+                    }
+                </VanAnListGroup>
+            }
+            else
+            {
+                <p class="text-muted small">Không có kịch bản nào chờ duyệt.</p>
+            }
+        </div>
+    </VanAnCard>
+}
+else
+{
+    <p class="text-muted small">Bạn chưa tạo kịch bản cộng tác viên.</p>
+}
+
+@code {
+    private List<OwnerCollaboratorRequestDto> _pendingRequests = new();
+    private bool _hasActiveRequests = false;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (string.IsNullOrEmpty(token)) return; // guest → ẩn section
+            var result = await CollaboratorVerificationHttp.GetMyJoinRequestsAsync(token);
+            if (result.Success && result.Items.Count > 0)
+            {
+                _pendingRequests = result.Items.Where(r => r.Status is "Draft" or "Submitted").ToList();
+                _hasActiveRequests = _pendingRequests.Count > 0;
+            }
+            else
+            {
+                _pendingRequests = new();
+                _hasActiveRequests = false;
+            }
+            if (_hasActiveRequests)
+                StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error loading my collaborator join requests");
+            // non-critical — ẩn section khi lỗi
+        }
+    }
+}
