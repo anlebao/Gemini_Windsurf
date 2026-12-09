@@ -43,11 +43,9 @@ test.describe('Hoptacxa portal landing (W2-2) @mobile', () => {
     await page.goto('/', { waitUntil: 'networkidle' });
     await expect(page.locator('.hoptacxa-portal')).toBeVisible({ timeout: 30000 });
 
-    // Đợi cooperatives API resolve (hoặc empty state)
-    await page.waitForResponse(
-      (r) => r.url().includes('/api/cooperatives/'),
-      { timeout: 30000 }
-    ).catch(() => null);
+    // Đợi data load xong: Blazor WASM boot + fetch xong thì spinner biến mất (_loading=false
+    // phủ cả 2 section). KHÔNG count ngay sau networkidle — WASM chưa kịp boot/fetch.
+    await expect(page.locator('.hoptacxa-portal .spinner-border')).toHaveCount(0, { timeout: 40000 });
 
     const memberCards = page.locator('.htx-member-card');
     const count = await memberCards.count();
@@ -66,6 +64,10 @@ test.describe('Hoptacxa portal landing (W2-2) @mobile', () => {
   test('HTX cards có nút Gia nhập HTX link tới membership register', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
     await expect(page.locator('.hoptacxa-portal')).toBeVisible({ timeout: 30000 });
+
+    // Đợi WASM boot + cooperatives fetch xong (spinner biến mất) trước khi count —
+    // networkidle fire trước khi WASM kịp gọi API → count=0 giả (skip sai).
+    await expect(page.locator('.hoptacxa-portal .spinner-border')).toHaveCount(0, { timeout: 40000 });
 
     const joinButtons = page.locator('.htx-join-btn');
     const count = await joinButtons.count();
