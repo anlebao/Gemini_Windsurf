@@ -34,11 +34,13 @@ public interface IPaymentProvider
         string description, string? returnUrl, CancellationToken ct = default);
 
     /// <summary>
-    /// Verify signature + parse webhook. timestamp/signature lấy từ headers
-    /// (x-request-timestamp / x-signature). secret = platform webhook secret.
+    /// Verify signature + parse webhook. headers = full request headers (case-insensitive
+    /// dict do controller dựng) — mỗi provider tự trích header nó cần (Tingee:
+    /// x-request-timestamp + x-signature; payOS: signature nằm trong body). Webhook
+    /// secret nằm trong options của chính provider — service không biết secret.
     /// Trả false khi signature sai hoặc payload không parse được.
     /// </summary>
     bool TryVerifyAndParseWebhook(
-        string rawBody, string? timestamp, string? signature,
-        string secret, out PaymentWebhookEvent? evt);
+        string rawBody, IReadOnlyDictionary<string, string> headers,
+        out PaymentWebhookEvent? evt);
 }

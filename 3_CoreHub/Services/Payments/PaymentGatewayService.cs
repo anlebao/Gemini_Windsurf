@@ -33,33 +33,43 @@ public sealed class PaymentGatewayService
     private readonly IVanAnDbContext _db;
     private readonly IEnumerable<IPaymentProvider> _providers;
     private readonly IWalletService _wallet;
-    private readonly TingeeGatewayOptions _opt;
     private readonly ILogger<PaymentGatewayService> _logger;
 
     public PaymentGatewayService(
         IVanAnDbContext db,
         IEnumerable<IPaymentProvider> providers,
         IWalletService wallet,
-        TingeeGatewayOptions options,
         ILogger<PaymentGatewayService> logger)
     {
         _db = db;
         _providers = providers;
         _wallet = wallet;
-        _opt = options;
         _logger = logger;
     }
 
-    /// <summary>Tạo payment link cho đơn Reseller. Trả GatewayPayment (CheckoutUrl để redirect).</summary>
+    /// <summary>
+    /// Tạo payment link cho đơn Reseller. Trả GatewayPayment (CheckoutUrl để redirect).
+    /// provider: chỉ định provider ("tingee", "payos"...) khi tenant có nhiều config active;
+    /// null = dùng config active duy nhất (nhiều active mà không chỉ định → lỗi).
+    /// </summary>
     public async Task<GatewayPayment> CreateLinkAsync(
-        Guid tenantId, Guid orderId, string? returnUrl = null, CancellationToken ct = default)
+        Guid tenantId, Guid orderId, string? returnUrl = null,
+        string? provider = null, CancellationToken ct = default)
     {
         var tid = new TenantId(tenantId);
-        var cfg = await _db.PaymentProviderConfigs.IgnoreQueryFilters()
+        var configs = await _db.PaymentProviderConfigs.IgnoreQueryFilters()
             .Where(c => c.TenantId == tid && c.IsActive)
-            .FirstOrDefaultAsync(ct);
+            .ToListAsync(ct);
+        var cfg = provider != null
+            ? configs.FirstOrDefault(c => c.Provider == provider.ToLowerInvariant())
+            : configs.Count > 1
+                ? throw new InvalidOperationException(
+                    $"Tenant {tenantId} has {configs.Count} active provider configs — specify 'provider'.")
+                : configs.FirstOrDefault();
         if (cfg == null)
-            throw new InvalidOperationException($"Tenant {tenantId} has no active payment provider config.");
+            throw new InvalidOperationException(
+                $"Tenant {tenantId} has no active payment provider config"
+                + (provider != null ? $" for '{provider}'." : "."));
 
         var order = await _db.Orders.IgnoreQueryFilters()
             .FirstOrDefaultAsync(o => o.Id == orderId && o.TenantId == tid, ct);
@@ -78,9 +88,9 @@ public sealed class PaymentGatewayService
             .FirstOrDefaultAsync(ct);
         if (existing != null) return existing;
 
-        var provider = ResolveProvider(cfg.Provider);
+        var paymentProvider = ResolveProvider(cfg.Provider);
         var orderRef = $"GP{orderId:N}";
-        var link = await provider.CreatePaymentLinkAsync(
+        var link = await paymentProvider.CreatePaymentLinkAsync(
             cfg, orderRef, amount, $"Thanh toan don hang {orderRef}", returnUrl, ct);
         if (!link.Success || string.IsNullOrWhiteSpace(link.CheckoutUrl))
             throw new InvalidOperationException($"Payment provider error: {link.ErrorCode} {link.ErrorMessage}");
@@ -93,38 +103,42 @@ public sealed class PaymentGatewayService
     }
 
     /// <summary>
-    /// Xử lý Tingee webhook (payment-gateway event). Headers caller truyền:
-    /// x-request-timestamp + x-signature. Idempotent: replay → AlreadyProcessed.
+    /// Xử lý webhook bất kỳ provider nào (route /api/payments/{provider}/webhook).
+    /// providerId từ route — quyết định adapter nào verify+parse và lọc
+    /// GatewayPayment theo cùng provider (2 provider cùng ref không đụng nhau).
+    /// Idempotent: replay → AlreadyProcessed.
     /// </summary>
-    public async Task<WebhookResult> HandleTingeeWebhookAsync(
-        string rawBody, string? timestamp, string? signature, CancellationToken ct = default)
+    public async Task<WebhookResult> HandleWebhookAsync(
+        string providerId, string rawBody,
+        IReadOnlyDictionary<string, string> headers, CancellationToken ct = default)
     {
-        var provider = ResolveProvider("tingee");
-        if (!provider.TryVerifyAndParseWebhook(rawBody, timestamp, signature, _opt.VerifySecret, out var evt)
+        var pid = providerId.ToLowerInvariant();
+        var provider = ResolveProvider(pid);
+        if (!provider.TryVerifyAndParseWebhook(rawBody, headers, out var evt)
             || evt == null)
         {
-            _logger.LogWarning("Tingee webhook rejected: invalid signature or payload");
+            _logger.LogWarning("{Provider} webhook rejected: invalid signature or payload", pid);
             return WebhookResult.InvalidSignature;
         }
 
         if (!evt.IsSuccess)
         {
-            _logger.LogInformation("Tingee webhook non-success ignored: ref={Ref}", evt.OrderRef);
+            _logger.LogInformation("{Provider} webhook non-success ignored: ref={Ref}", pid, evt.OrderRef);
             return WebhookResult.Ignored;
         }
 
         var gp = await _db.GatewayPayments.IgnoreQueryFilters()
-            .FirstOrDefaultAsync(g => g.Provider == "tingee" && g.ProviderOrderRef == evt.OrderRef, ct);
+            .FirstOrDefaultAsync(g => g.Provider == pid && g.ProviderOrderRef == evt.OrderRef, ct);
         if (gp == null)
         {
-            _logger.LogWarning("Tingee webhook unknown orderRef: {Ref}", evt.OrderRef);
+            _logger.LogWarning("{Provider} webhook unknown orderRef: {Ref}", pid, evt.OrderRef);
             return WebhookResult.UnknownOrder;
         }
         if (gp.Status == GatewayPaymentStatus.Paid) return WebhookResult.AlreadyProcessed;
         if (evt.PaidAmount != gp.Amount)
         {
-            _logger.LogWarning("Tingee webhook amount mismatch: ref={Ref} paid={Paid} expected={Exp}",
-                evt.OrderRef, evt.PaidAmount, gp.Amount);
+            _logger.LogWarning("{Provider} webhook amount mismatch: ref={Ref} paid={Paid} expected={Exp}",
+                pid, evt.OrderRef, evt.PaidAmount, gp.Amount);
             return WebhookResult.AmountMismatch;
         }
 
@@ -138,10 +152,53 @@ public sealed class PaymentGatewayService
         catch (InvalidOperationException ex)
         {
             // Order đã confirm bởi kênh khác (VietQR thủ công) — coi như replay an toàn.
-            _logger.LogWarning(ex, "Tingee webhook confirm failed for ref={Ref}", evt.OrderRef);
+            _logger.LogWarning(ex, "{Provider} webhook confirm failed for ref={Ref}", pid, evt.OrderRef);
             return WebhookResult.AlreadyProcessed;
         }
         return WebhookResult.Success;
+    }
+
+    /// <summary>Payment link mới nhất của đơn — UI hiện QR/status.</summary>
+    public async Task<GatewayPayment?> GetPaymentForOrderAsync(Guid orderId, CancellationToken ct = default)
+        => await _db.GatewayPayments.IgnoreQueryFilters()
+            .Where(g => g.OrderId == orderId)
+            .OrderByDescending(g => g.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+
+    /// <summary>Danh sách config provider của tenant — admin xem.</summary>
+    public async Task<List<PaymentProviderConfig>> GetProviderConfigsAsync(
+        Guid tenantId, CancellationToken ct = default)
+        => await _db.PaymentProviderConfigs.IgnoreQueryFilters()
+            .Where(c => c.TenantId == new TenantId(tenantId))
+            .ToListAsync(ct);
+
+    /// <summary>
+    /// Tạo/cập nhật config provider cho tenant (ops onboarding — thay INSERT SQL tay).
+    /// Cùng (tenant, provider) → update; khác provider → row mới (song song 2 provider được).
+    /// </summary>
+    public async Task<PaymentProviderConfig> UpsertProviderConfigAsync(
+        Guid tenantId, string provider, string? merchantId, string? shopId,
+        string? vaAccountNumber, string? vaBankBin, bool isActive,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(provider);
+        var tid = new TenantId(tenantId);
+        var pid = provider.ToLowerInvariant();
+
+        var cfg = await _db.PaymentProviderConfigs.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(c => c.TenantId == tid && c.Provider == pid, ct);
+        if (cfg == null)
+        {
+            cfg = new PaymentProviderConfig(tid, pid, merchantId, shopId, vaAccountNumber, vaBankBin);
+            _db.PaymentProviderConfigs.Add(cfg);
+        }
+        else
+        {
+            cfg.Update(merchantId, shopId, vaAccountNumber, vaBankBin);
+        }
+        cfg.SetActive(isActive);
+        await _db.SaveChangesAsync(ct);
+        return cfg;
     }
 
     private IPaymentProvider ResolveProvider(string providerId)

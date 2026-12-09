@@ -51,6 +51,7 @@
       "source": [
         "1_Shared/Domain/Aggregates/PaymentAggregate/**",
         "3_CoreHub/Services/Payments/**",
+        "3_CoreHub/Services/Providers/Payments/**",
         "3_CoreHub/Services/Payment/**",
         "3_CoreHub/Services/Payment*.cs",
         "2_Gateway/Controllers/PaymentsWebhookController.cs",

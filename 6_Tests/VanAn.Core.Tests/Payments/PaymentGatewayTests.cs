@@ -45,13 +45,20 @@ public class PaymentGatewayTests
         return (body, ts, TingeeGatewaySignature.Sign(ts, body, secret));
     }
 
+    private static IReadOnlyDictionary<string, string> Headers(string ts, string sig) =>
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["x-request-timestamp"] = ts,
+            ["x-signature"] = sig
+        };
+
     [Fact]
     public void Tingee_VerifyWebhook_Valid_Parses()
     {
         var provider = new TingeeProvider(new HttpClient(), Opts(), NullLogger<TingeeProvider>.Instance);
         var (body, ts, sig) = BuildSignedWebhook("GPabc", 165_000m);
 
-        var ok = provider.TryVerifyAndParseWebhook(body, ts, sig, Secret, out var evt);
+        var ok = provider.TryVerifyAndParseWebhook(body, Headers(ts, sig), out var evt);
 
         Assert.True(ok);
         Assert.NotNull(evt);
@@ -68,7 +75,19 @@ public class PaymentGatewayTests
         var (body, ts, sig) = BuildSignedWebhook("GPabc", 165_000m);
         body = body.Replace("165000", "165001"); // tamper, signature giữ nguyên
 
-        var ok = provider.TryVerifyAndParseWebhook(body, ts, sig, Secret, out _);
+        var ok = provider.TryVerifyAndParseWebhook(body, Headers(ts, sig), out _);
+
+        Assert.False(ok);
+    }
+
+    [Fact]
+    public void Tingee_VerifyWebhook_MissingHeaders_Fails()
+    {
+        var provider = new TingeeProvider(new HttpClient(), Opts(), NullLogger<TingeeProvider>.Instance);
+        var (body, _, _) = BuildSignedWebhook("GPabc", 165_000m);
+
+        var ok = provider.TryVerifyAndParseWebhook(
+            body, new Dictionary<string, string>(), out _);
 
         Assert.False(ok);
     }
@@ -76,10 +95,12 @@ public class PaymentGatewayTests
     [Fact]
     public void Tingee_VerifyWebhook_WrongSecret_Fails()
     {
-        var provider = new TingeeProvider(new HttpClient(), Opts(), NullLogger<TingeeProvider>.Instance);
+        var provider = new TingeeProvider(new HttpClient(),
+            new TingeeGatewayOptions { ClientId = "x", ClientSecret = "other-secret", WebhookSecret = "other-secret" },
+            NullLogger<TingeeProvider>.Instance);
         var (body, ts, sig) = BuildSignedWebhook("GPabc", 165_000m);
 
-        var ok = provider.TryVerifyAndParseWebhook(body, ts, sig, "other-secret", out _);
+        var ok = provider.TryVerifyAndParseWebhook(body, Headers(ts, sig), out _);
 
         Assert.False(ok);
     }
@@ -90,7 +111,7 @@ public class PaymentGatewayTests
         var provider = new TingeeProvider(new HttpClient(), Opts(), NullLogger<TingeeProvider>.Instance);
         var (body, ts, sig) = BuildSignedWebhook("GPabc", 165_000m, status: "expired");
 
-        var ok = provider.TryVerifyAndParseWebhook(body, ts, sig, Secret, out var evt);
+        var ok = provider.TryVerifyAndParseWebhook(body, Headers(ts, sig), out var evt);
 
         Assert.True(ok);
         Assert.False(evt!.IsSuccess);
@@ -151,15 +172,15 @@ public class PaymentGatewayTests
     }
 
     private static PaymentGatewayService NewSvc(
-        VanAnDbContext db, IPaymentProvider? provider = null)
+        VanAnDbContext db, params IPaymentProvider[] providers)
     {
         var wallet = new WalletService(db, new TestTenantProvider(), NullLogger<WalletService>.Instance,
             Mock.Of<IOrderService>(), Mock.Of<IOutboxRepository>());
         return new PaymentGatewayService(
             db,
-            new[] { provider ?? new TingeeProvider(new HttpClient(), Opts(), NullLogger<TingeeProvider>.Instance) },
+            providers.Length > 0 ? providers
+                : new[] { new TingeeProvider(new HttpClient(), Opts(), NullLogger<TingeeProvider>.Instance) },
             wallet,
-            Opts(),
             NullLogger<PaymentGatewayService>.Instance);
     }
 
@@ -173,11 +194,41 @@ public class PaymentGatewayTests
             => Task.FromResult(PaymentLinkResult.Ok(orderRef,
                 $"https://pay.tingee.vn/checkout/{orderRef}"));
 
-        public bool TryVerifyAndParseWebhook(string rawBody, string? timestamp, string? signature,
-            string secret, out PaymentWebhookEvent? evt)
+        public bool TryVerifyAndParseWebhook(
+            string rawBody, IReadOnlyDictionary<string, string> headers,
+            out PaymentWebhookEvent? evt)
         {
             var real = new TingeeProvider(new HttpClient(), Opts(), NullLogger<TingeeProvider>.Instance);
-            return real.TryVerifyAndParseWebhook(rawBody, timestamp, signature, secret, out evt);
+            return real.TryVerifyAndParseWebhook(rawBody, headers, out evt);
+        }
+    }
+
+    /// <summary>Provider thứ hai (giả lập "payos") — verify bằng shared-secret header đơn giản.</summary>
+    private sealed class SecondFakeProvider : IPaymentProvider
+    {
+        public string ProviderId => "payos";
+        public int VerifyCalls;
+
+        public Task<PaymentLinkResult> CreatePaymentLinkAsync(
+            PaymentProviderConfig config, string orderRef, decimal amountVnd,
+            string description, string? returnUrl, CancellationToken ct = default)
+            => Task.FromResult(PaymentLinkResult.Ok(orderRef,
+                $"https://pay.payos.vn/checkout/{orderRef}"));
+
+        public bool TryVerifyAndParseWebhook(
+            string rawBody, IReadOnlyDictionary<string, string> headers,
+            out PaymentWebhookEvent? evt)
+        {
+            VerifyCalls++;
+            evt = null;
+            if (!headers.TryGetValue("x-payos-secret", out var s) || s != "payos-test-secret")
+                return false;
+            var refM = System.Text.RegularExpressions.Regex.Match(rawBody, "\"orderRef\":\"([^\"]+)\"");
+            var amtM = System.Text.RegularExpressions.Regex.Match(rawBody, "\"paidAmount\":(\\d+)");
+            if (!refM.Success) return false;
+            evt = new PaymentWebhookEvent(refM.Groups[1].Value, true,
+                amtM.Success ? decimal.Parse(amtM.Groups[1].Value) : 0m, "PAYOS-TXN");
+            return true;
         }
     }
 
@@ -236,7 +287,7 @@ public class PaymentGatewayTests
         await svc.CreateLinkAsync(tid.Value, order.Id, "https://a");
         var (body, ts, sig) = BuildSignedWebhook(RefOf(order.Id), 165_000m);
 
-        var result = await svc.HandleTingeeWebhookAsync(body, ts, sig);
+        var result = await svc.HandleWebhookAsync("tingee", body, Headers(ts, sig));
 
         Assert.Equal(WebhookResult.Success, result);
         var gp = await db.GatewayPayments.IgnoreQueryFilters().SingleAsync();
@@ -255,8 +306,8 @@ public class PaymentGatewayTests
         await svc.CreateLinkAsync(tid.Value, order.Id, "https://a");
         var (body, ts, sig) = BuildSignedWebhook(RefOf(order.Id), 165_000m);
 
-        await svc.HandleTingeeWebhookAsync(body, ts, sig);
-        var second = await svc.HandleTingeeWebhookAsync(body, ts, sig); // replay
+        await svc.HandleWebhookAsync("tingee", body, Headers(ts, sig));
+        var second = await svc.HandleWebhookAsync("tingee", body, Headers(ts, sig)); // replay
 
         Assert.Equal(WebhookResult.AlreadyProcessed, second);
         var txCount = await db.WalletTransactions.IgnoreQueryFilters()
@@ -274,7 +325,7 @@ public class PaymentGatewayTests
         await svc.CreateLinkAsync(tid.Value, order.Id, "https://a");
         var (body, ts, sig) = BuildSignedWebhook(RefOf(order.Id), 165_000m, secret: "wrong-key");
 
-        var result = await svc.HandleTingeeWebhookAsync(body, ts, sig);
+        var result = await svc.HandleWebhookAsync("tingee", body, Headers(ts, sig));
 
         Assert.Equal(WebhookResult.InvalidSignature, result);
         var gp = await db.GatewayPayments.IgnoreQueryFilters().SingleAsync();
@@ -289,7 +340,7 @@ public class PaymentGatewayTests
         var svc = NewSvc(db, new FakeProvider());
         var (body, ts, sig) = BuildSignedWebhook("GPunknown00000000000000000000000", 165_000m);
 
-        var result = await svc.HandleTingeeWebhookAsync(body, ts, sig);
+        var result = await svc.HandleWebhookAsync("tingee", body, Headers(ts, sig));
 
         Assert.Equal(WebhookResult.UnknownOrder, result);
     }
@@ -303,11 +354,160 @@ public class PaymentGatewayTests
         await svc.CreateLinkAsync(tid.Value, order.Id, "https://a");
         var (body, ts, sig) = BuildSignedWebhook(RefOf(order.Id), 100m); // đúng sig, sai tiền
 
-        var result = await svc.HandleTingeeWebhookAsync(body, ts, sig);
+        var result = await svc.HandleWebhookAsync("tingee", body, Headers(ts, sig));
 
         Assert.Equal(WebhookResult.AmountMismatch, result);
         var gp = await db.GatewayPayments.IgnoreQueryFilters().SingleAsync();
         Assert.Equal(GatewayPaymentStatus.Pending, gp.Status);
+    }
+
+    // ══════════════ A3 Phase C — provider-agnostic seam (fallback payOS) ══════════════
+
+    /// <summary>Webhook route gửi providerId — phải resolve đúng adapter, sai provider → reject.</summary>
+    [Fact]
+    public async Task Webhook_Routes_To_Correct_Provider()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
+        var payos = new SecondFakeProvider();
+        var svc = NewSvc(db, new FakeProvider(), payos);
+
+        // Seed 1 GatewayPayment provider "payos" thủ công (CreateLink cần config payos)
+        db.PaymentProviderConfigs.Add(new PaymentProviderConfig(tid, "payos", "pm-1", "ps-1"));
+        var gp = GatewayPayment.Create(tid, order.Id, "payos", $"GP{order.Id:N}",
+            165_000m, "https://pay.payos.vn/checkout/x");
+        db.GatewayPayments.Add(gp);
+        await db.SaveChangesAsync();
+
+        var body = $$"""{"orderRef":"GP{{order.Id:N}}","paidAmount":165000}""";
+        var headers = new Dictionary<string, string> { ["x-payos-secret"] = "payos-test-secret" };
+
+        var result = await svc.HandleWebhookAsync("payos", body, headers);
+
+        Assert.Equal(WebhookResult.Success, result);
+        Assert.Equal(1, payos.VerifyCalls);
+        Assert.Equal(GatewayPaymentStatus.Paid, (await db.GatewayPayments.IgnoreQueryFilters().SingleAsync()).Status);
+    }
+
+    /// <summary>Provider chưa đăng ký DI → InvalidOperationException (controller map 400).</summary>
+    [Fact]
+    public async Task Webhook_UnknownProvider_Throws()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, _, _, _) = await SeedResellerOrderAsync(scope);
+        var svc = NewSvc(db, new FakeProvider());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            svc.HandleWebhookAsync("stripe", "{}", new Dictionary<string, string>()));
+    }
+
+    /// <summary>Tenant có 2 config active (tingee+payos) không chỉ định provider → lỗi rõ ràng.</summary>
+    [Fact]
+    public async Task CreateLink_AmbiguousProviders_Throws()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
+        db.PaymentProviderConfigs.Add(new PaymentProviderConfig(tid, "payos", "pm-1"));
+        await db.SaveChangesAsync();
+        var svc = NewSvc(db, new FakeProvider(), new SecondFakeProvider());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            svc.CreateLinkAsync(tid.Value, order.Id, "https://a"));
+        Assert.Contains("specify 'provider'", ex.Message);
+    }
+
+    /// <summary>Nhiều config active nhưng chỉ định provider → dùng đúng config + provider đó.</summary>
+    [Fact]
+    public async Task CreateLink_ExplicitProvider_Resolves()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
+        db.PaymentProviderConfigs.Add(new PaymentProviderConfig(tid, "payos", "pm-1"));
+        await db.SaveChangesAsync();
+        var svc = NewSvc(db, new FakeProvider(), new SecondFakeProvider());
+
+        var gp = await svc.CreateLinkAsync(tid.Value, order.Id, "https://a", "payos");
+
+        Assert.Equal("payos", gp.Provider);
+        Assert.StartsWith("https://pay.payos.vn/", gp.CheckoutUrl);
+    }
+
+    /// <summary>Chỉ định provider tenant chưa config → lỗi nói rõ provider thiếu.</summary>
+    [Fact]
+    public async Task CreateLink_ProviderNotConfigured_Throws()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
+        var svc = NewSvc(db, new FakeProvider(), new SecondFakeProvider());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            svc.CreateLinkAsync(tid.Value, order.Id, "https://a", "payos"));
+        Assert.Contains("'payos'", ex.Message);
+    }
+
+    /// <summary>Upsert tạo mới khi chưa có; lần 2 cập nhật cùng (tenant,provider) không nhân đôi.</summary>
+    [Fact]
+    public async Task UpsertConfig_CreateThenUpdate_SameRow()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var db = scope.Context;
+        var tid = new TenantId(Guid.NewGuid());
+        db.Tenants.Add(TenantAggregate.CreateCompany(tid, "Shop B"));
+        await db.SaveChangesAsync();
+        var svc = NewSvc(db, new FakeProvider());
+
+        var c1 = await svc.UpsertProviderConfigAsync(
+            tid.Value, "tingee", "m-1", "s-1", "VA123", "970422", true);
+        var c2 = await svc.UpsertProviderConfigAsync(
+            tid.Value, "tingee", "m-2", "s-2", null, null, true);
+
+        Assert.Equal(c1.Id, c2.Id);
+        Assert.Equal(1, await db.PaymentProviderConfigs.IgnoreQueryFilters().CountAsync());
+        Assert.Equal("m-2", c2.MerchantId);
+        Assert.Null(c2.VaAccountNumber);
+    }
+
+    /// <summary>Upsert IsActive=false → config không còn dùng được cho CreateLink.</summary>
+    [Fact]
+    public async Task UpsertConfig_Deactivate_BlocksCreateLink()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
+        var svc = NewSvc(db, new FakeProvider());
+
+        await svc.UpsertProviderConfigAsync(tid.Value, "tingee", "m-1", "s-1", null, null, false);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            svc.CreateLinkAsync(tid.Value, order.Id, "https://a"));
+    }
+
+    /// <summary>GetPaymentForOrder trả payment mới nhất của đơn (để UI hiện QR/status).</summary>
+    [Fact]
+    public async Task GetPaymentForOrder_Returns_Latest()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, tid, order, _) = await SeedResellerOrderAsync(scope);
+        var svc = NewSvc(db, new FakeProvider());
+
+        Assert.Null(await svc.GetPaymentForOrderAsync(order.Id));
+        var gp = await svc.CreateLinkAsync(tid.Value, order.Id, "https://a");
+        var found = await svc.GetPaymentForOrderAsync(order.Id);
+        Assert.Equal(gp.Id, found!.Id);
+    }
+
+    /// <summary>GetProviderConfigs trả list config của tenant cho admin xem.</summary>
+    [Fact]
+    public async Task GetProviderConfigs_Returns_Tenant_Configs()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, tid, _, _) = await SeedResellerOrderAsync(scope);
+        var svc = NewSvc(db, new FakeProvider());
+
+        var list = await svc.GetProviderConfigsAsync(tid.Value);
+
+        Assert.Single(list);
+        Assert.Equal("tingee", list[0].Provider);
+        Assert.Empty(await svc.GetProviderConfigsAsync(Guid.NewGuid()));
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)

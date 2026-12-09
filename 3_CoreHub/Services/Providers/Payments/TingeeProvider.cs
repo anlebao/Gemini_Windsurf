@@ -157,12 +157,14 @@ public sealed class TingeeProvider : IPaymentProvider
     /// status=="success" hoặc statusCode=="00" — giống metering webhook service.
     /// </summary>
     public bool TryVerifyAndParseWebhook(
-        string rawBody, string? timestamp, string? signature,
-        string secret, out PaymentWebhookEvent? evt)
+        string rawBody, IReadOnlyDictionary<string, string> headers,
+        out PaymentWebhookEvent? evt)
     {
         evt = null;
+        headers.TryGetValue("x-request-timestamp", out var timestamp);
+        headers.TryGetValue("x-signature", out var signature);
         if (string.IsNullOrEmpty(timestamp)
-            || !TingeeGatewaySignature.Verify(timestamp, rawBody, signature, secret))
+            || !TingeeGatewaySignature.Verify(timestamp, rawBody, signature, _opt.VerifySecret))
             return false;
 
         try
