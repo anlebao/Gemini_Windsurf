@@ -1,5 +1,9 @@
 # Task BR-2: INTAKE — CaseService + Procedure Registry + Strategies + OCR CCCD + VSIC
 
+> **STATUS: ✅ DONE `5f64a061` (2026-12-09)** — TDD 41/41 intake + 19/19 domain.
+> ⚠️ VSIC json = SUBSET ~110 mã [G3] — nhập đủ ~730 cấp 4 trước go-live.
+> ⚠️ HTX ngưỡng 7 hardcoded kèm [G10] — chưa deploy prod.
+
 > **SRS:** `docs/requirements/SRS_VanAn_BusinessRegistration_Automation_v1.0.md` §3.3, §3.5, §3.6, FR-01..FR-05
 > **Master plan:** phase BR-2 · **Mode:** IMPLEMENT · **Phụ thuộc:** BR-1
 > **Audit evidence:** F (registry mirror), B (OCR), I1 (VSIC data)
