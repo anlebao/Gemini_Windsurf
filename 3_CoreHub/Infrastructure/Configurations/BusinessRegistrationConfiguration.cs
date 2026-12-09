@@ -35,6 +35,8 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.IssuedTaxCode).HasMaxLength(20);
             _ = builder.Property(e => e.IssuedGcnUrl).HasMaxLength(1000);
             _ = builder.Property(e => e.CloseReason).HasMaxLength(1000);
+            _ = builder.Property(e => e.ChecklistDoneJson).IsRequired();
+            _ = builder.Ignore(e => e.ChecklistDone); // computed từ ChecklistDoneJson
             _ = builder.Property(e => e.CreatedAt);
             _ = builder.Property(e => e.UpdatedAt);
 

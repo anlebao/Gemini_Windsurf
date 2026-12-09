@@ -26,6 +26,7 @@ public class BusinessRegistrationController(
     VsicCatalog vsic,
     DossierPackService pack,
     RegistrationMailIngestService ingest,
+    PostIssuanceService post,
     IVanAnDbContext db) : ControllerBase
 {
     // ── Cases ──────────────────────────────────────────────────────────────
@@ -329,5 +330,79 @@ public class BusinessRegistrationController(
     {
         await ingest.DismissSuggestionAsync(mailId, ct);
         return NoContent();
+    }
+
+    // ── BR-6: Amendment + post-issuance ───────────────────────────────────
+
+    /// <summary>Prefill profile amendment từ tenant hiện có.</summary>
+    [HttpPost("cases/{id:guid}/prefill")]
+    public async Task<IActionResult> Prefill(Guid id, CancellationToken ct)
+        => Ok(await post.PrefillFromTenantAsync(id, ct));
+
+    /// <summary>Ghi nhận GCN/MST — OwnerSubmitted → Issued.</summary>
+    [HttpPost("cases/{id:guid}/issued")]
+    public async Task<IActionResult> RecordIssuance(Guid id, [FromBody] JsonElement body, CancellationToken ct)
+    {
+        if (!body.TryGetProperty("taxCode", out var el) || string.IsNullOrWhiteSpace(el.GetString()))
+            return BadRequest(new { error = "Body cần { taxCode }." });
+        var gcnUrl = body.TryGetProperty("gcnUrl", out var g) ? g.GetString() : null;
+        var kase = await post.RecordIssuanceAsync(id, el.GetString()!, gcnUrl,
+            GetUserId() ?? Guid.Empty, ct);
+        return Ok(new { kase.Id, kase.Status, kase.IssuedTaxCode });
+    }
+
+    /// <summary>Tạo tenant từ case Issued (OnboardUnverified→Verify→Link).</summary>
+    [HttpPost("cases/{id:guid}/provision-tenant")]
+    public async Task<IActionResult> ProvisionTenant(Guid id, CancellationToken ct)
+        => Ok(new { tenantId = await post.ProvisionTenantAsync(id, GetUserId() ?? Guid.Empty, ct) });
+
+    /// <summary>Link tenant có sẵn (HKD unregistered Case B).</summary>
+    [HttpPost("cases/{id:guid}/link-tenant")]
+    public async Task<IActionResult> LinkTenant(Guid id, [FromBody] JsonElement body, CancellationToken ct)
+    {
+        if (!body.TryGetProperty("tenantId", out var el) || !Guid.TryParse(el.GetString(), out var tid))
+            return BadRequest(new { error = "Body cần { tenantId }." });
+        var kase = await post.LinkExistingTenantAsync(id, tid, ct);
+        return Ok(new { kase.Id, kase.LinkedTenantId });
+    }
+
+    /// <summary>Sync Tenant.Settings/name sau amendment Issued.</summary>
+    [HttpPost("cases/{id:guid}/sync-tenant")]
+    public async Task<IActionResult> SyncTenant(Guid id, [FromBody] JsonElement? body, CancellationToken ct)
+    {
+        string? tax = null;
+        if (body is { ValueKind: JsonValueKind.Object } b
+            && b.TryGetProperty("taxCode", out var el))
+            tax = el.GetString();
+        await post.SyncTenantFromCaseAsync(id, tax, ct);
+        return NoContent();
+    }
+
+    /// <summary>Checklist hậu kiểm (items + done).</summary>
+    [HttpGet("cases/{id:guid}/post-issue-checklist")]
+    public async Task<IActionResult> GetChecklist(Guid id, CancellationToken ct)
+    {
+        var kase = await cases.GetCaseAsync(id, ct);
+        if (kase is null) return NotFound();
+        var items = await post.GetChecklistAsync(id, ct);
+        return Ok(new { items, done = kase.ChecklistDone });
+    }
+
+    /// <summary>Tick 1 item hậu kiểm.</summary>
+    [HttpPost("cases/{id:guid}/checklist/done")]
+    public async Task<IActionResult> ChecklistDone(Guid id, [FromBody] JsonElement body, CancellationToken ct)
+    {
+        if (!body.TryGetProperty("item", out var el) || string.IsNullOrWhiteSpace(el.GetString()))
+            return BadRequest(new { error = "Body cần { item }." });
+        await post.CompleteChecklistItemAsync(id, el.GetString()!, ct);
+        return NoContent();
+    }
+
+    /// <summary>Hoàn tất case — Issued → Completed khi đủ checklist.</summary>
+    [HttpPost("cases/{id:guid}/complete")]
+    public async Task<IActionResult> Complete(Guid id, CancellationToken ct)
+    {
+        var kase = await post.CompleteCaseAsync(id, GetUserId() ?? Guid.Empty, ct);
+        return Ok(new { kase.Id, kase.Status });
     }
 }

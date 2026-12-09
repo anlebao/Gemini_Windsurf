@@ -220,6 +220,29 @@ namespace VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate
             ProfileJson = profileJson;
             UpdateAudit();
         }
+
+        // ── BR-6: checklist hậu kiểm (FR-12) ────────────────────────────────
+
+        /// <summary>JSON array các item checklist đã tick — nguồn items = strategy PostIssueChecklist.</summary>
+        public string ChecklistDoneJson { get; private set; } = "[]";
+
+        /// <summary>Computed (Ignore trong EF) — danh sách item đã hoàn thành.</summary>
+        public IReadOnlyList<string> ChecklistDone
+            => System.Text.Json.JsonSerializer.Deserialize<List<string>>(ChecklistDoneJson)
+               ?? new List<string>();
+
+        public void MarkChecklistDone(string item)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(item);
+            if (Status != CaseStatus.Issued)
+                throw new InvalidOperationException(
+                    $"Checklist hậu kiểm chỉ tick khi case Issued (hiện {Status}).");
+            var done = new List<string>(ChecklistDone);
+            if (done.Contains(item)) return; // idempotent
+            done.Add(item);
+            ChecklistDoneJson = System.Text.Json.JsonSerializer.Serialize(done);
+            UpdateAudit();
+        }
     }
 
     /// <summary>
@@ -339,6 +362,13 @@ namespace VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate
             VerifiedByAdmin = false;
             VerifiedBy = null;
             VerifiedAt = null;
+            UpdateAudit();
+        }
+
+        /// <summary>BR-6 retention: soft-delete doc (PII minimization sau Completed +90d).</summary>
+        public void SoftDelete()
+        {
+            IsDeleted = true;
             UpdateAudit();
         }
     }

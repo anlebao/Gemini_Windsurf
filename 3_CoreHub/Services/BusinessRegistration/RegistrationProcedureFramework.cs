@@ -18,6 +18,7 @@ public sealed record CaseProfileData
     public List<string> VsicCodes { get; init; } = new();              // mã ngành cấp 4
     public string? LegalRepresentativeName { get; init; }              // ĐDPL / chủ hộ
     public List<string> AmendmentTypes { get; init; } = new();         // loại thay đổi (amendment)
+    public string? ExistingTaxCode { get; init; }                    // MST hiện có (amendment/prefill)
     public bool DeclaredNoBeneficialOwner { get; init; }               // khai "không có CSHL" (SRS §2.3)
     public string? ContactEmail { get; init; }
     public string? ContactPhone { get; init; }
@@ -125,6 +126,13 @@ public static class BusinessRegistrationModuleExtensions
         services.AddRegistrationProcedure<NewDntnStrategy>();
         services.AddRegistrationProcedure<NewHkdStrategy>();
         services.AddRegistrationProcedure<NewHtxStrategy>();
+        // BR-6: amendment per LegalForm — biên bản theo loại hình (SRS §3.7)
+        services.AddRegistrationProcedure<AmendTnhh1Strategy>();
+        services.AddRegistrationProcedure<AmendTnhh2Strategy>();
+        services.AddRegistrationProcedure<AmendCpStrategy>();
+        services.AddRegistrationProcedure<AmendDntnStrategy>();
+        services.AddRegistrationProcedure<AmendHkdStrategy>();
+        services.AddRegistrationProcedure<AmendHtxStrategy>();
 
         services.AddSingleton(sp =>
             new RegistrationProcedureRegistry(sp.GetServices<IRegistrationProcedureStrategy>()));
@@ -136,6 +144,12 @@ public static class BusinessRegistrationModuleExtensions
             sp.GetService<IR2StorageService>(),
             sp.GetService<VanAn.CoreHub.Services.Ocr.IOcrAssistService>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RegistrationMailIngestService>>()));
+        services.AddScoped<PostIssuanceService>(sp => new PostIssuanceService(
+            sp.GetRequiredService<VanAn.CoreHub.Infrastructure.IVanAnDbContext>(),
+            sp.GetRequiredService<RegistrationProcedureRegistry>(),
+            sp.GetService<VanAn.CoreHub.Services.Onboarding.ITenantOnboardingService>(),
+            sp.GetService<INotificationCenterService>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<PostIssuanceService>>()));
         return services;
     }
 

@@ -86,7 +86,7 @@ public class RegistrationIntakeTests
         var sp = new ServiceCollection().AddBusinessRegistrationModule().BuildServiceProvider();
         var registry = sp.GetRequiredService<RegistrationProcedureRegistry>();
 
-        registry.All.Should().HaveCount(6);
+        registry.All.Should().HaveCount(12); // 6 new-registration + 6 amendment (BR-6)
         foreach (var def in registry.All)
             registry.ResolveStrategy(def.Code).Should().NotBeNull($"strategy for {def.Code} phải đăng ký");
     }

@@ -264,6 +264,39 @@ public static class BizRegTemplateCatalog
             Schema(("P.1", "ten_doanh_nghiep", true), ("P.2", "ds_codong_table", true),
                 ("P.3", "noi_dung_thay_doi", false), ("P.4", "ngay_thang", true))),
 
+        new Spec("TBDK_QUYETDINH_CSH", "QUYẾT ĐỊNH CỦA CHỦ SỞ HỮU (TNHH1/DNTN)",
+            DocumentKind.BienBan,
+            Draft + """
+            # QUYẾT ĐỊNH — [P.1]
+            **(V/v thay đổi nội dung đăng ký doanh nghiệp)**
+
+            CHỦ SỞ HỮU CÔNG TY: [P.2]
+
+            ## Quyết định
+            [P.3 — nội dung thay đổi được quyết định]
+
+            ---
+            [P.4]
+            """,
+            Schema(("P.1", "ten_doanh_nghiep", true), ("P.2", "dai_dien_phap_luat", true),
+                ("P.3", "noi_dung_thay_doi", false), ("P.4", "ngay_thang", true))),
+
+        new Spec("TBDK_BIENBAN_HTX", "BIÊN BẢN HỌP THÀNH VIÊN HỢP TÁC XÃ",
+            DocumentKind.BienBan,
+            Draft + """
+            # BIÊN BẢN HỌP THÀNH VIÊN — [P.1]
+
+            [P.2]
+
+            ## Quyết định
+            [P.3 — nội dung thay đổi được biểu quyết]
+
+            ---
+            [P.4]
+            """,
+            Schema(("P.1", "ten_hop_tac_xa", true), ("P.2", "ds_thanh_vien_htx_table", true),
+                ("P.3", "noi_dung_thay_doi", false), ("P.4", "ngay_thang", true))),
+
         // ── Hộ kinh doanh (TT 68/2025) ─────────────────────────────────────
         new Spec("HKD_GIAYDENNGHI", "GIẤY ĐỀ NGHỊ ĐĂNG KÝ HỘ KINH DOANH (Mẫu 01 TT 68/2025)",
             DocumentKind.GiayDeNghiDangKy,

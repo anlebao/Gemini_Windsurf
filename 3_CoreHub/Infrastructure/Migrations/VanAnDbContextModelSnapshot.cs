@@ -1901,6 +1901,10 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("ChecklistDoneJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<string>("CloseReason")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");

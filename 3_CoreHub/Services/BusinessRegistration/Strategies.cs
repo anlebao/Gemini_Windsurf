@@ -101,6 +101,7 @@ public abstract class RegistrationStrategyBase : IRegistrationProcedureStrategy
             ["ngay_thang"] = $"ngày {now.Day:00} tháng {now.Month:00} năm {now.Year}",
             ["so_thanh_vien"] = members.Count.ToString(),
             ["noi_dung_uy_quyen"] = "Nộp hồ sơ đăng ký, bổ sung/sửa đổi hồ sơ theo yêu cầu của cơ quan đăng ký và nhận kết quả đăng ký.",
+            ["noi_dung_thay_doi"] = string.Join("; ", p.AmendmentTypes),
             ["khai_bao_cshl"] = p.DeclaredNoBeneficialOwner
                 ? "Doanh nghiệp không có cá nhân sở hữu có lợi ngoài người đã kê khai."
                 : "Theo danh sách kèm theo.",
