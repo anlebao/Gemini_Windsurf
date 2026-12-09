@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Audit;
 using VanAn.Shared.Domain.Aggregates.TenantAggregate;
+using VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate;
 using VanAn.Shared.Domain.Aggregates.MembershipAggregate;
 using VanAn.Shared.Domain.Aggregates.SystemSettingAggregate;
 using VanAn.Shared.Domain.Aggregates.ProductCostPriceAggregate;
@@ -175,6 +176,13 @@ namespace VanAn.CoreHub.Infrastructure
         // PG-only (Gateway source of truth per Option C). NOT mirrored to ShopERP SQLite.
         // SysAdmin queue — reviewed + approved/rejected via TenantClaimController.
         DbSet<TenantClaimRequest> TenantClaimRequests { get; }
+
+        // Business Registration Automation (BR-1): case hồ sơ ĐKDN/HKD/HTX — sysadmin console.
+        // PG-only (Gateway). NOT mirrored to ShopERP SQLite.
+        DbSet<BusinessRegistrationCase> BusinessRegistrationCases { get; }
+        DbSet<CaseMember> BusinessRegistrationCaseMembers { get; }
+        DbSet<CaseDocument> BusinessRegistrationCaseDocuments { get; }
+        DbSet<CaseStatusHistory> BusinessRegistrationCaseStatusHistories { get; }
 
         // Crawl-to-Onboard Pipeline (2026-08-25): Audit trail of crawled business listings (provenance).
         // PG-only. Cascade delete with Tenant (audit meaningless without tenant).

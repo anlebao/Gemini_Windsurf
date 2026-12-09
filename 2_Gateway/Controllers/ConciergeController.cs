@@ -49,8 +49,9 @@ public class ConciergeController(
 {
     /// <summary>I3/Q2: well-known platform pseudo-tenant — concierge sessions/messages/
     /// metering are attributed here, never to the recommended tenant. NOT the
-    /// "global feature-settings" sentinel (000...001) used by ShopFeatureSettings.</summary>
-    internal static readonly Guid PlatformTenantId = Guid.Parse("00000000-0000-0000-0000-00000000c1e1");
+    /// "global feature-settings" sentinel (000...001) used by ShopFeatureSettings.
+    /// BR-1: shared constant → VanAn.Shared.Domain.Common.PlatformIds.PlatformTenant.</summary>
+    internal static readonly Guid PlatformTenantId = VanAn.Shared.Domain.Common.PlatformIds.PlatformTenant;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
