@@ -76,9 +76,10 @@ console.log('\n── LAYER 1: API auth + negative checks ──');
   r = await api('POST', `${J}/reject/${crypto.randomUUID()}`, { body: { reason: 'x' } });
   check('L1 POST reject no token → 401', r.status === 401, `status=${r.status}`);
 
-  // Security gate: dev-token endpoint MUST be disabled outside RV window.
+  // Security gate: dev-token must never mint without the secret —
+  // 404 when disabled (normal prod), 401 when an RV window is open.
   r = await api('POST', '/api/customer-identity/dev-token', { body: { phoneNumber: '+84900000000' } });
-  check('L1 dev-token no secret → 404 (disabled)', r.status === 404, `status=${r.status}`);
+  check('L1 dev-token no secret → 404/401 (never 200)', r.status === 404 || r.status === 401, `status=${r.status}`);
 
   r = await api('POST', '/api/customer-identity/dev-token',
     { headers: { 'X-Dev-Secret': 'wrong-secret' }, body: { phoneNumber: '+84900000000' } });

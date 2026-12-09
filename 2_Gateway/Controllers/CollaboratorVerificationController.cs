@@ -195,7 +195,7 @@ namespace VanAn.Gateway.Controllers
             }
             catch (UnauthorizedAccessException ex)
             {
-                return Forbid(ex.Message);
+                return StatusCode(403, new { error = ex.Message });
             }
             catch (InvalidOperationException ex)
             {
@@ -238,7 +238,7 @@ namespace VanAn.Gateway.Controllers
             }
             catch (UnauthorizedAccessException ex)
             {
-                return Forbid(ex.Message);
+                return StatusCode(403, new { error = ex.Message });
             }
         }
 
@@ -259,7 +259,7 @@ namespace VanAn.Gateway.Controllers
             }
             catch (UnauthorizedAccessException ex)
             {
-                return Forbid(ex.Message);
+                return StatusCode(403, new { error = ex.Message });
             }
             catch (InvalidOperationException ex)
             {
@@ -295,7 +295,7 @@ namespace VanAn.Gateway.Controllers
             }
             catch (UnauthorizedAccessException ex)
             {
-                return Forbid(ex.Message);
+                return StatusCode(403, new { error = ex.Message });
             }
             catch (InvalidOperationException ex)
             {

@@ -217,28 +217,33 @@ public class CollaboratorJoinRequestService
                 $"Cannot approve join request in status {request.Status}. Only Submitted requests can be approved.");
 
         // ── 4. Executes the side-effect (activate CommunityRole) then mark approved ──
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-        try
+        // ExecuteAtomicAsync: Gateway PG runs NpgsqlRetryingExecutionStrategy which rejects
+        // user-initiated transactions outside CreateExecutionStrategy (RV 2026-12-10).
+        await _db.ExecuteAtomicAsync(async () =>
         {
-            // Activate the community role (reuses existing service logic)
-            await _admin.ActivateRoleForTenantAsync(
-                request.TenantId.Value,
-                request.CustomerId,
-                request.DesiredRole,
-                callerCustomerId,
-                bypassEligibility);
+            await using var tx = await _db.Database.BeginTransactionAsync(ct);
+            try
+            {
+                // Activate the community role (reuses existing service logic)
+                await _admin.ActivateRoleForTenantAsync(
+                    request.TenantId.Value,
+                    request.CustomerId,
+                    request.DesiredRole,
+                    callerCustomerId,
+                    bypassEligibility);
 
-            // Mark request as approved
-            request.Approve(callerCustomerId);
+                // Mark request as approved
+                request.Approve(callerCustomerId);
 
-            await _db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
-        }
-        catch
-        {
-            await tx.RollbackAsync(ct);
-            throw;
-        }
+                await _db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+            }
+            catch
+            {
+                await tx.RollbackAsync(ct);
+                throw;
+            }
+        });
 
         // ── 5. Return enriched DTO ──
         var cust = await _db.Customers
@@ -282,18 +287,21 @@ public class CollaboratorJoinRequestService
             throw new InvalidOperationException(
                 $"Cannot reject join request in status {request.Status}. Only Submitted requests can be rejected.");
 
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-        try
+        await _db.ExecuteAtomicAsync(async () =>
         {
-            request.Reject(callerCustomerId, reason);
-            await _db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
-        }
-        catch
-        {
-            await tx.RollbackAsync(ct);
-            throw;
-        }
+            await using var tx = await _db.Database.BeginTransactionAsync(ct);
+            try
+            {
+                request.Reject(callerCustomerId, reason);
+                await _db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+            }
+            catch
+            {
+                await tx.RollbackAsync(ct);
+                throw;
+            }
+        });
 
         var cust = await _db.Customers
             .IgnoreQueryFilters()
