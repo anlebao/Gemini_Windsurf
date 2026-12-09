@@ -34,6 +34,12 @@ public sealed record BizRegAllowedTransitionsDto(string Status, string[] Allowed
 
 public sealed record BizRegVsicDto(string Code, string Name, bool IsConditional, string? ConditionNote);
 
+/// <summary>Mail ingest (BR-5) — mirror RegistrationMail JSON (enums → string).</summary>
+public sealed record BizRegMailDto(Guid Id, string MessageId, Guid? CaseId, string? ToAlias,
+    string? FromAddress, string? Subject, string Classification, string? SuggestedStatus,
+    double Confidence, string? ParsedFieldsJson, string? EmlR2Key, Guid? MailDocId,
+    bool AttachmentPending, string Source, DateTime ReceivedAt, string Suggestion);
+
 /// <summary>
 /// BR-4 console surface — mọi mutation đi qua Gateway API (stop rule: no business logic in pages).
 /// bUnit mock interface này.
@@ -61,6 +67,12 @@ public interface IBizRegApiClient
     Task<string?> GetGuideMarkdownAsync(Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<BizRegProcedureDto>> GetProceduresAsync(CancellationToken ct = default);
     Task<IReadOnlyList<BizRegVsicDto>> SearchVsicAsync(string? q, CancellationToken ct = default);
+    // BR-5 mails
+    Task<IReadOnlyList<BizRegMailDto>> ListMailsAsync(Guid id, CancellationToken ct = default);
+    Task<IReadOnlyList<BizRegMailDto>> ListUnmatchedMailsAsync(CancellationToken ct = default);
+    Task ApplyMailAsync(Guid mailId, string status, CancellationToken ct = default);
+    Task DismissMailAsync(Guid mailId, CancellationToken ct = default);
+    Task AssignMailAsync(Guid mailId, Guid caseId, CancellationToken ct = default);
 }
 
 /// <summary>Gateway /api/v1/business-registration/* qua SystemAdmin JWT mint (audit G pattern).</summary>
@@ -223,5 +235,40 @@ public sealed class BizRegApiClient : GatewayAdminApiClientBase, IBizRegApiClien
         await AuthorizeAsync();
         return await HttpClient.GetFromJsonAsync<List<BizRegVsicDto>>(
             $"{Base}/vsic?q={Uri.EscapeDataString(q ?? "")}", ct) ?? new();
+    }
+
+    // ── BR-5 mails ─────────────────────────────────────────────────────────
+
+    public async Task<IReadOnlyList<BizRegMailDto>> ListMailsAsync(Guid id, CancellationToken ct = default)
+    {
+        await AuthorizeAsync();
+        return await HttpClient.GetFromJsonAsync<List<BizRegMailDto>>($"{Base}/cases/{id}/mails", ct) ?? new();
+    }
+
+    public async Task<IReadOnlyList<BizRegMailDto>> ListUnmatchedMailsAsync(CancellationToken ct = default)
+    {
+        await AuthorizeAsync();
+        return await HttpClient.GetFromJsonAsync<List<BizRegMailDto>>($"{Base}/mails/unmatched", ct) ?? new();
+    }
+
+    public async Task ApplyMailAsync(Guid mailId, string status, CancellationToken ct = default)
+    {
+        await AuthorizeAsync();
+        (await HttpClient.PostAsJsonAsync($"{Base}/mails/{mailId}/apply", new { status }, ct))
+            .EnsureSuccessStatusCode();
+    }
+
+    public async Task DismissMailAsync(Guid mailId, CancellationToken ct = default)
+    {
+        await AuthorizeAsync();
+        (await HttpClient.PostAsync($"{Base}/mails/{mailId}/dismiss", null, ct))
+            .EnsureSuccessStatusCode();
+    }
+
+    public async Task AssignMailAsync(Guid mailId, Guid caseId, CancellationToken ct = default)
+    {
+        await AuthorizeAsync();
+        (await HttpClient.PostAsJsonAsync($"{Base}/mails/{mailId}/assign", new { caseId }, ct))
+            .EnsureSuccessStatusCode();
     }
 }

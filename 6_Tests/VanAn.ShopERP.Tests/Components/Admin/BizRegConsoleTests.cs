@@ -122,7 +122,7 @@ public class BizRegConsoleTests : ComponentTestBase
     // ── Detail page ───────────────────────────────────────────────────────
 
     private Mock<IBizRegApiClient> DetailSetup(BizRegCaseDto? c = null,
-        BizRegAllowedTransitionsDto? allowed = null)
+        BizRegAllowedTransitionsDto? allowed = null, List<BizRegMailDto>? mails = null)
     {
         var api = Api();
         var theCase = c ?? Case();
@@ -135,8 +135,18 @@ public class BizRegConsoleTests : ComponentTestBase
             .ReturnsAsync(new List<BizRegPackDocDto>());
         api.Setup(a => a.GetGuideMarkdownAsync(theCase.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync("## Hướng dẫn nộp\n\n**Cơ quan:** Sở Tài chính");
+        api.Setup(a => a.ListMailsAsync(theCase.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(mails ?? new List<BizRegMailDto>());
         return api;
     }
+
+    private static BizRegMailDto Mail(Guid caseId, string subject = "Thông báo sửa đổi, bổ sung hồ sơ",
+        string classification = "supplement", string? suggested = "SupplementRequested",
+        string suggestion = "Pending") => new(
+        Guid.NewGuid(), "<m@portal>", caseId, "brc1234@hs.local",
+        "noreply@dangkykinhdoanh.gov.vn", subject, classification, suggested,
+        0.9, null, "bizreg/mail/x.eml", null, false, "gmail",
+        DateTime.UtcNow.AddHours(-2), suggestion);
 
     [Fact]
     public void Detail_RendersMembersDocs_AndHistory()
@@ -245,7 +255,7 @@ public class BizRegConsoleTests : ComponentTestBase
     }
 
     [Fact]
-    public void Detail_MailsTab_ShowsBr5Placeholder_AndProvider()
+    public void Detail_MailsTab_Empty_ShowsAlias_AndEmptyHint()
     {
         var c = Case();
         DetailSetup(c);
@@ -253,6 +263,71 @@ public class BizRegConsoleTests : ComponentTestBase
         cut.Find("[data-testid='tab-mails']").Click();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("gmail")
-            .And.Contain("dkkd.vanan+brc1234@gmail.com"));
+            .And.Contain("dkkd.vanan+brc1234@gmail.com")
+            .And.Contain("Chưa có mail"));
+    }
+
+    [Fact]
+    public void Detail_MailsTab_RendersMail_WithClassificationBadge()
+    {
+        var c = Case();
+        DetailSetup(c, mails: new List<BizRegMailDto> { Mail(c.Id) });
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-mails']").Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should()
+            .Contain("Thông báo sửa đổi, bổ sung hồ sơ")
+            .And.Contain("supplement")
+            .And.Contain("noreply@dangkykinhdoanh.gov.vn")
+            .And.Contain("Pending"));
+    }
+
+    [Fact]
+    public void Detail_MailsTab_Apply_CallsApiWithStatus()
+    {
+        var c = Case();
+        var m = Mail(c.Id);
+        var api = DetailSetup(c, mails: new List<BizRegMailDto> { m });
+        api.Setup(a => a.ApplyMailAsync(m.Id, "SupplementRequested", It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-mails']").Click();
+        cut.WaitForAssertion(() =>
+            cut.FindAll($"[data-testid='apply-btn-{m.Id}']").Count.Should().Be(1));
+        cut.Find($"[data-testid='apply-btn-{m.Id}']").Click();
+
+        api.Verify(a => a.ApplyMailAsync(m.Id, "SupplementRequested",
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void Detail_MailsTab_Dismiss_CallsApi()
+    {
+        var c = Case();
+        var m = Mail(c.Id);
+        var api = DetailSetup(c, mails: new List<BizRegMailDto> { m });
+        api.Setup(a => a.DismissMailAsync(m.Id, It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-mails']").Click();
+        cut.WaitForAssertion(() =>
+            cut.FindAll($"[data-testid='dismiss-btn-{m.Id}']").Count.Should().Be(1));
+        cut.Find($"[data-testid='dismiss-btn-{m.Id}']").Click();
+
+        api.Verify(a => a.DismissMailAsync(m.Id, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void Detail_MailsTab_AppliedMail_HidesActions()
+    {
+        var c = Case();
+        DetailSetup(c, mails: new List<BizRegMailDto> { Mail(c.Id, suggestion: "Applied") });
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-mails']").Click();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Applied"));
+        cut.FindAll("[data-testid^='apply-btn-']").Count.Should().Be(0);
     }
 }

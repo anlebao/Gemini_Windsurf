@@ -219,10 +219,65 @@ else
         case "mails":
             <div class="tab-pane" data-testid="pane-mails">
                 <VanAAlert Type="info" Dismissible="false">
-                    <span>Mail ingest (BR-5) — alias của case: <code>@(_detail.Case.CaseMailAlias ?? "—")</code> ·
-                        provider: <strong>gmail</strong> (mặc định — toggle ở SystemSetting BizReg.MailIngest.*).
-                        Mail vào sẽ hiển thị tại đây kèm MailSuggestion confirm/dismiss.</span>
+                    <span>Alias của case: <code>@(_detail.Case.CaseMailAlias ?? "—")</code> ·
+                        provider: <strong>gmail</strong> (toggle ở SystemSetting BizReg.MailIngest.*).
+                        Suggestion luôn cần xác nhận — không auto-apply.</span>
                 </VanAAlert>
+                @if (_mails is null)
+                {
+                    <p class="muted">Đang tải mail…</p>
+                }
+                else if (_mails.Count == 0)
+                {
+                    <p class="muted" data-testid="mails-empty">Chưa có mail nào gửi đến alias này.</p>
+                }
+                else
+                {
+                    <table class="table" data-testid="mails-table">
+                        <thead><tr>
+                            <th>Nhận lúc</th><th>Từ</th><th>Chủ đề</th>
+                            <th>Loại</th><th>Độ tin</th><th>Trạng thái</th><th></th>
+                        </tr></thead>
+                        <tbody>
+                        @foreach (var m in _mails)
+                        {
+                            <tr data-mail-id="@m.Id">
+                                <td>@m.ReceivedAt.ToLocalTime().ToString("dd/MM HH:mm")</td>
+                                <td class="muted">@m.FromAddress</td>
+                                <td>@m.Subject</td>
+                                <td><span class="badge @(m.Classification switch {
+                                    "supplement" => "badge-warning",
+                                    "issued" => "badge-success",
+                                    "rejected" => "badge-danger",
+                                    "receipt" => "badge-info",
+                                    _ => "badge-secondary" })">@m.Classification</span>
+                                    @if (m.AttachmentPending)
+                                    { <span class="badge badge-warning" title="Có attachment chưa xử lý">+đính kèm</span> }
+                                </td>
+                                <td>@((int)(m.Confidence * 100))%</td>
+                                <td><span class="badge @(m.Suggestion == "Pending" ? "badge-warning" : "badge-secondary")">@m.Suggestion</span></td>
+                                <td>
+                                    @if (m.Suggestion == "Pending")
+                                    {
+                                        <select class="form-control d-inline" style="max-width:190px"
+                                                data-testid="apply-status-@m.Id"
+                                                @bind="_applyStatus[m.Id]">
+                                            @foreach (var s in MailTargetStatuses())
+                                            { <option value="@s">@s</option> }
+                                        </select>
+                                        <VanAButton Size="small" Variant="primary" data-testid="@($"apply-btn-{m.Id}")"
+                                                    Disabled="@_busy" OnClick="@(async () => await ApplyMailAsync(m))">
+                                            @(m.SuggestedStatus != null ? $"Apply ({m.SuggestedStatus})" : "Apply")
+                                        </VanAButton>
+                                        <VanAButton Size="small" Variant="secondary" data-testid="@($"dismiss-btn-{m.Id}")"
+                                                    Disabled="@_busy" OnClick="@(async () => await DismissMailAsync(m))">Bỏ qua</VanAButton>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                }
             </div>
             break;
     }
@@ -255,6 +310,40 @@ else
         _allowed = await Api.GetAllowedTransitionsAsync(Id);
         _pack = await Api.ListPackAsync(Id);
         _guide = await Api.GetGuideMarkdownAsync(Id);
+        _mails = await Api.ListMailsAsync(Id);
+        foreach (var m in _mails)
+            _applyStatus[m.Id] = m.SuggestedStatus ?? _allowed?.Allowed.FirstOrDefault() ?? "SupplementRequested";
+    }
+
+    // ── BR-5 Mails tab ─────────────────────────────────────────────────────
+
+    private IReadOnlyList<BizRegMailDto>? _mails;
+    private readonly Dictionary<Guid, string> _applyStatus = new();
+
+    /// <summary>Status targets hợp lệ để apply — ưu tiên allowed-transitions, fallback 3 loại mail thường gặp.</summary>
+    private IReadOnlyList<string> MailTargetStatuses()
+        => _allowed?.Allowed is { Length: > 0 } a ? a
+            : new[] { "SupplementRequested", "Issued", "Rejected" };
+
+    private async Task ApplyMailAsync(BizRegMailDto m)
+    {
+        _busy = true;
+        try
+        {
+            await Api.ApplyMailAsync(m.Id, _applyStatus.GetValueOrDefault(m.Id,
+                m.SuggestedStatus ?? "SupplementRequested"));
+            await LoadAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task DismissMailAsync(BizRegMailDto m)
+    {
+        _busy = true;
+        try { await Api.DismissMailAsync(m.Id); await LoadAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
     }
 
     private bool NeedsReason()
