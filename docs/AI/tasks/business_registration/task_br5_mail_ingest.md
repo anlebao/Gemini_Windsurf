@@ -4,6 +4,8 @@
 > **Quyết định:** D11–D14 — provider-pluggable, sysadmin toggle SystemSetting runtime; Gmail IMAP primary; suggestion = human-in-the-loop
 > **External deps (user cung cấp):** ① Gmail `dkkd.vanan@gmail.com` + app password ② 2–3 mail mẫu thật từ cổng [G8] ③ (opt) Brevo plan verify + DNS
 
+> **Status: DONE (code `ba97a1a7`)** — 16/16 tests, tổng 98/98 bizreg tests. Còn lại: [G8] keyword rules sau mail mẫu; NotificationCenter badge hookup; console Mails tab wiring (BR-4 placeholder); Gmail app password do user tạo.
+
 ## 1. OBJECTIVE
 
 `IRegistrationMailSource` abstraction + 3 provider implementations (`GmailImap` | `BrevoWebhook` | `CloudflareWorker`) đổ vào `RegistrationMailIngestService.Process(rawMail)` — parse `To:` alias → match case → classify → `MailSuggestion` (confirm, không auto-apply) → `.eml` + attachments → `CaseDocument` → OCR `Gpdk`.
