@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Services;
+using VanAn.CoreHub.Services.Community;
 using VanAn.Gateway.Services;
 using VanAn.Shared.Domain;
 
@@ -171,8 +172,44 @@ namespace VanAn.Gateway.Controllers
         // === CE-2.5: Customer's own join requests (Draft/Submitted) ===
 
         /// <summary>
+        /// POST /api/collaborator/join-requests
+        /// Customer submits intent to become Shipper/Salesman for a tenant.
+        /// Request enters Submitted state → visible to tenant owner for review.
+        /// </summary>
+        [HttpPost("collaborator/join-requests")]
+        public async Task<IActionResult> SubmitJoinRequest([FromBody] SubmitJoinRequestRequest body)
+        {
+            var (customerId, error) = await ValidateTokenAndGetCustomerIdAsync();
+            if (customerId == null) return error!;
+
+            if (body == null || body.TargetTenantId == Guid.Empty)
+                return BadRequest(new { error = "TargetTenantId is required." });
+            if (!Enum.IsDefined(body.DesiredRole))
+                return BadRequest(new { error = "DesiredRole must be Shipper or Salesman." });
+
+            try
+            {
+                var dto = await _joinRequestService.SubmitAsync(
+                    customerId.Value, body.TargetTenantId, body.DesiredRole, body.Note);
+                return Ok(dto);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Forbid(ex.Message);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+        }
+
+        /// <summary>
         /// GET /api/collaborator/join-requests/my
-        /// Customer sees their pending join requests (Draft/Submitted) for self-service activation.
+        /// Customer sees their own join requests (all statuses).
         /// </summary>
         [HttpGet("collaborator/join-requests/my")]
         public async Task<IActionResult> GetMyJoinRequests()
@@ -180,7 +217,7 @@ namespace VanAn.Gateway.Controllers
             var (customerId, error) = await ValidateTokenAndGetCustomerIdAsync();
             if (customerId == null) return error!;
 
-            var requests = await _collaboratorJoinRequestService.MyAsync(customerId.Value);
+            var requests = await _joinRequestService.MyAsync(customerId.Value);
             return Ok(requests);
         }
 
@@ -194,8 +231,15 @@ namespace VanAn.Gateway.Controllers
             var (customerId, error) = await ValidateTokenAndGetCustomerIdAsync();
             if (customerId == null) return error!;
 
-            var requests = await _collaboratorJoinRequestService.PendingForTenantAsync(tenantId);
-            return Ok(requests);
+            try
+            {
+                var requests = await _joinRequestService.PendingForTenantAsync(tenantId, customerId.Value);
+                return Ok(requests);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Forbid(ex.Message);
+            }
         }
 
         /// <summary>
@@ -210,8 +254,7 @@ namespace VanAn.Gateway.Controllers
 
             try
             {
-                // Note: Owner's userId is used as activatedBy; tenant guard is in the service
-                var dto = await _collaboratorJoinRequestService.ApproveAsync(requestId, customerId.Value);
+                var dto = await _joinRequestService.ApproveAsync(requestId, customerId.Value);
                 return Ok(dto);
             }
             catch (UnauthorizedAccessException ex)
@@ -238,10 +281,17 @@ namespace VanAn.Gateway.Controllers
             var (customerId, error) = await ValidateTokenAndGetCustomerIdAsync();
             if (customerId == null) return error!;
 
+            if (request == null || string.IsNullOrWhiteSpace(request.Reason))
+                return BadRequest(new { error = "Rejection reason is required." });
+
             try
             {
-                var dto = await _collaboratorJoinRequestService.RejectAsync(requestId, customerId.Value, request.Reason);
+                var dto = await _joinRequestService.RejectAsync(requestId, customerId.Value, request.Reason);
                 return Ok(dto);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
             }
             catch (UnauthorizedAccessException ex)
             {
@@ -312,5 +362,17 @@ namespace VanAn.Gateway.Controllers
     public class DepositRequest
     {
         public decimal Amount { get; set; }
+    }
+
+    public class SubmitJoinRequestRequest
+    {
+        public Guid TargetTenantId { get; set; }
+        public CommunityRoleType DesiredRole { get; set; }
+        public string? Note { get; set; }
+    }
+
+    public class RejectJoinRequestRequest
+    {
+        public string Reason { get; set; } = string.Empty;
     }
 }

@@ -1,184 +1,204 @@
 @using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Services
 @using VanAn.KhachLink.Services.Http
-@inject IHttpClientFactory HttpClientFactory
+@inject CollaboratorVerificationHttpService CollaboratorHttp
+@inject InstanceContextService InstanceContext
 @inject IJSRuntime JSRuntime
-@inject NavigationManager Navigation
 @inject ILogger<MyOwnerCollaboratorPendingSection> Logger
-@inject VanAn.Shared.Domain.TenantId TenantIdFromClaim
 
-@* CE-2.5 (2026-12-31): Owner (Reseller owner) xem/lý lịch kịch bản gia nhập cộng tác viên chờ duyệt.
-   Controller: GET /api/collaborator/join-requests/pending/{tenantId} (X-Customer-Token)
-   Actions: Duyệt (→ ActivateRoleForTenantAsync) | Từ chối (kèm lý do). *@
+@* CE-2.5 (2026-12-31): Owner xem/duyệt đơn đăng ký cộng tác viên chờ xử lý.
+   Tenant lấy từ InstanceContextService.OwnerTenantId (theo domain của instance).
+   Server trả 403 khi caller không phải owner → section tự ẩn. *@
 
-@if (_loading)
+@if (_visible && _pendingRequests.Count > 0)
 {
-    <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Đang tải...</span></div>
-}
-else if (_errorMessage != null)
-{
-    <VanAnCard Shadow="true" CssClass="mb-3">
-        <div class="p-3">
-            <p class="text-danger">@_errorMessage</p>
-        </div>
-    </VanAnCard>
-}
-else if (_pendingRequests.Count == 0)
-{
-    <p class="text-muted small">Không có kịch bản gia nhập cộng tác viên nào chờ duyệt.</p>
-}
-else
-{
-    <VanAnCard Shadow="true" CssClass="mb-3">
-        <div class="p-3">
-            <h6 class="text-muted text-uppercase small fw-semibold mb-3">Kịch bản chờ duyệt</h6>
-            <VanAnTable Stripped>
-                <VanAnTableHead>
-                    <VanAnTableRow>
-                        <VanAnTableCell>Khách hàng</VanAnTableCell>
-                        <VanAnTableCell>Vai trò</VanAnTableCell>
-                        <VanAnTableCell style="width:150px;">Trạng thái</VanAnTableCell>
-                        <VanAnTableCell></VanAnTableCell>
-                    </VanAnTableRow>
-                </VanAnTableHead>
-                <VanAnTableBody>
-                    @foreach (var req in _pendingRequests)
+    <h6 class="text-muted text-uppercase small fw-semibold mb-2 mt-3" data-testid="owner-joins-title">
+        <i class="bi bi-person-check me-1"></i> Đơn đăng ký cộng tác viên (@_pendingRequests.Count)
+    </h6>
+    <VanAnCard Shadow="true" CssClass="mb-3" data-testid="owner-joins-section">
+        <div class="p-2">
+            @if (!string.IsNullOrEmpty(_errorMessage))
+            {
+                <VanAnAlert Variant="AlertVariant.Error" Message="@_errorMessage" />
+            }
+            @foreach (var req in _pendingRequests)
+            {
+                <div class="py-2 border-bottom" data-testid="@($"owner-join-{req.RequestId}")">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="rounded-circle bg-warning-subtle text-warning d-flex align-items-center justify-content-center flex-shrink-0"
+                             style="width:40px;height:40px;">
+                            <i class="bi bi-person-plus"></i>
+                        </div>
+                        <div class="flex-grow-1" style="min-width:0;">
+                            <div class="fw-semibold text-truncate">@req.CustomerFullName</div>
+                            <div class="text-muted small">@RoleVi(req.DesiredRole) · @StatusVi(req.Status)</div>
+                            @if (!string.IsNullOrWhiteSpace(req.Note))
+                            {
+                                <div class="text-muted small text-truncate">@req.Note</div>
+                            }
+                        </div>
+                        <div class="d-flex gap-1 flex-shrink-0">
+                            <VanAnButton Variant="ButtonVariant.Primary" Size="ButtonSize.Small"
+                                         OnClick="() => ApproveAsync(req.RequestId)" Disabled="_acting"
+                                         data-testid="@($"approve-{req.RequestId}")">
+                                Duyệt
+                            </VanAnButton>
+                            <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small"
+                                         OnClick="() => ToggleReject(req.RequestId)" Disabled="_acting"
+                                         data-testid="@($"reject-toggle-{req.RequestId}")">
+                                Từ chối
+                            </VanAnButton>
+                        </div>
+                    </div>
+                    @if (_rejectingId == req.RequestId)
                     {
-                        <VanAnTableRow>
-                            <VanAnTableCell>@req.CustomerFullName</VanAnTableCell>
-                            <VanAnTableCell>@req.DesiredRole</VanAnTableCell>
-                            <VanAnTableCell>@req.Status</VanAnTableCell>
-                            <VanAnTableCell>
-                                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small"
-                                            OnClick='() => ApproveRequest(req.RequestId)'>
-                                    Duyệt
-                                </VanAnButton>
-                                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" CssClass="ms-1"
-                                            OnClick='() => RejectRequest(req.RequestId)'>
-                                    Từ chối
-                                </VanAnButton>
-                            </VanAnTableCell>
-                        </VanAnTableRow>
+                        <div class="d-flex gap-2 mt-2" data-testid="reject-reason-row">
+                            <input class="form-control form-control-sm" placeholder="Lý do từ chối (bắt buộc)"
+                                   maxlength="1000" @bind="_rejectReason" data-testid="reject-reason-input" />
+                            <VanAnButton Variant="ButtonVariant.Primary" Size="ButtonSize.Small"
+                                         OnClick="() => RejectAsync(req.RequestId)" Disabled="_acting"
+                                         data-testid="reject-confirm">
+                                Xác nhận
+                            </VanAnButton>
+                        </div>
                     }
-                </VanAnTableBody>
-            </VanAnTable>
+                </div>
+            }
         </div>
     </VanAnCard>
 }
 
 @code {
     private List<OwnerCollaboratorRequestDto> _pendingRequests = new();
-    private bool _loading = true;
-    private string? _errorMessage = null;
+    private bool _visible;
+    private bool _acting;
+    private Guid? _rejectingId;
+    private string _rejectReason = string.Empty;
+    private string? _errorMessage;
+    private Guid _tenantId;
+    private string? _token;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
         try
         {
-            // Lấy tenant_id từ JWT claim - đã được ValidateTokenAndGetCustomerIdAsync validate
-            // Fallback: đọc từ localStorage nếu cần (cùng pattern MembershipHttpService)
-            var token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
-            if (string.IsNullOrEmpty(token))
-            {
-                _errorMessage = "Chưa có token xác thực.";
-                _loading = false;
-                return;
-            }
+            _token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (string.IsNullOrEmpty(_token)) return;
 
-            var request = new HttpRequestMessage(HttpMethod.Get, $"/api/collaborator/join-requests/pending/{TenantIdFromClaim.Value}");
-            request.Headers.Add("X-Customer-Token", token);
+            var config = await InstanceContext.GetConfigAsync();
+            if (config?.OwnerTenantId is not { } tenantId) return;
+            _tenantId = tenantId;
 
-            var response = await HttpClientFactory.CreateClient("gateway").SendAsync(request);
-            var body = await response.Content.ReadAsStringAsync();
+            var result = await CollaboratorHttp.GetPendingRequestsAsync(_token, _tenantId);
+            if (result.Forbidden) return; // không phải owner → ẩn section
+            if (result.ErrorMessage != null && result.Items.Count == 0 && result.Total == 0
+                && !string.IsNullOrEmpty(result.ErrorMessage)) return; // lỗi khác → ẩn
 
-            if (response.IsSuccessStatusCode)
+            _pendingRequests = result.Items;
+            if (_pendingRequests.Count > 0)
             {
-                var data = System.Text.Json.JsonSerializer.Deserialize<PagedResultResponse<OwnerCollaboratorRequestDto>>(body,
-                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                _pendingRequests = data?.Items ?? new();
-            }
-            else
-            {
-                _errorMessage = $"Lỗi {response.StatusCode}: {body}";
+                _visible = true;
+                StateHasChanged();
             }
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error loading owner pending join requests");
-            _errorMessage = "Lỗi khi tải dữ liệu.";
+            // non-critical — ẩn section khi lỗi
         }
-        finally
-        {
-            _loading = false;
-        }
-
-        if (!_loading && _pendingRequests.Count > 0)
-            StateHasChanged();
     }
 
-    private async Task ApproveRequest(Guid requestId)
+    private async Task ReloadAsync()
     {
+        var result = await CollaboratorHttp.GetPendingRequestsAsync(_token!, _tenantId);
+        _pendingRequests = result.Items;
+        _visible = _pendingRequests.Count > 0;
+    }
+
+    private void ToggleReject(Guid requestId)
+    {
+        _rejectingId = _rejectingId == requestId ? null : requestId;
+        _rejectReason = string.Empty;
+    }
+
+    private async Task ApproveAsync(Guid requestId)
+    {
+        if (_acting || string.IsNullOrEmpty(_token)) return;
+        _acting = true;
+        _errorMessage = null;
         try
         {
-            var token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
-            if (string.IsNullOrEmpty(token)) return;
-
-            var approveUrl = $"/api/collaborator/join-requests/approve/{requestId}";
-            var requestMsg = new HttpRequestMessage(HttpMethod.Post, approveUrl);
-            requestMsg.Headers.Add("X-Customer-Token", token);
-
-            var response = await HttpClientFactory.CreateClient("gateway").SendAsync(requestMsg);
-            var resultBody = await response.Content.ReadAsStringAsync();
-
-            if (response.IsSuccessStatusCode)
+            var result = await CollaboratorHttp.ApproveJoinRequestAsync(_token, requestId);
+            if (result.Success)
             {
-                // Refresh the list after approve
-                await OnAfterRenderAsync(false);
-                _errorMessage = null;
+                await ReloadAsync();
             }
             else
             {
-                _errorMessage = $"Lỗi duyệt: {resultBody}";
+                _errorMessage = result.ErrorMessage;
+                if (result.Forbidden) _visible = false;
             }
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error approving join request {RequestId}", requestId);
-            _errorMessage = "Lỗi khi duyệt requests.";
+            _errorMessage = "Lỗi khi duyệt đơn.";
+        }
+        finally
+        {
+            _acting = false;
         }
     }
 
-    private async Task RejectRequest(Guid requestId)
+    private async Task RejectAsync(Guid requestId)
     {
+        if (_acting || string.IsNullOrEmpty(_token)) return;
+        if (string.IsNullOrWhiteSpace(_rejectReason))
+        {
+            _errorMessage = "Vui lòng nhập lý do từ chối.";
+            return;
+        }
+
+        _acting = true;
+        _errorMessage = null;
         try
         {
-            var reason = ""; // TODO: prompt user for rejection reason
-            var token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
-            if (string.IsNullOrEmpty(token)) return;
-
-            var rejectUrl = $"/api/collaborator/join-requests/reject/{requestId}";
-            var requestMsg = new HttpRequestMessage(HttpMethod.Post, rejectUrl);
-            requestMsg.Headers.Add("X-Customer-Token", token);
-            requestMsg.Content = JsonContent.Create(new { Reason = reason });
-
-            var response = await HttpClientFactory.CreateClient("gateway").SendAsync(requestMsg);
-            var resultBody = await response.Content.ReadAsStringAsync();
-
-            if (response.IsSuccessStatusCode)
+            var result = await CollaboratorHttp.RejectJoinRequestAsync(_token, requestId, _rejectReason);
+            if (result.Success)
             {
-                // Refresh the list after reject
-                await OnAfterRenderAsync(false);
-                _errorMessage = null;
+                _rejectingId = null;
+                _rejectReason = string.Empty;
+                await ReloadAsync();
             }
             else
             {
-                _errorMessage = $"Lỗi từ chối: {resultBody}";
+                _errorMessage = result.ErrorMessage;
+                if (result.Forbidden) _visible = false;
             }
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Error rejecting join request {RequestId}", requestId);
-            _errorMessage = "Lỗi khi từ chối requests.";
+            _errorMessage = "Lỗi khi từ chối đơn.";
+        }
+        finally
+        {
+            _acting = false;
         }
     }
+
+    private static string RoleVi(string role) => role switch
+    {
+        "Shipper" => "Shipper",
+        "Salesman" => "Salesman",
+        _ => role
+    };
+
+    private static string StatusVi(string status) => status switch
+    {
+        "Submitted" => "Chờ duyệt",
+        "Draft" => "Nháp",
+        _ => status
+    };
 }

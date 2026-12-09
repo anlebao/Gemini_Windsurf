@@ -164,6 +164,12 @@
             @* === CE-2.4: "Hồ sơ gia nhập HTX" — tracking đơn đang xét duyệt (self-loads, ẩn khi không có) === *@
             <MyCoopApplicationsSection />
 
+            @* === CE-2.5: "Cộng tác viên" — khách tự đăng ký Shipper/Salesman + theo dõi trạng thái === *@
+            <MyCollaboratorJoinRequestsSection />
+
+            @* === CE-2.5: Owner — duyệt đơn đăng ký cộng tác viên (ẩn khi không phải owner / không có đơn) === *@
+            <MyOwnerCollaboratorPendingSection />
+
             @* === ZONE 3: Quick access — grouped "Mua sắm" / "Tài khoản" (profile-ux-upgrade) === *@
             <h6 class="text-muted text-uppercase small fw-semibold mb-2 mt-3">Mua sắm</h6>
             <div class="row row-cols-2 row-cols-sm-3 g-2 mb-3">

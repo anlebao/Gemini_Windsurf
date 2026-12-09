@@ -1,3 +1,4 @@
+using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Services;
 using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Aggregates.CommunityAggregate;
@@ -43,13 +44,13 @@ public class CollaboratorJoinRequestService
         var tenant = await _db.Tenants
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(t => t.Id == new TenantId(targetTenantId.Value) && t.Status == TenantStatus.Active)
+            .Where(t => t.Id == new TenantId(targetTenantId) && t.Status == TenantStatus.Active)
             .FirstOrDefaultAsync(ct);
         if (tenant is null)
             throw new KeyNotFoundException($"Target tenant {targetTenantId} not found or not active.");
 
         // ── 3. Guard: IDOR – the customer must belong to this tenant ──
-        if (customer.TenantId.Value != targetTenantId.Value)
+        if (customer.TenantId.Value != targetTenantId)
             throw new UnauthorizedAccessException($"Customer {customerId} does not belong to tenant {targetTenantId}.");
 
         // ── 4. Guard: duplicate active review (same tenant+customer+role) ──
@@ -57,7 +58,7 @@ public class CollaboratorJoinRequestService
             .IgnoreQueryFilters()
             .AsNoTracking()
             .AnyAsync(r =>
-                r.TenantId == new TenantId(targetTenantId.Value) &&
+                r.TenantId == new TenantId(targetTenantId) &&
                 r.CustomerId == customerId &&
                 r.DesiredRole == desiredRole &&
                 (r.Status == CollaboratorJoinRequestStatus.Draft ||
@@ -67,12 +68,13 @@ public class CollaboratorJoinRequestService
             throw new InvalidOperationException(
                 $"You already have an active join request for {desiredRole} with tenant {targetTenantId}.");
 
-        // ── 5. Create request (Draft) ──
+        // ── 5. Create request and submit immediately (v1: single-step, no draft UX) ──
         var request = CollaboratorJoinRequest.Create(
-            new TenantId(targetTenantId.Value),
+            new TenantId(targetTenantId),
             customerId,
             desiredRole,
             note);
+        request.Submit();
 
         _db.CollaboratorJoinRequests.Add(request);
         await _db.SaveChangesAsync(ct);
@@ -80,10 +82,10 @@ public class CollaboratorJoinRequestService
     }
 
     /// <summary>
-    /// Customer sees their own pending/active requests.
+    /// Customer sees their own join requests (all statuses — history view).
     /// </summary>
-    public async Task<PagedResult<CollaboratorJoinRequestDto>> MyAsync(int page = 1, int pageSize = 20,
-        CancellationToken ct = default)
+    public async Task<PagedResult<CollaboratorJoinRequestDto>> MyAsync(Guid customerId,
+        int page = 1, int pageSize = 20, CancellationToken ct = default)
     {
         page = Math.Max(page, 1);
         pageSize = Math.Max(pageSize, 1);
@@ -91,21 +93,19 @@ public class CollaboratorJoinRequestService
         var requests = await _db.CollaboratorJoinRequests
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(r => r.CustomerId == Guid.Empty || true) // always include — we'll filter locally
-            .Where(r => r.Status == CollaboratorJoinRequestStatus.Draft ||
-                        r.Status == CollaboratorJoinRequestStatus.Submitted)
+            .Where(r => r.CustomerId == customerId)
             .OrderByDescending(r => r.SubmittedAt ?? r.CreatedAt)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);
 
         // tenant & customer names lazily fetched in batch
-        var tenantIds = requests.Select(r => r.TenantId.Value).Distinct().ToList();
+        var tenantIds = requests.Select(r => r.TenantId).Distinct().ToList();
         var customerIds = requests.Select(r => r.CustomerId).Distinct().ToList();
         var tenants = await _db.Tenants
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(t => tenantIds.Contains(t.Id.Value))
+            .Where(t => tenantIds.Contains(t.Id))
             .ToDictionaryAsync(t => t.Id.Value, t => t.Name, ct);
         var customers = await _db.Customers
             .IgnoreQueryFilters()
@@ -124,7 +124,7 @@ public class CollaboratorJoinRequestService
                 Id = r.Id,
                 CustomerId = r.CustomerId,
                 CustomerFullName = customerName,
-                TenantId = r.TenantId.Value,
+                TenantId = r.TenantId,
                 TenantFullName = tenantName,
                 DesiredRole = r.DesiredRole.ToString(),
                 Status = r.Status.ToString(),
@@ -140,17 +140,20 @@ public class CollaboratorJoinRequestService
 
     /// <summary>
     /// Owner (Tenant admin) pending join requests for their tenant.
+    /// IDOR guard: caller must be Tenant.OwnerCustomerId.
     /// </summary>
     public async Task<PagedResult<OwnerCollaboratorRequestDto>> PendingForTenantAsync(Guid tenantId,
-        int page = 1, int pageSize = 20, CancellationToken ct = default)
+        Guid callerCustomerId, int page = 1, int pageSize = 20, CancellationToken ct = default)
     {
+        await EnsureTenantOwnerAsync(tenantId, callerCustomerId, ct);
+
         page = Math.Max(page, 1);
         pageSize = Math.Max(pageSize, 1);
 
         var qs = await _db.CollaboratorJoinRequests
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(r => r.TenantId.Value == tenantId &&
+            .Where(r => r.TenantId == new TenantId(tenantId) &&
                         (r.Status == CollaboratorJoinRequestStatus.Draft ||
                          r.Status == CollaboratorJoinRequestStatus.Submitted))
             .OrderByDescending(r => r.SubmittedAt ?? r.CreatedAt)
@@ -168,7 +171,7 @@ public class CollaboratorJoinRequestService
         var total = await _db.CollaboratorJoinRequests
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .CountAsync(r => r.TenantId.Value == tenantId &&
+            .CountAsync(r => r.TenantId == new TenantId(tenantId) &&
                              (r.Status == CollaboratorJoinRequestStatus.Draft ||
                               r.Status == CollaboratorJoinRequestStatus.Submitted), ct);
 
@@ -183,8 +186,8 @@ public class CollaboratorJoinRequestService
                 DesiredRole = r.DesiredRole.ToString(),
                 Status = r.Status.ToString(),
                 Note = r.Note,
-                SubmittedAt = r.SubmittedAt,
-                TenantId = r.TenantId.Value
+                SubmittedAt = r.SubmittedAt ?? DateTime.MinValue,
+                TenantId = r.TenantId
             };
         }).ToList();
 
@@ -195,20 +198,18 @@ public class CollaboratorJoinRequestService
     /// Owner approves a pending join request.
     /// Transactional: atomic activate role + mark request approved; rollback on failure.
     /// </summary>
-    public async Task<OwnerCollaboratorRequestDto> ApproveAsync(Guid requestId, Guid ownerUserId,
+    public async Task<OwnerCollaboratorRequestDto> ApproveAsync(Guid requestId, Guid callerCustomerId,
         bool bypassEligibility = false, CancellationToken ct = default)
     {
-        // ── 1. Locate request ──
+        // ── 1. Locate request (tracked — status transition must persist) ──
         var request = await _db.CollaboratorJoinRequests
             .IgnoreQueryFilters()
-            .AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == requestId, ct);
         if (request is null)
             throw new KeyNotFoundException($"Join request {requestId} not found.");
 
-        // ── 2. IDOR / tenant guard ──
-        if (request.TenantId.Value != ownerUserId) // use ownerUserId as tenant proxy; controller already validated tenant claim
-            throw new UnauthorizedAccessException($"Request {requestId} does not belong to your tenant.");
+        // ── 2. IDOR / ownership guard — caller must own the request's tenant ──
+        await EnsureTenantOwnerAsync(request.TenantId.Value, callerCustomerId, ct);
 
         // ── 3. Must be Submitted ──
         if (request.Status != CollaboratorJoinRequestStatus.Submitted)
@@ -224,11 +225,11 @@ public class CollaboratorJoinRequestService
                 request.TenantId.Value,
                 request.CustomerId,
                 request.DesiredRole,
-                ownerUserId,
+                callerCustomerId,
                 bypassEligibility);
 
             // Mark request as approved
-            request.Approve(ownerUserId);
+            request.Approve(callerCustomerId);
 
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
@@ -255,7 +256,7 @@ public class CollaboratorJoinRequestService
             DesiredRole = request.DesiredRole.ToString(),
             Status = request.Status.ToString(),
             Note = request.Note,
-            SubmittedAt = request.SubmittedAt,
+            SubmittedAt = request.SubmittedAt ?? DateTime.MinValue,
             TenantId = request.TenantId.Value
         };
     }
@@ -263,18 +264,19 @@ public class CollaboratorJoinRequestService
     /// <summary>
     /// Owner rejects a pending join request.
     /// </summary>
-    public async Task<OwnerCollaboratorRequestDto> RejectAsync(Guid requestId, Guid ownerUserId,
+    public async Task<OwnerCollaboratorRequestDto> RejectAsync(Guid requestId, Guid callerCustomerId,
         string reason, CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new ArgumentException("Rejection reason is required.", nameof(reason));
+
         var request = await _db.CollaboratorJoinRequests
             .IgnoreQueryFilters()
-            .AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == requestId, ct);
         if (request is null)
             throw new KeyNotFoundException($"Join request {requestId} not found.");
 
-        if (request.TenantId.Value != ownerUserId)
-            throw new UnauthorizedAccessException($"Request {requestId} does not belong to your tenant.");
+        await EnsureTenantOwnerAsync(request.TenantId.Value, callerCustomerId, ct);
 
         if (request.Status != CollaboratorJoinRequestStatus.Submitted)
             throw new InvalidOperationException(
@@ -283,7 +285,7 @@ public class CollaboratorJoinRequestService
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
-            request.Reject(ownerUserId, reason);
+            request.Reject(callerCustomerId, reason);
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
@@ -308,9 +310,27 @@ public class CollaboratorJoinRequestService
             DesiredRole = request.DesiredRole.ToString(),
             Status = request.Status.ToString(),
             Note = request.Note,
-            SubmittedAt = request.SubmittedAt,
+            SubmittedAt = request.SubmittedAt ?? DateTime.MinValue,
             TenantId = request.TenantId.Value
         };
+    }
+
+    #endregion
+
+    #region Private helpers
+
+    /// <summary>
+    /// IDOR guard: throws UnauthorizedAccessException unless callerCustomerId
+    /// is the OwnerCustomerId of the given tenant.
+    /// </summary>
+    private async Task EnsureTenantOwnerAsync(Guid tenantId, Guid callerCustomerId, CancellationToken ct)
+    {
+        var isOwner = await _db.Tenants
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .AnyAsync(t => t.Id == new TenantId(tenantId) && t.OwnerCustomerId == callerCustomerId, ct);
+        if (!isOwner)
+            throw new UnauthorizedAccessException("You are not the owner of this tenant.");
     }
 
     #endregion
@@ -370,15 +390,15 @@ public interface ICollaboratorJoinRequestService
     Task<CollaboratorJoinRequestDto> SubmitAsync(Guid customerId, Guid targetTenantId,
         CommunityRoleType desiredRole, string? note, CancellationToken ct = default);
 
-    Task<PagedResult<CollaboratorJoinRequestDto>> MyAsync(int page = 1, int pageSize = 20,
-        CancellationToken ct = default);
-
-    Task<PagedResult<OwnerCollaboratorRequestDto>> PendingForTenantAsync(Guid tenantId,
+    Task<PagedResult<CollaboratorJoinRequestDto>> MyAsync(Guid customerId,
         int page = 1, int pageSize = 20, CancellationToken ct = default);
 
-    Task<OwnerCollaboratorRequestDto> ApproveAsync(Guid requestId, Guid ownerUserId,
+    Task<PagedResult<OwnerCollaboratorRequestDto>> PendingForTenantAsync(Guid tenantId,
+        Guid callerCustomerId, int page = 1, int pageSize = 20, CancellationToken ct = default);
+
+    Task<OwnerCollaboratorRequestDto> ApproveAsync(Guid requestId, Guid callerCustomerId,
         bool bypassEligibility = false, CancellationToken ct = default);
 
-    Task<OwnerCollaboratorRequestDto> RejectAsync(Guid requestId, Guid ownerUserId,
+    Task<OwnerCollaboratorRequestDto> RejectAsync(Guid requestId, Guid callerCustomerId,
         string reason, CancellationToken ct = default);
 }
