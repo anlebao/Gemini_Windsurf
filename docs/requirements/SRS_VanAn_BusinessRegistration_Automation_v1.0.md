@@ -326,6 +326,33 @@ Cơ quan ĐKKD ──mail──▶ {CaseMailAlias} ──(IMAP poll | Brevo webh
 - **Resilience:** gmail = mailbox thật (mail nằm INBOX tới khi poll — không mất); brevo = `MailResyncWorker` poll `GET /v3/inbound/events` ≤30d; dedup toàn cục theo `Message-ID`/`uuid` — đổi provider không double-process.
 - **submissionMode:** `service` = đội dịch vụ nộp hộ → checklist thêm `DKDN_UYQUYEN` + note VNeID người được ỦQ + mail đi alias của đội; `owner` = chủ hộ tự nộp → guide hướng dẫn chủ hộ điền `CaseMailAlias` làm email liên hệ (hoặc nhân viên forward mail về alias).
 
+### 3.11 Module boundary — extraction-ready (KHÔNG tách deploy; chốt 2026-12-09)
+
+Module chạy **in-process trong Gateway/CoreHub** (module-in-monolith) — nhưng phải giữ boundary sạch để **có thể tách thành service riêng (kiểu `vanan-metering`)** nếu sau này cần (self-serve public, volume lớn, tách đội/data isolation).
+
+**Quy tắc seam — mọi integration BẮT BUỘC đi qua interface inject, cấm gọi thẳng concrete service/entity ngoài module:**
+
+| Integration | Interface seam (ghi nợ tách) | Dùng cho |
+|---|---|---|
+| OCR giấy tờ | `IOcrAssistService` (`GeminiOcrProvider`) | Cccd, Gpdk parsing |
+| Render hồ sơ | `DocumentTemplateService` (concrete — **ghi nợ:** extract `IDocumentTemplateService` khi tách) | DossierPack render + HTML→PDF |
+| Onboard tenant | `ITenantOnboardingService` (`OnboardUnverifiedAsync`/`Verify`) | Post-issuance kích hoạt |
+| Đọc/ghi Tenant | `IVanAnDbContext` + `ITenantSearchService` — **chỉ đọc**, cấm navigation property vào `Tenant`/`DocumentTemplate` | Link case↔tenant (lưu `LinkedTenantId` Guid thuần), amendment sync |
+| Notify | `INotificationCenterService` | Badge/console notify |
+| Mail ingest | `IRegistrationMailSource` | 3 providers (§3.10) |
+| File upload | `IImageStorageService` (R2) | .eml, attachment, pack output |
+
+**Boundary cứng đã áp dụng:**
+- Entity: aggregate riêng `1_Shared/Domain/Aggregates/BusinessRegistrationAggregate/` — **không navigation property** sang aggregate khác (FK lưu Guid thuần: `LinkedTenantId`, `CaseDocument.DocumentId`…)
+- DB: 4 bảng prefix `BusinessRegistration*` — tách schema riêng = đổi `ToTable` + 1 migration
+- API: route prefix `/api/v1/business-registration/*` — extract = move controller + service folder sang host mới
+- Config: namespace `BizReg.*` — tách = đổi prefix settings
+- DI: mọi service module đăng ký gom 1 extension `AddBusinessRegistrationModule()` ở `Program.cs` — extract = move 1 dòng DI block
+
+**Checklist khi tách (ghi nợ — không làm bây giờ):** contract DTO package cho 7 seam trên · schema/DB riêng · JWT internal + `Issued→onboard` thành event/outbox (mất atomic) · alias mail + webhook URL trỏ host mới · console UI chuyển gọi API service mới.
+
+**Tiêu chí để cân nhắc lại tách:** module mở self-serve cho khách (volume >> hiện tại) · đội dịch vụ tách pháp nhân/data isolation · deploy/scale riêng theo SLA.
+
 ---
 
 ## 4. YÊU CẦU CHỨC NĂNG (FR)

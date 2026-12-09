@@ -16,6 +16,11 @@
 - `AddRegistrationProcedure<TStrategy>()` extension — 1 definition + 1 strategy. **CẤM** page/form riêng từng thủ tục.
 - `RegistrationProcedureDefinition` theo SRS §3.3 (Code, Kind, Form, RequiredDocKinds, DossierTemplateCodes, PostIssueChecklist).
 
+### 2.1a Module boundary (SRS §3.11 — D15)
+
+- **TẤT CẢ DI của module gom trong 1 extension** `AddBusinessRegistrationModule(this IServiceCollection)` (file `3_CoreHub/Services/BusinessRegistration/BusinessRegistrationModule.cs`) — `Program.cs` chỉ gọi 1 dòng; extract service sau này = move block DI này.
+- Service module **chỉ inject seam interfaces** (SRS §3.11): `IOcrAssistService`, `DocumentTemplateService`, `ITenantOnboardingService`, `ITenantSearchService`, `INotificationCenterService`, `IImageStorageService`, `IVanAnDbContext` — **cấm** inject service nội bộ khác (accounting, order…) và **cấm** navigation property cross-aggregate (FK = Guid thuần).
+
 ### 2.2 Sáu strategies (scope mở rộng 2026-12-09)
 
 | Strategy | Checklist đặc thù | ValidateProfile rules |

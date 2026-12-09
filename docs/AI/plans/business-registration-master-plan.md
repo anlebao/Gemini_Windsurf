@@ -35,6 +35,7 @@
 | D12 | **Per-case alias** `brc-{id8}@hs.{domain}` — email liên hệ trên cổng + Reply-To gửi pack | Mail→case match deterministic 100% (đọc To: header), bỏ fuzzy matching |
 | D13 | `SubmissionMode`: `service` (đội nộp hộ — cần `DKDN_UYQUYEN` + VNeID người được ỦQ) / `owner` (chủ hộ tự nộp) | Thực tế vận hành hybrid — user mô tả 2026-12-09 |
 | D14 | Mail suggestion = **human-in-the-loop** — gợi ý transition, sysadmin xác nhận; raw `.eml` lưu `CaseDocument` kind=`email` | Parse có thể sai — pháp lý không auto-apply |
+| D15 | **Module-in-monolith, KHÔNG tách deploy** — chạy trong Gateway/CoreHub; nhưng giữ extraction-ready boundary (seam interfaces, bảng prefix `BusinessRegistration*`, route `/api/v1/business-registration/*`, config `BizReg.*`, không navigation property cross-aggregate — quy tắc + checklist tách: SRS §3.11) | User chốt 2026-12-09 — volume thấp, giá trị nằm ở tái dùng sâu (OCR/render/onboard); tách lại khi self-serve/data-isolation |
 
 ## 3. PHASES
 
