@@ -1,0 +1,147 @@
+@page "/admin/business-registration"
+@rendermode InteractiveServer
+@layout AdminLayout
+@using System.Text.Json
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.ShopERP.Services
+@using VanAn.UI.Platform.Components
+@inject IBizRegApiClient Api
+@inject NavigationManager Nav
+
+@attribute [Authorize(Policy = "SystemAdmin")]
+
+<header class="page-header">
+    <h1>Đăng ký kinh doanh — Cases</h1>
+    <div class="header-actions">
+        <VanAButton Variant="primary" Size="small"
+                    OnClick="@(() => Nav.NavigateTo("/admin/business-registration/new"))">
+            + Case mới
+        </VanAButton>
+    </div>
+</header>
+
+<div class="bizreg-filters">
+    <select class="form-control" data-testid="filter-status" value="@_status"
+            @onchange="OnStatusChanged">
+        <option value="">— Trạng thái —</option>
+        @foreach (var s in Statuses)
+        {
+            <option value="@s">@s</option>
+        }
+    </select>
+    <select class="form-control" data-testid="filter-kind" value="@_kind"
+            @onchange="@(e => { _kind = EmptyNull(e.Value); _page = 1; _ = LoadAsync(); })">
+        <option value="">— Loại —</option>
+        <option value="NewRegistration">Thành lập mới</option>
+        <option value="Amendment">Thay đổi ĐK</option>
+        <option value="PostIssuance">Hậu cấp</option>
+    </select>
+    <input class="form-control" data-testid="filter-q" placeholder="Tìm tên/MST..."
+           @bind="_q" @bind:event="oninput" />
+    <VanAButton Variant="secondary" Size="small" data-testid="filter-search" OnClick="@(async () => { _page = 1; await LoadAsync(); })">Tìm</VanAButton>
+</div>
+
+@if (_error != null)
+{
+    <VanAAlert Type="danger" Dismissible="false"><span>@_error</span></VanAAlert>
+}
+else if (_cases == null)
+{
+    <p>Đang tải…</p>
+}
+else if (_cases.Count == 0)
+{
+    <VanAAlert Type="info" Dismissible="false"><span>Chưa có case nào.</span></VanAAlert>
+}
+else
+{
+    <table class="table table-sm" data-testid="case-table">
+        <thead>
+            <tr><th>Case</th><th>Tên đăng ký</th><th>Loại hình</th><th>Trạng thái</th><th>Alias mail</th><th>Nộp</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var c in _cases)
+            {
+                <tr>
+                    <td><code>@c.Id.ToString("N")[..8]</code></td>
+                    <td>@FirstName(c)</td>
+                    <td>@c.Form <small class="text-muted">@c.Kind</small></td>
+                    <td>
+                        <span class="badge badge-@BadgeClass(c.Status)">@c.Status</span>
+                        @if (IsStale(c))
+                        {
+                            <span class="badge badge-warning" data-testid="stale-badge">chậm >7d</span>
+                        }
+                    </td>
+                    <td><small>@c.CaseMailAlias</small></td>
+                    <td><small>@(c.SubmittedAt?.ToString("dd/MM") ?? "—")</small></td>
+                    <td>
+                        <a href="/admin/business-registration/@c.Id" data-testid="open-case">Chi tiết</a>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <div class="pager">
+        <VanAButton Variant="secondary" Size="small" data-testid="pager-prev"
+                    Disabled="@(_page <= 1)" OnClick="@(async () => { _page--; await LoadAsync(); })">← Trước</VanAButton>
+        <span>Trang @_page</span>
+        <VanAButton Variant="secondary" Size="small" data-testid="pager-next"
+                    Disabled="@(_cases.Count < PageSize)" OnClick="@(async () => { _page++; await LoadAsync(); })">Sau →</VanAButton>
+    </div>
+}
+
+@code {
+    private const int PageSize = 25;
+    private static readonly string[] Statuses =
+    {
+        "Draft", "CollectingDocs", "DocsReady", "PackGenerated", "ReadyToSubmit",
+        "OwnerSubmitted", "SupplementRequested", "Issued", "Rejected", "Withdrawn", "Closed"
+    };
+
+    private IReadOnlyList<BizRegCaseDto>? _cases;
+    private string? _status, _kind, _q, _error;
+    private int _page = 1;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        try { _cases = await Api.ListCasesAsync(_status, _kind, _q, _page, PageSize); }
+        catch (Exception ex) { _error = ex.Message; _cases = new List<BizRegCaseDto>(); }
+    }
+
+    private Task OnStatusChanged(ChangeEventArgs e)
+    {
+        _status = EmptyNull(e.Value);
+        _page = 1;
+        return LoadAsync();
+    }
+
+    private static string? EmptyNull(object? v) => string.IsNullOrWhiteSpace(v?.ToString()) ? null : v!.ToString();
+
+    private static bool IsStale(BizRegCaseDto c)
+        => c.Status == "OwnerSubmitted" && c.SubmittedAt < DateTime.UtcNow.AddDays(-7);
+
+    private static string FirstName(BizRegCaseDto c)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(c.ProfileJson ?? "{}");
+            return d.RootElement.TryGetProperty("proposedNames", out var names)
+                && names.ValueKind == JsonValueKind.Array && names.GetArrayLength() > 0
+                ? names[0].GetString() ?? c.Id.ToString("N")[..8]
+                : c.Id.ToString("N")[..8];
+        }
+        catch { return c.Id.ToString("N")[..8]; }
+    }
+
+    private static string BadgeClass(string status) => status switch
+    {
+        "Issued" or "Closed" => "success",
+        "Rejected" or "Withdrawn" => "danger",
+        "SupplementRequested" => "warning",
+        _ => "secondary"
+    };
+}

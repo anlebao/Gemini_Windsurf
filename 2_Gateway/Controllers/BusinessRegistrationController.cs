@@ -213,6 +213,16 @@ public class BusinessRegistrationController(
             "text/html; charset=utf-8");
     }
 
+    /// <summary>Ma trận transition hợp lệ từ trạng thái hiện tại — console render nút.</summary>
+    [HttpGet("cases/{id:guid}/allowed-transitions")]
+    public async Task<IActionResult> AllowedTransitions(Guid id, CancellationToken ct)
+    {
+        var c = await cases.GetCaseAsync(id, ct);
+        if (c is null) return NotFound();
+        var allowed = Enum.GetValues<CaseStatus>().Where(s => c.CanTransitionTo(s)).Select(s => s.ToString());
+        return Ok(new { status = c.Status.ToString(), allowed });
+    }
+
     /// <summary>FR-08: in submission guide (cơ quan nộp + checklist + alias).</summary>
     [HttpGet("cases/{id:guid}/submission-guide/print")]
     public async Task<IActionResult> PrintGuide(Guid id, CancellationToken ct)
