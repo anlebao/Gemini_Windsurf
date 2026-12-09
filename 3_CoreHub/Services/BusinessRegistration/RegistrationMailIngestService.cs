@@ -114,10 +114,14 @@ namespace VanAn.CoreHub.Services.BusinessRegistration
                 attachmentPending = true;
             if (mstInBody.Count > 0)
                 fields["mst_in_body"] = mstInBody;
+            var dossierRefInMail = RegistrationMailParser.ExtractDossierRef(parsed.BodyText);
+            if (dossierRefInMail != null)
+                fields["dossier_ref_in_mail"] = dossierRefInMail;
 
-            // 7) Classify — [G8] luôn "other" cho tới khi có mail mẫu
+            // 7) Classify — [G8] keyword rules từ văn bản chính thức, conf ≤0.75
             var (classification, suggested, _) = RegistrationMailParser.Classify(
-                parsed.Subject, parsed.BodyText, senderWhitelisted: false);
+                parsed.Subject, parsed.BodyText,
+                senderWhitelisted: RegistrationMailParser.IsPortalSender(parsed.From));
 
             var mail = RegistrationMail.Record(
                 kase?.TenantId ?? new TenantId(PlatformIds.PlatformTenant),

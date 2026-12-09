@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using MailKit;
 using MailKit.Net.Imap;
@@ -113,17 +114,72 @@ namespace VanAn.CoreHub.Services.BusinessRegistration
                 tos, msg.Subject, msg.TextBody ?? msg.HtmlBody, attachments);
         }
 
+        // ── [G8] Keyword rules — xây từ văn bản chính thức: hướng dẫn cổng ĐKKD
+        // (7 loại email) + Mẫu 48/71 TT 68/2025. Chưa verify trên mail thật —
+        // confidence giới hạn ≤0.75, luôn qua human confirm (D14). ─────────────
+
+        /// <summary>Match không dấu + không phân biệt hoa thường (email format biến thiên).</summary>
+        private static string Normalize(string? text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            var s = text.Normalize(NormalizationForm.FormD);
+            var sb = new System.Text.StringBuilder(s.Length);
+            foreach (var ch in s)
+                if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch)
+                        != System.Globalization.UnicodeCategory.NonSpacingMark)
+                    sb.Append(char.ToLowerInvariant(ch));
+            return sb.ToString().Replace('đ', 'd');
+        }
+
+        private static bool Has(string norm, params string[] keywords)
+            => keywords.Any(k => norm.Contains(k));
+
+        /// <summary>Sender whitelist — hộp thư cổng ĐKKD quốc gia.</summary>
+        public static bool IsPortalSender(string? fromAddress)
+        {
+            var f = Normalize(fromAddress);
+            return f.EndsWith("@dangkykinhdoanh.gov.vn")
+                || f.EndsWith("@dkkd.gov.vn")
+                || f.EndsWith("@mpi.gov.vn");
+        }
+
+        /// <summary>Trích "Hồ sơ mã số:" / "mã số:" của hồ sơ điện tử (biên nhận/Mẫu 48).</summary>
+        private static readonly Regex DossierRefPattern =
+            new(@"ma so(?: ho so)?\s*[:.]?\s*(\d{6,})", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        public static string? ExtractDossierRef(string? body)
+        {
+            var m = DossierRefPattern.Match(Normalize(body));
+            return m.Success ? m.Groups[1].Value : null;
+        }
+
         /// <summary>
-        /// [G8] Skeleton classify — chưa có mail mẫu cổng → luôn "other", confidence thấp.
-        /// Khi có samples: điền keyword map {class → keywords} + sender whitelist
-        /// (noreply@dangkykinhdoanh.gov.vn...) vào đây, bump confidence theo match.
+        /// Phân loại theo tiêu đề văn bản chính thức (ưu tiên: rejected &gt; supplement
+        /// &gt; issued &gt; receipt &gt; other). suggestedStatus = tên CaseStatus đề xuất.
         /// </summary>
         public static (string Classification, string? SuggestedStatus, double Confidence)
             Classify(string? subject, string? bodyText, bool senderWhitelisted)
         {
-            // TODO[G8]: keyword rules sau khi có mail mẫu thật từ cổng ĐKKD.
-            // Khung trả về cố định: receipt|supplement|issued|rejected|other.
-            _ = subject; _ = bodyText; _ = senderWhitelisted;
+            var norm = $"{Normalize(subject)}\n{Normalize(bodyText)}";
+            var boost = senderWhitelisted ? 0.20 : 0.0;
+
+            // Từ chối — trước (chứa cả "giay chung nhan" → tránh nhầm issued)
+            if (Has(norm, "tu choi", "khong chap thuan", "huy ho so"))
+                return ("rejected", "Rejected", Math.Min(0.55 + boost, 0.75));
+
+            // Yêu cầu sửa đổi/bổ sung — Mẫu 48 TT 68/2025
+            if (Has(norm, "sua doi, bo sung", "bo sung ho so", "yeu cau sua doi",
+                    "noi dung can sua doi"))
+                return ("supplement", "SupplementRequested", Math.Min(0.55 + boost, 0.75));
+
+            // Đã cấp GCN — "giay chung nhan dang ky" hoặc kết quả + MST
+            if (Has(norm, "giay chung nhan dang ky", "cap giay chung nhan",
+                    "ma so doanh nghiep", "ket qua xu ly ho so"))
+                return ("issued", "Issued", Math.Min(0.55 + boost, 0.75));
+
+            // Giấy biên nhận — không đổi status (case đã OwnerSubmitted)
+            if (Has(norm, "giay bien nhan", "bien nhan ho so", "da tiep nhan ho so"))
+                return ("receipt", null, Math.Min(0.50 + boost, 0.70));
+
             return ("other", null, senderWhitelisted ? 0.3 : 0.1);
         }
 

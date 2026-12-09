@@ -86,10 +86,57 @@ public class MailIngestTests
     public void Classify_UnknownFormat_ReturnsOther_PendingReview()
     {
         var (cls, suggested, conf) = RegistrationMailParser.Classify(
-            "Biên nhận", "noi dung", senderWhitelisted: true);
-        cls.Should().Be("other"); // [G8] — chưa đoán format cổng
+            "Chào mừng quý khách", "noi dung khac", senderWhitelisted: true);
+        cls.Should().Be("other");
         suggested.Should().BeNull();
         conf.Should().BeLessThan(0.5);
+    }
+
+    // ── [G8] keyword rules từ văn bản chính thức (TT 68/2025 + hướng dẫn cổng) ──
+
+    [Theory]
+    // Giấy biên nhận (bảng email #2 hướng dẫn cổng)
+    [InlineData("Giấy biên nhận hồ sơ đăng ký doanh nghiệp", null, "receipt", null)]
+    [InlineData("GIAY BIEN NHAN", "Hồ sơ đăng ký doanh nghiệp qua mạng điện tử", "receipt", null)]
+    // Mẫu 48 TT 68/2025 — thông báo sửa đổi bổ sung
+    [InlineData("Thông báo về việc sửa đổi, bổ sung hồ sơ đăng ký doanh nghiệp", null, "supplement", "SupplementRequested")]
+    [InlineData("THÔNG BÁO", "đề nghị những nội dung cần sửa đổi, bổ sung trong hồ sơ", "supplement", "SupplementRequested")]
+    // Kết quả: GCN → issued; từ chối → rejected
+    [InlineData("Thông báo kết quả xử lý hồ sơ", "GIẤY CHỨNG NHẬN ĐĂNG KÝ DOANH NGHIỆP mã số doanh nghiệp 0400999888", "issued", "Issued")]
+    [InlineData("Thông báo", "từ chối cấp Giấy chứng nhận đăng ký doanh nghiệp", "rejected", "Rejected")]
+    public void Classify_OfficialKeywords_MapsClassification(
+        string subject, string? body, string expectedCls, string? expectedStatus)
+    {
+        var (cls, suggested, conf) = RegistrationMailParser.Classify(
+            subject, body, senderWhitelisted: true);
+        cls.Should().Be(expectedCls);
+        suggested.Should().Be(expectedStatus);
+        conf.Should().BeGreaterThan(0.5);
+    }
+
+    [Fact]
+    public void Classify_WhitelistSender_BoostsConfidence()
+    {
+        var (_, _, confTrusted) = RegistrationMailParser.Classify(
+            "Giấy biên nhận hồ sơ đăng ký doanh nghiệp", null, senderWhitelisted: true);
+        var (_, _, confUnknown) = RegistrationMailParser.Classify(
+            "Giấy biên nhận hồ sơ đăng ký doanh nghiệp", null, senderWhitelisted: false);
+        confTrusted.Should().BeGreaterThan(confUnknown);
+    }
+
+    [Theory]
+    [InlineData("Sau khi xem xét Hồ sơ mã số: 123456789 đã nhận ngày", "123456789")]
+    [InlineData("bộ hồ sơ đăng ký qua mạng điện tử mã số: 987654321", "987654321")]
+    [InlineData("không có mã", null)]
+    public void ExtractDossierRef_FindsHoSoMaSo(string body, string? expected)
+        => RegistrationMailParser.ExtractDossierRef(body).Should().Be(expected);
+
+    [Fact]
+    public void SenderWhitelist_DkkdDomains()
+    {
+        RegistrationMailParser.IsPortalSender("noreply@dangkykinhdoanh.gov.vn").Should().BeTrue();
+        RegistrationMailParser.IsPortalSender("abc@dkkd.gov.vn").Should().BeTrue();
+        RegistrationMailParser.IsPortalSender("someone@gmail.com").Should().BeFalse();
     }
 
     // ── Ingest: match / dedup / unmatched ─────────────────────────────────
