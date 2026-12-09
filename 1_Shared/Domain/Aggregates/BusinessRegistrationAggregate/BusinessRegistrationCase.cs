@@ -12,6 +12,11 @@ namespace VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate
     ///
     /// Timeline: CaseStatusHistory append-only LUÔN-GHI (audit correction C1 —
     /// AuditTrailService toggle-dependent, không dùng làm timeline chính).
+    ///
+    /// Module boundary (SRS §3.11 — extraction-ready, không tách deploy):
+    /// aggregate KHÔNG navigation property sang aggregate khác — link bằng Guid
+    /// thuần (LinkedTenantId, CaseDocument.DocumentId...); mọi integration ngoài
+    /// module đi qua interface seam inject ở tầng service.
     /// </summary>
     public class BusinessRegistrationCase : AggregateRoot
     {
