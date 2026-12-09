@@ -259,6 +259,7 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseMember> BusinessRegistrationCaseMembers { get; set; }
         public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseDocument> BusinessRegistrationCaseDocuments { get; set; }
         public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseStatusHistory> BusinessRegistrationCaseStatusHistories { get; set; }
+        public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.RegistrationMail> BusinessRegistrationMails { get; set; }
 
         // GTM Drill Machine W2 (2026-09-08, D3): TenantRegistration is PG-only
         // (Gateway source of truth per Option C). DbSet exists for IVanAnDbContext interface contract;
@@ -499,6 +500,7 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseMember>();
             _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseDocument>();
             _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseStatusHistory>();
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.RegistrationMail>();
 
             // Membership Infrastructure (2026-09-29): PG-only (A3 — không sync SQLite).
             // Ignore MUST be sau ApplyConfigurationsFromAssembly — nếu không config trong CoreHub re-adds chúng.

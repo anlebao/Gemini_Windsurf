@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -24,6 +25,7 @@ public class BusinessRegistrationController(
     RegistrationProcedureRegistry registry,
     VsicCatalog vsic,
     DossierPackService pack,
+    RegistrationMailIngestService ingest,
     IVanAnDbContext db) : ControllerBase
 {
     // ── Cases ──────────────────────────────────────────────────────────────
@@ -244,5 +246,88 @@ public class BusinessRegistrationController(
     {
         var sub = User.FindFirst("sub")?.Value ?? User.FindFirst("uid")?.Value;
         return Guid.TryParse(sub, out var g) ? g : null;
+    }
+
+    // ── BR-5: Mail ingest ──────────────────────────────────────────────────
+
+    /// <summary>
+    /// Inbound webhook — brevo/cloudflare worker POST .eml vào đây.
+    /// AllowAnonymous + secret token trong query (?token=) vì providers không ký payload.
+    /// Token lưu SystemSetting BizReg.MailIngest.WebhookToken — chưa set → 404.
+    /// Body: raw .eml (message/rfc822) hoặc JSON { "rawEmail": "..." } (brevo).
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("mail-inbound")]
+    public async Task<IActionResult> MailInbound([FromQuery] string? token,
+        [FromQuery] string? source, CancellationToken ct)
+    {
+        var expected = (await db.SystemSettings.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(s => s.Key == "BizReg.MailIngest.WebhookToken", ct))?.Value;
+        if (string.IsNullOrWhiteSpace(expected) || token != expected)
+            return NotFound(); // closed by default — không lộ surface
+
+        byte[] raw;
+        if (Request.ContentType?.StartsWith("application/json") == true)
+        {
+            using var doc = await JsonDocument.ParseAsync(Request.Body, cancellationToken: ct);
+            if (!doc.RootElement.TryGetProperty("rawEmail", out var rawEl)
+                && !doc.RootElement.TryGetProperty("RawEmail", out rawEl))
+                return BadRequest(new { error = "JSON payload thiếu trường rawEmail." });
+            var rawText = rawEl.GetString();
+            if (string.IsNullOrWhiteSpace(rawText))
+                return BadRequest(new { error = "rawEmail rỗng." });
+            raw = System.Text.Encoding.UTF8.GetBytes(rawText);
+        }
+        else
+        {
+            using var ms = new MemoryStream();
+            await Request.Body.CopyToAsync(ms, ct);
+            raw = ms.ToArray();
+        }
+        if (raw.Length == 0) return BadRequest(new { error = "Body rỗng." });
+
+        var mail = await ingest.ProcessAsync(new RawMail(null, raw, DateTime.UtcNow,
+            string.IsNullOrWhiteSpace(source) ? "webhook" : source!), ct);
+        return mail is null
+            ? Ok(new { deduped = true })
+            : Ok(new { deduped = false, mail.Id, mail.CaseId, mail.Classification });
+    }
+
+    /// <summary>Mail đã gán vào case (Mails tab).</summary>
+    [HttpGet("cases/{id:guid}/mails")]
+    public async Task<IActionResult> ListMails(Guid id, CancellationToken ct)
+        => Ok(await ingest.ListForCaseAsync(id, ct));
+
+    /// <summary>Hàng đợi unmatched — sysadmin gán case tay.</summary>
+    [HttpGet("mails/unmatched")]
+    public async Task<IActionResult> UnmatchedMails(CancellationToken ct)
+        => Ok(await ingest.ListUnmatchedAsync(ct));
+
+    /// <summary>Gán case cho mail unmatched.</summary>
+    [HttpPost("mails/{mailId:guid}/assign")]
+    public async Task<IActionResult> AssignMail(Guid mailId, [FromBody] JsonElement body, CancellationToken ct)
+    {
+        if (!body.TryGetProperty("caseId", out var el) || !Guid.TryParse(el.GetString(), out var caseId))
+            return BadRequest(new { error = "Body cần { caseId }." });
+        return Ok(await ingest.AssignCaseAsync(mailId, caseId, ct));
+    }
+
+    /// <summary>Sysadmin xác nhận suggestion → transition với Source="mail:{mailId}".</summary>
+    [HttpPost("mails/{mailId:guid}/apply")]
+    public async Task<IActionResult> ApplyMail(Guid mailId, [FromBody] JsonElement body, CancellationToken ct)
+    {
+        if (!body.TryGetProperty("status", out var el)
+            || !Enum.TryParse<CaseStatus>(el.GetString(), true, out var status))
+            return BadRequest(new { error = "Body cần { status } hợp lệ." });
+        var kase = await ingest.ApplySuggestionAsync(mailId, status, GetUserId() ?? Guid.Empty, ct);
+        return Ok(new { kase.Id, kase.Status });
+    }
+
+    /// <summary>Bỏ qua suggestion.</summary>
+    [HttpPost("mails/{mailId:guid}/dismiss")]
+    public async Task<IActionResult> DismissMail(Guid mailId, CancellationToken ct)
+    {
+        await ingest.DismissSuggestionAsync(mailId, ct);
+        return NoContent();
     }
 }

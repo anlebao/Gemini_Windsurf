@@ -131,6 +131,11 @@ public static class BusinessRegistrationModuleExtensions
         services.AddSingleton<VsicCatalog>();
         services.AddScoped<IRegistrationCaseService, RegistrationCaseService>();
         services.AddScoped<DossierPackService>();
+        services.AddScoped<RegistrationMailIngestService>(sp => new RegistrationMailIngestService(
+            sp.GetRequiredService<VanAn.CoreHub.Infrastructure.IVanAnDbContext>(),
+            sp.GetService<IR2StorageService>(),
+            sp.GetService<VanAn.CoreHub.Services.Ocr.IOcrAssistService>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RegistrationMailIngestService>>()));
         return services;
     }
 

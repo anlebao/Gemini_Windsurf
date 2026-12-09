@@ -114,3 +114,40 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
         }
     }
 }
+
+namespace VanAn.CoreHub.Infrastructure.Configurations
+{
+    /// <summary>BR-5: RegistrationMail — dedup unique MessageId (toàn cục, cross-provider).</summary>
+    public class RegistrationMailConfiguration : IEntityTypeConfiguration<RegistrationMail>
+    {
+        public void Configure(EntityTypeBuilder<RegistrationMail> builder)
+        {
+            builder.ToTable("BusinessRegistrationMails");
+
+            _ = builder.HasKey(e => e.Id);
+            _ = builder.Property(e => e.TenantId).IsRequired();
+            _ = builder.Property(e => e.MessageId).IsRequired().HasMaxLength(300);
+            _ = builder.Property(e => e.CaseId);
+            _ = builder.Property(e => e.ToAlias).HasMaxLength(300);
+            _ = builder.Property(e => e.FromAddress).HasMaxLength(300);
+            _ = builder.Property(e => e.Subject).HasMaxLength(500);
+            _ = builder.Property(e => e.Classification).IsRequired().HasMaxLength(20);
+            _ = builder.Property(e => e.SuggestedStatus).HasMaxLength(30);
+            _ = builder.Property(e => e.Confidence).IsRequired();
+            _ = builder.Property(e => e.ParsedFieldsJson).IsRequired();
+            _ = builder.Property(e => e.EmlR2Key).HasMaxLength(500);
+            _ = builder.Property(e => e.MailDocId);
+            _ = builder.Property(e => e.AttachmentPending).IsRequired();
+            _ = builder.Property(e => e.Source).IsRequired().HasMaxLength(20);
+            _ = builder.Property(e => e.ReceivedAt).IsRequired();
+            _ = builder.Property(e => e.Suggestion).HasConversion<int>().IsRequired();
+            _ = builder.Property(e => e.CreatedAt);
+            _ = builder.Property(e => e.UpdatedAt);
+
+            _ = builder.HasIndex(e => e.MessageId).IsUnique()
+                .HasDatabaseName("UX_BusinessRegistrationMails_MessageId");
+            _ = builder.HasIndex(e => e.CaseId)
+                .HasDatabaseName("IX_BusinessRegistrationMails_CaseId");
+        }
+    }
+}

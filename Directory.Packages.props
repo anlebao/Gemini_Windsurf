@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="AWSSDK.S3" Version="3.7.416" />
+    <PackageVersion Include="MailKit" Version="4.13.0" />
     <PackageVersion Include="CloudinaryDotNet" Version="1.27.0" />
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="8.0.30" />
     <PackageVersion Include="NATS.Client" Version="1.1.6" />

@@ -183,6 +183,7 @@ namespace VanAn.CoreHub.Infrastructure
         DbSet<CaseMember> BusinessRegistrationCaseMembers { get; }
         DbSet<CaseDocument> BusinessRegistrationCaseDocuments { get; }
         DbSet<CaseStatusHistory> BusinessRegistrationCaseStatusHistories { get; }
+        DbSet<RegistrationMail> BusinessRegistrationMails { get; }
 
         // Crawl-to-Onboard Pipeline (2026-08-25): Audit trail of crawled business listings (provenance).
         // PG-only. Cascade delete with Tenant (audit meaningless without tenant).

@@ -1693,6 +1693,7 @@ namespace VanAn.Gateway
 
             // BR-2 (2026-12-09): Business Registration Automation — 1-điểm-DI (SRS §3.11 boundary).
             _ = builder.Services.AddBusinessRegistrationModule();
+            _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.BusinessRegistration.RegistrationMailIngestWorker>();
 
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IGuardService, VanAn.CoreHub.Services.GuardService>();
 
