@@ -28,6 +28,8 @@ using VanAn.Shared.Domain;
 
 using VanAn.CoreHub.Services;
 
+using VanAn.CoreHub.Services.BusinessRegistration;
+
 using VanAn.CoreHub.Domain.Repositories;
 
 using VanAn.CoreHub.Repositories;
@@ -1688,6 +1690,9 @@ namespace VanAn.Gateway
             {
                 client.Timeout = TimeSpan.FromSeconds(40);
             });
+
+            // BR-2 (2026-12-09): Business Registration Automation — 1-điểm-DI (SRS §3.11 boundary).
+            _ = builder.Services.AddBusinessRegistrationModule();
 
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IGuardService, VanAn.CoreHub.Services.GuardService>();
 

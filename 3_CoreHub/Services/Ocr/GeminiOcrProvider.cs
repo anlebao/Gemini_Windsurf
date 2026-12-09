@@ -28,7 +28,12 @@ public sealed class GeminiOcrProvider(HttpClient httpClient, ILogger logger)
         [OcrAssistKind.Menu] =
             "Ảnh là thực đơn (menu) quán tại Việt Nam. Trích xuất JSON: " +
             "{\"items\": [{\"name\": \"tên món\", \"price\": 0}]} — price là số nguyên VNĐ (null nếu không thấy giá). " +
-            "Chỉ trả JSON, không giải thích."
+            "Chỉ trả JSON, không giải thích.",
+        [OcrAssistKind.Cccd] =
+            "Ảnh là mặt trước căn cước công dân (CCCD) Việt Nam. Trích xuất JSON chính xác: " +
+            "{\"fullName\": \"họ và tên\", \"cccdNumber\": \"số CCCD 12 chữ số\", \"dob\": \"ngày sinh dd/mm/yyyy\", " +
+            "\"issueDate\": \"ngày cấp dd/mm/yyyy\", \"issuePlace\": \"nơi cấp\", \"address\": \"địa chỉ thường trú\"}. " +
+            "Nếu không có giá trị, để null. Chỉ trả JSON, không giải thích."
     };
 
     public async Task<OcrAssistResponse?> ExtractAsync(
@@ -158,6 +163,14 @@ public sealed class GeminiOcrProvider(HttpClient httpClient, ILogger logger)
             OcrAssistKind.Menu => new OcrAssistResponse(
                 "gemini", kind,
                 ProductLines: ParseMenuItems(root)),
+            OcrAssistKind.Cccd => new OcrAssistResponse(
+                "gemini", kind,
+                Name: GetString(root, "fullName"),
+                CccdNumber: GetString(root, "cccdNumber"),
+                DateOfBirth: GetString(root, "dob"),
+                IssueDate: GetString(root, "issueDate"),
+                IssuePlace: GetString(root, "issuePlace"),
+                Address: GetString(root, "address")),
             _ => null
         };
     }

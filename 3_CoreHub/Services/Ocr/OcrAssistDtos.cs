@@ -43,6 +43,10 @@ public record OcrAssistResponse(
     string? Owner = null,
     string? SignName = null,
     string? Phone = null,
+    string? CccdNumber = null,
+    string? DateOfBirth = null,
+    string? IssueDate = null,
+    string? IssuePlace = null,
     List<OcrAssistProductLine>? ProductLines = null,
     List<OcrAssistLine>? Lines = null,
     string? Warning = null);
