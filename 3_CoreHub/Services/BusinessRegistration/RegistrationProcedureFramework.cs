@@ -130,6 +130,7 @@ public static class BusinessRegistrationModuleExtensions
             new RegistrationProcedureRegistry(sp.GetServices<IRegistrationProcedureStrategy>()));
         services.AddSingleton<VsicCatalog>();
         services.AddScoped<IRegistrationCaseService, RegistrationCaseService>();
+        services.AddScoped<DossierPackService>();
         return services;
     }
 

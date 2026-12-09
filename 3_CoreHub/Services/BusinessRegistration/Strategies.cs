@@ -13,6 +13,11 @@ namespace VanAn.CoreHub.Services.BusinessRegistration;
 /// </summary>
 public abstract class RegistrationStrategyBase : IRegistrationProcedureStrategy
 {
+    /// <summary>VsicCatalog singleton → tra tên ngành cho bảng ngành nghề trong mẫu.</summary>
+    protected VsicCatalog Vsic { get; }
+
+    protected RegistrationStrategyBase(VsicCatalog vsic) => Vsic = vsic;
+
     public abstract RegistrationProcedureDefinition Definition { get; }
 
     /// <summary>Doanh nghiệp (không phải HKD/HTX) → áp dụng rule CSHL + vốn ĐL.</summary>
@@ -66,20 +71,80 @@ public abstract class RegistrationStrategyBase : IRegistrationProcedureStrategy
     protected static bool HasDoc(IReadOnlyList<CaseDocument> docs, string kind)
         => docs.Any(d => string.Equals(d.DocKind, kind, StringComparison.OrdinalIgnoreCase) && !d.IsDeleted);
 
-    /// <summary>Params chung — BR-3 sẽ mở rộng per-template.</summary>
+    /// <summary>
+    /// Params ngữ nghĩa chung cho mọi mẫu BizRegTemplateCatalog — label schema tra trong
+    /// dict này (DossierPackService.MapParams). Table params = markdown table 1-param
+    /// (audit A4 — renderer không mở rộng).
+    /// </summary>
     public virtual IReadOnlyDictionary<string, string> BuildTemplateParams(
         BusinessRegistrationCase @case, IReadOnlyList<CaseMember> members)
     {
         var p = CaseProfileData.TryParse(@case.ProfileJson) ?? new CaseProfileData();
+        var name = p.ProposedNames.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? "";
+        var now = DateTime.UtcNow;
         var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["ten_doanh_nghiep"] = p.ProposedNames.FirstOrDefault() ?? "",
+            ["ten_doanh_nghiep"] = name,
+            ["ten_ho_kinh_doanh"] = name,
+            ["ten_hop_tac_xa"] = name,
+            ["ten_phuong_an_2"] = p.ProposedNames.Skip(1).FirstOrDefault() ?? "",
+            ["ten_phuong_an_3"] = p.ProposedNames.Skip(2).FirstOrDefault() ?? "",
             ["tru_so"] = p.HeadquartersAddress ?? "",
+            ["dia_diem_kinh_doanh"] = p.HeadquartersAddress ?? "",
             ["von_dieu_le"] = p.CharterCapital?.ToString("N0") ?? "",
             ["nganh_nghe"] = string.Join("; ", p.VsicCodes),
+            ["nganh_nghe_ds"] = VsicTable(p.VsicCodes),
             ["dai_dien_phap_luat"] = p.LegalRepresentativeName ?? "",
+            ["chu_ho"] = p.LegalRepresentativeName ?? "",
+            ["sdt_lien_he"] = p.ContactPhone ?? "",
+            ["email_lien_he"] = @case.CaseMailAlias ?? p.ContactEmail ?? "",
+            ["ngay_thang"] = $"ngày {now.Day:00} tháng {now.Month:00} năm {now.Year}",
+            ["so_thanh_vien"] = members.Count.ToString(),
+            ["noi_dung_uy_quyen"] = "Nộp hồ sơ đăng ký, bổ sung/sửa đổi hồ sơ theo yêu cầu của cơ quan đăng ký và nhận kết quả đăng ký.",
+            ["khai_bao_cshl"] = p.DeclaredNoBeneficialOwner
+                ? "Doanh nghiệp không có cá nhân sở hữu có lợi ngoài người đã kê khai."
+                : "Theo danh sách kèm theo.",
+            ["ma_so_doanh_nghiep"] = @case.IssuedTaxCode ?? "",
+            ["ds_thanh_vien_table"] = MemberTable(members, capital: true),
+            ["ds_cshl_table"] = MemberTable(members.Where(m => m.IsBeneficialOwner).ToList(), capital: true),
+            ["ds_codong_table"] = MemberTable(members, capital: true),
+            ["ds_thanh_vien_htx_table"] = MemberTable(members, capital: false),
+            ["thanh_vien_ho_table"] = MemberTable(members, capital: false),
         };
         return dict;
+    }
+
+    /// <summary>Bảng mã ngành cấp 4 + tên (VSIC catalog) — điền vào mục ngành nghề của mẫu.</summary>
+    protected string VsicTable(IReadOnlyList<string> codes)
+    {
+        if (codes.Count == 0) return "";
+        var sb = new StringBuilder("| STT | Mã ngành | Tên ngành |\n|---|---|---|\n");
+        var i = 1;
+        foreach (var code in codes)
+        {
+            var ind = Vsic.Find(code);
+            sb.AppendLine($"| {i++} | {code} | {ind?.Name ?? ""}{(ind?.IsConditional == true ? " *(ngành nghề có điều kiện)*" : "")} |");
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>Bảng thành viên markdown: STT | Họ tên | CCCD | Địa chỉ [| Vốn góp | Tỷ lệ].</summary>
+    protected static string MemberTable(IReadOnlyList<CaseMember> members, bool capital)
+    {
+        if (members.Count == 0) return "";
+        var head = capital
+            ? "| STT | Họ và tên | Số CCCD/định danh | Địa chỉ | Vốn góp (đồng) | Tỷ lệ (%) |\n|---|---|---|---|---|---|\n"
+            : "| STT | Họ và tên | Số CCCD/định danh | Địa chỉ |\n|---|---|---|---|\n";
+        var sb = new StringBuilder(head);
+        var i = 1;
+        foreach (var m in members)
+        {
+            var row = $"| {i++} | {m.FullName} | {m.CccdNumber ?? ""} | {m.Address ?? ""}";
+            if (capital)
+                row += $" | {(m.CapitalShare?.ToString("N0") ?? "")} | {(m.SharePercent?.ToString("0.##") ?? "")}";
+            sb.AppendLine(row + " |");
+        }
+        return sb.ToString();
     }
 
     public abstract string BuildSubmissionGuide(BusinessRegistrationCase @case);
@@ -116,6 +181,8 @@ public abstract class RegistrationStrategyBase : IRegistrationProcedureStrategy
 
 public sealed class NewTnhh1Strategy : RegistrationStrategyBase
 {
+    public NewTnhh1Strategy(VsicCatalog c) : base(c) { }
+
     public override RegistrationProcedureDefinition Definition { get; } = new(
         "DN_NEW_TNHH1", BusinessRegistrationCase.CaseKind.NewRegistration,
         BusinessRegistrationCase.LegalForm.TnhhOneMember,
@@ -141,6 +208,8 @@ public sealed class NewTnhh1Strategy : RegistrationStrategyBase
 
 public sealed class NewTnhh2Strategy : RegistrationStrategyBase
 {
+    public NewTnhh2Strategy(VsicCatalog c) : base(c) { }
+
     public override RegistrationProcedureDefinition Definition { get; } = new(
         "DN_NEW_TNHH2", BusinessRegistrationCase.CaseKind.NewRegistration,
         BusinessRegistrationCase.LegalForm.TnhhMultiMember,
@@ -166,6 +235,8 @@ public sealed class NewTnhh2Strategy : RegistrationStrategyBase
 
 public sealed class NewCpStrategy : RegistrationStrategyBase
 {
+    public NewCpStrategy(VsicCatalog c) : base(c) { }
+
     public override RegistrationProcedureDefinition Definition { get; } = new(
         "DN_NEW_CP", BusinessRegistrationCase.CaseKind.NewRegistration,
         BusinessRegistrationCase.LegalForm.JointStock,
@@ -189,6 +260,8 @@ public sealed class NewCpStrategy : RegistrationStrategyBase
 
 public sealed class NewDntnStrategy : RegistrationStrategyBase
 {
+    public NewDntnStrategy(VsicCatalog c) : base(c) { }
+
     public override RegistrationProcedureDefinition Definition { get; } = new(
         "DN_NEW_DNTN", BusinessRegistrationCase.CaseKind.NewRegistration,
         BusinessRegistrationCase.LegalForm.PrivateEnterprise,
@@ -214,6 +287,8 @@ public sealed class NewDntnStrategy : RegistrationStrategyBase
 
 public sealed class NewHkdStrategy : RegistrationStrategyBase
 {
+    public NewHkdStrategy(VsicCatalog c) : base(c) { }
+
     protected override bool IsEnterprise => false; // HKD: không vốn ĐL / CSHL / điều lệ
 
     public override RegistrationProcedureDefinition Definition { get; } = new(
@@ -256,6 +331,8 @@ public sealed class NewHkdStrategy : RegistrationStrategyBase
 
 public sealed class NewHtxStrategy : RegistrationStrategyBase
 {
+    public NewHtxStrategy(VsicCatalog c) : base(c) { }
+
     // [G10] ngưỡng ≥7 thành viên theo Luật HTX 2023 — verify NĐ 295/2026 trước deploy prod.
     public const int MinMembers = 7;
     protected override bool IsEnterprise => false;

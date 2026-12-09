@@ -123,9 +123,9 @@ public class RegistrationIntakeTests
     public void Registry_DuplicateCode_Throws()
     {
         var registry = new RegistrationProcedureRegistry();
-        registry.Register(new NewTnhh1Strategy());
+        registry.Register(new NewTnhh1Strategy(new VsicCatalog()));
 
-        var act = () => registry.Register(new NewTnhh1Strategy());
+        var act = () => registry.Register(new NewTnhh1Strategy(new VsicCatalog()));
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*DN_NEW_TNHH1*");
     }

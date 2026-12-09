@@ -23,6 +23,7 @@ public class BusinessRegistrationController(
     IRegistrationCaseService cases,
     RegistrationProcedureRegistry registry,
     VsicCatalog vsic,
+    DossierPackService pack,
     IVanAnDbContext db) : ControllerBase
 {
     // ── Cases ──────────────────────────────────────────────────────────────
@@ -164,6 +165,70 @@ public class BusinessRegistrationController(
             ? UnprocessableEntity(new { error = "Không có strategy cho loại case này." })
             : Ok(new { markdown = strategy.BuildSubmissionGuide(c) });
     }
+
+    // ── Dossier pack (BR-3) ────────────────────────────────────────────────
+
+    /// <summary>FR-06: sinh pack mới — fail-fast khi profile invalid / thiếu params.</summary>
+    [HttpPost("cases/{id:guid}/generate-pack")]
+    public async Task<IActionResult> GeneratePack(Guid id, CancellationToken ct)
+    {
+        try
+        {
+            var docs = await pack.GeneratePackAsync(id, GetUserId(), ct);
+            return Ok(new { docs = docs.Select(d => new { d.Id, d.Title, d.TemplateVersion, d.GeneratedAt, d.SourceRef }) });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return UnprocessableEntity(new { error = ex.Message });
+        }
+    }
+
+    [HttpGet("cases/{id:guid}/pack")]
+    public async Task<IActionResult> ListPack(Guid id, CancellationToken ct)
+    {
+        var docs = await pack.ListPackAsync(id, ct);
+        var result = new List<object>();
+        foreach (var d in docs)
+        {
+            var code = await pack.TemplateCodeOfAsync(d.Id, ct);
+            result.Add(new
+            {
+                d.Id, d.Title, code, d.TemplateVersion, d.GeneratedAt, d.SourceRef,
+                pendingLegalReview = code != null && BizRegTemplateCatalog.IsPendingLegalReview(code)
+            });
+        }
+        return Ok(result);
+    }
+
+    /// <summary>FR-07: trang in A4 — watermark "CHƯA REVIEW PHÁP CHẾ" khi mẫu chưa duyệt.</summary>
+    [HttpGet("cases/{id:guid}/pack/{docId:guid}/print")]
+    public async Task<IActionResult> PrintDoc(Guid id, Guid docId, CancellationToken ct)
+    {
+        var doc = await pack.GetPackDocumentAsync(id, docId, ct);
+        if (doc is null) return NotFound();
+        var code = await pack.TemplateCodeOfAsync(docId, ct);
+        var watermark = code != null && BizRegTemplateCatalog.IsPendingLegalReview(code)
+            ? "CHƯA REVIEW PHÁP CHẾ" : null;
+        return Content(MiniMarkdownRenderer.RenderPrintPage(doc.Title, doc.RenderedMarkdown, watermark),
+            "text/html; charset=utf-8");
+    }
+
+    /// <summary>FR-08: in submission guide (cơ quan nộp + checklist + alias).</summary>
+    [HttpGet("cases/{id:guid}/submission-guide/print")]
+    public async Task<IActionResult> PrintGuide(Guid id, CancellationToken ct)
+    {
+        var c = await cases.GetCaseAsync(id, ct);
+        if (c is null) return NotFound();
+        var strategy = registry.ResolveForCase(c);
+        if (strategy is null) return UnprocessableEntity(new { error = "Không có strategy cho loại case này." });
+        return Content(MiniMarkdownRenderer.RenderPrintPage("Hướng dẫn nộp hồ sơ",
+            strategy.BuildSubmissionGuide(c), watermark: null), "text/html; charset=utf-8");
+    }
+
+    /// <summary>Seed mẫu platform (idempotent) — chạy tay khi cập nhật biểu mẫu.</summary>
+    [HttpPost("templates/seed")]
+    public async Task<IActionResult> SeedTemplates(CancellationToken ct)
+        => Ok(new { added = await BizRegTemplateCatalog.EnsureSeededAsync(db, ct) });
 
     private Guid? GetUserId()
     {

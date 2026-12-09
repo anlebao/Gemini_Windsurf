@@ -180,6 +180,14 @@ namespace VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate
             UpdateAudit();
         }
 
+        /// <summary>BR-3: đánh dấu version pack đã sinh ("v1","v2"… — pack cũ append-only).</summary>
+        public void MarkDossierVersion(string versionNote)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(versionNote);
+            DossierVersionNote = versionNote;
+            UpdateAudit();
+        }
+
         /// <summary>Sinh/lưu per-case mail alias theo provider active (BR-5).</summary>
         public void SetMailAlias(string alias)
         {
