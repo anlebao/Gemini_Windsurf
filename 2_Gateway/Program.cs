@@ -2223,6 +2223,21 @@ namespace VanAn.Gateway
                             Log.Warning(flowSeedEx, "OrderFlow system defaults seed failed — builtin fallback applies");
                         }
 
+                        // BR (BusinessRegistration): seed 23 mẫu platform templates — idempotent
+                        // theo (Code,Version); endpoint templates/seed vẫn còn cho chạy tay.
+                        try
+                        {
+                            var bizregDb = migrateScope.ServiceProvider
+                                .GetRequiredService<VanAn.CoreHub.Infrastructure.IVanAnDbContext>();
+                            var seeded = await VanAn.CoreHub.Services.BusinessRegistration
+                                .BizRegTemplateCatalog.EnsureSeededAsync(bizregDb);
+                            if (seeded > 0) Log.Information("BizReg templates seeded: {Count}", seeded);
+                        }
+                        catch (Exception bizregSeedEx)
+                        {
+                            Log.Warning(bizregSeedEx, "BizReg template seed failed — pack generate sẽ tự seed lại lần đầu");
+                        }
+
                     }
 
                     catch (Exception migrateEx)
