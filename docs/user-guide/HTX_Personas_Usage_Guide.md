@@ -1,302 +1,303 @@
-# 万安合作社体系角色使用指南（按使用者分类）
+# Hướng dẫn sử dụng theo vai trò — Hệ sinh thái Hợp tác xã Vạn An
 
-> **版本:** 2026-12
-> **适用:** 万安合作社生态体系（HTX Federation）— KhachLink PWA、ShopERP、合作社门户
-> **成员类型对照（系统内 `MembershipType`）:** `OfficialMember`（正式成员）、`LinkedCapitalMember`（关联出资成员）、`LinkedNonCapitalMember`（关联非出资成员）
+> **Phiên bản:** 2026-12
+> **Áp dụng:** Hệ sinh thái HTX Vạn An — KhachLink PWA, ShopERP, Cổng HTX
+> **Đối chiếu loại thành viên (`MembershipType` trong hệ thống):** `OfficialMember` (thành viên chính thức), `LinkedCapitalMember` (thành viên liên kết có góp vốn), `LinkedNonCapitalMember` (thành viên liên kết không góp vốn)
 
-本指南按 6 类使用者分区编写。每类角色给出：定位 → 使用入口 → 常用流程 → 页面索引 → 权限边界。
-
----
-
-## 目录
-
-1. [顾客（Khách hàng）](#1-顾客)
-2. [销售员 / 配送员（关联非出资成员）](#2-销售员--配送员)
-3. [正式成员（Thành viên chính thức）](#3-正式成员)
-4. [CEO / 社主任（Chủ nhiệm HTX）](#4-ceo--社主任)
-5. [牵头骨干（Hạt nhân kiến tạo）](#5-牵头骨干)
-6. [系统管理员（SystemAdmin）](#6-系统管理员)
+Tài liệu này viết theo 6 nhóm người dùng. Mỗi vai trò gồm: định vị → cổng truy cập → quy trình thường dùng → chỉ mục trang → ranh giới quyền hạn.
 
 ---
 
-## 1. 顾客
+## Mục lục
 
-### 1.1 角色定位
+1. [Khách hàng](#1-khách-hàng)
+2. [Người bán hàng / Người giao hàng (thành viên liên kết không góp vốn)](#2-người-bán-hàng--người-giao-hàng)
+3. [Thành viên chính thức](#3-thành-viên-chính-thức)
+4. [Giám đốc / Chủ nhiệm HTX](#4-giám-đốc--chủ-nhiệm-htx)
+5. [Hạt nhân kiến tạo](#5-hạt-nhân-kiến-tạo)
+6. [SystemAdmin (quản trị hệ thống)](#6-systemadmin)
 
-普通消费者，通过 **KhachLink PWA**（手机/浏览器）在合作社成员店铺购物、积分、查单。无需注册也可浏览下单；注册/登录后可积分、用钱包、查订单历史。
+---
 
-### 1.2 使用入口
+## 1. Khách hàng
 
-| 入口 | 地址 | 用途 |
+### 1.1 Định vị
+
+Người tiêu dùng thông thường, mua hàng tại cửa hàng thành viên của HTX qua **KhachLink PWA** (điện thoại/trình duyệt), tích điểm, theo dõi đơn. Không cần đăng ký vẫn xem và đặt được; đăng ký/đăng nhập thì tích điểm, dùng ví, xem lịch sử đơn.
+
+### 1.2 Cổng truy cập
+
+| Cổng | Địa chỉ | Dùng để |
 |---|---|---|
-| 合作社门户 | `hoptacxa.timlathay.com` | 找合作社 → 找成员店铺 → 进店 |
-| 店铺店面 | `app2.khachvip.online` 或店铺自有域名 | 下单、付款、积分 |
-| KhachLink PWA | 手机浏览器/App | 全部顾客功能 |
+| Cổng HTX | `hoptacxa.timlathay.com` | Tìm HTX → tìm cửa hàng thành viên → vào gian hàng |
+| Gian hàng | `app2.khachvip.online` hoặc tên miền riêng của shop | Đặt hàng, thanh toán, tích điểm |
+| KhachLink PWA | Trình duyệt/app điện thoại | Toàn bộ chức năng khách hàng |
 
-### 1.3 常用流程
+### 1.3 Quy trình thường dùng
 
-**购物流程（店面下单）:**
-1. 进店铺店面 → 浏览商品 → 加购 → 结算
-2. 支付方式：VietQR 扫码转账 / Tingee 支付链接（店铺已开通时）
-3. 下单后 `/order-tracking/{orderId}` 看状态（制作中/配送中/完成）
-4. 积会员店积分 `/my-loyalty`；联盟钱包余额 `/alliance-wallet`
+**Mua hàng (đặt tại gian hàng):**
+1. Vào gian hàng → xem sản phẩm → thêm giỏ → thanh toán
+2. Hình thức thanh toán: quét VietQR / link thanh toán Tingee (khi shop đã mở)
+3. Sau khi đặt, xem trạng thái tại `/order-tracking/{orderId}` (đang làm / đang giao / hoàn tất)
+4. Điểm thưởng tại `/my-loyalty`; số dư ví liên minh tại `/alliance-wallet`
 
-**外卖/配送查看:** 订单页 → 配送单页 `/community/delivery-tracking/{orderId}` 看实时位置。
+**Xem giao hàng:** từ trang đơn → trang giao hàng `/community/delivery-tracking/{orderId}` xem vị trí thời gian thực.
 
-**加入合作社（顾客→成员）:**
-`/membership/register/{htxTenantId}` 填申请表 → 等社主任审批 → 批准后成为正式成员或关联成员。
+**Gia nhập HTX (khách → thành viên):**
+`/membership/register/{htxTenantId}` điền đơn → chờ Chủ nhiệm HTX duyệt → duyệt xong trở thành thành viên chính thức hoặc thành viên liên kết.
 
-### 1.4 页面索引
+### 1.4 Chỉ mục trang
 
-| 页面 | 路径 |
+| Trang | Đường dẫn |
 |---|---|
-| 我的订单 | `/my-orders` |
-| 订单跟踪 | `/order-tracking/{OrderId}` |
-| 我的积分 | `/my-loyalty` |
-| 联盟钱包 | `/alliance-wallet` |
-| 通知 | `/notifications` |
-| 附近商品/订单 | `/community/nearby-products`, `/community/nearby-orders` |
+| Đơn của tôi | `/my-orders` |
+| Theo dõi đơn | `/order-tracking/{OrderId}` |
+| Điểm thưởng | `/my-loyalty` |
+| Ví liên minh | `/alliance-wallet` |
+| Thông báo | `/notifications` |
+| Sản phẩm/đơn lân cận | `/community/nearby-products`, `/community/nearby-orders` |
 
-### 1.5 权限边界
+### 1.5 Ranh giới quyền hạn
 
-只能看自己名下订单/钱包/积分；不能进后台管理页（ShopERP）。
+Chỉ xem đơn/ví/điểm của chính mình; không vào được trang quản trị ShopERP.
 
 ---
 
-## 2. 销售员 / 配送员
+## 2. Người bán hàng / Người giao hàng
 
-### 2.1 角色定位
+### 2.1 Định vị
 
-合作社**关联成员**（`LinkedNonCapitalMember` 关联非出资，或 `LinkedCapitalMember` 关联出资），在 KhachLink 上出摊卖货、接单配送、引荐会员，赚佣金入社区钱包。非出资成员不用缴社费，也可升级为出资成员。
+**Thành viên liên kết** của HTX (`LinkedNonCapitalMember` không góp vốn, hoặc `LinkedCapitalMember` có góp vốn), trên KhachLink: ra quầy bán hàng, nhận đơn giao, giới thiệu thành viên — hưởng hoa hồng vào ví cộng đồng. Thành viên không góp vốn không phải đóng phí HTX, có thể nâng cấp thành có góp vốn sau.
 
-### 2.2 使用入口
+### 2.2 Cổng truy cập
 
-KhachLink PWA → 社区模块（`/community/...`）。先经 `/membership/register` 注册为关联成员（或经协作者招募渠道）。
+KhachLink PWA → module Cộng đồng (`/community/...`). Trước tiên đăng ký qua `/membership/register` làm thành viên liên kết (hoặc qua kênh tuyển cộng tác viên).
 
-### 2.3 常用流程
+### 2.3 Quy trình thường dùng
 
-**销售员（出摊卖货）:**
-1. `/community/salesman-store` 开小摊页面 → 生成摊位二维码 `/community/salesman-qr` → 打印给顾客扫码下单
-2. `/community/sales-dashboard` 看今日销售/佣金
-3. `/community/wallet` 佣金钱包 → 提现或抵用
+**Người bán hàng (ra quầy):**
+1. `/community/salesman-store` mở trang quầy → tạo mã QR quầy `/community/salesman-qr` → in ra cho khách quét đặt hàng
+2. `/community/sales-dashboard` xem doanh số/hoa hồng hôm nay
+3. `/community/wallet` ví hoa hồng → rút tiền hoặc trừ dùng
 
-**配送员（跑腿接单）:**
-1. `/community/nearby-orders` 看附近待配送单 → 接单 → `/community/active-deliveries` 我的配送列表
-2. 配送中自动上报位置（`DeliveryTracking`）→ 送达后上传交付凭证
-3. 佣金入 `/community/wallet`
+**Người giao hàng:**
+1. `/community/nearby-orders` xem đơn chờ giao lân cận → nhận đơn → `/community/active-deliveries` danh sách đơn đang giao
+2. Khi giao, hệ thống tự cập nhật vị trí (`DeliveryTracking`) → giao xong tải bằng chứng giao hàng
+3. Hoa hồng vào `/community/wallet`
 
-### 2.4 页面索引
+### 2.4 Chỉ mục trang
 
-| 页面 | 路径 |
+| Trang | Đường dẫn |
 |---|---|
-| 我的小摊 | `/community/salesman-store` |
-| 摊位二维码 | `/community/salesman-qr` |
-| 销售看板 | `/community/sales-dashboard` |
-| 附近订单 | `/community/nearby-orders` |
-| 我的配送 | `/community/active-deliveries` |
-| 配送跟踪 | `/community/delivery-tracking/{OrderId}` |
-| 附近商品 | `/community/nearby-products` |
-| 社区钱包 | `/community/wallet` |
+| Quầy của tôi | `/community/salesman-store` |
+| Mã QR quầy | `/community/salesman-qr` |
+| Bảng doanh số | `/community/sales-dashboard` |
+| Đơn lân cận | `/community/nearby-orders` |
+| Đơn đang giao | `/community/active-deliveries` |
+| Theo dõi giao hàng | `/community/delivery-tracking/{OrderId}` |
+| Sản phẩm lân cận | `/community/nearby-products` |
+| Ví cộng đồng | `/community/wallet` |
 
-### 2.5 权限边界
+### 2.5 Ranh giới quyền hạn
 
-只能动自己小摊/配送单/钱包；不能审成员、不能看社内账目、不能进 ShopERP。
+Chỉ đụng quầy/đơn giao/ví của chính mình; không duyệt thành viên, không xem sổ sách nội bộ HTX, không vào ShopERP.
 
 ---
 
-## 3. 正式成员
+## 3. Thành viên chính thức
 
-### 3.1 角色定位
+### 3.1 Định vị
 
-合作社**正式成员**（`OfficialMember`），有出资、享有法定成员权（表决、分红、查账）。状态机：`Active`→`Suspended`/`Resigned`/`Terminated`，申请状态 `Draft→Submitted→NeedInfo→Approved/Rejected`（由社主任决定，平台不自定）。
+**Thành viên chính thức** (`OfficialMember`) — có góp vốn, hưởng đầy đủ quyền thành viên theo luật (biểu quyết, chia lợi nhuận, tra sổ). Trạng thái thành viên: `Active` → `Suspended`/`Resigned`/`Terminated`; trạng thái hồ sơ: `Draft → Submitted → NeedInfo → Approved/Rejected` (do HTX quyết, nền tảng không tự quyết).
 
-### 3.2 使用入口
+### 3.2 Cổng truy cập
 
-KhachLink PWA → 成员专区；ShopERP 仅限有兼职（店面经营）的成员。
+KhachLink PWA → khu vực thành viên; ShopERP chỉ dành cho thành viên kiêm kinh doanh (tự mở gian hàng).
 
-### 3.3 常用流程
+### 3.3 Quy trình thường dùng
 
-**入社:** `/membership/register/{htxTenantId}` 填申请 → 传证件 → 等审批 → 批准后按章程缴出资（CapitalFeeStatus）→ `Active`。
+**Gia nhập HTX:**
+`/membership/register/{htxTenantId}` điền đơn → đính kèm giấy tờ → chờ duyệt → duyệt xong đóng vốn theo điều lệ (`CapitalFeeStatus`) → `Active`.
 
-**查成员权益:**
-`/coop/statement` — 成员权益页，查出资本金、应收/实收分配、社内交易记录。
+**Tra quyền lợi thành viên:**
+`/coop/statement` — trang quyền lợi thành viên HTX: vốn góp, phần chia phải nhận/đã nhận, giao dịch nội bộ.
 
-**联盟钱包:** `/alliance-wallet` — 分红/返利入钱包，可查流水。
+**Ví liên minh:** `/alliance-wallet` — lợi tức/hồi huống vào ví, xem sao kê.
 
-**成员店铺（如自营店）:** 若有成员店面，进 ShopERP 用店面功能（接单 `/orders`、POS `/pos`、厨房屏 `/kitchen`、报表）。
+**Gian hàng riêng (nếu tự kinh doanh):** vào ShopERP dùng chức năng gian hàng (nhận đơn `/orders`, POS `/pos`, màn hình bếp `/kitchen`, báo cáo).
 
-### 3.4 页面索引
+### 3.4 Chỉ mục trang
 
-| 页面 | 路径 |
+| Trang | Đường dẫn |
 |---|---|
-| 成员权益 | `/coop/statement` |
-| 联盟钱包 | `/alliance-wallet` |
-| 入社申请 | `/membership/register/{HtxTenantId}` |
-| 我的订单 | `/my-orders` |
+| Quyền lợi thành viên | `/coop/statement` |
+| Ví liên minh | `/alliance-wallet` |
+| Đơn gia nhập | `/membership/register/{HtxTenantId}` |
+| Đơn của tôi | `/my-orders` |
 
-### 3.5 权限边界
+### 3.5 Ranh giới quyền hạn
 
-成员可查自己账目/权益；不能审批他人入社、不能看全社治理与基金账目（那是社主任/牵头骨干职责）。
+Thành viên xem sổ/quyền lợi của chính mình; không duyệt gia nhập người khác, không xem sổ quản trị toàn HTX và quỹ cộng đồng (đó là việc của Chủ nhiệm/Hạt nhân).
 
 ---
 
-## 4. CEO / 社主任
+## 4. Giám đốc / Chủ nhiệm HTX
 
-### 4.1 角色定位
+### 4.1 Định vị
 
-合作社法定代表人/主要负责人，ShopERP 的 HTX 管理后台全权使用者：审入社、管治理（任期/职务）、管分类账目、出分配决议、公示文件、管社区基金与协作者。
+Người đại diện pháp luật/người phụ trách chính của HTX, dùng trọn quyền phần quản trị HTX trong ShopERP: duyệt gia nhập, quản trị (nhiệm kỳ/chức danh), sổ phân loại, ra nghị quyết phân phối, công khai văn kiện, quản quỹ cộng đồng và cộng tác viên.
 
-### 4.2 使用入口
+### 4.2 Cổng truy cập
 
-ShopERP → 左侧菜单 **Hợp tác xã（合作社）** 与 **Admin** 区。
+ShopERP → menu trái nhóm **Hợp tác xã** và khu **Admin**.
 
-### 4.3 常用流程
+### 4.3 Quy trình thường dùng
 
-**审入社申请:**
-`/admin/membership` 申请列表 → 看申请详情（MembershipApplication）→ 批准/驳回/要补充（`NeedInfo`）→ 批准后 `/admin/membership/members` 成员台账自动更新。
+**Duyệt đơn gia nhập:**
+`/admin/membership` danh sách đơn → xem chi tiết (MembershipApplication) → Duyệt / Từ chối / Yêu cầu bổ sung (`NeedInfo`) → duyệt xong `/admin/membership/members` sổ thành viên tự cập nhật.
 
-**治理:**
-- `/admin/membership/htx-profile` 社档案
-- `/admin/htx/governance` 任期与职务（CoopGovernanceTerm/Position）——换届、任命
-- `/admin/htx/resolutions` 决议（DistributionResolution）——分配方案公示
-- `/admin/htx/documents` 社内文件
+**Quản trị:**
+- `/admin/membership/htx-profile` hồ sơ HTX
+- `/admin/htx/governance` nhiệm kỳ & chức danh (CoopGovernanceTerm/Position) — chuyển kỳ, bổ nhiệm
+- `/admin/htx/resolutions` nghị quyết (DistributionResolution) — công khai phương án phân phối
+- `/admin/htx/documents` văn kiện HTX
 
-**经济账:**
-- `/admin/htx/capital` 资本金台账（CoopCapitalEntry）
-- `/admin/htx/classification` 业务分类（TransactionClassification）
-- `/admin/htx/distributions` 分配执行（CoopDistributionRun）
-- `/admin/htx/fund` 共同基金（HtxCommonFund）
-- `/admin/patronage` 惠顾返利
+**Sổ kinh tế:**
+- `/admin/htx/capital` sổ vốn góp (CoopCapitalEntry)
+- `/admin/htx/classification` phân loại nghiệp vụ (TransactionClassification)
+- `/admin/htx/distributions` thực thi phân phối (CoopDistributionRun)
+- `/admin/htx/fund` quỹ chung (HtxCommonFund)
+- `/admin/patronage` hồi huống
 
-**社区与协作者:**
-- `/admin/community-fund` 社区基金
-- `/admin/collaborator-verification` 协作者审核
-- `/admin/community/admin-panel`、`/admin/community/fraud-flags`、`/admin/community/fraud-stats` 社区管理与防作弊
-- `/community/owner-panel` 店主面板
+**Cộng đồng & cộng tác viên:**
+- `/admin/community-fund` quỹ cộng đồng
+- `/admin/collaborator-verification` duyệt cộng tác viên
+- `/admin/community/admin-panel`, `/admin/community/fraud-flags`, `/admin/community/fraud-stats` quản cộng đồng & chống gian
+- `/community/owner-panel` bảng điều khiển chủ shop
 
-**店面功能开关:** `/settings/shop-features`（含支付通报 TTS 等开关）。
+**Công tắc tính năng gian hàng:** `/settings/shop-features` (gồm công tắc thông báo + đọc tiền TTS khi nhận thanh toán).
 
-### 4.4 页面索引（HTX 管理）
+### 4.4 Chỉ mục trang (quản trị HTX)
 
-| 功能 | 路径 |
+| Chức năng | Đường dẫn |
 |---|---|
-| 入社申请 | `/admin/membership` |
-| 成员台账 | `/admin/membership/members` |
-| 社档案 | `/admin/membership/htx-profile` |
-| 治理 | `/admin/htx/governance` |
-| 决议 | `/admin/htx/resolutions` |
-| 文件 | `/admin/htx/documents` |
-| 资本金 | `/admin/htx/capital` |
-| 业务分类 | `/admin/htx/classification` |
-| 分配 | `/admin/htx/distributions` |
-| 共同基金 | `/admin/htx/fund` |
-| 惠顾返利 | `/admin/patronage` |
-| 社区基金 | `/admin/community-fund` |
-| 协作者审核 | `/admin/collaborator-verification` |
+| Đơn gia nhập | `/admin/membership` |
+| Sổ thành viên | `/admin/membership/members` |
+| Hồ sơ HTX | `/admin/membership/htx-profile` |
+| Quản trị | `/admin/htx/governance` |
+| Nghị quyết | `/admin/htx/resolutions` |
+| Văn kiện | `/admin/htx/documents` |
+| Vốn góp | `/admin/htx/capital` |
+| Phân loại nghiệp vụ | `/admin/htx/classification` |
+| Phân phối | `/admin/htx/distributions` |
+| Quỹ chung | `/admin/htx/fund` |
+| Hồi huống | `/admin/patronage` |
+| Quỹ cộng đồng | `/admin/community-fund` |
+| Duyệt cộng tác viên | `/admin/collaborator-verification` |
 
-### 4.5 权限边界
+### 4.5 Ranh giới quyền hạn
 
-HTX 管理权限限于本社；平台级功能（租户开通、域名、网关支付配置、边缘单元）归 SystemAdmin。
+Quyền quản trị HTX giới hạn trong HTX của mình; chức năng tầng nền tảng (mở tenant, tên miền, cấu hình cổng thanh toán, edge cell) thuộc SystemAdmin.
 
 ---
 
-## 5. 牵头骨干
+## 5. Hạt nhân kiến tạo
 
-### 5.1 角色定位
+### 5.1 Định vị
 
-合作社体系**发起与协作者体系搭建者**——把松散的销售员/配送员/小摊主组织成协作网络：审协作者资格、管社区基金支出、牵头社区模块（慈善餐、团购、集市）、维护边缘单元接入。
+Người **khởi xướng và dựng hệ thống cộng tác viên** của HTX — tổ chức nhóm người bán hàng/giao hàng/chủ quầy nhỏ thành mạng lưới cộng tác: duyệt tư cách cộng tác viên, quản chi quỹ cộng đồng, điều hành các module cộng đồng (cơm từ thiện, mua chung, sàn việc), duy trì đấu nối edge cell.
 
-### 5.2 使用入口
+### 5.2 Cổng truy cập
 
-ShopERP（有店面兼职时）+ KhachLink 社区端。管理动作主要走 ShopERP Admin 区与 `/community/` 面板。
+ShopERP (nếu kiêm gian hàng) + phía cộng đồng KhachLink. Thao tác quản trị chủ yếu ở khu Admin ShopERP và các panel `/community/`.
 
-### 5.3 常用流程
+### 5.3 Quy trình thường dùng
 
-**协作者审核:** `/admin/collaborator-verification` — 看协作者资质、Verification 记录，放行/驳回。
+**Duyệt cộng tác viên:** `/admin/collaborator-verification` — xem tư cách, hồ sơ xác minh, phê duyệt/từ chối.
 
-**社区基金:** `/admin/community-fund` — 基金收支台账（CommunityFundSpendRecord），合规支出（慈善、救助、激励）。
+**Quỹ cộng đồng:** `/admin/community-fund` — sổ thu chi quỹ (CommunityFundSpendRecord), chi hợp lệ (từ thiện, cứu trợ, khuyến khích).
 
-**社区管理:** `/admin/community/admin-panel` 总面板 + `/admin/community/fraud-flags`/`fraud-stats` 防作弊查看；`/community/owner-panel` 店主侧。
+**Quản cộng đồng:** `/admin/community/admin-panel` panel tổng + `/admin/community/fraud-flags`/`fraud-stats` xem chống gian; `/community/owner-panel` phía chủ shop.
 
-**社区模块运营（门户 4 卡）:** 慈善餐（Cơm từ thiện）/ 协作者（Cộng tác viên）/ 团购（Mua chung）/ 集市（Sàn việc）——牵头组织、名额门槛（CommunityEligibilityThresholds）、招商归因（AppInstallAttribution）。
+**Vận hành module cộng đồng (4 thẻ cổng):** Cơm từ thiện / Cộng tác viên / Mua chung / Sàn việc — tổ chức, hạn mức tham gia (CommunityEligibilityThresholds), quy thuộc công nạp (AppInstallAttribution).
 
-### 5.4 页面索引
+### 5.4 Chỉ mục trang
 
-| 功能 | 路径 |
+| Chức năng | Đường dẫn |
 |---|---|
-| 协作者审核 | `/admin/collaborator-verification` |
-| 社区基金 | `/admin/community-fund` |
-| 社区总面板 | `/admin/community/admin-panel` |
-| 防作弊 | `/admin/community/fraud-flags`, `/admin/community/fraud-stats` |
-| 店主面板 | `/community/owner-panel` |
-| 社内消息 | `/community/messages` |
+| Duyệt cộng tác viên | `/admin/collaborator-verification` |
+| Quỹ cộng đồng | `/admin/community-fund` |
+| Panel cộng đồng | `/admin/community/admin-panel` |
+| Chống gian | `/admin/community/fraud-flags`, `/admin/community/fraud-stats` |
+| Panel chủ shop | `/community/owner-panel` |
+| Tin nhắn nội bộ | `/community/messages` |
 
-### 5.5 权限边界
+### 5.5 Ranh giới quyền hạn
 
-牵头骨干管“社区”与“协作者体系”；法定社务（入社审批、分配决议、章程文件）归社主任。
+Hạt nhân quản "cộng đồng" và "hệ thống cộng tác viên"; nghiệp vụ pháp định HTX (duyệt gia nhập, nghị quyết phân phối, văn kiện điều lệ) thuộc Chủ nhiệm HTX.
 
 ---
 
-## 6. 系统管理员
+## 6. SystemAdmin
 
-### 6.1 角色定位
+### 6.1 Định vị
 
-平台级运维：租户/店面开通、域名与实例、功能开关、网关支付配置、边缘单元设备、运行监控。跨租户全权。
+Quản trị tầng nền tảng: mở tenant/gian hàng, tên miền & instance, công tắc tính năng, cấu hình cổng thanh toán, thiết bị edge cell, giám sát vận hành. Toàn quyền đa tenant.
 
-### 6.2 使用入口
+### 6.2 Cổng truy cập
 
-ShopERP Admin 区（SystemAdmin 账号登录）。
+Khu Admin của ShopERP (đăng nhập tài khoản SystemAdmin).
 
-### 6.3 常用流程
+### 6.3 Quy trình thường dùng
 
-**租户开店（完整链路）:**
-1. `/admin/tenants` 建租户 → 2. `/admin/shoperp-instances` 挂 ShopERP VPS 实例 → 3. `/admin/khachlink-instances` 建店面 → 4. `/admin/domains` 挂域名（子域名或自有）→ 5. 验证店面可访问
+**Mở cửa hàng cho tenant (chuỗi đầy đủ):**
+1. `/admin/tenants` tạo tenant → 2. `/admin/shoperp-instances` gắn instance ShopERP VPS → 3. `/admin/khachlink-instances` tạo gian hàng → 4. `/admin/domains` gắn tên miền (subdomain hoặc riêng) → 5. kiểm tra gian hàng truy cập được
 
-**功能开关:** `/admin/valcn-features` — 平台费率/积分预算/退款反转等 VALCN v2 特性；`/admin/background-services` 后台任务开关。
+**Công tắc tính năng:** `/admin/valcn-features` — các tính năng VALCN v2 (phí nền tảng/ngân sách điểm/hoàn đảo); `/admin/background-services` công tắc tác vụ nền.
 
-**网关支付配置:** `/admin/commerce-mode` → Payment Gateway 卡 — 给租户录 merchantId/shopId/VA（详见 `Payment_Order_Tenant_Guide.md`）。
+**Cấu hình cổng thanh toán:** `/admin/commerce-mode` → thẻ Payment Gateway — nhập merchantId/shopId/VA cho tenant (xem `Payment_Order_Tenant_Guide.md`).
 
-**边缘单元:** `/admin/cells` — Edge Cell 设备审批/下发配置包（WireGuard 组网、NATS leaf 接入），设备首次上报指纹 → 批准 → 下发 bundle。
+**Edge cell:** `/admin/cells` — duyệt thiết bị Edge Cell/phát gói cấu hình (WireGuard mesh, NATS leaf), thiết bị báo fingerprint lần đầu → Approve → phát bundle.
 
-**监控:** `/admin/network-dashboard` 跨租户经营看板；`/admin/background-services` 任务队列与日志。
+**Giám sát:** `/admin/network-dashboard` bảng điều khiển kinh doanh đa tenant; `/admin/background-services` hàng đợi & nhật ký tác vụ.
 
-### 6.4 页面索引
+### 6.4 Chỉ mục trang
 
-| 功能 | 路径 |
+| Chức năng | Đường dẫn |
 |---|---|
-| 租户 | `/admin/tenants` |
-| ShopERP 实例 | `/admin/shoperp-instances` |
-| 店面实例 | `/admin/khachlink-instances` |
-| 域名 | `/admin/domains` |
-| 特性开关 | `/admin/valcn-features` |
-| 后台任务 | `/admin/background-services` |
-| 网络看板 | `/admin/network-dashboard` |
-| 支付配置 | `/admin/commerce-mode` |
-| 边缘单元 | `/admin/cells` |
+| Tenant | `/admin/tenants` |
+| Instance ShopERP | `/admin/shoperp-instances` |
+| Instance gian hàng | `/admin/khachlink-instances` |
+| Tên miền | `/admin/domains` |
+| Công tắc tính năng | `/admin/valcn-features` |
+| Tác vụ nền | `/admin/background-services` |
+| Bảng mạng | `/admin/network-dashboard` |
+| Cấu hình thanh toán | `/admin/commerce-mode` |
+| Edge cell | `/admin/cells` |
 
-### 6.5 权限边界
+### 6.5 Ranh giới quyền hạn
 
-只动平台层配置与设备；不代社主任做社内审批（入社、决议），不替顾客下单。
+Chỉ đụng cấu hình tầng nền tảng & thiết bị; không thay Chủ nhiệm duyệt nghiệp vụ HTX (gia nhập, nghị quyết), không đặt hàng thay khách.
 
 ---
 
-## 附录 A — 角色 × 系统入口矩阵
+## Phụ lục A — Ma trận vai trò × cổng truy cập
 
-| 角色 | 门户 | KhachLink | ShopERP | 后台 Admin |
+| Vai trò | Cổng HTX | KhachLink | ShopERP | Khu Admin |
 |---|---|---|---|---|
-| 顾客 | ✓（逛店） | ✓（下单/积分/钱包） | — | — |
-| 销售员/配送员 | — | ✓（小摊/配送/钱包） | — | — |
-| 正式成员 | — | ✓（权益/钱包） | ✓（若自营店面） | — |
-| CEO/社主任 | — | — | ✓ | ✓（HTX 管理） |
-| 牵头骨干 | ✓（社区模块） | ✓ | ✓（若兼职） | ✓（社区/协作者） |
-| SystemAdmin | — | — | — | ✓（全平台） |
+| Khách hàng | ✓ (dạo shop) | ✓ (đặt/tích điểm/ví) | — | — |
+| Người bán/giao | — | ✓ (quầy/giao/ví) | — | — |
+| Thành viên chính thức | — | ✓ (quyền lợi/ví) | ✓ (nếu tự kinh doanh) | — |
+| Chủ nhiệm HTX | — | — | ✓ | ✓ (quản trị HTX) |
+| Hạt nhân kiến tạo | ✓ (module cộng đồng) | ✓ | ✓ (nếu kiêm) | ✓ (cộng đồng/CTV) |
+| SystemAdmin | — | — | — | ✓ (toàn nền tảng) |
 
-## 附录 B — 成员类型与申请状态
+## Phụ lục B — Loại thành viên & trạng thái hồ sơ
 
-| `MembershipType` | 含义 | 出资 |
+| `MembershipType` | Ý nghĩa | Góp vốn |
 |---|---|---|
-| `OfficialMember` | 正式成员 | 是 |
-| `LinkedCapitalMember` | 关联出资成员 | 是 |
-| `LinkedNonCapitalMember` | 关联非出资成员（销售员/配送员典型） | 否 |
+| `OfficialMember` | Thành viên chính thức | Có |
+| `LinkedCapitalMember` | Thành viên liên kết có góp vốn | Có |
+| `LinkedNonCapitalMember` | Thành viên liên kết không góp vốn (điển hình: người bán/giao) | Không |
 
-申请状态机：`Draft → Submitted → NeedInfo ⇄ Submitted → Approved / Rejected`；成员状态：`Active → Suspended / Resigned / Terminated`（记录不物理删除）。
+Máy trạng thái hồ sơ: `Draft → Submitted → NeedInfo ⇄ Submitted → Approved / Rejected`; trạng thái thành viên: `Active → Suspended / Resigned / Terminated` (hồ sơ không xóa vật lý).
