@@ -6,6 +6,11 @@
 
 Tài liệu này viết theo 6 nhóm người dùng. Mỗi vai trò gồm: định vị → cổng truy cập → quy trình thường dùng → chỉ mục trang → ranh giới quyền hạn.
 
+> **Chú thích trạng thái (cập nhật 2026-12-09 sau audit đối chiếu code):**
+> - ✅ **Đang vận hành** — chức năng có thật, dùng được ngay
+> - 🧪 **Pilot SystemAdmin** — backend/UI có thật nhưng hiện chỉ SystemAdmin thao tác (ghi hộ), chưa mở cho đúng vai trò
+> - 🗓️ **Roadmap** — chưa triển khai, chỉ là định hướng
+
 ---
 
 ## Mục lục
@@ -30,21 +35,21 @@ Người tiêu dùng thông thường, mua hàng tại cửa hàng thành viên 
 | Cổng | Địa chỉ | Dùng để |
 |---|---|---|
 | Cổng HTX | `hoptacxa.timlathay.com` | Tìm HTX → tìm cửa hàng thành viên → vào gian hàng |
-| Gian hàng | `app2.khachvip.online` hoặc tên miền riêng của shop | Đặt hàng, thanh toán, tích điểm |
+| Gian hàng | `diemthuong2.khachvip.online` hoặc tên miền riêng của shop (vd `commienphi.timlathay.com`) | Đặt hàng, thanh toán, tích điểm |
 | KhachLink PWA | Trình duyệt/app điện thoại | Toàn bộ chức năng khách hàng |
 
 ### 1.3 Quy trình thường dùng
 
 **Mua hàng (đặt tại gian hàng):**
 1. Vào gian hàng → xem sản phẩm → thêm giỏ → thanh toán
-2. Hình thức thanh toán: quét VietQR / link thanh toán Tingee (khi shop đã mở)
+2. Hình thức thanh toán ✅: quét VietQR (chuyển khoản) hoặc tiền mặt/trả tại quầy. 🗓️ Thanh toán qua link Tingee: backend đã có nhưng chưa tích hợp vào checkout khách — roadmap
 3. Sau khi đặt, xem trạng thái tại `/order-tracking/{orderId}` (đang làm / đang giao / hoàn tất)
 4. Điểm thưởng tại `/my-loyalty`; số dư ví liên minh tại `/alliance-wallet`
 
-**Xem giao hàng:** từ trang đơn → trang giao hàng `/community/delivery-tracking/{orderId}` xem vị trí thời gian thực.
+**Xem giao hàng ✅:** trang theo dõi đơn `/order-tracking/{orderId}` đã có bản đồ + vị trí shipper thời gian thực — khách xem ở đây. (Lưu ý: `/community/delivery-tracking/{orderId}` là trang **thao tác của shipper** — nút xác nhận lấy hàng/giao xong — không phải trang khách.)
 
-**Gia nhập HTX (khách → thành viên):**
-`/membership/register/{htxTenantId}` điền đơn → chờ Chủ nhiệm HTX duyệt → duyệt xong trở thành thành viên chính thức hoặc thành viên liên kết.
+**Gia nhập HTX (khách → thành viên) ✅:**
+Vào cổng HTX `hoptacxa.timlathay.com` → bấm nút **"Gia nhập HTX"** trên thẻ HTX muốn vào (hoặc deep-link `/membership/register/{htxTenantId}`) → đăng nhập/đăng ký tài khoản → điền đơn, ký trực tuyến hoặc tải bản ký tay → nộp đơn → theo dõi trạng thái tại **"Hồ sơ gia nhập của tôi" `/membership/my`** (vào được từ thẻ "Hồ sơ gia nhập" trên cổng hoặc mục trong `/profile`). Nếu hồ sơ bị yêu cầu bổ sung (`NeedInfo`): vào `/membership/my` → tải tài liệu bổ sung → nộp lại. Duyệt xong trở thành thành viên chính thức hoặc thành viên liên kết.
 
 ### 1.4 Chỉ mục trang
 
@@ -71,7 +76,9 @@ Chỉ xem đơn/ví/điểm của chính mình; không vào được trang quả
 
 ### 2.2 Cổng truy cập
 
-KhachLink PWA → module Cộng đồng (`/community/...`). Trước tiên đăng ký qua `/membership/register` làm thành viên liên kết (hoặc qua kênh tuyển cộng tác viên).
+KhachLink PWA → module Cộng đồng (`/community/...`).
+
+> ⚠️ **Hiện trạng kích hoạt:** các trang bán hàng/giao hàng chỉ dùng được sau khi có vai trò Shipper/Salesman. Hiện chưa có self-service activation — vai trò do **Owner shop hoặc SystemAdmin kích hoạt thủ công** (xác minh qua `/admin/collaborator-verification` 🧪). Người dùng muốn làm cộng tác viên cần liên hệ HTX/chủ shop để được mở quyền. (🗓️ Self-service đăng ký cộng tác viên đang trong roadmap.)
 
 ### 2.3 Quy trình thường dùng
 
@@ -117,7 +124,7 @@ KhachLink PWA → khu vực thành viên; ShopERP chỉ dành cho thành viên k
 ### 3.3 Quy trình thường dùng
 
 **Gia nhập HTX:**
-`/membership/register/{htxTenantId}` điền đơn → đính kèm giấy tờ → chờ duyệt → duyệt xong đóng vốn theo điều lệ (`CapitalFeeStatus`) → `Active`.
+`/membership/register/{htxTenantId}` điền đơn → đính kèm giấy tờ → chờ duyệt → theo dõi/nộp lại tại `/membership/my`. **Hiện trạng:** duyệt xong thành viên `Active` ngay; việc thu vốn góp theo điều lệ được ghi sổ vốn (`/admin/htx/capital` 🧪) sau — hệ thống chưa chặn Active theo `CapitalFeeStatus`. (🗓️ Gate vốn trước Active là thiết kế mục tiêu, chưa implement.)
 
 **Tra quyền lợi thành viên:**
 `/coop/statement` — trang quyền lợi thành viên HTX: vốn góp, phần chia phải nhận/đã nhận, giao dịch nội bộ.
@@ -157,21 +164,23 @@ ShopERP → menu trái nhóm **Hợp tác xã** và khu **Admin**.
 `/admin/membership` danh sách đơn → xem chi tiết (MembershipApplication) → Duyệt / Từ chối / Yêu cầu bổ sung (`NeedInfo`) → duyệt xong `/admin/membership/members` sổ thành viên tự cập nhật.
 
 **Quản trị:**
-- `/admin/membership/htx-profile` hồ sơ HTX
-- `/admin/htx/governance` nhiệm kỳ & chức danh (CoopGovernanceTerm/Position) — chuyển kỳ, bổ nhiệm
-- `/admin/htx/resolutions` nghị quyết (DistributionResolution) — công khai phương án phân phối
-- `/admin/htx/documents` văn kiện HTX
+- `/admin/membership/htx-profile` hồ sơ HTX ✅
+- `/admin/htx/governance` nhiệm kỳ & chức danh (CoopGovernanceTerm/Position) — chuyển kỳ, bổ nhiệm 🧪
+- `/admin/htx/resolutions` nghị quyết (DistributionResolution) — công khai phương án phân phối 🧪
+- `/admin/htx/documents` văn kiện HTX 🧪
 
 **Sổ kinh tế:**
-- `/admin/htx/capital` sổ vốn góp (CoopCapitalEntry)
-- `/admin/htx/classification` phân loại nghiệp vụ (TransactionClassification)
-- `/admin/htx/distributions` thực thi phân phối (CoopDistributionRun)
-- `/admin/htx/fund` quỹ chung (HtxCommonFund)
-- `/admin/patronage` hồi huống
+- `/admin/htx/capital` sổ vốn góp (CoopCapitalEntry) 🧪
+- `/admin/htx/classification` phân loại nghiệp vụ (TransactionClassification) 🧪
+- `/admin/htx/distributions` thực thi phân phối (CoopDistributionRun) 🧪
+- `/admin/htx/fund` quỹ chung (HtxCommonFund) 🧪
+- `/admin/patronage` hồi huống 🧪
+
+> ⚠️ **Pilot SystemAdmin:** các trang `/admin/htx/*` và `/admin/patronage` hiện chỉ **SystemAdmin** truy cập được (ghi sổ hộ HTX) — Chủ nhiệm HTX chưa có quyền/menu tự thao tác. Menu Owner của tenant HTX hiện chỉ có `/admin/membership` + `/admin/membership/htx-profile`. (🗓️ Cấp quyền Chủ nhiệm HTX tự vận hành là roadmap — cần quyết định phân quyền.)
 
 **Cộng đồng & cộng tác viên:**
-- `/admin/community-fund` quỹ cộng đồng
-- `/admin/collaborator-verification` duyệt cộng tác viên
+- `/admin/community-fund` quỹ cộng đồng 🧪
+- `/admin/collaborator-verification` duyệt cộng tác viên 🧪
 - `/admin/community/admin-panel`, `/admin/community/fraud-flags`, `/admin/community/fraud-stats` quản cộng đồng & chống gian
 - `/community/owner-panel` bảng điều khiển chủ shop
 
@@ -205,6 +214,8 @@ Quyền quản trị HTX giới hạn trong HTX của mình; chức năng tầng
 
 ### 5.1 Định vị
 
+> ⚠️ **Hiện trạng:** "Hạt nhân kiến tạo" chưa là vai trò kỹ thuật trong hệ thống (domain chỉ có Shipper/Salesman). Các thao tác bên dưới hiện do **Owner tenant** (`/community/owner-panel`) hoặc **SystemAdmin** (`/admin/community/*`) thực hiện. Mục này mô tả phân vai vận hành mục tiêu. 🗓️
+
 Người **khởi xướng và dựng hệ thống cộng tác viên** của HTX — tổ chức nhóm người bán hàng/giao hàng/chủ quầy nhỏ thành mạng lưới cộng tác: duyệt tư cách cộng tác viên, quản chi quỹ cộng đồng, điều hành các module cộng đồng (cơm từ thiện, mua chung, sàn việc), duy trì đấu nối edge cell.
 
 ### 5.2 Cổng truy cập
@@ -219,7 +230,7 @@ ShopERP (nếu kiêm gian hàng) + phía cộng đồng KhachLink. Thao tác qu�
 
 **Quản cộng đồng:** `/admin/community/admin-panel` panel tổng + `/admin/community/fraud-flags`/`fraud-stats` xem chống gian; `/community/owner-panel` phía chủ shop.
 
-**Vận hành module cộng đồng (4 thẻ cổng):** Cơm từ thiện / Cộng tác viên / Mua chung / Sàn việc — tổ chức, hạn mức tham gia (CommunityEligibilityThresholds), quy thuộc công nạp (AppInstallAttribution).
+**Vận hành module cộng đồng:** Cộng tác viên ✅ / Cơm từ thiện ✅ — hạn mức tham gia (CommunityEligibilityThresholds), quy thuộc công nạp (AppInstallAttribution). **Mua chung / Sàn việc 🗓️ chưa triển khai** — trên cổng chỉ là thẻ "Sắp ra mắt".
 
 ### 5.4 Chỉ mục trang
 
@@ -251,7 +262,7 @@ Khu Admin của ShopERP (đăng nhập tài khoản SystemAdmin).
 ### 6.3 Quy trình thường dùng
 
 **Mở cửa hàng cho tenant (chuỗi đầy đủ):**
-1. `/admin/tenants` tạo tenant → 2. `/admin/shoperp-instances` gắn instance ShopERP VPS → 3. `/admin/khachlink-instances` tạo gian hàng → 4. `/admin/domains` gắn tên miền (subdomain hoặc riêng) → 5. kiểm tra gian hàng truy cập được
+1. `/admin/tenants` tạo tenant → 2. `/admin/shop-instances` gắn instance ShopERP VPS → 3. `/admin/khachlink-instances` tạo gian hàng → 4. `/admin/domains` gắn tên miền (subdomain hoặc riêng) → 5. kiểm tra gian hàng truy cập được
 
 **Công tắc tính năng:** `/admin/valcn-features` — các tính năng VALCN v2 (phí nền tảng/ngân sách điểm/hoàn đảo); `/admin/background-services` công tắc tác vụ nền.
 
@@ -266,7 +277,7 @@ Khu Admin của ShopERP (đăng nhập tài khoản SystemAdmin).
 | Chức năng | Đường dẫn |
 |---|---|
 | Tenant | `/admin/tenants` |
-| Instance ShopERP | `/admin/shoperp-instances` |
+| Instance ShopERP | `/admin/shop-instances` |
 | Instance gian hàng | `/admin/khachlink-instances` |
 | Tên miền | `/admin/domains` |
 | Công tắc tính năng | `/admin/valcn-features` |
