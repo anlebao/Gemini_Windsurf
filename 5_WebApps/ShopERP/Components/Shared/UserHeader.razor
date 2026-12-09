@@ -1,7 +1,9 @@
 ﻿@* UserHeader Component — hiển thị tenant name + username + role + logout trong layout header *@
 @using System.Security.Claims
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.SignalR.Client
 @using Microsoft.EntityFrameworkCore
+@using Microsoft.Extensions.Configuration
 @using VanAn.CoreHub.Services
 @using VanAn.Shared.Domain.Common
 @using VanAn.ShopERP.Services
@@ -204,6 +206,8 @@
     [Inject] private NavigationManager NavigationManager { get; set; } = null!;
     [Inject] private IJSRuntime JS { get; set; } = null!;
     [Inject] private VanAn.Shared.Services.IShopFeatureSettingsService FeatureSettings { get; set; } = null!;
+    [Inject] private IJwtTokenService JwtService { get; set; } = null!;
+    [Inject] private IConfiguration Configuration { get; set; } = null!;
 
     private string _displayName = string.Empty;
     private string _role = string.Empty;
@@ -216,6 +220,9 @@
     private bool _baselineSet;
     private readonly HashSet<Guid> _announcedPaymentIds = new();
     private System.Threading.Timer? _pollTimer;
+    private HubConnection? _notifyHub;
+    private string _userId = string.Empty;
+    private string _userEmail = string.Empty;
 
     protected override async Task OnInitializedAsync()
     {
@@ -256,12 +263,79 @@
 
         if (_hasTenant)
         {
+            _userId = user.FindFirst("sub")?.Value
+                ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                ?? string.Empty;
+            _userEmail = user.FindFirst("email")?.Value
+                ?? user.FindFirst(ClaimTypes.Email)?.Value
+                ?? "owner@vanan.vn";
+
             await RefreshUnreadAsync();
             // Poll fallback — badge luôn cập nhật kể cả khi miss realtime event.
             _pollTimer = new System.Threading.Timer(async _ => await RefreshUnreadAsync(), null, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
             // Refresh khi chuyển trang (sau khi mark-read trên /notifications).
             NavigationManager.LocationChanged += OnLocationChanged;
         }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || !_hasTenant) return;
+        // Realtime + wake lock chỉ khởi động sau render (JS interop cần circuit sống).
+        await StartRealtimeNotifyAsync();
+        await MaybeRequestWakeLockAsync();
+    }
+
+    // A3-C: realtime badge + announce — connect Gateway NotificationsHub
+    // (staff JWT qua access_token query theo SignalR convention). Event
+    // UnreadCountChanged → refresh badge + TTS ngay lập tức (không chờ poll 60s).
+    // Thất bại → poll fallback phía trên vẫn chạy, không ảnh hưởng header.
+    private async Task StartRealtimeNotifyAsync()
+    {
+        try
+        {
+            var gatewayBase = (Configuration["Gateway:BaseUrl"] ?? "http://localhost:5001").TrimEnd('/');
+            _notifyHub = new HubConnectionBuilder()
+                .WithUrl($"{gatewayBase}/hubs/notifications", opts =>
+                {
+                    opts.AccessTokenProvider = () => Task.FromResult<string?>(
+                        JwtService.GenerateToken(
+                            Guid.TryParse(_userId, out var id) ? id : Guid.NewGuid(),
+                            _userEmail, "Owner", _tenantId));
+                })
+                .WithAutomaticReconnect()
+                .Build();
+
+            _notifyHub.On<string>("UnreadCountChanged", async _ =>
+            {
+                _baselineSet = true; // event chính là "có thông báo mới" — không cần baseline
+                await InvokeAsync(RefreshUnreadAsync);
+                await InvokeAsync(AnnounceNewPaymentsAsync);
+            });
+            _notifyHub.Reconnected += async _ =>
+            {
+                try { if (_notifyHub != null) await _notifyHub.InvokeAsync("JoinOwner", _tenantId); }
+                catch { /* group rejoin fail — poll fallback covers */ }
+            };
+
+            await _notifyHub.StartAsync();
+            await _notifyHub.InvokeAsync("JoinOwner", _tenantId);
+        }
+        catch
+        {
+            // Gateway hub không tới được — poll fallback vẫn chạy.
+        }
+    }
+
+    // A3-C: giữ màn hình quầy sáng khi tenant bật announce — chỉ request khi feature ON.
+    private async Task MaybeRequestWakeLockAsync()
+    {
+        try
+        {
+            if (await FeatureSettings.IsEnabledAsync(_tenantId, "Payment_Announce_Enabled"))
+                await JS.InvokeVoidAsync("vananWakeLock.request");
+        }
+        catch { /* wake lock optional — không chặn header */ }
     }
 
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
@@ -322,5 +396,7 @@
         _isDisposed = true;
         NavigationManager.LocationChanged -= OnLocationChanged;
         _pollTimer?.Dispose();
+        _ = _notifyHub?.DisposeAsync();
+        try { _ = JS.InvokeVoidAsync("vananWakeLock.release"); } catch { }
     }
 }
