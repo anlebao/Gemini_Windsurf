@@ -21,8 +21,9 @@ public class BizRegConsoleTests : ComponentTestBase
     }
 
     private static BizRegCaseDto Case(string status = "CollectingDocs",
-        string form = "TnhhOneMember", DateTime? submittedAt = null) => new(
-        Guid.NewGuid(), "NewRegistration", form, status, "Owner",
+        string form = "TnhhOneMember", DateTime? submittedAt = null,
+        string kind = "NewRegistration") => new(
+        Guid.NewGuid(), kind, form, status, "Owner",
         "dkkd.vanan+brc1234@gmail.com", null, null,
         """{"proposedNames":["Công ty ABC"],"headquartersAddress":"HN","charterCapital":500000000,"vsicCodes":["4711"],"legalRepresentativeName":"A"}""",
         null, submittedAt, null, null, null, null, DateTime.UtcNow.AddDays(-3));
@@ -119,10 +120,58 @@ public class BizRegConsoleTests : ComponentTestBase
             .Uri.Should().Contain($"/admin/business-registration/{created.Id}");
     }
 
+    [Fact]
+    public void Wizard_Amendment_BlocksCreate_UntilTenantPicked()
+    {
+        var api = Api();
+        api.Setup(a => a.GetProceduresAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
+            new List<BizRegProcedureDto> { new("DN_AMEND_TNHH1", "Thay đổi TNHH1",
+                "Amendment", "TnhhOneMember",
+                new[] { "cccd_front" }, new[] { "TBDK_THAYDOI" }, new[] { "thong_bao_thue" }) });
+
+        var cut = RenderComponent<BizRegNewCase>();
+        cut.Find("[data-testid='wiz-kind']").Change("Amendment");
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[data-testid='wiz-tenant-q']").Count.Should().Be(1);
+            cut.Find("[data-testid='wiz-create']").HasAttribute("disabled").Should().BeTrue();
+        });
+    }
+
+    [Fact]
+    public void Wizard_Amendment_PickTenant_CreatesWithLinkedId()
+    {
+        var api = Api();
+        var tid = Guid.NewGuid();
+        api.Setup(a => a.GetProceduresAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
+            new List<BizRegProcedureDto> { new("DN_AMEND_TNHH1", "Thay đổi TNHH1",
+                "Amendment", "TnhhOneMember",
+                new[] { "cccd_front" }, new[] { "TBDK_THAYDOI" }, new[] { "thong_bao_thue" }) });
+        api.Setup(a => a.SearchTenantsAsync("abc", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BizRegTenantHitDto> { new(tid, "Công ty ABC", "HN") });
+        var created = Case("CollectingDocs", "TnhhOneMember", kind: "Amendment");
+        api.Setup(a => a.CreateCaseAsync("Amendment", "TnhhOneMember", "Owner", tid,
+            It.IsAny<CancellationToken>())).ReturnsAsync(created);
+
+        var cut = RenderComponent<BizRegNewCase>();
+        cut.Find("[data-testid='wiz-kind']").Change("Amendment");
+        cut.Find("[data-testid='wiz-tenant-q']").Change("abc");
+        cut.Find("[data-testid='wiz-tenant-search']").Click();
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Công ty ABC"));
+        cut.Find("[data-testid='wiz-tenant-pick']").Click();
+
+        cut.Find("[data-testid='wiz-create']").HasAttribute("disabled").Should().BeFalse();
+        cut.Find("[data-testid='wiz-create']").Click();
+        api.Verify(a => a.CreateCaseAsync("Amendment", "TnhhOneMember", "Owner", tid,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     // ── Detail page ───────────────────────────────────────────────────────
 
     private Mock<IBizRegApiClient> DetailSetup(BizRegCaseDto? c = null,
-        BizRegAllowedTransitionsDto? allowed = null, List<BizRegMailDto>? mails = null)
+        BizRegAllowedTransitionsDto? allowed = null, List<BizRegMailDto>? mails = null,
+        BizRegChecklistDto? checklist = null)
     {
         var api = Api();
         var theCase = c ?? Case();
@@ -137,6 +186,9 @@ public class BizRegConsoleTests : ComponentTestBase
             .ReturnsAsync("## Hướng dẫn nộp\n\n**Cơ quan:** Sở Tài chính");
         api.Setup(a => a.ListMailsAsync(theCase.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(mails ?? new List<BizRegMailDto>());
+        api.Setup(a => a.GetChecklistAsync(theCase.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(checklist ?? new BizRegChecklistDto(
+                new List<string> { "thong_bao_thue", "khac_dau" }, new List<string>()));
         return api;
     }
 
@@ -329,5 +381,121 @@ public class BizRegConsoleTests : ComponentTestBase
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Applied"));
         cut.FindAll("[data-testid^='apply-btn-']").Count.Should().Be(0);
+    }
+
+    // ── BR-6: amendment profile + post-issuance tab ───────────────────────
+
+    [Fact]
+    public void Detail_ProfileTab_Amendment_ShowsTypeCheckboxes_AndSaves()
+    {
+        var c = Case(kind: "Amendment");
+        var api = DetailSetup(c);
+        api.Setup(a => a.UpdateProfileAsync(c.Id,
+                It.Is<string>(j => j.Contains("amendmentTypes") && j.Contains("capital")),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<string>());
+        api.Setup(a => a.ValidateCaseAsync(c.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<string>());
+
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-profile']").Click();
+        cut.WaitForAssertion(() =>
+            cut.FindAll("[data-testid='amend-capital']").Count.Should().Be(1));
+
+        cut.Find("[data-testid='amend-capital']").Change(true);
+        cut.Find("[data-testid='profile-save']").Click();
+
+        api.Verify(a => a.UpdateProfileAsync(c.Id,
+            It.Is<string>(j => j.Contains("amendmentTypes") && j.Contains("capital")),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void Detail_ProfileTab_Prefill_FillsProfileJson()
+    {
+        var c = Case(kind: "Amendment");
+        var api = DetailSetup(c);
+        api.Setup(a => a.PrefillProfileAsync(c.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("""{"proposedNames":["Cty XYZ"],"existingTaxCode":"0101234567"}""");
+
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-profile']").Click();
+        cut.Find("[data-testid='profile-prefill']").Click();
+
+        cut.WaitForAssertion(() =>
+            (cut.Markup.Contains("Cty XYZ") || cut.Markup.Contains("0101234567"))
+                .Should().BeTrue());
+    }
+
+    [Fact]
+    public void Detail_PostIssueTab_OwnerSubmitted_RecordIssuedCallsApi()
+    {
+        var c = Case(status: "OwnerSubmitted", submittedAt: DateTime.UtcNow.AddDays(-1));
+        var api = DetailSetup(c);
+        api.Setup(a => a.RecordIssuedAsync(c.Id, "0101234567", null, It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-postissue']").Click();
+        cut.WaitForAssertion(() =>
+            cut.FindAll("[data-testid='issued-taxcode']").Count.Should().Be(1));
+        cut.Find("[data-testid='issued-taxcode']").Change("0101234567");
+        cut.Find("[data-testid='issued-record']").Click();
+
+        api.Verify(a => a.RecordIssuedAsync(c.Id, "0101234567", null,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void Detail_PostIssueTab_Issued_ChecklistTick_AndComplete()
+    {
+        var c = Case(status: "Issued");
+        var api = DetailSetup(c, checklist: new BizRegChecklistDto(
+            new List<string> { "thong_bao_thue", "khac_dau" },
+            new List<string> { "khac_dau" }));
+        api.Setup(a => a.ChecklistDoneAsync(c.Id, "thong_bao_thue", It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        api.Setup(a => a.CompleteCaseAsync(c.Id, It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-postissue']").Click();
+        cut.WaitForAssertion(() =>
+        {
+            cut.Markup.Should().Contain("thong_bao_thue");
+            cut.FindAll("[data-testid='check-done-thong_bao_thue']").Count.Should().Be(1);
+        });
+        cut.Find("[data-testid='check-done-thong_bao_thue']").Click();
+        api.Verify(a => a.ChecklistDoneAsync(c.Id, "thong_bao_thue",
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void Detail_PostIssueTab_Issued_ProvisionSyncLink_CallApis()
+    {
+        var c = Case(status: "Issued", kind: "Amendment");
+        var api = DetailSetup(c);
+        var tid = Guid.NewGuid();
+        api.Setup(a => a.ProvisionTenantAsync(c.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(tid);
+        api.Setup(a => a.SyncTenantAsync(c.Id, null, It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        api.Setup(a => a.LinkTenantAsync(c.Id, tid, It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-postissue']").Click();
+        cut.WaitForAssertion(() =>
+            cut.FindAll("[data-testid='postissue-provision']").Count.Should().Be(1));
+
+        cut.Find("[data-testid='postissue-provision']").Click();
+        api.Verify(a => a.ProvisionTenantAsync(c.Id, It.IsAny<CancellationToken>()), Times.Once);
+
+        cut.Find("[data-testid='postissue-sync']").Click();
+        api.Verify(a => a.SyncTenantAsync(c.Id, null, It.IsAny<CancellationToken>()), Times.Once);
+
+        cut.Find("[data-testid='link-tenant-id']").Change(tid.ToString());
+        cut.Find("[data-testid='postissue-link']").Click();
+        api.Verify(a => a.LinkTenantAsync(c.Id, tid, It.IsAny<CancellationToken>()), Times.Once);
     }
 }

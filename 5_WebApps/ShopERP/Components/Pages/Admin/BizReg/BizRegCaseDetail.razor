@@ -2,6 +2,7 @@
 @rendermode InteractiveServer
 @layout AdminLayout
 @using System.Text.Json
+@using System.Text.Json.Nodes
 @using Microsoft.AspNetCore.Authorization
 @using VanAn.CoreHub.Services.BusinessRegistration
 @using VanAn.ShopERP.Services
@@ -54,7 +55,7 @@ else
     }
 
     <div class="bizreg-tabs">
-        @foreach (var t in new[] { "profile", "docs", "members", "dossier", "status", "guide", "mails" })
+        @foreach (var t in new[] { "profile", "docs", "members", "dossier", "status", "guide", "mails", "postissue" })
         {
             var tab = t;
             <button class="tab-btn @(_tab == tab ? "active" : "")" data-testid="@($"tab-{tab}")"
@@ -66,6 +67,24 @@ else
     {
         case "profile":
             <div class="tab-pane" data-testid="pane-profile">
+                @if (c.Kind == "Amendment")
+                {
+                    <div class="amend-types" data-testid="amend-types">
+                        <strong>Nội dung thay đổi (amendmentTypes):</strong>
+                        @foreach (var at in AmendTypeOptions)
+                        {
+                            <label style="margin-right:14px">
+                                <input type="checkbox" data-testid="@($"amend-{at}")"
+                                       checked="@_amendTypes.Contains(at)"
+                                       @onchange="@(e => ToggleAmendType(at, e))" /> @at
+                            </label>
+                        }
+                    </div>
+                    <p>
+                        <VanAButton Variant="secondary" Size="small" data-testid="profile-prefill"
+                                    Disabled="@_busy" OnClick="PrefillAsync">Nạp profile từ tenant</VanAButton>
+                    </p>
+                }
                 <p><small>JSON profile — validate chạy lại sau khi lưu.</small></p>
                 <textarea class="form-control" rows="12" data-testid="profile-json"
                           @bind="_profileJson"></textarea>
@@ -280,6 +299,74 @@ else
                 }
             </div>
             break;
+
+        case "postissue":
+            <div class="tab-pane" data-testid="pane-postissue">
+                @if (c.Status == "OwnerSubmitted")
+                {
+                    <div class="postissue-block">
+                        <h4>Ghi nhận cấp GCN</h4>
+                        <input class="form-control" placeholder="Mã số thuế (MST)" style="max-width:260px"
+                               data-testid="issued-taxcode" @bind="_issuedTaxCode" />
+                        <input class="form-control" placeholder="URL GCN (tuỳ chọn)" style="max-width:360px"
+                               data-testid="issued-gcn" @bind="_issuedGcnUrl" />
+                        <VanAButton Variant="primary" Size="small" data-testid="issued-record"
+                                    Disabled="@(_busy || string.IsNullOrWhiteSpace(_issuedTaxCode))"
+                                    OnClick="RecordIssuedAsync">Ghi nhận đã cấp</VanAButton>
+                    </div>
+                }
+                else if (c.Status == "Issued")
+                {
+                    <div class="postissue-block">
+                        <h4>Tenant</h4>
+                        <p>MST: <code>@(c.IssuedTaxCode ?? "—")</code> · LinkedTenant:
+                            <code>@(c.LinkedTenantId?.ToString() ?? "—")</code></p>
+                        <VanAButton Variant="primary" Size="small" data-testid="postissue-provision"
+                                    Disabled="@_busy" OnClick="ProvisionAsync">Provision tenant mới</VanAButton>
+                        @if (!string.IsNullOrWhiteSpace(_provisionResult))
+                        { <VanAAlert Type="success" Dismissible="false"><span>@_provisionResult</span></VanAAlert> }
+                        <div class="d-flex" style="gap:8px;margin-top:8px">
+                            <input class="form-control" placeholder="TenantId có sẵn (HKD Case B)"
+                                   style="max-width:360px" data-testid="link-tenant-id" @bind="_linkTenantId" />
+                            <VanAButton Variant="secondary" Size="small" data-testid="postissue-link"
+                                        Disabled="@_busy" OnClick="LinkTenantAsync">Link tenant</VanAButton>
+                            <VanAButton Variant="secondary" Size="small" data-testid="postissue-sync"
+                                        Disabled="@_busy" OnClick="SyncTenantAsync">Sync tenant</VanAButton>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <p class="muted">Hậu kỳ mở khi case đạt OwnerSubmitted / Issued.</p>
+                }
+
+                @if (_checklist != null && _checklist.Items.Count > 0)
+                {
+                    <h4>Checklist hậu kiểm</h4>
+                    <ul data-testid="checklist">
+                        @foreach (var item in _checklist.Items)
+                        {
+                            var done = _checklist.Done.Contains(item);
+                            <li>
+                                @if (done)
+                                { <span class="badge badge-success">✓ @item</span> }
+                                else
+                                {
+                                    <span>@item</span>
+                                    <VanAButton Variant="secondary" Size="small"
+                                                data-testid="@($"check-done-{item}")"
+                                                Disabled="@(_busy || c.Status != "Issued")"
+                                                OnClick="@(async () => await ChecklistDoneAsync(item))">Xong</VanAButton>
+                                }
+                            </li>
+                        }
+                    </ul>
+                    <VanAButton Variant="primary" Size="small" data-testid="postissue-complete"
+                                Disabled="@(_busy || c.Status != "Issued" || !AllChecklistDone)"
+                                OnClick="CompleteAsync">Hoàn tất case</VanAButton>
+                }
+            </div>
+            break;
     }
 }
 
@@ -313,6 +400,124 @@ else
         _mails = await Api.ListMailsAsync(Id);
         foreach (var m in _mails)
             _applyStatus[m.Id] = m.SuggestedStatus ?? _allowed?.Allowed.FirstOrDefault() ?? "SupplementRequested";
+        _checklist = await Api.GetChecklistAsync(Id);
+        _amendTypes = ReadAmendTypes(_profileJson);
+    }
+
+    // ── BR-6 amendment + post-issuance ─────────────────────────────────────
+
+    private static readonly string[] AmendTypeOptions =
+        { "name", "address", "industry", "capital", "legal_rep", "members", "legal_form" };
+    private HashSet<string> _amendTypes = new();
+    private BizRegChecklistDto? _checklist;
+    private string _issuedTaxCode = "", _issuedGcnUrl = "", _linkTenantId = "";
+    private string? _provisionResult;
+
+    private bool AllChecklistDone => _checklist != null
+        && _checklist.Items.All(i => _checklist.Done.Contains(i));
+
+    private static HashSet<string> ReadAmendTypes(string? profileJson)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(profileJson ?? "{}");
+            return d.RootElement.TryGetProperty("amendmentTypes", out var n)
+                && n.ValueKind == JsonValueKind.Array
+                ? n.EnumerateArray().Select(e => e.GetString() ?? "").Where(s => s != "").ToHashSet()
+                : new();
+        }
+        catch { return new(); }
+    }
+
+    private void ToggleAmendType(string type, ChangeEventArgs e)
+    {
+        if (e.Value is true) _amendTypes.Add(type); else _amendTypes.Remove(type);
+    }
+
+    /// <summary>Merge amendmentTypes đã tick vào profile JSON trước khi lưu (BR-6).</summary>
+    private string MergedProfileJson()
+    {
+        if (_detail?.Case.Kind != "Amendment" || _amendTypes.Count == 0) return _profileJson;
+        try
+        {
+            var node = JsonNode.Parse(_profileJson) as JsonObject ?? new JsonObject();
+            node["amendmentTypes"] = new JsonArray(_amendTypes.OrderBy(t => t)
+                .Select(t => JsonValue.Create(t)).ToArray());
+            return node.ToJsonString();
+        }
+        catch { return _profileJson; }
+    }
+
+    private async Task PrefillAsync()
+    {
+        _busy = true; _error = null;
+        try
+        {
+            var json = await Api.PrefillProfileAsync(Id);
+            if (json != null) _profileJson = json;
+            else _error = "Prefill thất bại — kiểm tra LinkedTenantId.";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task RecordIssuedAsync()
+    {
+        _busy = true; _error = null;
+        try
+        {
+            await Api.RecordIssuedAsync(Id, _issuedTaxCode.Trim(),
+                string.IsNullOrWhiteSpace(_issuedGcnUrl) ? null : _issuedGcnUrl.Trim());
+            await LoadAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task ProvisionAsync()
+    {
+        _busy = true; _error = null;
+        try
+        {
+            var tid = await Api.ProvisionTenantAsync(Id);
+            _provisionResult = tid != null ? $"Đã provision tenant {tid}" : "Provision thất bại.";
+            await LoadAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task LinkTenantAsync()
+    {
+        if (!Guid.TryParse(_linkTenantId, out var tid)) { _error = "TenantId không hợp lệ."; return; }
+        _busy = true; _error = null;
+        try { await Api.LinkTenantAsync(Id, tid); await LoadAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task SyncTenantAsync()
+    {
+        _busy = true; _error = null;
+        try { await Api.SyncTenantAsync(Id, null); await LoadAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task ChecklistDoneAsync(string item)
+    {
+        _busy = true; _error = null;
+        try { await Api.ChecklistDoneAsync(Id, item); await LoadAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task CompleteAsync()
+    {
+        _busy = true; _error = null;
+        try { await Api.CompleteCaseAsync(Id); await LoadAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
     }
 
     // ── BR-5 Mails tab ─────────────────────────────────────────────────────
@@ -364,7 +569,7 @@ else
 
     private async Task SaveProfileAsync()
     {
-        var errs = await Api.UpdateProfileAsync(Id, _profileJson);
+        var errs = await Api.UpdateProfileAsync(Id, MergedProfileJson());
         _validationErrors = errs;
         if (errs.Count == 0)
         {

@@ -40,6 +40,48 @@
         </select>
     </div>
 
+    @if (_kind == "Amendment")
+    {
+        <div class="wiz-step">
+            <label><strong>4. Tenant cần điều chỉnh (bắt buộc)</strong></label>
+            @if (_linkedTenantId != null)
+            {
+                <VanAAlert Type="success" Dismissible="false">
+                    <span>Đã chọn: <strong>@_linkedTenantName</strong> <code>@_linkedTenantId</code>
+                        <a href="" data-testid="wiz-tenant-clear"
+                           @onclick:preventDefault @onclick="ClearTenant">đổi</a></span>
+                </VanAAlert>
+            }
+            else
+            {
+                <div class="d-flex" style="gap:8px">
+                    <input class="form-control" placeholder="Tìm tenant theo tên…"
+                           data-testid="wiz-tenant-q" @bind="_tenantQ" style="max-width:320px" />
+                    <VanAButton Variant="secondary" Size="small" data-testid="wiz-tenant-search"
+                                Disabled="@_busy" OnClick="SearchTenantsAsync">Tìm</VanAButton>
+                </div>
+                @if (_tenantHits != null)
+                {
+                    <table class="table" data-testid="wiz-tenant-results" style="max-width:640px">
+                        <tbody>
+                        @foreach (var t in _tenantHits)
+                        {
+                            <tr>
+                                <td>@t.Name <small class="muted">@t.Address</small></td>
+                                <td><code>@t.Id</code></td>
+                                <td><VanAButton Variant="primary" Size="small" data-testid="wiz-tenant-pick"
+                                                OnClick="@(() => PickTenant(t))">Chọn</VanAButton></td>
+                            </tr>
+                        }
+                        @if (_tenantHits.Count == 0)
+                        { <tr><td class="muted">Không tìm thấy tenant.</td></tr> }
+                        </tbody>
+                    </table>
+                }
+            }
+        </div>
+    }
+
     @if (_proc != null)
     {
         <div class="wiz-preview" data-testid="wiz-preview">
@@ -69,7 +111,7 @@
     }
 
     <VanAButton Variant="primary" Size="medium" data-testid="wiz-create"
-                Disabled="@(_proc == null || _busy)" OnClick="CreateAsync">
+                Disabled="@(_proc == null || _busy || !CanCreate)" OnClick="CreateAsync">
         @(_busy ? "Đang tạo…" : "Tạo case")
     </VanAButton>
 </div>
@@ -83,6 +125,14 @@
     private string? _error;
     private bool _busy;
 
+    // Amendment: bắt buộc tenant hiện có (domain: Amendment requires LinkedTenantId).
+    private string _tenantQ = "";
+    private IReadOnlyList<BizRegTenantHitDto>? _tenantHits;
+    private Guid? _linkedTenantId;
+    private string? _linkedTenantName;
+
+    private bool CanCreate => _kind != "Amendment" || _linkedTenantId != null;
+
     protected override async Task OnInitializedAsync()
     {
         try { _procs = await Api.GetProceduresAsync(); }
@@ -93,12 +143,32 @@
     private void RefreshProcedure()
         => _proc = _procs?.FirstOrDefault(p => p.Kind == _kind && p.Form == _form);
 
+    private async Task SearchTenantsAsync()
+    {
+        _busy = true; _error = null;
+        try { _tenantHits = await Api.SearchTenantsAsync(_tenantQ); }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private void PickTenant(BizRegTenantHitDto t)
+    {
+        _linkedTenantId = t.Id;
+        _linkedTenantName = t.Name;
+    }
+
+    private void ClearTenant()
+    {
+        _linkedTenantId = null;
+        _linkedTenantName = null;
+    }
+
     private async Task CreateAsync()
     {
         _busy = true; _error = null;
         try
         {
-            var c = await Api.CreateCaseAsync(_kind, _form, _subMode, null);
+            var c = await Api.CreateCaseAsync(_kind, _form, _subMode, _linkedTenantId);
             if (c is null) { _error = "Tạo case thất bại."; return; }
             Nav.NavigateTo($"/admin/business-registration/{c.Id}");
         }
