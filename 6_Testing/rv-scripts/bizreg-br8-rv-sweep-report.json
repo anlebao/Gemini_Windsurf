@@ -1,6 +1,6 @@
 {
-  "at": "2026-12-10T07:08:21.371Z",
-  "pass": 56,
+  "at": "2026-12-10T07:50:02.246Z",
+  "pass": 63,
   "fail": 0,
   "results": [
     {
@@ -111,7 +111,7 @@
     {
       "name": "C1 create case → 200/201",
       "ok": true,
-      "detail": "got 201 {\"kind\":\"NewRegistration\",\"form\":\"TnhhOneMember\",\"status\":\"Draft\",\"subMode\":\"Owner\",\"caseMailAlias\":\"dkkd.vanan+brc2d9edd5a@gmail.com\",\"portalDossierR"
+      "detail": "got 201 {\"kind\":\"NewRegistration\",\"form\":\"TnhhOneMember\",\"status\":\"Draft\",\"subMode\":\"Owner\",\"caseMailAlias\":\"dkkd.vanan+brc218bda13@gmail.com\",\"portalDossierR"
     },
     {
       "name": "C2 PATCH profile → 2xx/422",
@@ -126,17 +126,27 @@
     {
       "name": "C4 add member → 2xx",
       "ok": true,
-      "detail": "got 200 {\"caseId\":\"2d9edd5a-3fc4-4c6b-8a0a-bae41f58edbe\",\"fullName\":\"NGUYỄN RV TEST\",\"cccdNumber\":\"001234567890\",\"address\":\"Hà Nội\",\"capitalShare\":100000000,\""
+      "detail": "got 200 {\"caseId\":\"218bda13-764f-4a5f-b4f2-b44a3ebc2966\",\"fullName\":\"NGUYỄN RV TEST\",\"cccdNumber\":\"001234567890\",\"address\":\"Hà Nội\",\"capitalShare\":100000000,\""
+    },
+    {
+      "name": "C4b PATCH member → 2xx",
+      "ok": true,
+      "detail": "got 200 {\"caseId\":\"218bda13-764f-4a5f-b4f2-b44a3ebc2966\",\"fullName\":\"NGUYỄN RV EDITED\",\"cccdNumber\":\"009988776655\",\"address\":\"Hồ Chí Minh\",\"capitalShare\":2000"
+    },
+    {
+      "name": "C4c member updated persisted",
+      "ok": true,
+      "detail": "name=NGUYỄN RV EDITED"
     },
     {
       "name": "C5 images/upload folder=bizreg → 2xx + key",
       "ok": true,
-      "detail": "got 200 {\"url\":\"https://18947627801f833aecc202f086d66af5.r2.cloudflarestorage.com/vanan-guard-photos/bizreg/e01d34d759d84edda72202b17c947301.png?X-Amz-Expires"
+      "detail": "got 200 {\"url\":\"https://18947627801f833aecc202f086d66af5.r2.cloudflarestorage.com/vanan-guard-photos/bizreg/b08316919b974250b4ff33cc1b450a0f.png?X-Amz-Expires"
     },
     {
       "name": "C6 attach doc → 2xx",
       "ok": true,
-      "detail": "got 200 {\"caseId\":\"2d9edd5a-3fc4-4c6b-8a0a-bae41f58edbe\",\"docKind\":\"cccd_front\",\"r2Key\":\"bizreg/e01d34d759d84edda72202b17c947301.png\",\"extractedJson\":null,\"ve"
+      "detail": "got 200 {\"caseId\":\"218bda13-764f-4a5f-b4f2-b44a3ebc2966\",\"docKind\":\"cccd_front\",\"r2Key\":\"bizreg/b08316919b974250b4ff33cc1b450a0f.png\",\"extractedJson\":null,\"ve"
     },
     {
       "name": "C7 doc url presigned trong detail",
@@ -156,7 +166,7 @@
     {
       "name": "C10 generate-pack → 200 hoặc 422 validation",
       "ok": true,
-      "detail": "got 200 {\"docs\":[{\"id\":\"badd24fc-feef-4156-bf6d-64df6087c93a\",\"title\":\"GIẤY ĐỀ NGHỊ ĐĂNG KÝ DOANH NGHIỆP (Phụ lục I-1 NĐ 168/2025)\",\"templateVersion\":1,\"generatedAt\":\"2026-12-10T07:08:03.4470136Z\",\"sourceRef\""
+      "detail": "got 422 {\"error\":\"Hồ sơ chưa hợp lệ — không thể sinh pack: Tổng vốn góp (200,000,000) không bằng vốn điều lệ (100,000,000).\"}"
     },
     {
       "name": "C11 cleanup transition → Withdrawn",
@@ -194,6 +204,11 @@
       "detail": ""
     },
     {
+      "name": "B6c tab labels tiếng Việt",
+      "ok": true,
+      "detail": "profile=\"Hồ sơ\" docs=\"Giấy tờ\""
+    },
+    {
       "name": "B7 profile-form render",
       "ok": true,
       "detail": ""
@@ -224,9 +239,9 @@
       "detail": "slots=3"
     },
     {
-      "name": "B13 attach R2-key demoted to details",
+      "name": "B13 raw R2-key attach UI removed",
       "ok": true,
-      "detail": ""
+      "detail": "found=0"
     },
     {
       "name": "B14 upload widget per slot",
@@ -237,6 +252,26 @@
       "name": "B15 doc-img (skip — chưa có doc nào gắn ảnh)",
       "ok": true,
       "detail": "imgs=0"
+    },
+    {
+      "name": "B15b OCR parsed panel + apply btn",
+      "ok": true,
+      "detail": "panels=0 apply=0 (0 = skip, chưa doc nào có ExtractedJson)"
+    },
+    {
+      "name": "B15c member-form render",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B15d member-address field",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B15e member edit mode (skip — case chưa có member)",
+      "ok": true,
+      "detail": "no members"
     },
     {
       "name": "B16 dossier pane",

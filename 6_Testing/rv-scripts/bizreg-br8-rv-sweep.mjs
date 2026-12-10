@@ -178,6 +178,12 @@ async function sweepUi() {
     check('B6 copy-alias chip', await page.locator('[data-testid="copy-alias"]').count() === 1);
     await page.screenshot({ path: path.join(shots, 'b3-header.png'), fullPage: true });
 
+    // B6b. tab labels tiếng Việt
+    const tabProfileText = (await page.locator('[data-testid="tab-profile"]').innerText().catch(() => ''))?.trim();
+    const tabDocsText = (await page.locator('[data-testid="tab-docs"]').innerText().catch(() => ''))?.trim();
+    check('B6c tab labels tiếng Việt', tabProfileText === 'Hồ sơ' && tabDocsText === 'Giấy tờ',
+        `profile="${tabProfileText}" docs="${tabDocsText}"`);
+
     // B7. profile tab — form có cấu trúc (KHÔNG còn textarea JSON là primary)
     await page.locator('[data-testid="tab-profile"]').click();
     await page.waitForTimeout(800);
@@ -201,7 +207,7 @@ async function sweepUi() {
     const slotCount = await page.locator('[data-testid^="doc-slot-"]').count();
     check('B12 doc slots render (RequiredDocKinds)', slotCount >= 1, `slots=${slotCount}`);
     const attachAdv = await page.locator('[data-testid="attach-advanced"]').count();
-    check('B13 attach R2-key demoted to details', attachAdv === 1);
+    check('B13 raw R2-key attach UI removed', attachAdv === 0, `found=${attachAdv}`);
     const uploadCount = await page.locator('input[type="file"][data-testid^="upload-"]').count();
     check('B14 upload widget per slot', uploadCount >= 1, `uploads=${uploadCount}`);
     const imgs = await page.locator('[data-testid="doc-img"]').count();
@@ -211,7 +217,28 @@ async function sweepUi() {
     } else {
         check('B15 doc-img (skip — chưa có doc nào gắn ảnh)', true, `imgs=${imgs}`);
     }
+    const ocrPanels = await page.locator('[data-testid="ocr-extract"]').count();
+    const ocrApply = await page.locator('[data-testid="ocr-apply-member"]').count();
+    check('B15b OCR parsed panel + apply btn', ocrPanels === 0 ? true : ocrApply >= 1,
+        `panels=${ocrPanels} apply=${ocrApply} (0 = skip, chưa doc nào có ExtractedJson)`);
     await page.screenshot({ path: path.join(shots, 'b9-docs.png'), fullPage: true });
+
+    // B9b. members tab — labeled form + edit mode
+    await page.locator('[data-testid="tab-members"]').click();
+    await page.waitForTimeout(800);
+    check('B15c member-form render', await page.locator('[data-testid="member-form"]').count() === 1);
+    check('B15d member-address field', await page.locator('[data-testid="member-address"]').count() === 1);
+    const memRows = await page.locator('[data-testid="member-edit"]').count();
+    if (memRows > 0) {
+        await page.locator('[data-testid="member-edit"]').first().click();
+        await page.waitForTimeout(500);
+        const cancelBtn = await page.locator('[data-testid="member-cancel"]').count();
+        check('B15e member edit mode (cancel hiện)', cancelBtn === 1, `cancel=${cancelBtn}`);
+        if (cancelBtn) await page.locator('[data-testid="member-cancel"]').click();
+    } else {
+        check('B15e member edit mode (skip — case chưa có member)', true, 'no members');
+    }
+    await page.screenshot({ path: path.join(shots, 'b9b-members.png'), fullPage: true });
 
     // B10. dossier tab — nút In + watermark badge
     await page.locator('[data-testid="tab-dossier"]').click();
@@ -305,6 +332,20 @@ async function sweepWrite() {
         });
         check('C4 add member → 2xx', [200, 201].includes(mem.status), `got ${mem.status} ${mem.text.slice(0, 150)}`);
         const memId = mem.json?.id || mem.json?.Id;
+
+        // PATCH member (BR-8 follow-up: member edit)
+        if (memId) {
+            const mUpd = await api('PATCH', `/api/v1/business-registration/cases/${cid}/members/${memId}`, {
+                ...auth,
+                body: { fullName: 'NGUYỄN RV EDITED', cccdNumber: '009988776655', address: 'Hồ Chí Minh',
+                    capitalShare: 200000000, sharePercent: 100, isLegalRepresentative: true, isBeneficialOwner: true },
+            });
+            check('C4b PATCH member → 2xx', [200, 204].includes(mUpd.status), `got ${mUpd.status} ${mUpd.text.slice(0, 150)}`);
+            const mDet = await api('GET', `/api/v1/business-registration/cases/${cid}`, { ...auth });
+            const mRow = (mDet.json?.members || []).find(x => (x.id || x.Id) === memId);
+            check('C4c member updated persisted', !!mRow && (mRow.fullName || mRow.FullName) === 'NGUYỄN RV EDITED',
+                mRow ? `name=${mRow.fullName || mRow.FullName}` : 'member not in detail');
+        }
 
         // upload ảnh (1x1 png) → attach doc
         const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
