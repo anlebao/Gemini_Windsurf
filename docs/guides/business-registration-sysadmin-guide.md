@@ -117,6 +117,9 @@ Withdrawn/Rejected trong allowed list).
 6. **Dossier** → "Sinh bộ hồ sơ" → kiểm tra pack → transition `→ PackGenerated`.
 7. In từng văn bản: `GET cases/{id}/pack/{docId}/print` (A4, kèm watermark nếu mẫu chưa review) →
    ký → nộp cổng/UBND xã → transition `→ ReadyToSubmit → OwnerSubmitted`.
+   - **Nộp qua cổng ĐKKD:** nút **"Xuất cổng ĐKKD"** (cùng tab Dossier) → file JSON → bookmarklet
+     `portal-fill` điền form cổng — hướng dẫn đầy đủ: `docs/guides/portal-fill-autofill-guide.md`
+     (DN `dangkyquamang` · HTX `htx.dkkd.gov.vn` multi-page · HKD chưa mở).
 8. **Chờ mail cơ quan** (tab mails) hoặc cập nhật tay:
    - Bị yêu cầu bổ sung → `SupplementRequested` → sửa profile/docs → sinh pack mới → vòng lại.
 9. Cấp GCN → tab **postissue** (§6).
@@ -224,3 +227,6 @@ Chi tiết ops seed/verify: `docs/AI/tasks/business_registration/ops_runbook.md`
 - **Retention**: đang dry-run — bật `Retention.Enabled=true` chỉ sau khi review log.
 - **API auth**: toàn bộ endpoint yêu cầu JWT policy `SystemAdmin`; riêng `mail-inbound` là
   `AllowAnonymous` + token query.
+- **BR-9 portal-fill**: selector map `docs/portal-maps/` (dn ✅, htx ✅, hkd ⏳). Script fill
+  không bấm Lưu/Nộp — luôn nhắc khách verify bằng mắt trước nộp. HKD chưa survey được
+  (`hokinhdoanh.dkkd.gov.vn` cần session VNeID).
