@@ -22,12 +22,11 @@
 
 ## 2. Cài đặt 1 lần — bookmarklet
 
-1. Mở case detail trên ShopERP → tab **Dossier** → nhấn link **"này"** trong khung hướng dẫn BR-9 (hoặc mở `https://app2.khachvip.online/js/portal-fill-bookmarklet.txt`).
-2. Copy **toàn bộ dòng `javascript:(function(){...})()`** (1 dòng duy nhất).
-3. Tạo bookmark mới trong trình duyệt (Chrome/Edge: `Ctrl+D` → "Thêm..." hoặc kéo):
-   - Tên: `VanAn Portal Fill`
-   - URL: dán nguyên dòng javascript vừa copy.
-4. **Lưu ý cache:** mỗi khi script nâng version (`?v=N` trong URL), phải **sửa lại URL bookmark** theo file txt mới nhất. Hiện tại `?v=3`.
+1. Mở case detail trên ShopERP → tab **Dossier** → khung hướng dẫn BR-9.
+   - **Cách nhanh:** kéo link **"VanAn Portal Fill"** lên thanh bookmark — xong.
+   - **Cách tay:** mở link "file txt" (hoặc `https://app2.khachvip.online/js/portal-fill-bookmarklet.txt`) →
+     copy **toàn bộ dòng `javascript:(function(){...})()`** → tạo bookmark mới (`Ctrl+D` → sửa URL → dán).
+2. **Lưu ý cache:** mỗi khi script nâng version (`?v=N` trong URL), phải **kéo lại bookmark** (hoặc sửa URL bookmark) theo bản mới nhất. Hiện tại `?v=3`.
 
 ---
 
