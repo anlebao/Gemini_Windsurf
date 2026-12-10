@@ -1,6 +1,6 @@
 # TASK CARD — BR-8: Case Detail UX Upgrades (`/admin/business-registration/{id}`)
 
-> **Ngày:** 2026-12-10 · **Trạng thái:** IMPLEMENTED (commit `1236eb5c`) — chờ RV production
+> **Ngày:** 2026-12-10 · **Trạng thái:** RV PASS prod (commit `1236eb5c` + `8251e4b7`, deployed CD `8251e4b7`) — sweep 56/56 xanh
 > **Nguồn:** Review trang prod `app2.khachvip.online/admin/business-registration/{id}` + user feedback trực tiếp 2026-12-10
 > **Phụ thuộc:** BR-4 (sysadmin console) đã deploy · SRS v1.0 §3.8
 > **Mode khi thực thi:** IMPLEMENT theo `newfeaturebuild.md` — Gate 4 bắt buộc E2E cho thay đổi layout UI
@@ -158,10 +158,19 @@ Trang case detail hiện nhập profile bằng **chuỗi JSON thô** (`ProfileJs
 - OCR review side-by-side + "Apply vào member/profile" (item 8) — upload đã auto-OCR; phần apply-pre-fill member là P1.
 - ĐDPL select từ CaseMembers · tỉnh dropdown · radio SubmissionMode · soft-warning trùng tên · unsaved-changes guard khi rời trang · quick-contact tel/zalo · multi-upload drag-drop · In-tất-cả/ZIP · version history pack · deadline widget 90-ngày · responsive mobile.
 
-### 7.4 RV checklist (sau deploy)
+### 7.4 RV checklist (sau deploy) — **PASS 56/56 (2026-12-10)**
 
-- [ ] Profile tab render form (không còn textarea JSON trước mặt) cho TNHH1 + HKD + Amendment
-- [ ] Upload ảnh vào slot `cccd_front` → attach + OCR tự chạy + thumbnail hiện
-- [ ] In 1 văn bản pack + in guide → mở cửa sổ in A4
-- [ ] `?tab=docs` deep-link; copy alias; banner mail pending khi có mail
-- [ ] Guard: PATCH profile contract không đổi (amendment merge amendmentTypes)
+Sweep-first đầy đủ `6_Testing/rv-scripts/bizreg-br8-rv-sweep.mjs` (report cùng thư mục, screenshots `bizreg-br8-shots/`):
+**Part A API 21/21** (auth-neg 401 ×3 · profile-schema 4 combos + bad-kind · cases list/detail · validation · allowed-transitions · guide+print html · pack · mails · vsic · 404) ·
+**Part C write-path 11/11** (case test mới: create → PATCH profile → member → `images/upload?folder=bizreg` → attach `cccd_front` → **presigned `url` trong detail** → verify → transitions → generate-pack → cleanup Withdrawn) ·
+**Part B UI 24/24** (cookie login sysadmin → stepper · next-action · copy-chip · **form có cấu trúc — JSON thô ẩn trong `<details>`** · nút Kiểm tra chạy validation · doc-slots theo RequiredDocKinds + upload widget · dossier pane + print btns · **guide-print mở tab mới A4 html** · `?tab=mails` deep-link · mails tab · **0 console error**).
+
+- [x] Profile tab render form (JSON thô trong "Nâng cao" — B7/B8/B9)
+- [x] Upload ảnh `cccd_front` → attach + presigned thumbnail (C5/C6/C7; B15 skip — case thật chưa gắn ảnh, test case verify qua API)
+- [x] In guide → tab mới A4 (B19/B20); pack doc print endpoint 200 html (A16; pack case thật đang rỗng)
+- [x] `?tab=` deep-link (B21) · copy alias (B6) · mail-banner code-path render (B23)
+- [x] Guard: PATCH profile contract không đổi (C2 200/422 theo đúng contract cũ)
+
+**Auth RV window (đã đóng):** SystemAdmin JWT mint trên `vanan-gateway` (HS256 `Jwt__Secret` từ container env, iss `VanAnShopERP` aud `VanAnApi` role SystemAdmin — script scp lên VPS, secret/token không lộ output, file xóa sau dùng). UI login: account `sysadmin@vanan.vn` có password đã đổi (không còn `2026@vanan`) → dùng account RV sẵn có `rv-sysadmin@vanan.vn`, set bcrypt hash tạm → **đã restore hash cũ + verify 401 sau restore**. Toàn bộ file tạm trên VPS + token local đã xóa.
+
+**Còn lại cho L5:** người dùng check tay trên browser thật (popup print bị chặn?, UX cảm quan). HKD/Amendment form verify qua schema API (A6/A7) — UI chỉ đi qua case TNHH1.

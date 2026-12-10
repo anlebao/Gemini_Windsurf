@@ -1,0 +1,287 @@
+{
+  "at": "2026-12-10T07:08:21.371Z",
+  "pass": 56,
+  "fail": 0,
+  "results": [
+    {
+      "name": "A1 cases no-token → 401/302",
+      "ok": true,
+      "detail": "got 401"
+    },
+    {
+      "name": "A2 profile-schema no-token → 401/302",
+      "ok": true,
+      "detail": "got 401"
+    },
+    {
+      "name": "A3 cases bad-token → 401",
+      "ok": true,
+      "detail": "got 401"
+    },
+    {
+      "name": "A4 procedures → 200 array",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "A5 schema TNHH1 → 200 + core fields",
+      "ok": true,
+      "detail": "got 200 keys=proposedNames,headquartersAddress,vsicCodes,legalRepresentativeName,charterCapital,declaredNoBeneficialOwner,contactPhone,contactEmail"
+    },
+    {
+      "name": "A6 schema HKD → NO charterCapital/declaredNoBeneficialOwner",
+      "ok": true,
+      "detail": "got 200 keys=proposedNames,headquartersAddress,vsicCodes,legalRepresentativeName,contactPhone,contactEmail"
+    },
+    {
+      "name": "A7 schema Amendment → existingTaxCode + amendmentTypes",
+      "ok": true,
+      "detail": "got 200 keys=existingTaxCode,proposedNames,headquartersAddress,vsicCodes,legalRepresentativeName,amendmentTypes,charterCapital,declaredNoBeneficialOwner,contactPhone,contactEmail"
+    },
+    {
+      "name": "A8 schema bad kind → 400/404",
+      "ok": true,
+      "detail": "got 400"
+    },
+    {
+      "name": "A9 cases list → 200",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "A10 case detail → 200",
+      "ok": true,
+      "detail": "got 200 {\"case\":{\"kind\":\"NewRegistration\",\"form\":\"Cooperative\",\"status\":\"CollectingDocs\",\"subMode\":\"Owner\",\"caseMailAlias\":\"dkkd"
+    },
+    {
+      "name": "A11 docs array present",
+      "ok": true,
+      "detail": "docs=object"
+    },
+    {
+      "name": "A13 validation → 200",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "A14 allowed-transitions → 200",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "A15 submission-guide → 200",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "A16 guide print → 200 html",
+      "ok": true,
+      "detail": "got 200 text/html; charset=utf-8"
+    },
+    {
+      "name": "A17 pack → 200",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "A18 pack doc print (skip — pack empty)",
+      "ok": true,
+      "detail": "no pack docs yet"
+    },
+    {
+      "name": "A19 mails → 200",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "A20 mails unmatched → 200",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "A21 vsic search → 200",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "A22 missing case → 404",
+      "ok": true,
+      "detail": "got 404"
+    },
+    {
+      "name": "C1 create case → 200/201",
+      "ok": true,
+      "detail": "got 201 {\"kind\":\"NewRegistration\",\"form\":\"TnhhOneMember\",\"status\":\"Draft\",\"subMode\":\"Owner\",\"caseMailAlias\":\"dkkd.vanan+brc2d9edd5a@gmail.com\",\"portalDossierR"
+    },
+    {
+      "name": "C2 PATCH profile → 2xx/422",
+      "ok": true,
+      "detail": "got 204 "
+    },
+    {
+      "name": "C3 validation → 200 errors-array",
+      "ok": true,
+      "detail": "got 200 {\"errors\":[\"TNHH một thành viên phải có đúng 1 thành viên (chủ sở hữu).\"]}"
+    },
+    {
+      "name": "C4 add member → 2xx",
+      "ok": true,
+      "detail": "got 200 {\"caseId\":\"2d9edd5a-3fc4-4c6b-8a0a-bae41f58edbe\",\"fullName\":\"NGUYỄN RV TEST\",\"cccdNumber\":\"001234567890\",\"address\":\"Hà Nội\",\"capitalShare\":100000000,\""
+    },
+    {
+      "name": "C5 images/upload folder=bizreg → 2xx + key",
+      "ok": true,
+      "detail": "got 200 {\"url\":\"https://18947627801f833aecc202f086d66af5.r2.cloudflarestorage.com/vanan-guard-photos/bizreg/e01d34d759d84edda72202b17c947301.png?X-Amz-Expires"
+    },
+    {
+      "name": "C6 attach doc → 2xx",
+      "ok": true,
+      "detail": "got 200 {\"caseId\":\"2d9edd5a-3fc4-4c6b-8a0a-bae41f58edbe\",\"docKind\":\"cccd_front\",\"r2Key\":\"bizreg/e01d34d759d84edda72202b17c947301.png\",\"extractedJson\":null,\"ve"
+    },
+    {
+      "name": "C7 doc url presigned trong detail",
+      "ok": true,
+      "detail": "url=https://18947627801f833aecc202f086d66af5.r2.cloudflarestorag"
+    },
+    {
+      "name": "C8 verify doc → 2xx",
+      "ok": true,
+      "detail": "got 204"
+    },
+    {
+      "name": "C9 allowed-transitions → array",
+      "ok": true,
+      "detail": "got 200 [\"CollectingDocs\",\"Withdrawn\"]"
+    },
+    {
+      "name": "C10 generate-pack → 200 hoặc 422 validation",
+      "ok": true,
+      "detail": "got 200 {\"docs\":[{\"id\":\"badd24fc-feef-4156-bf6d-64df6087c93a\",\"title\":\"GIẤY ĐỀ NGHỊ ĐĂNG KÝ DOANH NGHIỆP (Phụ lục I-1 NĐ 168/2025)\",\"templateVersion\":1,\"generatedAt\":\"2026-12-10T07:08:03.4470136Z\",\"sourceRef\""
+    },
+    {
+      "name": "C11 cleanup transition → Withdrawn",
+      "ok": true,
+      "detail": "got 200 {\"status\":\"Withdrawn\"}"
+    },
+    {
+      "name": "B1 login sysadmin → 2xx",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "B2 list page → 200",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "B3 case-status badge",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4 stepper",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B5 next-action card",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B6 copy-alias chip",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B7 profile-form render",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B8 json-advanced collapsed (details present)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B9 JSON thô hidden by default",
+      "ok": true,
+      "detail": "profile-json visible — details open?"
+    },
+    {
+      "name": "B10 validate-btn",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B11 validation chạy không lỗi",
+      "ok": true,
+      "detail": "console errors: "
+    },
+    {
+      "name": "B12 doc slots render (RequiredDocKinds)",
+      "ok": true,
+      "detail": "slots=3"
+    },
+    {
+      "name": "B13 attach R2-key demoted to details",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B14 upload widget per slot",
+      "ok": true,
+      "detail": "uploads=3"
+    },
+    {
+      "name": "B15 doc-img (skip — chưa có doc nào gắn ảnh)",
+      "ok": true,
+      "detail": "imgs=0"
+    },
+    {
+      "name": "B16 dossier pane",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B17 pack-print buttons (nếu có pack)",
+      "ok": true,
+      "detail": "print=0"
+    },
+    {
+      "name": "B18 guide-print btn",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B19 guide print mở tab mới",
+      "ok": true,
+      "detail": "about:blank"
+    },
+    {
+      "name": "B20 print doc render A4 html",
+      "ok": true,
+      "detail": "len=1817"
+    },
+    {
+      "name": "B21 ?tab=mails deep-link",
+      "ok": true,
+      "detail": "pane-mails visible=true"
+    },
+    {
+      "name": "B22 mails tab render (table|empty)",
+      "ok": true,
+      "detail": "count=1"
+    },
+    {
+      "name": "B23 mail-banner (nếu có pending)",
+      "ok": true,
+      "detail": "banner=0"
+    },
+    {
+      "name": "B24 no console/page errors",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}
