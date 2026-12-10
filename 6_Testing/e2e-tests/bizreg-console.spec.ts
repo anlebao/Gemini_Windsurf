@@ -34,6 +34,13 @@ test.describe('BizReg console (BR-4)', () => {
     expect([401, 403]).toContain(resp.status());
   });
 
+  // BR-9: portal-export (JSON cho autofill cổng ĐKKD)
+  test('API: portal-export → 401/403 without JWT', async ({ request }) => {
+    const resp = await request.get(
+      `${GATEWAY}/api/v1/business-registration/cases/${crypto.randomUUID()}/portal-export`);
+    expect([401, 403]).toContain(resp.status());
+  });
+
   // ── Page loads (redirect to login khi chưa auth) ──────────────────────
   test('Page: /admin/business-registration loads (redirect khi chưa auth)', async ({ page }) => {
     await page.goto(`${SHOPERP}/admin/business-registration`);

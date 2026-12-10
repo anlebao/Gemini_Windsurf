@@ -1,6 +1,6 @@
 # TASK CARD — BR-9: Portal Export + Autofill (`dangkyquamang.dkkd.gov.vn`)
 
-> **Ngày:** 2026-12-10 · **Trạng thái:** DRAFT — chờ duyệt
+> **Ngày:** 2026-12-10 · **Trạng thái:** PHASE 1 IMPLEMENTED (dn) — chờ RV thật trên cổng
 > **Nguồn:** User request 2026-12-10 — "tích hợp cổng ĐKKD để khỏi nhập liệu 2 lần"; đã phân tích L2 vs L3, chọn **L2 (client-side autofill trong session đã login của user)**
 > **Phạm vi form cổng:** HKD (VNeID) + DN (tài khoản/chữ ký số) + **HTX** — cả 3 loại
 > **Phụ thuộc:** BR-8 (case detail form có cấu trúc + pack đã generate) · SRS v1.0 §3.2 ProfileJson, §3.8
@@ -103,6 +103,17 @@ Phase 3 nâng bookmarklet lên extension vì cần quyền đọc file ZIP user 
 - [ ] DN: login tài khoản → fill + member loop → ký số → nộp
 - [ ] HTX: ≥7 members lặp đủ hàng, chương trình HĐ vào đúng textarea
 - [ ] Cổng đổi UI → map mới + report
+
+## 6.5 PROGRESS LOG
+
+**2026-12-10 — Phase 0 (dn) ✅ + Phase 1 ✅ implemented:**
+
+- **Phase 0 dn:** survey DOM thật bằng session VNeID user → `docs/portal-maps/dn.json` (commit `5e08ae1a`). Temuan: form HKD/HTX TIDAK ada di `dangkyquamang` — URL form tersebut masih open question (§3.3).
+- **Backend:** `GET /cases/{id}/portal-export` di `BusinessRegistrationController` → `PortalExportBuilder.Build` (`3_CoreHub/Services/BusinessRegistration/PortalExportBuilder.cs`), `portalForm` từ `Form`, `docs[].url` presigned 120 phút. **Contract thực tế** berbeda dari contoh §3.1 — field names: `fields{nameVi,street,charterVnd,phone,email}`, `vsicCodes[]`, `legalRep`, `members[]{fullName,cccd,address,capitalShare,sharePercent,isLegalRepresentative,isBeneficialOwner}`, `docs[]{kind,fileName,url}`, `warnings[]`.
+- **Client+UI:** `IBizRegApiClient.GetPortalExportJsonAsync` → raw JSON text; tab Dossier: nút `portal-export` + panel `portal-steps` (link cổng + link bookmarklet `portal-fill-bookmarklet`); `vananBizReg.downloadJson` JS helper → download `portal-<id8>.json`.
+- **Bookmarklet:** `wwwroot/js/portal-fill.js` (v1) — file-picker → parse PortalExportDto → `fillDnWizard` lần lượt click step `C_BLCtl_CtlList_LnkEdit_*` dan isi: b1 địa chỉ (`C_ADDRCtl_STREETFld` + fuzzy-match city/ward từ potongan koma terakhir; kontak `C_DCONTClt_*`), b2 VSIC loop (`C_newBusinessLineCode`+`C_BtnAddBl`), b4 tên (`C_NAMEFld`), b5 vốn (`C_UC_DW_CAPITALEditCtl_CPT_CHARTER_AMOUNTFld`), b3/7/11 person blocks (`C_OWN_PCtl_`/`C_REPCtl_`/`C_PERSCtl_` + `PERSCtl_*`), biên lai (`buyerName/Email/Phone/Address`). Report panel menampilkan ok/miss + warnings + checklist docs attach manual. Loader: `wwwroot/js/portal-fill-bookmarklet.txt` (javascript: URL inject script dari app2.khachvip.online).
+- **Tests:** `PortalExportTests` 6/6 · bUnit `Detail_Dossier_PortalExportButton_DownloadsJson` (45/45) · e2e spec += portal-export 401 · sweep += A23 (shape 200). Core suite: 141/141.
+- **Batasan Phase 1:** `CaseMember` hanya punya fullName/cccd/address → dob/gender/idIssuedBy pada person block diisi manual; city/ward fuzzy-match hanya bila 1 opsi cocok; hkd/htx belum ada map (portalForm lain → alert). RV thật di cổng = §6 checklist.
 
 ## 7. RISKS
 

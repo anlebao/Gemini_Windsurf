@@ -140,6 +140,12 @@ async function sweepApi() {
 
     const missing = await api('GET', `/api/v1/business-registration/cases/${'0'.repeat(8)}-0000-0000-0000-000000000000`, { token: ADMIN_TOKEN });
     check('A22 missing case → 404', missing.status === 404, `got ${missing.status}`);
+
+    // BR-9: portal-export canonical JSON cho autofill cổng ĐKKD
+    const px = await api('GET', `/api/v1/business-registration/cases/${CASE_ID}/portal-export`, { token: ADMIN_TOKEN });
+    check('A23 portal-export → 200 + portalForm/fields/members', px.status === 200
+        && typeof px.json?.portalForm === 'string' && px.json?.fields && Array.isArray(px.json?.members),
+        `got ${px.status} ${px.text.slice(0, 160)}`);
 }
 
 // ════════════════════════════════════════════════════════════════════════

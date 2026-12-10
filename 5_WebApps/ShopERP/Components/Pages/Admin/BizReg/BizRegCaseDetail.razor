@@ -446,6 +446,15 @@ else
             <div class="tab-pane" data-testid="pane-dossier">
                 <VanAButton Variant="primary" Size="small" data-testid="generate-pack"
                             Disabled="@_busy" OnClick="GeneratePackAsync">Sinh bộ hồ sơ (pack mới)</VanAButton>
+                <VanAButton Variant="secondary" Size="small" CssClass="ms-1" data-testid="portal-export"
+                            Disabled="@_busy" OnClick="DownloadPortalExportAsync">Xuất cổng ĐKKD</VanAButton>
+                <div class="portal-steps" data-testid="portal-steps">
+                    <small class="text-muted">
+                        BR-9: tải JSON → đăng nhập <a href="https://dangkyquamang.dkkd.gov.vn" target="_blank" rel="noopener">cổng ĐKKD</a>
+                        → chạy bookmarklet <code>portal-fill</code> → chọn file JSON → kiểm tra → nộp.
+                        Bookmarklet: kéo link <a href="/js/portal-fill-bookmarklet.txt" target="_blank" rel="noopener" data-testid="portal-fill-bookmarklet">này</a> lên thanh bookmark.
+                    </small>
+                </div>
                 @if (_packError != null)
                 {
                     <VanAAlert Type="danger" Dismissible="false"><span>@_packError</span></VanAAlert>
@@ -670,6 +679,15 @@ window.vananBizReg = {
         w.document.write(html);
         w.document.close();
         setTimeout(function () { w.print(); }, 300);
+    },
+    // BR-9: tải JSON portal-export xuống file (dùng cho bookmarklet cổng ĐKKD).
+    downloadJson: function (json, fileName) {
+        const blob = new Blob([json], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = fileName;
+        a.click();
+        URL.revokeObjectURL(a.href);
     }
 };
 </script>
@@ -1191,6 +1209,20 @@ window.vananBizReg = {
         catch (Exception ex) { _packError = ex.Message; }
         finally { _busy = false; }
         await LoadAsync();
+    }
+
+    private async Task DownloadPortalExportAsync()
+    {
+        _busy = true; _packError = null;
+        try
+        {
+            var json = await Api.GetPortalExportJsonAsync(Id);
+            if (json == null) { _packError = "Không lấy được portal-export."; return; }
+            await JS.InvokeVoidAsync("vananBizReg.downloadJson", json,
+                $"portal-{Id.ToString()[..8]}.json");
+        }
+        catch (Exception ex) { _packError = ex.Message; }
+        finally { _busy = false; }
     }
 
     private static string FirstName(BizRegCaseDto c)

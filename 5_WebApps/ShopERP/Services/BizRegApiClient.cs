@@ -107,6 +107,8 @@ public interface IBizRegApiClient
     Task<BizRegChecklistDto?> GetChecklistAsync(Guid id, CancellationToken ct = default);
     Task ChecklistDoneAsync(Guid id, string item, CancellationToken ct = default);
     Task CompleteCaseAsync(Guid id, CancellationToken ct = default);
+    // BR-9: canonical JSON cho portal autofill — trả raw JSON text để download file.
+    Task<string?> GetPortalExportJsonAsync(Guid id, CancellationToken ct = default);
 }
 
 /// <summary>Gateway /api/v1/business-registration/* qua SystemAdmin JWT mint (audit G pattern).</summary>
@@ -421,5 +423,12 @@ public sealed class BizRegApiClient : GatewayAdminApiClientBase, IBizRegApiClien
         await AuthorizeAsync();
         (await HttpClient.PostAsync($"{Base}/cases/{id}/complete", null, ct))
             .EnsureSuccessStatusCode();
+    }
+
+    public async Task<string?> GetPortalExportJsonAsync(Guid id, CancellationToken ct = default)
+    {
+        await AuthorizeAsync();
+        var res = await HttpClient.GetAsync($"{Base}/cases/{id}/portal-export", ct);
+        return res.IsSuccessStatusCode ? await res.Content.ReadAsStringAsync(ct) : null;
     }
 }

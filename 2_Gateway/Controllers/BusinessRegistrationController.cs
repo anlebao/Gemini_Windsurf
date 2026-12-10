@@ -178,6 +178,21 @@ public class BusinessRegistrationController(
     public IActionResult ProfileSchema([FromQuery] CaseKind kind, [FromQuery] LegalForm form)
         => Ok(BizRegProfileSchema.For(kind, form));
 
+    /// <summary>BR-9: canonical JSON cho portal autofill (bookmarklet/extension client-side).</summary>
+    [HttpGet("cases/{id:guid}/portal-export")]
+    public async Task<IActionResult> PortalExport(Guid id, CancellationToken ct)
+    {
+        var c = await cases.GetCaseAsync(id, ct);
+        if (c is null) return NotFound();
+        var profile = CaseProfileData.TryParse(c.ProfileJson) ?? new CaseProfileData();
+        var members = await db.BusinessRegistrationCaseMembers.IgnoreQueryFilters()
+            .Where(m => m.CaseId == id && !m.IsDeleted).ToListAsync(ct);
+        var docs = await db.BusinessRegistrationCaseDocuments.IgnoreQueryFilters()
+            .Where(d => d.CaseId == id && !d.IsDeleted).ToListAsync(ct);
+        return Ok(PortalExportBuilder.Build(c, profile, members, docs,
+            k => r2Storage.GetPresignedDownloadUrl(k, 120)));
+    }
+
     [HttpGet("cases/{id:guid}/submission-guide")]
     public async Task<IActionResult> SubmissionGuide(Guid id, CancellationToken ct)
     {

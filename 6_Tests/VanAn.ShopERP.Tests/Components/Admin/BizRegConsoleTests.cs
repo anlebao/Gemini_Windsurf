@@ -909,4 +909,29 @@ public class BizRegConsoleTests : ComponentTestBase
         api.Verify(a => a.GetGuidePrintHtmlAsync(c.Id, It.IsAny<CancellationToken>()), Times.Once);
         JSInterop.VerifyInvoke("vananBizReg.openPrint", 1);
     }
+
+    // ── BR-9: portal-export (autofill cổng ĐKKD) ────────────────────────────
+
+    [Fact]
+    public void Detail_Dossier_PortalExportButton_DownloadsJson()
+    {
+        var c = Case();
+        var api = DetailSetup(c);
+        api.Setup(a => a.GetPortalExportJsonAsync(c.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("""{"portalForm":"dn","fields":{"nameVi":"CONG TY ABC"}}""");
+
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-dossier']").Click();
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[data-testid='portal-export']").Count.Should().Be(1);
+            cut.FindAll("[data-testid='portal-fill-bookmarklet']").Count.Should().Be(1);
+        });
+        cut.Find("[data-testid='portal-export']").Click();
+
+        api.Verify(a => a.GetPortalExportJsonAsync(c.Id, It.IsAny<CancellationToken>()), Times.Once);
+        var inv = JSInterop.VerifyInvoke("vananBizReg.downloadJson", 1)[0];
+        inv.Arguments[0].ToString().Should().Contain("portalForm");
+        inv.Arguments[1].ToString().Should().StartWith("portal-").And.EndWith(".json");
+    }
 }
