@@ -138,6 +138,13 @@ Phase 3 nâng bookmarklet lên extension vì cần quyền đọc file ZIP user 
 - RV ops: token mint `mint_sysadmin_jwt.py` (stdlib-only hmac — sub=random Guid → tv-check skip); rv-sysadmin `$2a$` hash qua `rv_set_hash.py` (scp file, KHÔNG inline `$2a$` qua `ssh -c`); window đóng = hash random vô danh + login verify **401** + xóa file tạm cả 2 VPS (`vanan-gateway`, `vanan-shop-a`) + local. 2 scripts giữ lại trong `6_Testing/rv-scripts/` — không chứa secret, tái dùng cho mọi RV window.
 - **BR-9 Phase 2 coi như HOÀN THÀNH tới mức automation-verify được.** Chỉ còn §6 RV thật trên cổng ĐKKD (cần user session VNeID đã login — không auto-verify được).
 
+**2026-12-10 — Phase 3 (HTX done, HKD deferred by user):**
+
+- **Phát hiện portal:** `htx.dkkd.gov.vn` = cổng HTX riêng (cùng nền WebForms `ctl00_`, KHÔNG phải `dangkyquamang`). Menu chỉ "Đăng ký hợp tác xã" — **HKD nằm ở `hokinhdoanh.dkkd.gov.vn`** (link user gửi, login qua VNeID SSO `dancuquocgia.gov.vn` — user chưa vào được → defer). Dev backdoor "Test log in: vibrip_dev/asd" trên trang login HTX **đã chết** (FakeLogin undefined + creds reject).
+- **`htx.json` surveyed LIVE** (agent-driven qua browser_tab, account user): entry 2-step wizard `myWizard` (CtlType NEW + CtlEntType CO) → confirm "Bắt đầu" → DW_DOCUMENTEdit sidebar `ctl00_C_BLCtl_CtlList_ctl02..ctl11_LnkEdit` = 10 khối (hình thức/tên/địa chỉ/ngành nghề/vốn/thành viên/giám đốc/ĐDPL/thuế/người nộp). Cùng PERSON-BLOCK/ADDR-BLOCK với dn; HTX-specific: member listing→`InformationOfMembers.aspx` (MEM_PCtl_: household/partner-type OFF|ASS/vốn góp CPT_CONTR+OWNERSHP), director `Legal_Director.aspx`, ĐDPL `Legal_representative.aspx`, thuế `UC_DW_TAXEditCtl_` đầy đủ, attachments `tblAtt`/`attId`/`AddAtt`.
+- **⚠ Kiến trúc khác dn:** mỗi khối HTX là **trang .aspx riêng** (navigate thật → JS context mất) → `portal-fill.js` v3 đổi mô hình: payload → `sessionStorage` + **per-page context-aware fill** (nhận dạng form bằng field đặc trưng) — user chạy lại bookmarklet trên mỗi trang. Member loop: listing → auto btnNew → form fill → ptr++ trong sessionStorage. Report += nút "Nạp JSON mới". `?v=3`.
+- **Còn:** hkd.json (chờ user login được hokinhdoanh — flow fill hkd đã viết sẵn theo giả định cùng nền, survey sẽ verify). RV thật HTX trên cổng = §6 pattern (mở wizard, chạy bookmarklet từng khối).
+
 ## 7. RISKS
 
 - Selector cổng không ổn định (WebForms id thay theo version deploy) → map theo `name`/label-proximity fallback, version pin map.

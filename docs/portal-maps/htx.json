@@ -1,0 +1,144 @@
+{
+  "portalForm": "htx",
+  "portal": "https://htx.dkkd.gov.vn",
+  "surveyedAt": "2026-12-10",
+  "surveyedWith": "account login (Browser tab, agent-driven DOM dump), loại hình: Hợp tác xã, Thành lập mới",
+  "note": "Cùng nền WebForms với cổng DN (ctl00_ prefix, CtlList nav). HKD KHÔNG có trên cổng này — menu chỉ 'Đăng ký hợp tác xã'. Form HKD ở cổng khác (open).",
+  "entryFlow": [
+    {"step": "choose-registration-type", "page": "online/Forms/APP/Registration.aspx", "control": "radio#ctl00_C_myWizard_CtlType_0..8 (NEW=Thành lập mới, CHAPAR, SUSPEN, RESUME, DISSOLU, NOTICEDIS, CONVER, REI, REVREM) → #ctl00_C_myWizard_StartNavigationTemplateContainerID_StartNextButton"},
+    {"step": "choose-legal-form", "control": "radio#ctl00_C_myWizard_CtlEntType_0..5 (CO=Hợp tác xã, CC=Liên hiệp HTX, BR=Chi nhánh, RO=VPĐD, BL=ĐĐKD, CG=Tổ hợp tác) → #ctl00_C_myWizard_StepNavigationTemplateContainerID_StepNextButton"},
+    {"step": "confirm", "control": "button#ctl00_C_myWizard_FinishNavigationTemplateContainerID_FinishButton ('Bắt đầu')"},
+    {"step": "wizard", "page": "online/Forms/APP/DW_DOCUMENTEdit.aspx", "nav": "a#ctl00_C_BLCtl_CtlList_ctl02..ctl11_LnkEdit (10 khối dữ liệu)"}
+  ],
+  "wizardSteps": [
+    "Hình thức đăng ký", "Tên hợp tác xã", "Địa chỉ trụ sở chính", "Ngành, nghề kinh doanh",
+    "Thông tin về vốn điều lệ", "Thông tin thành viên", "Giám đốc (Tổng giám đốc)",
+    "Người đại diện theo pháp luật", "Thông tin thuế", "Người nộp hồ sơ"
+  ],
+  "stepFields": {
+    "0-hinh-thuc (DW_REORGANIZATIONEdit.aspx)": {
+      "reorgType": "select#ctl00_C_REORGCtl_REORG_TYPE_IDFld (opts: ''=chọn, N=Thành lập mới, S=Tách, C=Hợp nhất, D=Chia)",
+      "save": "input#ctl00_C_btnSave"
+    },
+    "1-ten-htx (COOPName.aspx)": {
+      "nameType": "select#ctl00_C_DROP_NAME_TYPE (chỉ '3=Hợp tác xã')",
+      "nameVi": "input#ctl00_C_NAMEFld",
+      "checkVi": "input#ctl00_C_btnCheckExistName",
+      "nameForeign": "input#ctl00_C_NAME_FFld",
+      "checkForeign": "input#ctl00_C_btnCheckExistName_F",
+      "nameShort": "input#ctl00_C_SHORT_NAMEFld",
+      "save": "input#ctl00_C_BtnSave"
+    },
+    "2-dia-chi (Address_of_head_office.aspx)": {
+      "country": "select#ctl00_C_ADDRCtl_COUNTRY_IDFld",
+      "city": "select#ctl00_C_ADDRCtl_CITY_IDFld (34 tỉnh mới)",
+      "ward": "select#ctl00_C_ADDRCtl_WARD_IDFld (cascade theo city)",
+      "street": "input#ctl00_C_ADDRCtl_STREET_NUMBERFld",
+      "noHeadOffice": "checkbox#ctl00_C_NO_BUSINESS_HEADOFFICEld",
+      "phone": "input#ctl00_C_DCONTClt_HO_PHONEFld",
+      "fax": "input#ctl00_C_DCONTClt_HO_FAXFld",
+      "email": "input#ctl00_C_DCONTClt_HO_EMAILFld",
+      "website": "input#ctl00_C_DCONTClt_HO_URLFld",
+      "save": "input#ctl00_C_btnSave"
+    },
+    "3-nganh-nghe (DW_CP_BUSINESS_LINE_VWListingInsUpd.aspx)": {
+      "codeInput": "input#ctl00_C_newBusinessLineCode",
+      "chooseBtn": "input#ctl00_C_BtnNewBusinessLineCodeName",
+      "addBtn": "input#ctl00_C_BtnAddBl (lặp cho từng VSIC code)",
+      "listBtn": "input#ctl00_C_BtnNewBusinessLineFromListCode",
+      "freeText": "textarea#ctl00_C_BUSINESS_ACT_TEXTFld",
+      "save": "input#ctl00_C_BtnSaveNotVSIC"
+    },
+    "4-von (DW_CAPITALEdit.aspx)": {
+      "autoCalc": "radio#ctl00_C_UC_DW_CAPITALEditCtl_rblSetAutoCalAmount_0=tự động / _1=không",
+      "charterVnd": "input#ctl00_C_UC_DW_CAPITALEditCtl_CPT_CHARTER_AMOUNTFld",
+      "foreignAmt": "input#ctl00_C_UC_DW_CAPITALEditCtl_WwWebTextBox1",
+      "currency": "select#ctl00_C_UC_DW_CAPITALEditCtl_CL_CURRENCY_IDFld (USD/EUR/CHF/SGD/JPY/KRW/CNY/TWD)",
+      "showOnPrint": "checkbox#ctl00_C_UC_DW_CAPITALEditCtl_ShowOnPrint_chk",
+      "sourceRows": "ctl00_C_UC_DW_CAPITALEditCtl_CtlSourceList_ctl02..ctl06_{RATIO_PERCENTFld,AMOUNTFld} (5 nguồn vốn)",
+      "save": "input#ctl00_C_btnSave"
+    },
+    "5-thanh-vien": {
+      "listing": "DW_MEMBER_VWListing.aspx — btn#ctl00_C_btnNew 'Tạo mới' + counters C_TOTAL_MEMBERFld/C_MemberOffFld/C_MemberCapFld/C_MemberNoCapFld",
+      "editPage": "InformationOfMembers.aspx",
+      "memberType": "radio#ctl00_C_CtlType_0=Cá nhân(DW_MEMBER_P) / _1=Tổ chức(DW_MEMBER_E)",
+      "houseHold": "radio#ctl00_C_MEM_PCtl_IsHouseHold_0(Y=Hộ gia đình)/_1(N=Cá nhân)",
+      "partnerType": "radio#ctl00_C_MEM_PCtl_PARTNER_TYPE_IDFld_0=OFF(chính thức)/_1=ASS(liên kết góp vốn)",
+      "person": "<PERSON-BLOCK prefix=ctl00_C_MEM_PCtl_PERSCtl_>",
+      "contribution": "C_MEM_PCtl_CPT_CONTR_AMOUNTFld (vốn góp) + CPT_OWNERSHP_PERCENTFld (tỉ lệ) + CPT_CONTR_TIMEFld (hạn góp) + rblSetAutoCalAmount + NOTEFld",
+      "save": "input#ctl00_C_btnSave / #ctl00_C_BtnConfirm 'Lưu tất cả'"
+    },
+    "6-giam-doc": {
+      "listing": "Information_of_Director.aspx — btn#ctl00_C_btnNew",
+      "editPage": "Legal_Director.aspx",
+      "position": "select#ctl00_C_REPCtl_REPR_POSITION_IDFld (Tổng giám đốc/Giám đốc/Chủ tịch HĐQT/…)",
+      "person": "<PERSON-BLOCK prefix=ctl00_C_REPCtl_PERSCtl_>",
+      "powers": "textarea#ctl00_C_REPCtl_POWERSld",
+      "save": "input#ctl00_C_btnSave"
+    },
+    "7-dai-dien-phap-luat": {
+      "listing": "Information_of_Legal_representative.aspx — btn#ctl00_C_btnNew",
+      "editPage": "Legal_representative.aspx",
+      "position": "select#ctl00_C_REPCtl_REPR_POSITION_IDFld (2333=Chủ tịch HĐQT, 2604=Khác, …)",
+      "person": "<PERSON-BLOCK prefix=ctl00_C_REPCtl_PERSCtl_>",
+      "powers": "textarea#ctl00_C_REPCtl_POWERSld",
+      "save": "input#ctl00_C_btnSave"
+    },
+    "8-thue (TaxInformation.aspx)": {
+      "recvAddrType": "radio#ctl00_C_UC_DW_TAXEditCtl_REP_RECV_ADDR_TYPEFld_0=giống trụ sở / _1=khác",
+      "recvAddr": "<ADDR-BLOCK prefix=ctl00_C_UC_DW_TAXEditCtl_ADDRCtl_>",
+      "recvPhone": "input#ctl00_C_UC_DW_TAXEditCtl_REP_RECEIVER_PHONEFld",
+      "recvEmail": "input#ctl00_C_UC_DW_TAXEditCtl_REP_RECEIVER_EMAILFld",
+      "accounting": "select#ctl00_C_UC_DW_TAXEditCtl_TAX_ACCOUNTING_IDFld (1=độc lập/2=phụ thuộc)",
+      "finYearStart": "selects FIN_YEAR_START_MONTHFld + FIN_YEAR_START_DAYFld",
+      "finYearEnd": "selects FIN_YEAR_END_MONTHFld + FIN_YEAR_END_DAYFld",
+      "businessStart": "input#ctl00_C_UC_DW_TAXEditCtl_BUSINESS_START_DATEFld",
+      "labors": "input#ctl00_C_UC_DW_TAXEditCtl_TOTAL_OF_LABORSFld",
+      "vatMethod": "radio#ctl00_C_UC_DW_TAXEditCtl_VAT_IDRbBox_0..3 (DED=khấu trừ/DAT=TT trên GTGT/DIR=TT trên doanh số/NAT=không nộp)",
+      "director": "DIRECTOR_FULL_NAMEFld/DIRECTOR_PHONEFld/DIRECTOR_PERS_DOC_NOFld",
+      "accountant": "ACCOUNTANT_NAMEFld/ACCOUNTANT_PHONEFld/ACCOUNTANT_PERS_DOC_NOFld",
+      "bot": "checkbox#ctl00_C_IS_BOT_BT_ID_YESNO_IDld",
+      "save": "input#ctl00_C_btnSave"
+    },
+    "9-nguoi-nop (ContactPerson.aspx)": {
+      "submitterType": "radio#ctl00_C_IS_REPRESENTATIVE_BUTTON (thẩm quyền) / #ctl00_C_IS_AUTHORIZED_BUTTON (ủy quyền)",
+      "copyAccount": "input#ctl00_C_btnCopyPerson (sao chép thông tin đăng ký tài khoản)",
+      "person": "<PERSON-BLOCK prefix=ctl00_C_PERSCtl_> (không có BtnSearchC06)",
+      "postal": "textarea#ctl00_C_POSTAL_SERVICEFld",
+      "save": "input#ctl00_C_btnSave"
+    }
+  },
+  "PERSON-BLOCK (prefix = ctl00_C_<P>PERSCtl_)": {
+    "change": "checkbox PERSONChange (Sửa đổi dữ liệu — check để unlock)",
+    "fullName": "FULL_NAMEFld",
+    "gender": "radio GENDER_IDFld_0=M(Nam) / _1=F(Nữ)",
+    "dob": "DATE_OF_BIRTHFld (+Img calendar trigger, format dd/MM/yyyy)",
+    "docNo": "PERS_DOC_NOFld",
+    "search": "BtnSearch + BtnSearchC06 (Xác thực C06)",
+    "addrSameAsResidence": "radio SET_AUTO_ADRESSFld_0=1(Trùng địa chỉ thường trú)/_1=0(Khác)",
+    "address": "<ADDR-BLOCK prefix + ADDRCCtl_>",
+    "phone": "PHONEFld", "fax": "FAXFld", "url": "URLFld", "email": "EMAILFld"
+  },
+  "ADDR-BLOCK (prefix + ADDRCCtl_)": {
+    "country": "COUNTRY_IDFld", "city": "CITY_IDFld", "ward": "WARD_IDFld", "street": "STREET_NUMBERFld"
+  },
+  "attachmentPanel (DW_DOCUMENTEdit + mọi step)": {
+    "container": "div#ctl00_C_BLCtl_DivAtt 'VĂN BẢN ĐÍNH KÈM'",
+    "typeSelect": "select#attId",
+    "addBtn": "button#AddAtt (Lưu)",
+    "cancelBtn": "button#CancelAtt (Đóng)",
+    "table": "table#tblAtt (Số tài liệu | Tên)",
+    "refresh": "input#ctl00_C_BLCtl_RefreshAttachment"
+  },
+  "documentPage": {
+    "acceptBtn": "input#ctl00_C_btnAccept 'Chuẩn bị'",
+    "deleteBtn": "input#ctl00_C_btnDeleteDoc 'Xóa hồ sơ'",
+    "backBtn": "input#ctl00_C_btnBack 'Trở về'"
+  },
+  "fillNotes": [
+    "Mọi select city→ward cascade postback — đợi options WARD reload sau khi set CITY (giống dn).",
+    "Member listing: click btnNew → form; lặp ≥7 thành viên (HTX tối thiểu 7).",
+    "Gender radio values M/F rõ ràng trên cổng này (khác dn cần verify label).",
+    "CITY default về Cần Thơ (138) trong session test — luôn set lại city trước ward."
+  ]
+}

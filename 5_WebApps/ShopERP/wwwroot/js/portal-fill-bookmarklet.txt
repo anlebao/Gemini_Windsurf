@@ -1,7 +1,11 @@
 BR-9: Bookmarklet "VanAn Portal Fill"
 =====================================
 Cara pasang: buat bookmark baru di browser, tempel SELURUH baris di bawah ini ke kolom URL.
-Cara pakai: login https://dangkyquamang.dkkd.gov.vn (VNeID / akun ĐKKD) →
-buka form hồ sơ → klik bookmark → pilih file JSON hasil "Xuất cổng ĐKKD" dari ShopERP.
+Cara pakai:
+- DN: login https://dangkyquamang.dkkd.gov.vn (VNeID / akun ĐKKD) → buka form hồ sơ →
+  klik bookmark → pilih file JSON hasil "Xuất cổng ĐKKD" dari ShopERP.
+- HTX: login https://htx.dkkd.gov.vn → buka wizard hồ sơ → klik bookmark, pilih JSON →
+  CHẠY LẠI bookmarklet TRÊN MỖI TRANG/khối wizard (wizard nhiều trang .aspx).
+- HKD: login https://hokinhdoanh.dkkd.gov.vn → tương tự HTX.
 
-javascript:(function(){var s=document.createElement('script');s.src='https://app2.khachvip.online/js/portal-fill.js?v=2';document.body.appendChild(s);})();
+javascript:(function(){var s=document.createElement('script');s.src='https://app2.khachvip.online/js/portal-fill.js?v=3';document.body.appendChild(s);})();
