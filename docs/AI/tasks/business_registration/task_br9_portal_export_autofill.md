@@ -1,0 +1,111 @@
+# TASK CARD — BR-9: Portal Export + Autofill (`dangkyquamang.dkkd.gov.vn`)
+
+> **Ngày:** 2026-12-10 · **Trạng thái:** DRAFT — chờ duyệt
+> **Nguồn:** User request 2026-12-10 — "tích hợp cổng ĐKKD để khỏi nhập liệu 2 lần"; đã phân tích L2 vs L3, chọn **L2 (client-side autofill trong session đã login của user)**
+> **Phạm vi form cổng:** HKD (VNeID) + DN (tài khoản/chữ ký số) + **HTX** — cả 3 loại
+> **Phụ thuộc:** BR-8 (case detail form có cấu trúc + pack đã generate) · SRS v1.0 §3.2 ProfileJson, §3.8
+> **Mode khi thực thi:** IMPLEMENT theo `newfeaturebuild.md` — Gate 4 E2E cho thay đổi UI
+
+---
+
+## 1. OBJECTIVE
+
+Nhân viên dịch vụ sau khi hoàn tất case trên VanAn phải **gõ lại toàn bộ** tên/địa chỉ/vốn/VSIC/members lên cổng `dangkyquamang.dkkd.gov.vn`. Mục tiêu: **1 xuất JSON + 1 click fill** — user vẫn tự login/OTP/ký/nộp (bắt buộc có người), hệ thống lo phần điền form.
+
+**Ràng buộc đã xác nhận:**
+- Cổng là ASP.NET WebForms legacy, **không có public API** cho ISV.
+- Auth steps không bypass được: VNeID login (HKD), tài khoản/chữ ký số USB (DN), tài khoản (HTX) → **L3 RPA server-side bị loại** (vẫn cần người ở login+OTP+ký, credential risk, ToS xám).
+- `input[type=file]` KHÔNG set được bằng script thuần từ clipboard JSON — cần user pick file (Phase 2: extension + ZIP → `DataTransfer` inject).
+
+## 2. KIẾN TRÚC (L2 — đã duyệt hướng)
+
+```
+[Case detail] --"Xuất cổng ĐKKD"--> portal-export JSON (download)
+                                        │
+[User login cổng bằng VNeID/token]      ▼
+[Bookmarklet/Extension trên trang cổng] ← pick file JSON → autofill text fields
+                                        │
+[User] kiểm tra → attach file pack → ký → nộp
+```
+
+- **Zero credential**: JSON chạy client-side, không credential nào đi qua hệ thống.
+- **Selector map versioned**: `portal-maps/{hkd,dn,htx}.json` — key = field nghiệp vụ, value = selector CSS/WebForms id-suffix + kiểu (text/select/checkbox/repeat-row). Cổng đổi UI = đổi map, không đổi code.
+
+## 3. DELIVERABLES
+
+### 3.1 Backend — `GET /api/v1/business-registration/cases/{id}/portal-export`
+
+Payload canonical (kind/form-aware), ví dụ:
+
+```json
+{
+  "portalForm": "hkd|dn|htx",
+  "caseRef": "<CaseId>",
+  "generatedAt": "...",
+  "fields": { "tenDN": "...", "diaChiTruSo": "...", "tinhThanh": "...",
+              "vonDieuLe": 0, "nganhNghe": [{"ma":"4711","ten":"..."}],
+              "dienThoai":"...", "email":"..." },
+  "legalRep": { "hoTen":"...", "cccd":"...", "ngaySinh":"...", "diaChi":"..." },
+  "members": [ { "hoTen":"...", "cccd":"...", "diaChi":"...",
+                 "vonGop":0, "tyLe":0, "chucDanh":"..." } ],
+  "docs": [ { "kind":"cccd_front", "fileName":"cccd_front.png", "url":"<presigned>" } ],
+  "hkdOnly": { "diaDiemKD":"...", "chuHo":{...} },
+  "htxOnly": { "tomTatChuongTrinh":"...", "soThanhVienSangLap": 7 }
+}
+```
+
+- `portalForm` suy ra từ `Kind`+`Form` (HouseholdBusiness→hkd; Cooperative→htx; còn lại→dn). Amendment → `dn` với block `thayDoi`.
+- `docs[].url` dùng presigned sẵn có (`IR2StorageService`); bookmarklet KHÔNG fetch — chỉ hiển thị checklist attach.
+
+### 3.2 Client tool — `portal-fill` bookmarklet (Phase 1)
+
+- File duy nhất `5_WebApps/ShopERP/wwwroot/js/portal-fill.js` + trang hướng dẫn trong case detail (nút **"Xuất cổng ĐKKD"** → tải `.json` + hiện hướng dẫn kéo bookmarklet).
+- Flow: user mở cổng (đã login) → bấm bookmarklet → file-picker chọn `.json` → script match `portalForm` → load selector map tương ứng → điền `fields` + `legalRep` + lặp `members` vào bảng lặp → highlight các ô không map được (màu vàng) + hiện panel "giấy tờ cần attach tay".
+- Không đụng `input[type=file]` (Phase 1); không tự bấm Nộp — user review + submit.
+
+### 3.3 Selector maps — `docs/portal-maps/`
+
+| Map | Form cổng | Auth khi khảo sát |
+|---|---|---|
+| `hkd.json` | Đăng ký hộ kinh doanh | VNeID |
+| `dn.json` | Giấy đề nghị đăng ký DN (+ thành phần lặp chủ sở hữu/ĐDPL) | Tài khoản ĐKKD / chữ ký số |
+| `htx.json` | Đăng ký hợp tác xã (≥7 thành viên lặp, dự thảo điều lệ, chương trình HĐ) | Tài khoản ĐKKD |
+
+> ⚠️ Map không viết mò — **Phase 0 khảo sát DOM thật** trên portal (user mở session login, lấy id/name các input). Đây là deliverable bắt buộc trước khi autofill chạy.
+
+### 3.4 UI trên case detail
+
+- Nút `portal-export` (data-testid) ở toolbar hoặc tab Dossier → `GET portal-export` → download `portal-<caseRef>.json`.
+- Panel `portal-steps`: checklist trạng thái "đã export / hướng dẫn bookmarklet / link mở cổng" + ô nhập `PortalDossierRef` sau khi nộp xong (đã có field sẵn trong domain).
+
+## 4. PHASING
+
+| Phase | Nội dung | Cần user |
+|---|---|---|
+| **0 — Khảo sát DOM cổng** | Với session user login: dump id/name input của 3 form (hkd/dn/htx) → viết `portal-maps/*.json` | ✅ login VNeID + tài khoản ĐKKD |
+| **1 — MVP fill text** | Endpoint export + bookmarklet + map **hkd.json** trước (form đơn giản nhất, VNeID tự prefill phần cá nhân) | ✅ RV thật 1 case HKD |
+| **2 — dn.json + htx.json** | Mapping form DN (bảng lặp member) + HTX (≥7 rows, chương trình HĐ) | ✅ RV thật mỗi loại 1 case |
+| **3 — File attach assist** | Extension (thay bookmarklet) + ZIP pack → `DataTransfer` inject vào file inputs + auto-attach | ✅ RV thật |
+
+Phase 3 nâng bookmarklet lên extension vì cần quyền đọc file ZIP user chọn + set `input.files` — bookmarklet làm được qua DataTransfer nhưng UX mượt hơn với extension.
+
+## 5. TDD / TEST PLAN
+
+- **Core tests** (`PortalExportTests`): payload builder cho 3 `portalForm` (HKD không có vonDieuLe nếu schema loại; HTX members ≥7 → flag cảnh báo; amendment có block `thayDoi`); presigned url có trong docs.
+- **Mapping completeness test**: mọi key trong `BizRegProfileSchema` của từng kind/form phải có entry trong `portal-maps/*.json` hoặc whitelist `manualOnly` (vd chữ ký số) — fail build nếu schema thêm field mà quên map.
+- **bUnit**: nút `portal-export` gọi client, `portal-steps` panel render.
+- **Bookmarklet**: map parser unit-test bằng node (jsdom trang mẫu tĩnh capture từ Phase 0).
+- **E2E spec**: assert endpoint `portal-export` 401 unauth / 200 authed shape; KHÔNG e2e portal thật trong CI.
+
+## 6. RV CHECKLIST (manual — cần user session)
+
+- [ ] HKD: login VNeID → bookmarklet fill đúng ô → attach tay → nộp → nhập `PortalDossierRef`
+- [ ] DN: login tài khoản → fill + member loop → ký số → nộp
+- [ ] HTX: ≥7 members lặp đủ hàng, chương trình HĐ vào đúng textarea
+- [ ] Cổng đổi UI → map mới + report
+
+## 7. RISKS
+
+- Selector cổng không ổn định (WebForms id thay theo version deploy) → map theo `name`/label-proximity fallback, version pin map.
+- VNeID prefill sẵn phần cá nhân trên form HKD → map chỉ fill field trống, không ghi đè trừ khi `--force`.
+- PII: JSON chứa CCCD nằm trên máy user — export file tự xóa sau dùng là trách nhiệm nhân viên; không gửi JSON qua kênh khác.
