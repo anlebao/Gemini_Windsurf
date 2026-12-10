@@ -2258,6 +2258,72 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("BusinessRegistrationMails", (string)null);
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CommunityAggregate.CollaboratorJoinRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DesiredRole")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId")
+                        .HasDatabaseName("IX_CollaboratorJoinRequests_CustomerId");
+
+                    b.HasIndex("TenantId", "Status")
+                        .HasDatabaseName("IX_CollaboratorJoinRequests_Tenant_Status");
+
+                    b.HasIndex("TenantId", "CustomerId", "DesiredRole")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CollaboratorJoinRequests_ActiveReview")
+                        .HasFilter("\"Status\" IN (0, 1)");
+
+                    b.ToTable("CollaboratorJoinRequests", (string)null);
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CommunityFundAggregate.CommunityFundSpendRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10860,6 +10926,21 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ReversalEntryId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CommunityAggregate.CollaboratorJoinRequest", b =>
+                {
+                    b.HasOne("VanAn.Shared.Domain.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate.CoopCapitalEntry", b =>

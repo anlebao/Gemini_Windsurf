@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Infrastructure;
+using System.Security.Cryptography;
 using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Aggregates.SystemSettingAggregate;
 
@@ -93,8 +94,9 @@ public class CollaboratorVerificationService(
             throw new InvalidOperationException(
                 $"Số dư ví không đủ để gửi SMS OTP. Số dư hiện tại: {balance:N0} VND, phí SMS: {settings.FeePerVerification:N0} VND. Vui lòng nạp tiền.");
 
-        // Generate 6-digit OTP
-        var otp = Random.Shared.Next(100000, 999999).ToString();
+        // CE-2.5 D3: CSPRNG fix — use RandomNumberGenerator instead of Random.Shared to avoid
+        // non-cryptographic predictability of OTP values. GetInt32 upper bound is exclusive.
+        var otp = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
 
         // Send SMS
         var message = $"Ma xac minh Vạn An cua ban la: {otp}. Ma co hieu luc 5 phut.";
@@ -105,14 +107,17 @@ public class CollaboratorVerificationService(
             throw new InvalidOperationException("Không thể gửi SMS. Vui lòng thử lại sau.");
         }
 
-        // Deduct fee from wallet
-        await _walletService.CreateTransactionAsync(
-            customerId,
-            WalletTransactionType.SmsOtpFee,
-            -settings.FeePerVerification,
-            $"SMS OTP verification fee for {phoneNumber}",
-            null,
-            null);
+        // Deduct fee from wallet (skip when FeePerVerification=0 per D2-a: free verification, no deposit)
+        if (settings.FeePerVerification > 0m)
+        {
+            await _walletService.CreateTransactionAsync(
+                customerId,
+                WalletTransactionType.SmsOtpFee,
+                -settings.FeePerVerification,
+                $"SMS OTP verification fee for {phoneNumber}",
+                null,
+                null);
+        }
 
         // Store OTP in cache (5-min expiry)
         _cache.Set(OtpCacheKeyPrefix + customerId, otp, new MemoryCacheEntryOptions

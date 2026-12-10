@@ -1,0 +1,175 @@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Services
+@using VanAn.KhachLink.Services.Http
+@inject CollaboratorVerificationHttpService CollaboratorHttp
+@inject InstanceContextService InstanceContext
+@inject IJSRuntime JSRuntime
+@inject ILogger<MyCollaboratorJoinRequestsSection> Logger
+
+@* CE-2.5 (2026-12-31): "Cộng tác viên" entry point trên Profile — self-loading
+   như MyCoopApplicationsSection. Khách tự đăng ký làm Shipper/Salesman cho
+   tenant của KhachLink instance hiện tại → Owner duyệt → Phone OTP. *@
+
+@if (_visible)
+{
+    <h6 class="text-muted text-uppercase small fw-semibold mb-2 mt-3" data-testid="my-joins-title">
+        <i class="bi bi-person-plus me-1"></i> Cộng tác viên
+    </h6>
+    <VanAnCard Shadow="true" CssClass="mb-3" data-testid="my-joins-section">
+        <div class="p-2">
+            @if (_requests.Count > 0)
+            {
+                @foreach (var req in _requests.Take(3))
+                {
+                    <div class="d-flex align-items-center gap-3 py-2 border-bottom" data-testid="@($"my-join-{req.Id}")">
+                        <div class="rounded-circle bg-primary-subtle text-primary d-flex align-items-center justify-content-center flex-shrink-0"
+                             style="width:40px;height:40px;">
+                            <i class="bi bi-person-badge"></i>
+                        </div>
+                        <div class="flex-grow-1" style="min-width:0;">
+                            <div class="fw-semibold">@RoleVi(req.DesiredRole)</div>
+                            <div class="small @StatusClass(req.Status)">@StatusVi(req.Status)</div>
+                            @if (req.Status == "Rejected" && !string.IsNullOrWhiteSpace(req.RejectionReason))
+                            {
+                                <div class="text-muted small text-truncate">Lý do: @req.RejectionReason</div>
+                            }
+                        </div>
+                    </div>
+                }
+            }
+
+            @if (!string.IsNullOrEmpty(_message))
+            {
+                <VanAnAlert Variant="@(_messageIsError ? AlertVariant.Error : AlertVariant.Success)"
+                            Message="@_message" />
+            }
+
+            @if (_showForm)
+            {
+                <div class="pt-2" data-testid="join-form">
+                    <div class="fw-semibold small mb-2">Đăng ký làm cộng tác viên</div>
+                    <select class="form-select form-select-sm mb-2" @bind="_selectedRole" data-testid="join-role-select">
+                        <option value="Shipper">Shipper — giao hàng</option>
+                        <option value="Salesman">Salesman — bán hàng</option>
+                    </select>
+                    <textarea class="form-control form-control-sm mb-2" rows="2" maxlength="500"
+                              placeholder="Ghi chú cho chủ cửa hàng (không bắt buộc)"
+                              @bind="_note" data-testid="join-note"></textarea>
+                    <VanAnButton Variant="ButtonVariant.Primary" Size="ButtonSize.Small" FullWidth="true"
+                                 OnClick="SubmitAsync" Disabled="_submitting" data-testid="join-submit">
+                        @(_submitting ? "Đang gửi..." : "Gửi đăng ký")
+                    </VanAnButton>
+                </div>
+            }
+            else
+            {
+                <div class="text-center pt-1">
+                    <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small"
+                                 OnClick="() => _showForm = true" data-testid="join-open-form">
+                        <i class="bi bi-plus-lg me-1"></i> Đăng ký làm cộng tác viên
+                    </VanAnButton>
+                </div>
+            }
+        </div>
+    </VanAnCard>
+}
+
+@code {
+    private List<CollaboratorJoinRequestDto> _requests = new();
+    private bool _visible;
+    private bool _showForm;
+    private bool _submitting;
+    private Guid _tenantId;
+    private string? _token;
+    private string _selectedRole = "Shipper";
+    private string? _note;
+    private string? _message;
+    private bool _messageIsError;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (string.IsNullOrEmpty(_token)) return; // guest → ẩn section
+
+            var config = await InstanceContext.GetConfigAsync();
+            if (config?.OwnerTenantId is not { } tenantId) return; // không rõ tenant → ẩn
+            _tenantId = tenantId;
+
+            await LoadAsync();
+            _visible = true;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error loading my collaborator join requests");
+            // non-critical — ẩn section khi lỗi
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await CollaboratorHttp.GetMyJoinRequestsAsync(_token!);
+        _requests = result.Items;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_submitting || string.IsNullOrEmpty(_token)) return;
+        _submitting = true;
+        _message = null;
+        try
+        {
+            var result = await CollaboratorHttp.SubmitJoinRequestAsync(
+                _token, _tenantId, _selectedRole, _note);
+            if (result.Success)
+            {
+                _message = "Đã gửi đăng ký — chờ chủ cửa hàng duyệt.";
+                _messageIsError = false;
+                _showForm = false;
+                _note = null;
+                await LoadAsync();
+            }
+            else
+            {
+                _message = result.ErrorMessage;
+                _messageIsError = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error submitting collaborator join request");
+            _message = "Lỗi khi gửi đăng ký.";
+            _messageIsError = true;
+        }
+        finally
+        {
+            _submitting = false;
+        }
+    }
+
+    private static string RoleVi(string role) => role switch
+    {
+        "Shipper" => "Shipper — giao hàng",
+        "Salesman" => "Salesman — bán hàng",
+        _ => role
+    };
+
+    private static string StatusVi(string status) => status switch
+    {
+        "Draft" => "Bản nháp",
+        "Submitted" => "Đang chờ chủ cửa hàng duyệt",
+        "Approved" => "Đã được duyệt",
+        "Rejected" => "Bị từ chối",
+        _ => status
+    };
+
+    private static string StatusClass(string status) => status switch
+    {
+        "Approved" => "text-success",
+        "Rejected" => "text-danger",
+        _ => "text-muted"
+    };
+}

@@ -23,10 +23,11 @@ test.describe('Hoptacxa portal landing (W2-2) @mobile', () => {
     await expect(page.locator('.hoptacxa-portal')).toBeVisible({ timeout: 30000 });
     await expect(page.locator('.htx-hero-title')).toContainText('Hợp tác xã');
 
-    // Module cards: 4 ô (Cơm từ thiện, Cộng tác viên, Mua chung, Sàn việc)
+    // Module cards: 6 ô (Cơm từ thiện, Cộng tác viên, Quyền lợi TV, Hồ sơ gia nhập, Mua chung, Sàn việc)
     const modules = page.locator('.htx-module-card');
-    await expect(modules).toHaveCount(4);
+    await expect(modules).toHaveCount(6);
     await expect(page.locator('.htx-module-card', { hasText: 'Cơm từ thiện' })).toBeVisible();
+    await expect(page.locator('.htx-module-card', { hasText: 'Hồ sơ gia nhập' })).toBeVisible();
     await expect(page.locator('.htx-module-card', { hasText: 'Sắp ra mắt' }).first()).toBeVisible();
 
     // Sections
@@ -42,11 +43,9 @@ test.describe('Hoptacxa portal landing (W2-2) @mobile', () => {
     await page.goto('/', { waitUntil: 'networkidle' });
     await expect(page.locator('.hoptacxa-portal')).toBeVisible({ timeout: 30000 });
 
-    // Đợi cooperatives API resolve (hoặc empty state)
-    await page.waitForResponse(
-      (r) => r.url().includes('/api/cooperatives/'),
-      { timeout: 30000 }
-    ).catch(() => null);
+    // Đợi data load xong: Blazor WASM boot + fetch xong thì spinner biến mất (_loading=false
+    // phủ cả 2 section). KHÔNG count ngay sau networkidle — WASM chưa kịp boot/fetch.
+    await expect(page.locator('.hoptacxa-portal .spinner-border')).toHaveCount(0, { timeout: 40000 });
 
     const memberCards = page.locator('.htx-member-card');
     const count = await memberCards.count();
@@ -58,5 +57,30 @@ test.describe('Hoptacxa portal landing (W2-2) @mobile', () => {
       const tid = await memberCards.nth(i).getAttribute('data-tenant-id');
       expect(tid).toBeTruthy();
     }
+  });
+
+  // CE-2.4 (Gate 4): HTX card phải có nút "Gia nhập HTX" → /membership/register/{tenantId}
+  // — đây là entry point duy nhất vào flow đăng ký thành viên (trước đây là orphan page).
+  test('HTX cards có nút Gia nhập HTX link tới membership register', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await expect(page.locator('.hoptacxa-portal')).toBeVisible({ timeout: 30000 });
+
+    // Đợi WASM boot + cooperatives fetch xong (spinner biến mất) trước khi count —
+    // networkidle fire trước khi WASM kịp gọi API → count=0 giả (skip sai).
+    await expect(page.locator('.hoptacxa-portal .spinner-border')).toHaveCount(0, { timeout: 40000 });
+
+    const joinButtons = page.locator('.htx-join-btn');
+    const count = await joinButtons.count();
+    if (count === 0) {
+      test.skip(true, 'Chưa có HTX data trên prod — empty state hợp lệ');
+    }
+    for (let i = 0; i < count; i++) {
+      const href = await joinButtons.nth(i).getAttribute('href');
+      expect(href).toMatch(/^\/membership\/register\/[0-9a-f-]{36}$/i);
+    }
+
+    // Module card "Hồ sơ gia nhập" → /membership/my (tracking page)
+    const trackingCard = page.locator('.htx-module-card', { hasText: 'Hồ sơ gia nhập' });
+    await expect(trackingCard).toHaveAttribute('href', '/membership/my');
   });
 });

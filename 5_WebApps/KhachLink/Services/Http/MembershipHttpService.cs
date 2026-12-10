@@ -124,6 +124,57 @@ public class MembershipHttpService(IHttpClientFactory httpClientFactory, ILogger
         }
     }
 
+    // ── Applicant tracking (CE-2.4): "Hồ sơ gia nhập của tôi" ───────────────
+
+    /// <summary>GET /api/membership/applications/my — hồ sơ của applicant trên MỌI HTX (cross-tenant có chủ đích).</summary>
+    public async Task<List<MyApplicationDto>> GetMyApplicationsAsync(string customerToken, CancellationToken ct = default)
+    {
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, "api/membership/applications/my");
+            request.Headers.Add("X-Customer-Token", customerToken);
+            var resp = await _httpClient.SendAsync(request, ct);
+            if (!resp.IsSuccessStatusCode) return new List<MyApplicationDto>();
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            return JsonSerializer.Deserialize<List<MyApplicationDto>>(body,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? new List<MyApplicationDto>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "GetMyApplications failed");
+            return new List<MyApplicationDto>();
+        }
+    }
+
+    /// <summary>POST /api/membership/applications/{id}/resubmit — nộp lại sau khi bổ sung (NeedInfo → Submitted).</summary>
+    public async Task<(bool Success, string? Error)> ResubmitApplicationAsync(
+        string customerToken,
+        Guid applicationId,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var response = await PostWithTokenAsync(
+                $"api/membership/applications/{applicationId}/resubmit", null, customerToken, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                var error = await ReadErrorAsync(response, ct);
+                return (false, error ?? $"Nộp lại hồ sơ thất bại (HTTP {response.StatusCode}).");
+            }
+            return (true, null);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Resubmit application exception");
+            return (false, "Lỗi kết nối khi nộp lại hồ sơ. Vui lòng thử lại.");
+        }
+    }
+
     /// <summary>
     /// POST /api/membership/applications/{id}/documents — đính kèm tài liệu xác nhận
     /// (chữ ký online / scan form giấy) vào hồ sơ (SRS §17.2). Applicant sở hữu hồ sơ.
@@ -291,6 +342,30 @@ public sealed record AttachDocumentRequestDto(
     string DocumentVersion,
     string StorageReference,
     string? Hash = null);
+
+/// <summary>CE-2.4: Application của applicant (GET /api/membership/applications/my — mirrors MembershipApplicationDto).</summary>
+public sealed record MyApplicationDto(
+    Guid Id,
+    Guid HtxTenantId,
+    Guid ApplicantCustomerId,
+    Guid? BusinessTenantId,
+    string MembershipType,
+    string Status,
+    string FullName,
+    string PhoneNumber,
+    string? Email,
+    string? Region,
+    string ExpectedRole,
+    string IdentityVerificationLevel,
+    string ConsentVersion,
+    string CharterVersion,
+    string CapitalFeeStatus,
+    DateTime? SubmittedAt,
+    Guid? ReviewedByUserId,
+    DateTime? ReviewedAt,
+    string? RejectionReason,
+    string? NeedInfoReason,
+    DateTime CreatedAt);
 
 /// <summary>CE-2.3: Membership của user (GET /api/membership/members/my — mirrors MemberDto).</summary>
 public sealed record MyMembershipDto(

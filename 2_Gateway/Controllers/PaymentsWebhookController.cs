@@ -26,11 +26,13 @@ public sealed class PaymentsWebhookController(
         using var reader = new StreamReader(Request.Body);
         var rawBody = await reader.ReadToEndAsync(ct);
 
-        // Tingee challenge handshake khi đăng ký webhook trên dashboard.
-        if (string.Equals(provider, "tingee", StringComparison.OrdinalIgnoreCase)
-            && Request.Headers["webhook-type"].ToString() == "url-validation")
+        // Tingee challenge handshake khi đăng ký webhook trên dashboard:
+        // webhook-type=url-validation, body {plainToken} → trả {plainToken, encryptedToken}.
+        if (Request.Headers["webhook-type"].ToString() == "url-validation")
         {
-            return BadRequest(new { error = "url_validation_not_supported_here" });
+            return gateway.TryHandleUrlValidation(provider, rawBody, out var validationResp)
+                ? Ok(validationResp)
+                : BadRequest(new { error = "url_validation_failed" });
         }
 
         var headers = Request.Headers.ToDictionary(

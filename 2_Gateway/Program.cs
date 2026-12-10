@@ -1509,7 +1509,12 @@ namespace VanAn.Gateway
 
 
 
+            // CE-2.5: Collaborator Join Request service
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Community.ICollaboratorJoinRequestService,
+                VanAn.CoreHub.Services.Community.CollaboratorJoinRequestService>();
+
             // Loyalty Alliance System — Phase 2A: mode resolver + cross-tenant wallet service (PG-only)
+
 
             _ = builder.Services.AddScoped<VanAn.Shared.Services.ILoyaltyModeResolver, VanAn.CoreHub.Services.LoyaltyModeResolver>();
 

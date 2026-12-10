@@ -43,4 +43,15 @@ public interface IPaymentProvider
     bool TryVerifyAndParseWebhook(
         string rawBody, IReadOnlyDictionary<string, string> headers,
         out PaymentWebhookEvent? evt);
+
+    /// <summary>
+    /// Challenge handshake khi đăng ký webhook trên dashboard provider
+    /// (Tingee: webhook-type=url-validation, body {plainToken} → trả
+    /// {plainToken, encryptedToken}). Default: provider không có challenge → false.
+    /// </summary>
+    bool TryHandleUrlValidation(string rawBody, out object? response)
+    {
+        response = null;
+        return false;
+    }
 }
