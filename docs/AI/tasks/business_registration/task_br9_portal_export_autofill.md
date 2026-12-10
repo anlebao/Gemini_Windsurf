@@ -1,6 +1,6 @@
 # TASK CARD — BR-9: Portal Export + Autofill (`dangkyquamang.dkkd.gov.vn`)
 
-> **Ngày:** 2026-12-10 · **Trạng thái:** PHASE 1 IMPLEMENTED (dn) — chờ RV thật trên cổng
+> **Ngày:** 2026-12-10 · **Trạng thái:** PHASE 1 IMPLEMENTED + DEPLOYED + RV PROD 64/64 — chờ RV thật trên cổng (session user)
 > **Nguồn:** User request 2026-12-10 — "tích hợp cổng ĐKKD để khỏi nhập liệu 2 lần"; đã phân tích L2 vs L3, chọn **L2 (client-side autofill trong session đã login của user)**
 > **Phạm vi form cổng:** HKD (VNeID) + DN (tài khoản/chữ ký số) + **HTX** — cả 3 loại
 > **Phụ thuộc:** BR-8 (case detail form có cấu trúc + pack đã generate) · SRS v1.0 §3.2 ProfileJson, §3.8
@@ -114,6 +114,13 @@ Phase 3 nâng bookmarklet lên extension vì cần quyền đọc file ZIP user 
 - **Bookmarklet:** `wwwroot/js/portal-fill.js` (v1) — file-picker → parse PortalExportDto → `fillDnWizard` lần lượt click step `C_BLCtl_CtlList_LnkEdit_*` dan isi: b1 địa chỉ (`C_ADDRCtl_STREETFld` + fuzzy-match city/ward từ potongan koma terakhir; kontak `C_DCONTClt_*`), b2 VSIC loop (`C_newBusinessLineCode`+`C_BtnAddBl`), b4 tên (`C_NAMEFld`), b5 vốn (`C_UC_DW_CAPITALEditCtl_CPT_CHARTER_AMOUNTFld`), b3/7/11 person blocks (`C_OWN_PCtl_`/`C_REPCtl_`/`C_PERSCtl_` + `PERSCtl_*`), biên lai (`buyerName/Email/Phone/Address`). Report panel menampilkan ok/miss + warnings + checklist docs attach manual. Loader: `wwwroot/js/portal-fill-bookmarklet.txt` (javascript: URL inject script dari app2.khachvip.online).
 - **Tests:** `PortalExportTests` 6/6 · bUnit `Detail_Dossier_PortalExportButton_DownloadsJson` (45/45) · e2e spec += portal-export 401 · sweep += A23 (shape 200). Core suite: 141/141.
 - **Batasan Phase 1:** `CaseMember` hanya punya fullName/cccd/address → dob/gender/idIssuedBy pada person block diisi manual; city/ward fuzzy-match hanya bila 1 opsi cocok; hkd/htx belum ada map (portalForm lain → alert). RV thật di cổng = §6 checklist.
+
+**2026-12-10 — RV PROD PASS 64/64 (sweep `bizreg-br8-rv-sweep.mjs`):**
+
+- CD `1389355f` SUCCESS → image live trên gateway+shoperp. **A23 PASS:** `portal-export` → 200 + `portalForm`/`fields`/`members`/`docs[]`/`warnings[]` đúng shape trên case thật; auth-gated 401 không token.
+- Full regression 64/64 (A1–A23 API + C1–C11 write-path + B1–B24 UI Playwright, case thật read-only).
+- **RV auth notes:** ① `sysadmin@vanan.vn` password ĐÃ ĐỔI (không còn `2026@vanan` — B1 401); dùng account RV-dedicated `rv-sysadmin@vanan.vn` theo procedure BR-8 (temp bcrypt hash → restore). ② ⚠️ BCrypt.Net chỉ nhận prefix `$2a$` — hash `$2b$` (python bcrypt default) → `SaltParseException` 500. ③ Đóng window: hash random vô danh (gốc bị ghi đè do quoting `$2` bị shell ăn — dùng script file scp thay `-c` inline) → verify login 401 + xóa mọi file tạm VPS/local.
+- Còn chờ: RV thật trên cổng ĐKKD (§6 — cần session user đã login); hkd/htx selector maps (Phase 0 chưa khảo sát được — form không nằm trên `dangkyquamang`).
 
 ## 7. RISKS
 

@@ -1,6 +1,6 @@
 {
-  "at": "2026-12-10T07:50:02.246Z",
-  "pass": 63,
+  "at": "2026-12-10T11:28:16.711Z",
+  "pass": 64,
   "fail": 0,
   "results": [
     {
@@ -109,9 +109,14 @@
       "detail": "got 404"
     },
     {
+      "name": "A23 portal-export → 200 + portalForm/fields/members",
+      "ok": true,
+      "detail": "got 200 {\"portalForm\":\"htx\",\"caseRef\":\"100ad96e-fc57-4b42-a18b-9a4b5f69f3b8\",\"generatedAt\":\"2026-12-10T11:27:54.7066272Z\",\"fields\":{},\"vsicCodes\":[],\"legalRep\":null,\"me"
+    },
+    {
       "name": "C1 create case → 200/201",
       "ok": true,
-      "detail": "got 201 {\"kind\":\"NewRegistration\",\"form\":\"TnhhOneMember\",\"status\":\"Draft\",\"subMode\":\"Owner\",\"caseMailAlias\":\"dkkd.vanan+brc218bda13@gmail.com\",\"portalDossierR"
+      "detail": "got 201 {\"kind\":\"NewRegistration\",\"form\":\"TnhhOneMember\",\"status\":\"Draft\",\"subMode\":\"Owner\",\"caseMailAlias\":\"dkkd.vanan+brc14bac676@gmail.com\",\"portalDossierR"
     },
     {
       "name": "C2 PATCH profile → 2xx/422",
@@ -126,12 +131,12 @@
     {
       "name": "C4 add member → 2xx",
       "ok": true,
-      "detail": "got 200 {\"caseId\":\"218bda13-764f-4a5f-b4f2-b44a3ebc2966\",\"fullName\":\"NGUYỄN RV TEST\",\"cccdNumber\":\"001234567890\",\"address\":\"Hà Nội\",\"capitalShare\":100000000,\""
+      "detail": "got 200 {\"caseId\":\"14bac676-3db9-4ffa-8c98-8530c12538a3\",\"fullName\":\"NGUYỄN RV TEST\",\"cccdNumber\":\"001234567890\",\"address\":\"Hà Nội\",\"capitalShare\":100000000,\""
     },
     {
       "name": "C4b PATCH member → 2xx",
       "ok": true,
-      "detail": "got 200 {\"caseId\":\"218bda13-764f-4a5f-b4f2-b44a3ebc2966\",\"fullName\":\"NGUYỄN RV EDITED\",\"cccdNumber\":\"009988776655\",\"address\":\"Hồ Chí Minh\",\"capitalShare\":2000"
+      "detail": "got 200 {\"caseId\":\"14bac676-3db9-4ffa-8c98-8530c12538a3\",\"fullName\":\"NGUYỄN RV EDITED\",\"cccdNumber\":\"009988776655\",\"address\":\"Hồ Chí Minh\",\"capitalShare\":2000"
     },
     {
       "name": "C4c member updated persisted",
@@ -141,12 +146,12 @@
     {
       "name": "C5 images/upload folder=bizreg → 2xx + key",
       "ok": true,
-      "detail": "got 200 {\"url\":\"https://18947627801f833aecc202f086d66af5.r2.cloudflarestorage.com/vanan-guard-photos/bizreg/b08316919b974250b4ff33cc1b450a0f.png?X-Amz-Expires"
+      "detail": "got 200 {\"url\":\"https://18947627801f833aecc202f086d66af5.r2.cloudflarestorage.com/vanan-guard-photos/bizreg/621a8b3b664346df87596fb859075292.png?X-Amz-Expires"
     },
     {
       "name": "C6 attach doc → 2xx",
       "ok": true,
-      "detail": "got 200 {\"caseId\":\"218bda13-764f-4a5f-b4f2-b44a3ebc2966\",\"docKind\":\"cccd_front\",\"r2Key\":\"bizreg/b08316919b974250b4ff33cc1b450a0f.png\",\"extractedJson\":null,\"ve"
+      "detail": "got 200 {\"caseId\":\"14bac676-3db9-4ffa-8c98-8530c12538a3\",\"docKind\":\"cccd_front\",\"r2Key\":\"bizreg/621a8b3b664346df87596fb859075292.png\",\"extractedJson\":null,\"ve"
     },
     {
       "name": "C7 doc url presigned trong detail",
