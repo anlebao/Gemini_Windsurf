@@ -1,0 +1,122 @@
+{
+  "portalForm": "dn",
+  "portal": "https://dangkyquamang.dkkd.gov.vn",
+  "surveyedAt": "2026-12-10",
+  "surveyedWith": "VNeID login (LÊ BẢO ẤN), loại hình: TNHH một thành viên, Thành lập mới",
+  "entryFlow": [
+    {"step": "choose-registration-type", "page": "online/Forms/APP/Registration.aspx", "control": "radio 'Thành lập mới doanh nghiệp/đơn vị trực thuộc' (checked default)"},
+    {"step": "choose-legal-form", "control": "radio 'Công ty TNHH một thành viên' → button 'Tiếp theo'"},
+    {"step": "confirm", "control": "button#C_myWizard_FinishNavigationTemplateContainerID_FinishButton"},
+    {"step": "wizard", "page": "online/Forms/APP/DW_DOCUMENTEdit.aspx", "nav": "a#C_BLCtl_CtlList_LnkEdit_0..11 (12 khối dữ liệu)"}
+  ],
+  "wizardSteps": [
+    "Hình thức đăng ký", "Địa chỉ", "Ngành nghề kinh doanh", "Thông tin về chủ sở hữu",
+    "Tên doanh nghiệp/đơn vị trực thuộc", "Thông tin về vốn", "Thông tin về người đại diện theo ủy quyền",
+    "Người đại diện theo pháp luật", "Thông tin về thuế", "Thông tin về chủ sở hữu hưởng lợi",
+    "Thông tin về bảo hiểm xã hội", "Người nộp hồ sơ"
+  ],
+  "stepFields": {
+    "0-hinh-thuc": {
+      "reorgType": "select#C_REORGCtl_REORG_TYPE_IDFld (opts: ''=mặc định, N=Thành lập mới, S=Tách, C=Hợp nhất, D=Chia)",
+      "landUseIsland": "checkbox#C_LAND_USE_RIGHTSld"
+    },
+    "1-dia-chi": {
+      "country": "select#C_ADDRCtl_COUNTRY_IDFld",
+      "city": "select#C_ADDRCtl_CITY_IDFld (34 tỉnh mới)",
+      "ward": "select#C_ADDRCtl_WARD_IDFld (cascade theo city)",
+      "street": "input#C_ADDRCtl_STREET_NUMBERFld",
+      "zoneIZ": "checkbox#C_ZONECtl_HO_IN_IZFld (KCN)",
+      "zoneEPZ": "checkbox#C_ZONECtl_HO_IN_EPZFld (khu chế xuất)",
+      "zoneEZ": "checkbox#C_ZONECtl_HO_IN_EZFld (khu kinh tế)",
+      "zoneHTP": "checkbox#C_ZONECtl_HO_IN_HTPFld (khu CNC)",
+      "phone": "input#C_DCONTClt_HO_PHONEFld",
+      "fax": "input#C_DCONTClt_HO_FAXFld",
+      "email": "input#C_DCONTClt_HO_EMAILFld",
+      "website": "input#C_DCONTClt_HO_URLFld"
+    },
+    "2-nganh-nghe": {
+      "codeInput": "input#C_newBusinessLineCode (mã VSIC)",
+      "chooseBtn": "input#C_BtnNewBusinessLineCodeName (Chọn — popup tra ngành)",
+      "addBtn": "input#C_BtnAddBl (Thêm ngành nghề bằng mã số — lặp cho từng code)",
+      "listBtn": "input#C_BtnNewBusinessLineFromListCode (Thêm/xóa trong danh sách)",
+      "freeText": "textarea#C_BUSINESS_ACT_TEXTFld (ngành nghề ghi thêm)"
+    },
+    "3-chu-so-huu": {
+      "ownerType": "radio#C_OwnerSelectRadioTypeFld_0=Tổ chức / _1=Cá nhân",
+      "personPick": "input#C_OWN_PCtl_BtnPERSON_ID_Select (Lựa chọn người có sẵn)",
+      "person": "<PERSON-BLOCK prefix=C_OWN_PCtl_PERSCtl_>",
+      "save": "input#C_btnSave"
+    },
+    "4-ten-dn": {
+      "nameType": "select#C_DROP_NAME_TYPE",
+      "nameVi": "input#C_NAMEFld",
+      "checkVi": "input#C_btnCheckExistName (Kiểm tra trùng tên — bắt buộc chạy trước lưu)",
+      "nameForeign": "input#C_NAME_FFld",
+      "nameShort": "input#C_SHORT_NAMEFld",
+      "save": "input#C_BtnSave"
+    },
+    "5-von": {
+      "charterVnd": "input#C_UC_DW_CAPITALEditCtl_CPT_CHARTER_AMOUNTFld",
+      "charterForeignAmt": "input#C_UC_DW_CAPITALEditCtl_WwWebTextBox1",
+      "charterCurrency": "select#C_UC_DW_CAPITALEditCtl_CL_CURRENCY_IDFld",
+      "note": "input#C_UC_DW_CAPITALEditCtl_WwWebTextBox2",
+      "sourceRows": "RATIO_PERCENT/AMOUNT _0=ngân sách _1=tư nhân _2=nước ngoài _3=khác _4=tổng (prefix C_UC_DW_CAPITALEditCtl_CtlSourceList_)",
+      "assetRows": "RATIO/AMOUNT _0=VND _1=ngoại tệ _2=vàng _3=đất _4=SHTT _5=khác _6=tổng (prefix C_UC_DW_CAPITALEditCtl_CtlList_ASSET_)"
+    },
+    "6-uy-quyen": "list + input#C_btnNew (Tạo mới — thường để trống)",
+    "7-ddpl": "list + input#C_btnNew (Tạo mới) → form: select#C_REPCtl_REPR_POSITION_IDFld (Chức danh) + <PERSON-BLOCK prefix=C_REPCtl_PERSCtl_>",
+    "8-thue": {
+      "recvAddrType": "radio#C_UC_DW_TAXEditCtl_REP_RECV_ADDR_TYPEFld_0/1/2",
+      "address": "<ADDR-BLOCK prefix=C_UC_DW_TAXEditCtl_ADDRCtl_>",
+      "phone/fax/email": "REP_RECEIVER_PHONEFld / _FAXFld / _EMAILFld",
+      "accountingForm": "select#C_UC_DW_TAXEditCtl_TAX_ACCOUNTING_IDFld",
+      "finYear": "select FIN_YEAR_START_MONTH/DAY + END_MONTH/DAY",
+      "bizStart": "input#C_UC_DW_TAXEditCtl_BUSINESS_START_DATEFld",
+      "labors": "input#C_UC_DW_TAXEditCtl_TOTAL_OF_LABORSFld",
+      "indZone": "checkbox#C_UC_DW_TAXEditCtl_INDZONE_EXPZONE_YESNO_IDld",
+      "taxMethod": "radio#C_UC_DW_TAXEditCtl_TAX_CAL_METHOD_IDRbBox_0..3 (DED/DAT/DIR/NAT)",
+      "bot": "checkbox#C_IS_BOT_BT_ID_YESNO_IDld"
+    },
+    "9-cshhl": "list + a#C_btnNewOwnership (Tạo mới)",
+    "10-bhxh": "radio#C_PAY_INSU_METHOD_IDRbBox_0/1/2 (hàng tháng/3 tháng/6 tháng)",
+    "11-nguoi-nop": {
+      "kind": "radio#C_IS_AUTHORIZED_BUTTON (được ủy quyền) / C_IS_REPRESENTATIVE_BUTTON (đại diện)",
+      "copyReg": "input#C_btnIS_SIGNER (Sao chép thông tin đăng ký)",
+      "person": "<PERSON-BLOCK prefix=C_PERSCtl_>",
+      "postal": "textarea#C_POSTAL_SERVICEFld (địa chỉ nhận kết quả)"
+    }
+  },
+  "PERSON-BLOCK": {
+    "_note": "mẫu dùng chung, prefix khác nhau theo block",
+    "change": "checkbox#{P}PERSONChange",
+    "fullName": "input#{P}FULL_NAMEFld",
+    "gender": "radio#{P}GENDER_IDFld_0=M / _1=F (⚠ label hiển thị Nữ/Nam ngược — verify trên form)",
+    "dob": "input#{P}DATE_OF_BIRTHFld (dd/mm/yyyy)",
+    "docNo": "input#{P}PERS_DOC_NOFld (số CCCD/định danh)",
+    "searchC06": "input#{P}BtnSearchC06 (đối chiếu CSDL dân cư — tự fill nếu có)",
+    "addrSame": "radio#{P}SET_AUTO_ADRESSFld_0=Khác / _1=Trùng thường trú",
+    "address": "<ADDR-BLOCK prefix={P}ADDRCCtl_>",
+    "phone": "input#{P}PHONEFld", "fax": "input#{P}FAXFld",
+    "url": "input#{P}URLFld", "email": "input#{P}EMAILFld"
+  },
+  "ADDR-BLOCK": {
+    "country": "select#{P}COUNTRY_IDFld",
+    "city": "select#{P}CITY_IDFld",
+    "ward": "select#{P}WARD_IDFld",
+    "street": "input#{P}STREET_NUMBERFld"
+  },
+  "attachment": {
+    "panel": "#C_BLCtl_attPnl",
+    "docType": "select#attId / select#C_INFOCtl_DOCUMENT_TYPE_IDFld",
+    "docNo": "input (Số tài liệu)",
+    "desc": "textarea (Mô tả, 3900 ký tự)",
+    "save": "button#AddAtt", "close": "button#CancelAtt",
+    "note": "bảng #tblAtt liệt kê loại văn bản; file input tạo động — Phase 1 chỉ fill text, file attach tay"
+  },
+  "ereceipt": {
+    "panel": "#C_BuyerPnl (Thông tin phát hành biên lai điện tử)",
+    "name": "input#buyerName", "email": "input#buyerEmail",
+    "phone": "input#buyerPhone", "address": "textarea#buyerAddress",
+    "other": "textarea#buyerOtherInfo"
+  }
+}
