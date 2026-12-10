@@ -64,7 +64,7 @@ public static class PortalExportBuilder
         if (profile.ProposedNames.Count > 0) fields["nameVi"] = profile.ProposedNames[0];
         if (!string.IsNullOrWhiteSpace(profile.HeadquartersAddress))
             fields["street"] = profile.HeadquartersAddress;
-        if (profile.CharterCapital.HasValue && form != "hkd")
+        if (profile.CharterCapital.HasValue)
             fields["charterVnd"] = profile.CharterCapital.Value.ToString("0");
         if (!string.IsNullOrWhiteSpace(profile.ContactPhone)) fields["phone"] = profile.ContactPhone;
         if (!string.IsNullOrWhiteSpace(profile.ContactEmail)) fields["email"] = profile.ContactEmail;

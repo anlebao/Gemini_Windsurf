@@ -26,7 +26,7 @@
    - **Cách nhanh:** kéo link **"VanAn Portal Fill"** lên thanh bookmark — xong.
    - **Cách tay:** mở link "file txt" (hoặc `https://app2.khachvip.online/js/portal-fill-bookmarklet.txt`) →
      copy **toàn bộ dòng `javascript:(function(){...})()`** → tạo bookmark mới (`Ctrl+D` → sửa URL → dán).
-2. **Lưu ý cache:** mỗi khi script nâng version (`?v=N` trong URL), phải **kéo lại bookmark** (hoặc sửa URL bookmark) theo bản mới nhất. Hiện tại `?v=3`.
+2. **Lưu ý cache:** mỗi khi script nâng version (`?v=N` trong URL), phải **kéo lại bookmark** (hoặc sửa URL bookmark) theo bản mới nhất. Hiện tại `?v=4`.
 
 ---
 
@@ -68,9 +68,26 @@
 
 Report luôn ghi trang vừa fill (`[htx] → member-form (3/7)`) + gợi ý bước kế tiếp.
 
-## 6. Hộ kinh doanh — `hokinhdoanh.dkkd.gov.vn` (chưa mở)
+## 6. Hộ kinh doanh — `hokinhdoanh.dkkd.gov.vn` (multi-page như HTX)
 
-`portalForm=hkd` đã có flow dự phòng trong script, nhưng **chưa khảo sát form thật** — cần 1 session VNeID login được cổng HKD để hoàn thiện selector map. Hiện tại: dùng tay hoặc đợi cập nhật `hkd.json`.
+Login: **VNeID** (iframe modal trên trang chủ — gõ số định danh + mật khẩu VNeID hoặc quét QR).
+Wizard HKD cũng nhiều trang — chạy bookmarklet trên từng khối (payload nằm trong sessionStorage).
+
+| # | Khối sidebar | Script làm gì |
+|---|---|---|
+| 0 | Chọn loại | tick "Thành lập mới" → **Tiếp theo** → **Bắt đầu** (không có bước chọn loại hình) |
+| 1 | Hình thức đăng ký | chọn "Thành lập mới" → **Lưu** |
+| 2 | Địa chỉ | street + Tỉnh/Phường (2 cấp — KHÔNG có Quận) + phone/email → **Lưu** |
+| 3 | Ngành nghề | gõ từng mã VSIC + auto "Thêm ngành nghề" (chạy lại cho mã tiếp) → **Lưu** |
+| 4 | Tên hộ kinh doanh | `NAMEFld`/`NAME_FFld`/`SHORT_NAMEFld` → **Kiểm tra trùng tên** (tay) → **Lưu** |
+| 5 | Chủ hộ kinh doanh | tick "Cá nhân" + person-block chủ hộ (tên/CCCD/dob/gender/địa chỉ) → **Lưu** |
+| 6 | Vốn | `CPT_CHARTER_AMOUNTFld` (VNĐ — không có bảng nguồn vốn như DN/HTX) → **Lưu** |
+| 7 | Thuế | đ/c nhận thông báo=trụ sở + phone/email + phương pháp kê khai → **Lưu** |
+| 8 | Người nộp | tick "người có thẩm quyền" + person-block → **Lưu** |
+| – | `DW_DOCUMENTEdit.aspx` | **trang ký/nộp** — in Giấy đề nghị, đính kèm, ký số (VNPT SmartCA/USB Token) làm tay |
+
+Lưu ý: nếu chủ hộ >1 người → khối 5 chọn radio "Các thành viên hộ gia đình" rồi nhập tay
+(script chỉ fill chủ hộ kiểu Cá nhân).
 
 ---
 
@@ -106,5 +123,5 @@ Report luôn ghi trang vừa fill (`[htx] → member-form (3/7)`) + gợi ý bư
 
 ## 10. Khi cổng đổi giao diện
 
-Báo dev ngay — selector map nằm ở `docs/portal-maps/{dn,htx}.json`, sửa map + bump `?v=` trong
+Báo dev ngay — selector map nằm ở `docs/portal-maps/{dn,htx,hkd}.json`, sửa map + bump `?v=` trong
 `portal-fill-bookmarklet.txt`. KHÔNG tự sửa script trên máy.

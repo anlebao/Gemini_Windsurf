@@ -71,7 +71,7 @@ Payload canonical (kind/form-aware), ví dụ:
 |---|---|---|---|
 | `dn.json` | `dangkyquamang.dkkd.gov.vn` — ĐK DN (+ thành phần lặp chủ sở hữu/ĐDPL) | VNeID (user) | ✅ surveyed `5e08ae1a` |
 | `htx.json` | `htx.dkkd.gov.vn` — ĐK hợp tác xã (10 khối, member listing→form `MEM_PCtl_`) | Tài khoản ĐKKD (user) | ✅ surveyed `03a39f13` |
-| `hkd.json` | `hokinhdoanh.dkkd.gov.vn` — ĐK hộ kinh doanh | VNeID SSO `dancuquocgia.gov.vn` | ⏳ URL đã có — user chưa login được |
+| `hkd.json` | `hokinhdoanh.dkkd.gov.vn` — ĐK hộ kinh doanh (8 khối, OWN_PCtl_ chủ hộ, vốn bare `CPT_CHARTER_AMOUNTFld`) | VNeID SSO (iframe modal) | ✅ surveyed 2026-12-10 |
 
 > ⚠️ Map không viết mò — **Phase 0 khảo sát DOM thật** trên portal (user mở session login, lấy id/name các input). Đây là deliverable bắt buộc trước khi autofill chạy.
 
@@ -84,11 +84,11 @@ Payload canonical (kind/form-aware), ví dụ:
 
 | Phase | Nội dung | Status | Cần user |
 |---|---|---|---|
-| **0 — Khảo sát DOM cổng** | Dump id/name input của 3 form → `portal-maps/*.json` | dn ✅ `5e08ae1a` · htx ✅ `03a39f13` · **hkd ⏳** (URL có, chờ login VNeID được) | ✅ login |
+| **0 — Khảo sát DOM cổng** | Dump id/name input của 3 form → `portal-maps/*.json` | dn ✅ `5e08ae1a` · htx ✅ `03a39f13` · hkd ✅ 2026-12-10 | ✅ login |
 | **1 — MVP fill text (DN)** | Endpoint export + bookmarklet v1 | ✅ DEPLOYED `1389355f` + RV 64/64 | ✅ RV thật 1 case DN |
 | **2 — DN person-details + fill v2** | `CaseMember` +6 cột (dob/gender/…), export person-block, bookmarklet v2 đúng `dn.json` | ✅ DEPLOYED `e5a6d378` + RV 66/66 | ✅ RV thật |
 | **3 — HTX** | `htx.json` + fill v3 per-page (multi-.aspx wizard) | ✅ `03a39f13` (code done) | ✅ RV thật 1 case HTX (chạy bookmarklet từng khối) |
-| **4 — HKD** | `hkd.json` + align fill (flow hkd đã viết best-effort — survey xong verify) | ⏳ chờ login `hokinhdoanh.dkkd.gov.vn` | ✅ login VNeID + RV |
+| **4 — HKD** | `hkd.json` + fill v4 (capital bare `CPT_CHARTER_AMOUNTFld`, owner `OWN_PCtl_`, tax/người nộp detect mới, trang ký nhận diện) | ✅ code done — survey LIVE qua VNeID session | ✅ RV thật 1 case HKD |
 | **5 — File attach assist** | Extension (thay bookmarklet) + ZIP pack → `DataTransfer` inject vào file inputs + auto-attach | chưa bắt đầu | ✅ RV thật |
 
 Phase 5 nâng bookmarklet lên extension vì cần quyền đọc file ZIP user chọn + set `input.files` — bookmarklet làm được qua DataTransfer nhưng UX mượt hơn với extension.

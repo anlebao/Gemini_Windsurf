@@ -8,7 +8,7 @@
 //     đúng form đang hiển thị. dn giữ flow cũ (single-page async postback).
 (function () {
     'use strict';
-    var VERSION = '3';
+    var VERSION = '4';
     var STORE_KEY = 'vananFillData';
     var MEMBER_PTR_KEY = 'vananFillMemberIdx';
 
@@ -275,6 +275,9 @@
             checkId(C + 'myWizard_CtlEntType_0', filled); // CO = Hợp tác xã
             return 'entry-legal-form (bấm Tiếp theo)';
         }
+        if (document.getElementById(C + 'myWizard_FinishNavigationTemplateContainerID_FinishButton')) {
+            return 'entry-confirm (bấm Bắt đầu)';
+        }
         return null;
     }
 
@@ -323,10 +326,16 @@
             } else {
                 filled.ok.push('vsic xong ' + codes.length + ' mã');
             }
-            setVal(C + 'BUSINESS_ACT_TEXTFld', f.businessActivityText, filled);
+            if (document.getElementById(C + 'BUSINESS_ACT_TEXTFld'))
+                setVal(C + 'BUSINESS_ACT_TEXTFld', f.businessActivityText, filled);
             return 'nganh-nghe';
         }
 
+        // Vốn: htx = UC_DW_CAPITALEditCtl_ prefix + bảng nguồn; hkd = bare C_CPT_CHARTER_AMOUNTFld.
+        if (document.getElementById(C + 'CPT_CHARTER_AMOUNTFld') && !document.getElementById(C + 'UC_DW_CAPITALEditCtl_CPT_CHARTER_AMOUNTFld')) {
+            setVal(C + 'CPT_CHARTER_AMOUNTFld', f.charterVnd, filled);
+            return 'von';
+        }
         if (document.getElementById(C + 'UC_DW_CAPITALEditCtl_CPT_CHARTER_AMOUNTFld')) {
             setVal(C + 'UC_DW_CAPITALEditCtl_CPT_CHARTER_AMOUNTFld', f.charterVnd, filled);
             var srcAmt = findInput(['CtlSourceList', 'ctl02', 'AMOUNT']);
@@ -364,6 +373,16 @@
             return 'member-form (' + (idx + 1) + '/' + members.length + ')';
         }
 
+        // Chủ hộ HKD (Information_of_owner.aspx) — OWN_PCtl_ + OWNER_TYPE radio.
+        if (document.getElementById(C + 'OWN_PCtl_PERSCtl_FULL_NAMEFld')) {
+            checkId(C + 'OWNER_TYPE_RbBox_0', filled); // P = Cá nhân
+            var ownr = members.find(function (m) { return m.isBeneficialOwner; })
+                || data.legalRep || members[0];
+            if (ownr) fillPerson(C + 'OWN_PCtl_', ownr, filled);
+            filled.miss.push('>1 thành viên hộ gia đình → chọn radio "Các thành viên hộ gia đình" + nhập tay');
+            return 'chu-ho';
+        }
+
         // Giám đốc / ĐDPL edit forms (REPCtl_).
         if (document.getElementById(C + 'REPCtl_PERSCtl_FULL_NAMEFld')) {
             var rep = data.legalRep || members[0];
@@ -375,8 +394,11 @@
             return isDirector ? 'giam-doc' : 'dai-dien-phap-luat';
         }
 
-        if (document.getElementById(C + 'UC_DW_TAXEditCtl_TAX_ACCOUNTING_IDFld')) {
+        if (document.getElementById(C + 'UC_DW_TAXEditCtl_REP_RECV_ADDR_TYPEFld_0')
+            || document.getElementById(C + 'UC_DW_TAXEditCtl_TAX_ACCOUNTING_IDFld')) {
             checkId(C + 'UC_DW_TAXEditCtl_REP_RECV_ADDR_TYPEFld_0', filled); // giống trụ sở
+            if (document.getElementById(C + 'UC_DW_TAXEditCtl_TAX_CAL_METHOD_IDRbBox_0'))
+                checkId(C + 'UC_DW_TAXEditCtl_TAX_CAL_METHOD_IDRbBox_0', filled); // DEC = kê khai
             setVal(C + 'UC_DW_TAXEditCtl_REP_RECEIVER_PHONEFld', f.phone, filled);
             setVal(C + 'UC_DW_TAXEditCtl_REP_RECEIVER_EMAILFld', f.email, filled);
             var rep2 = data.legalRep || members[0];
@@ -390,13 +412,19 @@
             return 'thue';
         }
 
-        if (document.getElementById(C + 'PERSCtl_FULL_NAMEFld') && document.getElementById(C + 'POSTAL_SERVICEFld')) {
+        if (document.getElementById(C + 'PERSCtl_FULL_NAMEFld') && document.getElementById(C + 'IS_REPRESENTATIVE_BUTTON')) {
             var rep3 = data.legalRep || members[0];
             checkId(C + 'IS_REPRESENTATIVE_BUTTON', filled);
             if (rep3) fillPerson(C, rep3, filled);
             var postal = document.getElementById(C + 'POSTAL_SERVICEFld');
             if (postal && !postal.value && f.street) { postal.value = f.street; filled.ok.push('postal'); }
             return 'nguoi-nop';
+        }
+
+        // Trang văn bản/ký số (DW_DOCUMENTEdit) — attach + ký làm tay.
+        if (/DW_DOCUMENTEdit/.test(location.pathname) || document.getElementById(C + 'btnAccept')) {
+            filled.miss.push('Trang ký/nộp: in Giấy đề nghị, đính kèm văn bản, ký số — làm tay, script không đụng');
+            return 'van-ban-ky';
         }
 
         return null;

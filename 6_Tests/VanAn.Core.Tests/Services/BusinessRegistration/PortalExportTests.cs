@@ -43,7 +43,7 @@ public class PortalExportTests
         e.Docs.Should().BeEmpty();
     }
 
-    [Fact(DisplayName = "PortalExport_HKD → portalForm=hkd, không charterVnd")]
+    [Fact(DisplayName = "PortalExport_HKD → portalForm=hkd + charterVnd khi có vốn")]
     public void Hkd_Form()
     {
         var c = MakeCase(BusinessRegistrationCase.CaseKind.NewRegistration,
@@ -54,7 +54,11 @@ public class PortalExportTests
             Array.Empty<CaseDocument>(), k => "u");
 
         e.PortalForm.Should().Be("hkd");
-        e.Fields.Should().NotContainKey("charterVnd");
+        e.Fields.Should().NotContainKey("charterVnd"); // chỉ emit khi có giá trị
+
+        var e2 = PortalExportBuilder.Build(c, MakeProfile(), Array.Empty<CaseMember>(),
+            Array.Empty<CaseDocument>(), k => "u");
+        e2.Fields["charterVnd"].Should().Be("500000000"); // HKD cũng có ô vốn trên cổng
     }
 
     [Fact(DisplayName = "PortalExport_HTX → portalForm=htx + cảnh báo <7 members")]
