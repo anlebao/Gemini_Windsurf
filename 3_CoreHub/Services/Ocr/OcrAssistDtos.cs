@@ -12,7 +12,8 @@ public enum OcrAssistKind
 {
     Gpdk = 0,
     Sign = 1,
-    Menu = 2
+    Menu = 2,
+    Cccd = 3   // BR-2: CCCD thành viên/chủ hộ — prefill member (human-review bắt buộc)
 }
 
 /// <summary>Request cloud OCR — ảnh qua ImageUrl (presigned R2, host allowlist) hoặc ImageBase64 inline.</summary>
@@ -42,6 +43,10 @@ public record OcrAssistResponse(
     string? Owner = null,
     string? SignName = null,
     string? Phone = null,
+    string? CccdNumber = null,
+    string? DateOfBirth = null,
+    string? IssueDate = null,
+    string? IssuePlace = null,
     List<OcrAssistProductLine>? ProductLines = null,
     List<OcrAssistLine>? Lines = null,
     string? Warning = null);

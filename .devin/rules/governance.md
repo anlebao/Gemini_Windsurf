@@ -115,20 +115,28 @@ Every entity inheriting `BaseEntity` MUST use a **single identity**: `BaseEntity
 - Simple & Idiomatic Solutions: Prefer standard C# solutions over complex patterns
 
 ### **Validation Requirements**
-- guard-check.ps1 + dotnet build VanAn.sln MUST PASS before any submission
+- guard-check.ps1 (pre-commit hook) + build các project bị đụng MUST PASS trước khi push
+- Full build VanAn.sln + full test suite = trách nhiệm của GitHub Actions CI (xem Git Push Procedure)
 
 ### **Git Push Procedure (Windows PowerShell)**
 
-**FAST PUSH (preferred — when CI already validated in session):**
-- Use `git push --no-verify origin main` to skip the pre-push hook (~17 min CI rerun)
-- **Condition:** MUST have already run `guard-check.ps1` + `dotnet build VanAn.sln` + `dotnet test` (Core.Tests) in the current session, ALL PASS
-- **Verify:** `gh api repos/anlebao/Gemini_Windsurf/branches/main --jq '.commit.sha'` vs `git rev-parse HEAD`
+**DEPLOY MODEL (chốt 2026-12-10):** GitHub Actions CI là **full gate duy nhất** (build + all tests + guard). Local pre-push hook chạy **smoke check** (`scripts/ci-smoke.ps1`) — docs-only push pass ngay, còn lại chỉ incremental-build các project bị đụng. Full suite KHÔNG chạy local nữa — đọc `gh run view --log-failed` khi CI đỏ, reproduce bằng `ci-full.ps1` rồi fix.
 
-**STANDARD PUSH (full pre-push CI):**
+**SMOKE PUSH (default):**
 - **Step 1:** `$env:GH_TOKEN="<token>"` — set token in session FIRST
 - **Step 2:** `gh auth setup-git` — configure credential helper
-- **Step 3:** `git push origin main` — push with non-interactive credential helper
-- Pre-push hook runs `scripts/ci-full.ps1 -SkipE2E` (~12 min — E2E temporarily skipped)
+- **Step 3:** `git push origin main` — hook chạy `ci-smoke.ps1` (giây → vài phút)
+- Docs-only change → hook pass ngay, không build
+
+**Khi nào chạy nặng hơn smoke:**
+- `SMOKE_TESTS=1 git push origin main` — smoke + targeted `dotnet test` (touch Domain.cs, migrations, auth, accounting)
+- `CI_FULL=1 git push origin main` — full pipeline cũ (build + unit + integration + architecture, ~30-60 min)
+- `git push --no-verify` — bypass hoàn toàn; CHỈ khi đã build/test vùng ảnh hưởng trong session + chấp nhận CI làm gate
+
+**Khi CI GitHub đỏ:**
+- `gh run list --limit 3` → `gh run view <id> --log-failed` đọc lỗi → fix → push lại
+- Chỉ chạy `ci-full.ps1` local khi cần reproduce lỗi không đọc được từ log
+- **Verify:** `gh api repos/anlebao/Gemini_Windsurf/branches/main --jq '.commit.sha'` vs `git rev-parse HEAD`
 
 **CREDENTIAL HELPER FIX (if push hangs with no output):**
 - Root cause: `credential.helper=store` in `~/.gitconfig` + `GH_TOKEN` not visible to git subprocess

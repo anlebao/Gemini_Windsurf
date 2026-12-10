@@ -253,6 +253,14 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<TenantClaimRequest> TenantClaimRequests { get; set; }
         public DbSet<CrawlSource> CrawlSources { get; set; }
 
+        // Business Registration Automation (BR-1): PG-only (Gateway source of truth).
+        // DbSets exist for IVanAnDbContext interface contract; entities are Ignored in OnModelCreating.
+        public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.BusinessRegistrationCase> BusinessRegistrationCases { get; set; }
+        public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseMember> BusinessRegistrationCaseMembers { get; set; }
+        public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseDocument> BusinessRegistrationCaseDocuments { get; set; }
+        public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseStatusHistory> BusinessRegistrationCaseStatusHistories { get; set; }
+        public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.RegistrationMail> BusinessRegistrationMails { get; set; }
+
         // GTM Drill Machine W2 (2026-09-08, D3): TenantRegistration is PG-only
         // (Gateway source of truth per Option C). DbSet exists for IVanAnDbContext interface contract;
         // entity is Ignored in OnModelCreating (never queried from ShopERP SQLite).
@@ -486,6 +494,13 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<TenantClaimRequest>();
             _ = modelBuilder.Ignore<CrawlSource>();
             _ = modelBuilder.Ignore<TenantRegistration>(); // D3: PG-only, never queried from ShopERP SQLite
+
+            // Business Registration Automation (BR-1): PG-only — Ignore MUST be sau ApplyConfigurationsFromAssembly.
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.BusinessRegistrationCase>();
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseMember>();
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseDocument>();
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseStatusHistory>();
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.RegistrationMail>();
 
             // Membership Infrastructure (2026-09-29): PG-only (A3 — không sync SQLite).
             // Ignore MUST be sau ApplyConfigurationsFromAssembly — nếu không config trong CoreHub re-adds chúng.

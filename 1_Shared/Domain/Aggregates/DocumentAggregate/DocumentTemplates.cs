@@ -6,14 +6,20 @@ using VanAn.Shared.Domain.Common;
 
 namespace VanAn.Shared.Domain.Aggregates.DocumentAggregate;
 
-/// <summary>Loại văn bản mẫu HTX.</summary>
+/// <summary>Loại văn bản mẫu HTX + ĐKDN (BR-1: values 6+ cho mẫu đăng ký kinh doanh).</summary>
 public enum DocumentKind
 {
     DieuLe = 1,
     NghiQuyet = 2,
     QuyetDinh = 3,
     BienBan = 4,
-    HopDong = 5
+    HopDong = 5,
+    GiayDeNghiDangKy = 6,   // Giấy đề nghị đăng ký DN/HKD/HTX
+    DanhSachChuThe = 7,     // DS thành viên / cổ đông SL / CSHL / thành viên HTX
+    ThongBaoThayDoi = 8,    // Thông báo thay đổi nội dung ĐKDN/ĐKHKD
+    GiayUyQuyen = 9,        // Giấy ủy quyền (nộp hồ sơ / chủ hộ đại diện)
+    ChuongTrinhHoatDong = 10, // Chương trình dự kiến hoạt động (HTX)
+    HuongDanNop = 11        // Hướng dẫn nộp + checklist (nội bộ platform)
 }
 
 /// <summary>Sector annex — Common = khung chung, còn lại = phụ lục ngành.</summary>

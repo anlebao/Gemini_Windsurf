@@ -25,7 +25,7 @@ namespace VanAn.Gateway.Controllers
             CancellationToken ct)
         {
             if (dto is null || !TryParseKind(dto.Kind, out var kind))
-                return BadRequest(new { error = "kind không hợp lệ. Chỉ chấp nhận gpdk | sign | menu." });
+                return BadRequest(new { error = "kind không hợp lệ. Chỉ chấp nhận gpdk | sign | menu | cccd." });
             if (string.IsNullOrWhiteSpace(dto.ImageUrl) && string.IsNullOrWhiteSpace(dto.ImageBase64))
                 return BadRequest(new { error = "Thiếu ảnh (ImageUrl hoặc ImageBase64)." });
 
@@ -50,6 +50,7 @@ namespace VanAn.Gateway.Controllers
                 case "gpdk": parsed = OcrAssistKind.Gpdk; return true;
                 case "sign": parsed = OcrAssistKind.Sign; return true;
                 case "menu": parsed = OcrAssistKind.Menu; return true;
+                case "cccd": parsed = OcrAssistKind.Cccd; return true;
                 default: parsed = OcrAssistKind.Gpdk; return false;
             }
         }

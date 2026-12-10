@@ -256,6 +256,13 @@ namespace VanAn.CoreHub.Infrastructure
         // SysAdmin queue — reviewed + approved/rejected via TenantClaimController.
         public DbSet<TenantClaimRequest> TenantClaimRequests { get; set; }
 
+        // Business Registration Automation (BR-1): case hồ sơ ĐKDN/HKD/HTX — PG-only, sysadmin console.
+        public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.BusinessRegistrationCase> BusinessRegistrationCases { get; set; }
+        public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseMember> BusinessRegistrationCaseMembers { get; set; }
+        public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseDocument> BusinessRegistrationCaseDocuments { get; set; }
+        public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseStatusHistory> BusinessRegistrationCaseStatusHistories { get; set; }
+        public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.RegistrationMail> BusinessRegistrationMails { get; set; }
+
         // Crawl-to-Onboard Pipeline (2026-08-25): Audit trail of crawled business listings (provenance).
         // PG-only. Cascade delete with Tenant (audit meaningless without tenant).
         public DbSet<CrawlSource> CrawlSources { get; set; }

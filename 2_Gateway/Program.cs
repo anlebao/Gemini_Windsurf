@@ -28,6 +28,8 @@ using VanAn.Shared.Domain;
 
 using VanAn.CoreHub.Services;
 
+using VanAn.CoreHub.Services.BusinessRegistration;
+
 using VanAn.CoreHub.Domain.Repositories;
 
 using VanAn.CoreHub.Repositories;
@@ -1694,6 +1696,11 @@ namespace VanAn.Gateway
                 client.Timeout = TimeSpan.FromSeconds(40);
             });
 
+            // BR-2 (2026-12-09): Business Registration Automation — 1-điểm-DI (SRS §3.11 boundary).
+            _ = builder.Services.AddBusinessRegistrationModule();
+            _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.BusinessRegistration.RegistrationMailIngestWorker>();
+            _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.BusinessRegistration.BizRegRetentionWorker>();
+
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IGuardService, VanAn.CoreHub.Services.GuardService>();
 
             // Guard Offline-First F2 (2026-12-03): device pairing + token batch + batch sync
@@ -2219,6 +2226,21 @@ namespace VanAn.Gateway
                         catch (Exception flowSeedEx)
                         {
                             Log.Warning(flowSeedEx, "OrderFlow system defaults seed failed — builtin fallback applies");
+                        }
+
+                        // BR (BusinessRegistration): seed 23 mẫu platform templates — idempotent
+                        // theo (Code,Version); endpoint templates/seed vẫn còn cho chạy tay.
+                        try
+                        {
+                            var bizregDb = migrateScope.ServiceProvider
+                                .GetRequiredService<VanAn.CoreHub.Infrastructure.IVanAnDbContext>();
+                            var seeded = await VanAn.CoreHub.Services.BusinessRegistration
+                                .BizRegTemplateCatalog.EnsureSeededAsync(bizregDb);
+                            if (seeded > 0) Log.Information("BizReg templates seeded: {Count}", seeded);
+                        }
+                        catch (Exception bizregSeedEx)
+                        {
+                            Log.Warning(bizregSeedEx, "BizReg template seed failed — pack generate sẽ tự seed lại lần đầu");
                         }
 
                     }

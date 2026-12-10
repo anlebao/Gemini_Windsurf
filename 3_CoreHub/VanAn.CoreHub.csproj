@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <PackageReference Include="AWSSDK.S3" />
+    <PackageReference Include="MailKit" />
     <PackageReference Include="CloudinaryDotNet" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
@@ -58,6 +59,11 @@
   <ItemGroup>
     <ProjectReference Include="..\1_Shared\VanAn.Shared.csproj" />
     <ProjectReference Include="..\VanAn.Accounting\VanAn.Accounting.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- BR-2: VSIC catalog embedded resource (G3 — no DB table) -->
+    <EmbeddedResource Include="Services\BusinessRegistration\vsic-level4.json" />
   </ItemGroup>
 
 </Project>

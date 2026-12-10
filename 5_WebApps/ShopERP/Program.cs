@@ -954,6 +954,8 @@ namespace VanAn.ShopERP
             // Domain Reseller R1: admin API client for TenantDomain CRUD + registrar DNS operations
             _ = builder.Services.AddScoped<Services.DomainRegistrarApiClient>();
             _ = builder.Services.AddScoped<Services.FeaturedProductApiClient>();
+            // BR-4 (2026-12): Gateway business-registration admin console client
+            _ = builder.Services.AddScoped<Services.IBizRegApiClient, Services.BizRegApiClient>();
             // 2026-10-01: business-info lookup (phiếu thu/chi MST → doanh nghiệp) via Gateway proxy
             _ = builder.Services.AddScoped<Services.IBusinessInfoApiClient, Services.BusinessInfoApiClient>();
             _ = builder.Services.AddScoped<Services.ProductReferralConfigApiClient>();

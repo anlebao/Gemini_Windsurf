@@ -317,6 +317,15 @@
         "3_CoreHub/Services/Loyalty*.cs"
       ],
       "tests": [".FinancialIntelligence.", "Dashboard", "Risk", "Loyalty", "BalanceAlert"]
+    },
+    {
+      "name": "business-registration",
+      "source": [
+        "1_Shared/Domain/Aggregates/BusinessRegistrationAggregate/**",
+        "3_CoreHub/Services/BusinessRegistration/**",
+        "2_Gateway/Controllers/BusinessRegistration*.cs"
+      ],
+      "tests": ["BusinessRegistration", "BizReg", "CaseMember", "CaseDocument"]
     }
   ]
 }
