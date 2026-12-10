@@ -3,6 +3,7 @@
 @layout AdminLayout
 @using System.Text.Json
 @using System.Text.Json.Nodes
+@using System.Globalization
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.JSInterop
@@ -423,6 +424,34 @@ else
                             <label>Tỷ lệ %</label>
                             <input class="form-control" data-testid="member-pct" @bind="_mPct" />
                         </div>
+                        <div>
+                            <label>Ngày sinh</label>
+                            <input class="form-control" type="date" data-testid="member-dob" @bind="_mDob" />
+                        </div>
+                        <div>
+                            <label>Giới tính</label>
+                            <select class="form-select" data-testid="member-gender" @bind="_mGender">
+                                <option value="">—</option>
+                                <option value="M">Nam</option>
+                                <option value="F">Nữ</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>Điện thoại</label>
+                            <input class="form-control" data-testid="member-phone" @bind="_mPhone" />
+                        </div>
+                        <div>
+                            <label>Email</label>
+                            <input class="form-control" data-testid="member-email" @bind="_mEmail" />
+                        </div>
+                        <div>
+                            <label>Phường/Xã</label>
+                            <input class="form-control" data-testid="member-ward" @bind="_mWard" />
+                        </div>
+                        <div>
+                            <label>Tỉnh/TP</label>
+                            <input class="form-control" data-testid="member-city" @bind="_mCity" />
+                        </div>
                     </div>
                     <div class="mf-checks">
                         <label><input type="checkbox" data-testid="member-legalrep" @bind="_mLegalRep" /> Đại diện pháp luật</label>
@@ -717,6 +746,8 @@ window.vananBizReg = {
     private IReadOnlyList<string> _validationErrors = Array.Empty<string>();
     private bool _busy;
     private string _mName = "", _mCccd = "", _mAddress = "", _mCapital = "", _mPct = "";
+    private DateTime? _mDob;
+    private string _mGender = "", _mPhone = "", _mEmail = "", _mWard = "", _mCity = "";
     private bool _mLegalRep, _mBeneficial;
     private Guid? _editMemberId;
     private int _pendingMailCount;
@@ -1135,6 +1166,9 @@ window.vananBizReg = {
     private void ApplyOcrToMember(OcrFields o)
     {
         _mName = o.Name ?? ""; _mCccd = o.Cccd ?? ""; _mAddress = o.Address ?? "";
+        if (DateTime.TryParseExact(o.Dob, new[] { "dd/MM/yyyy", "dd-MM-yyyy", "yyyy-MM-dd" },
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var dob))
+            _mDob = dob;
         _editMemberId = null;
         _tab = "members";
     }
@@ -1167,12 +1201,15 @@ window.vananBizReg = {
         _mName = m.FullName; _mCccd = m.CccdNumber ?? ""; _mAddress = m.Address ?? "";
         _mCapital = m.CapitalShare?.ToString("0") ?? ""; _mPct = m.SharePercent?.ToString("0.##") ?? "";
         _mLegalRep = m.IsLegalRepresentative; _mBeneficial = m.IsBeneficialOwner;
+        _mDob = m.DateOfBirth; _mGender = m.Gender ?? ""; _mPhone = m.Phone ?? "";
+        _mEmail = m.Email ?? ""; _mWard = m.Ward ?? ""; _mCity = m.City ?? "";
     }
 
     private void CancelMemberEdit()
     {
         _editMemberId = null;
         _mName = _mCccd = _mAddress = _mCapital = _mPct = "";
+        _mDob = null; _mGender = _mPhone = _mEmail = _mWard = _mCity = "";
         _mLegalRep = _mBeneficial = false;
     }
 
@@ -1185,10 +1222,15 @@ window.vananBizReg = {
             decimal? cap = decimal.TryParse(_mCapital, out var cv) ? cv : null;
             decimal? pct = decimal.TryParse(_mPct, out var pv) ? pv : null;
             var addr = string.IsNullOrWhiteSpace(_mAddress) ? null : _mAddress.Trim();
+            string? NullIfBlank(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+            var input = new BizRegMemberInput(_mName.Trim(), NullIfBlank(_mCccd), addr,
+                cap, pct, _mLegalRep, _mBeneficial,
+                _mDob, NullIfBlank(_mGender), NullIfBlank(_mPhone),
+                NullIfBlank(_mEmail), NullIfBlank(_mWard), NullIfBlank(_mCity));
             if (_editMemberId is Guid mid)
-                await Api.UpdateMemberAsync(Id, mid, _mName, _mCccd, addr, cap, pct, _mLegalRep, _mBeneficial);
+                await Api.UpdateMemberAsync(Id, mid, input);
             else
-                await Api.AddMemberAsync(Id, _mName, _mCccd, addr, cap, pct, _mLegalRep, _mBeneficial);
+                await Api.AddMemberAsync(Id, input);
             CancelMemberEdit();
             await LoadAsync();
         }

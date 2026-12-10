@@ -16,6 +16,25 @@ namespace VanAn.CoreHub.Services.BusinessRegistration;
 /// Boundary SRS §3.11: chỉ inject seam interfaces; case dùng pseudo-tenant → mọi
 /// query IgnoreQueryFilters (precedent DocumentTemplateService).
 /// </summary>
+
+/// <summary>
+/// Input cho AddMember/UpdateMember — gom tham số (BR-9 Phase 2 += person details).
+/// </summary>
+public sealed record CaseMemberInput(
+    string FullName,
+    string? CccdNumber,
+    string? Address,
+    decimal? CapitalShare,
+    decimal? SharePercent,
+    bool IsLegalRepresentative,
+    bool IsBeneficialOwner,
+    DateTime? DateOfBirth = null,
+    string? Gender = null,
+    string? Phone = null,
+    string? Email = null,
+    string? Ward = null,
+    string? City = null);
+
 public interface IRegistrationCaseService
 {
     Task<BusinessRegistrationCase> CreateCaseAsync(
@@ -34,12 +53,9 @@ public interface IRegistrationCaseService
     /// <summary>Domain validation theo strategy của case (FR-04) — dùng ở review/pack.</summary>
     Task<IReadOnlyList<string>> ValidateCaseAsync(Guid caseId, CancellationToken ct);
 
-    Task<CaseMember> AddMemberAsync(Guid caseId, string fullName, string? cccdNumber,
-        string? address, decimal? capitalShare, decimal? sharePercent,
-        bool isLegalRepresentative, bool isBeneficialOwner, CancellationToken ct);
-    Task<CaseMember> UpdateMemberAsync(Guid caseId, Guid memberId, string fullName, string? cccdNumber,
-        string? address, decimal? capitalShare, decimal? sharePercent,
-        bool isLegalRepresentative, bool isBeneficialOwner, CancellationToken ct);
+    Task<CaseMember> AddMemberAsync(Guid caseId, CaseMemberInput input, CancellationToken ct);
+    Task<CaseMember> UpdateMemberAsync(Guid caseId, Guid memberId, CaseMemberInput input,
+        CancellationToken ct);
     Task RemoveMemberAsync(Guid caseId, Guid memberId, CancellationToken ct);
 
     Task<CaseDocument> AttachDocumentAsync(Guid caseId, string docKind, string r2Key, CancellationToken ct);
@@ -137,27 +153,29 @@ public sealed class RegistrationCaseService(
 
     // ── Members ────────────────────────────────────────────────────────────
 
-    public async Task<CaseMember> AddMemberAsync(Guid caseId, string fullName, string? cccdNumber,
-        string? address, decimal? capitalShare, decimal? sharePercent,
-        bool isLegalRepresentative, bool isBeneficialOwner, CancellationToken ct)
+    public async Task<CaseMember> AddMemberAsync(Guid caseId, CaseMemberInput input, CancellationToken ct)
     {
         var c = await RequireCase(caseId, ct);
-        var m = CaseMember.Create(c, fullName, isLegalRepresentative, isBeneficialOwner);
-        m.Update(fullName, cccdNumber, address, capitalShare, sharePercent,
-            isLegalRepresentative, isBeneficialOwner);
+        var m = CaseMember.Create(c, input.FullName,
+            input.IsLegalRepresentative, input.IsBeneficialOwner);
+        m.Update(input.FullName, input.CccdNumber, input.Address, input.CapitalShare,
+            input.SharePercent, input.IsLegalRepresentative, input.IsBeneficialOwner);
+        m.UpdatePersonDetails(input.DateOfBirth, input.Gender, input.Phone, input.Email,
+            input.Ward, input.City);
         db.BusinessRegistrationCaseMembers.Add(m);
         await db.SaveChangesAsync(ct);
         return m;
     }
 
-    public async Task<CaseMember> UpdateMemberAsync(Guid caseId, Guid memberId, string fullName,
-        string? cccdNumber, string? address, decimal? capitalShare, decimal? sharePercent,
-        bool isLegalRepresentative, bool isBeneficialOwner, CancellationToken ct)
+    public async Task<CaseMember> UpdateMemberAsync(Guid caseId, Guid memberId,
+        CaseMemberInput input, CancellationToken ct)
     {
         var m = await MembersOf(caseId).FirstOrDefaultAsync(x => x.Id == memberId, ct)
             ?? throw new KeyNotFoundException($"Member {memberId} không thuộc case {caseId}.");
-        m.Update(fullName, cccdNumber, address, capitalShare, sharePercent,
-            isLegalRepresentative, isBeneficialOwner);
+        m.Update(input.FullName, input.CccdNumber, input.Address, input.CapitalShare,
+            input.SharePercent, input.IsLegalRepresentative, input.IsBeneficialOwner);
+        m.UpdatePersonDetails(input.DateOfBirth, input.Gender, input.Phone, input.Email,
+            input.Ward, input.City);
         await db.SaveChangesAsync(ct);
         return m;
     }

@@ -14,7 +14,16 @@ public sealed record BizRegCaseDto(Guid Id, string Kind, string Form, string Sta
 
 public sealed record BizRegMemberDto(Guid Id, Guid CaseId, string FullName, string? CccdNumber,
     string? Address, decimal? CapitalShare, decimal? SharePercent,
-    bool IsLegalRepresentative, bool IsBeneficialOwner);
+    bool IsLegalRepresentative, bool IsBeneficialOwner,
+    DateTime? DateOfBirth = null, string? Gender = null, string? Phone = null,
+    string? Email = null, string? Ward = null, string? City = null);
+
+/// <summary>BR-9 Phase 2: input cho member add/update — person details cho portal-autofill.</summary>
+public sealed record BizRegMemberInput(string FullName, string? CccdNumber, string? Address,
+    decimal? CapitalShare, decimal? SharePercent,
+    bool IsLegalRepresentative, bool IsBeneficialOwner,
+    DateTime? DateOfBirth = null, string? Gender = null, string? Phone = null,
+    string? Email = null, string? Ward = null, string? City = null);
 
 public sealed record BizRegDocDto(Guid Id, Guid CaseId, string DocKind, string R2Key,
     string? ExtractedJson, bool VerifiedByAdmin, Guid? VerifiedBy, DateTime? VerifiedAt,
@@ -68,10 +77,8 @@ public interface IBizRegApiClient
     Task<BizRegCaseDetailDto?> GetCaseAsync(Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<string>> UpdateProfileAsync(Guid id, string profileJson, CancellationToken ct = default);
     Task<IReadOnlyList<string>> ValidateCaseAsync(Guid id, CancellationToken ct = default);
-    Task<BizRegMemberDto?> AddMemberAsync(Guid id, string fullName, string? cccd, string? address,
-        decimal? capital, decimal? pct, bool isLegalRep, bool isBeneficial, CancellationToken ct = default);
-    Task<BizRegMemberDto?> UpdateMemberAsync(Guid id, Guid memberId, string fullName, string? cccd,
-        string? address, decimal? capital, decimal? pct, bool isLegalRep, bool isBeneficial,
+    Task<BizRegMemberDto?> AddMemberAsync(Guid id, BizRegMemberInput input, CancellationToken ct = default);
+    Task<BizRegMemberDto?> UpdateMemberAsync(Guid id, Guid memberId, BizRegMemberInput input,
         CancellationToken ct = default);
     Task RemoveMemberAsync(Guid id, Guid memberId, CancellationToken ct = default);
     Task<BizRegDocDto?> AttachDocAsync(Guid id, string docKind, string r2Key, CancellationToken ct = default);
@@ -174,25 +181,19 @@ public sealed class BizRegApiClient : GatewayAdminApiClientBase, IBizRegApiClien
         return errs?.Errors ?? new List<string>();
     }
 
-    public async Task<BizRegMemberDto?> AddMemberAsync(Guid id, string fullName, string? cccd,
-        string? address, decimal? capital, decimal? pct, bool isLegalRep, bool isBeneficial,
+    public async Task<BizRegMemberDto?> AddMemberAsync(Guid id, BizRegMemberInput input,
         CancellationToken ct = default)
     {
         await AuthorizeAsync();
-        var res = await HttpClient.PostAsJsonAsync($"{Base}/cases/{id}/members",
-            new { FullName = fullName, CccdNumber = cccd, Address = address, CapitalShare = capital,
-                SharePercent = pct, IsLegalRepresentative = isLegalRep, IsBeneficialOwner = isBeneficial }, ct);
+        var res = await HttpClient.PostAsJsonAsync($"{Base}/cases/{id}/members", input, ct);
         return res.IsSuccessStatusCode ? await res.Content.ReadFromJsonAsync<BizRegMemberDto>(ct) : null;
     }
 
-    public async Task<BizRegMemberDto?> UpdateMemberAsync(Guid id, Guid memberId, string fullName,
-        string? cccd, string? address, decimal? capital, decimal? pct, bool isLegalRep,
-        bool isBeneficial, CancellationToken ct = default)
+    public async Task<BizRegMemberDto?> UpdateMemberAsync(Guid id, Guid memberId,
+        BizRegMemberInput input, CancellationToken ct = default)
     {
         await AuthorizeAsync();
-        var res = await HttpClient.PatchAsJsonAsync($"{Base}/cases/{id}/members/{memberId}",
-            new { FullName = fullName, CccdNumber = cccd, Address = address, CapitalShare = capital,
-                SharePercent = pct, IsLegalRepresentative = isLegalRep, IsBeneficialOwner = isBeneficial }, ct);
+        var res = await HttpClient.PatchAsJsonAsync($"{Base}/cases/{id}/members/{memberId}", input, ct);
         return res.IsSuccessStatusCode ? await res.Content.ReadFromJsonAsync<BizRegMemberDto>(ct) : null;
     }
 

@@ -89,18 +89,23 @@ public class BusinessRegistrationController(
 
     public sealed record MemberRequest(string FullName, string? CccdNumber, string? Address,
         decimal? CapitalShare, decimal? SharePercent,
-        bool IsLegalRepresentative, bool IsBeneficialOwner);
+        bool IsLegalRepresentative, bool IsBeneficialOwner,
+        DateTime? DateOfBirth = null, string? Gender = null, string? Phone = null,
+        string? Email = null, string? Ward = null, string? City = null)
+    {
+        public CaseMemberInput ToInput() => new(FullName, CccdNumber, Address, CapitalShare,
+            SharePercent, IsLegalRepresentative, IsBeneficialOwner,
+            DateOfBirth, Gender, Phone, Email, Ward, City);
+    }
 
     [HttpPost("cases/{id:guid}/members")]
     public async Task<IActionResult> AddMember(Guid id, [FromBody] MemberRequest req, CancellationToken ct)
-        => Ok(await cases.AddMemberAsync(id, req.FullName, req.CccdNumber, req.Address,
-            req.CapitalShare, req.SharePercent, req.IsLegalRepresentative, req.IsBeneficialOwner, ct));
+        => Ok(await cases.AddMemberAsync(id, req.ToInput(), ct));
 
     // BR-8 fix: sửa member (UI trước đây chỉ có Thêm/Xóa — user phải xóa-nhập lại).
     [HttpPatch("cases/{id:guid}/members/{memberId:guid}")]
     public async Task<IActionResult> UpdateMember(Guid id, Guid memberId, [FromBody] MemberRequest req, CancellationToken ct)
-        => Ok(await cases.UpdateMemberAsync(id, memberId, req.FullName, req.CccdNumber, req.Address,
-            req.CapitalShare, req.SharePercent, req.IsLegalRepresentative, req.IsBeneficialOwner, ct));
+        => Ok(await cases.UpdateMemberAsync(id, memberId, req.ToInput(), ct));
 
     [HttpDelete("cases/{id:guid}/members/{memberId:guid}")]
     public async Task<IActionResult> RemoveMember(Guid id, Guid memberId, CancellationToken ct)

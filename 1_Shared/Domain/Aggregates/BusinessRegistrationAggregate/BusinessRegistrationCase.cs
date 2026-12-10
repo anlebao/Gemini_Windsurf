@@ -262,6 +262,14 @@ namespace VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate
         public string? CccdFrontDocKey { get; private set; }
         public string? CccdBackDocKey { get; private set; }
 
+        // BR-9 Phase 2: person-block fields cổng ĐKKD yêu cầu (nullable — nhập dần).
+        public DateTime? DateOfBirth { get; private set; }
+        public string? Gender { get; private set; }              // "M" | "F"
+        public string? Phone { get; private set; }
+        public string? Email { get; private set; }
+        public string? Ward { get; private set; }              // phường/xã thường trú
+        public string? City { get; private set; }              // tỉnh/TP thường trú
+
         private CaseMember() { }
 
         public static CaseMember Create(
@@ -301,6 +309,20 @@ namespace VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate
         {
             CccdFrontDocKey = frontKey;
             CccdBackDocKey = backKey;
+            UpdateAudit();
+        }
+
+        public void UpdatePersonDetails(DateTime? dateOfBirth, string? gender,
+            string? phone, string? email, string? ward, string? city)
+        {
+            if (gender is not null && gender is not ("M" or "F"))
+                throw new ArgumentException("Gender chỉ nhận 'M' hoặc 'F'.", nameof(gender));
+            DateOfBirth = dateOfBirth;
+            Gender = gender;
+            Phone = phone;
+            Email = email;
+            Ward = ward;
+            City = city;
             UpdateAudit();
         }
     }

@@ -122,4 +122,49 @@ public class PortalExportTests
         e.VsicCodes.Should().BeEmpty();
         e.LegalRep.Should().BeNull();
     }
+
+    [Fact(DisplayName = "PortalExport_PersonDetails → dob/gender/ward/city đi vào member dto")]
+    public void PersonDetails_Exported()
+    {
+        var c = MakeCase(BusinessRegistrationCase.CaseKind.NewRegistration,
+            BusinessRegistrationCase.LegalForm.TnhhOneMember);
+        var m = CaseMember.Create(c, "NGUYỄN VĂN A", isLegalRepresentative: true);
+        m.Update("NGUYỄN VĂN A", "001234", "12 Nguyễn Trãi", null, null, true, false);
+        m.UpdatePersonDetails(new DateTime(1990, 5, 15), "M", "0909", "a@x.vn", "Phường 1", "Hà Nội");
+
+        var e = PortalExportBuilder.Build(c, MakeProfile(), new[] { m },
+            Array.Empty<CaseDocument>(), k => "u");
+
+        var p = e.Members.Single();
+        p.DateOfBirth.Should().Be("1990-05-15");
+        p.Gender.Should().Be("M");
+        p.Phone.Should().Be("0909");
+        p.Ward.Should().Be("Phường 1");
+        p.City.Should().Be("Hà Nội");
+        e.Warnings.Should().NotContain(w => w.Contains("NGUYỄN VĂN A"));
+    }
+
+    [Fact(DisplayName = "PortalExport_MissingDobGender → warning điền tay")]
+    public void MissingPersonDetails_Warns()
+    {
+        var c = MakeCase(BusinessRegistrationCase.CaseKind.NewRegistration,
+            BusinessRegistrationCase.LegalForm.TnhhOneMember);
+        var m = CaseMember.Create(c, "TRẦN THỊ B");
+
+        var e = PortalExportBuilder.Build(c, MakeProfile(), new[] { m },
+            Array.Empty<CaseDocument>(), k => "u");
+
+        e.Warnings.Should().Contain(w => w.Contains("TRẦN THỊ B") && w.Contains("ngày sinh") && w.Contains("giới tính"));
+    }
+
+    [Fact(DisplayName = "CaseMember_UpdatePersonDetails → gender sai → ArgumentException")]
+    public void PersonDetails_BadGender_Throws()
+    {
+        var c = MakeCase(BusinessRegistrationCase.CaseKind.NewRegistration,
+            BusinessRegistrationCase.LegalForm.TnhhOneMember);
+        var m = CaseMember.Create(c, "X");
+
+        var act = () => m.UpdatePersonDetails(null, "X", null, null, null, null);
+        act.Should().Throw<ArgumentException>();
+    }
 }

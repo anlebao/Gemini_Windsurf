@@ -24,6 +24,12 @@ public sealed record PortalPersonDto
     public string FullName { get; init; } = "";
     public string? Cccd { get; init; }
     public string? Address { get; init; }
+    public string? DateOfBirth { get; init; }               // "yyyy-MM-dd" — bookmarklet đổi dd/mm/yyyy
+    public string? Gender { get; init; }                    // "M" | "F"
+    public string? Phone { get; init; }
+    public string? Email { get; init; }
+    public string? Ward { get; init; }
+    public string? City { get; init; }
     public decimal? CapitalShare { get; init; }
     public decimal? SharePercent { get; init; }
     public bool IsLegalRepresentative { get; init; }
@@ -68,6 +74,14 @@ public static class PortalExportBuilder
             warnings.Add($"HTX cần tối thiểu 7 thành viên sáng lập — hiện có {members.Count}.");
         if (profile.ProposedNames.Count == 0)
             warnings.Add("Chưa có tên doanh nghiệp phương án nào trong profile.");
+        foreach (var m in members)
+        {
+            var missing = new List<string>();
+            if (!m.DateOfBirth.HasValue) missing.Add("ngày sinh");
+            if (string.IsNullOrWhiteSpace(m.Gender)) missing.Add("giới tính");
+            if (missing.Count > 0)
+                warnings.Add($"Thành viên '{m.FullName}' thiếu {string.Join("/", missing)} — điền tay trên cổng.");
+        }
 
         var rep = members.FirstOrDefault(m => m.IsLegalRepresentative);
         var owner = members.FirstOrDefault(m => m.IsBeneficialOwner) ?? members.FirstOrDefault();
@@ -96,6 +110,12 @@ public static class PortalExportBuilder
         FullName = m.FullName,
         Cccd = m.CccdNumber,
         Address = m.Address,
+        DateOfBirth = m.DateOfBirth?.ToString("yyyy-MM-dd"),
+        Gender = m.Gender,
+        Phone = m.Phone,
+        Email = m.Email,
+        Ward = m.Ward,
+        City = m.City,
         CapitalShare = m.CapitalShare,
         SharePercent = m.SharePercent,
         IsLegalRepresentative = m.IsLegalRepresentative,

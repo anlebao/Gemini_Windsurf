@@ -144,8 +144,17 @@ async function sweepApi() {
     // BR-9: portal-export canonical JSON cho autofill cổng ĐKKD
     const px = await api('GET', `/api/v1/business-registration/cases/${CASE_ID}/portal-export`, { token: ADMIN_TOKEN });
     check('A23 portal-export → 200 + portalForm/fields/members', px.status === 200
-        && typeof px.json?.portalForm === 'string' && px.json?.fields && Array.isArray(px.json?.members),
-        `got ${px.status} ${px.text.slice(0, 160)}`);
+        && px.json?.portalForm
+        && px.json?.fields
+        && Array.isArray(px.json?.members)
+        && Array.isArray(px.json?.docs)
+        && Array.isArray(px.json?.warnings),
+        `got ${px.status} keys=${px.json ? Object.keys(px.json).join(',') : '-'}`);
+    // BR-9 P2: member person-details đi vào export (nếu case có member)
+    const pxm = (px.json?.members || [])[0];
+    check('A23b export member có person-fields (dob/gender/ward/city keys)',
+        !pxm || ('dateOfBirth' in pxm && 'gender' in pxm && 'ward' in pxm && 'city' in pxm),
+        pxm ? `keys=${Object.keys(pxm).join(',')}` : 'skip — case chưa có member');
 }
 
 // ════════════════════════════════════════════════════════════════════════
@@ -330,13 +339,17 @@ async function sweepWrite() {
         const val = await api('GET', `/api/v1/business-registration/cases/${cid}/validation`, { ...auth });
         check('C3 validation → 200 errors-array', val.status === 200, `got ${val.status} ${val.text.slice(0, 200)}`);
 
-        // member add
+        // member add (BR-9 P2: kèm person details cho portal-autofill)
         const mem = await api('POST', `/api/v1/business-registration/cases/${cid}/members`, {
             ...auth,
             body: { fullName: 'NGUYỄN RV TEST', cccdNumber: '001234567890', address: 'Hà Nội',
-                capitalShare: 100000000, sharePercent: 100, isLegalRepresentative: true, isBeneficialOwner: true },
+                capitalShare: 100000000, sharePercent: 100, isLegalRepresentative: true, isBeneficialOwner: true,
+                dateOfBirth: '1990-05-15', gender: 'M', phone: '0901234567',
+                email: 'rv@x.vn', ward: 'Phường Test', city: 'Hà Nội' },
         });
         check('C4 add member → 2xx', [200, 201].includes(mem.status), `got ${mem.status} ${mem.text.slice(0, 150)}`);
+        check('C4a member person-details persisted', mem.json?.gender === 'M' && !!mem.json?.dateOfBirth,
+            `gender=${mem.json?.gender} dob=${mem.json?.dateOfBirth}`);
         const memId = mem.json?.id || mem.json?.Id;
 
         // PATCH member (BR-8 follow-up: member edit)

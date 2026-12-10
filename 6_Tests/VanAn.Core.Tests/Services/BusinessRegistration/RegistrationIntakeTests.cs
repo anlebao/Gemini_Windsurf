@@ -529,15 +529,23 @@ public class RegistrationIntakeTests
         var svc = NewService(db);
         var c = await svc.CreateCaseAsync(CaseKind.NewRegistration, LegalForm.TnhhOneMember,
             SubmissionMode.Owner, null, null, CancellationToken.None);
-        var m = await svc.AddMemberAsync(c.Id, "A", null, null, null, null, false, false, CancellationToken.None);
+        var m = await svc.AddMemberAsync(c.Id,
+            new CaseMemberInput("A", null, null, null, null, false, false),
+            CancellationToken.None);
 
-        var upd = await svc.UpdateMemberAsync(c.Id, m.Id, "B", "0123", "HN",
-            100m, 50m, true, true, CancellationToken.None);
+        var dob = new DateTime(1990, 5, 15);
+        var upd = await svc.UpdateMemberAsync(c.Id, m.Id,
+            new CaseMemberInput("B", "0123", "HN", 100m, 50m, true, true,
+                dob, "M", "0901234567", "b@x.vn", "Phường Test", "Hà Nội"),
+            CancellationToken.None);
 
         upd.FullName.Should().Be("B");
         upd.CccdNumber.Should().Be("0123");
         upd.Address.Should().Be("HN");
         upd.IsLegalRepresentative.Should().BeTrue();
+        upd.DateOfBirth.Should().Be(dob);
+        upd.Gender.Should().Be("M");
+        upd.Ward.Should().Be("Phường Test");
         var loaded = await db.BusinessRegistrationCaseMembers.IgnoreQueryFilters()
             .SingleAsync(x => x.Id == m.Id);
         loaded.FullName.Should().Be("B");

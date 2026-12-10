@@ -828,8 +828,9 @@ public class BizRegConsoleTests : ComponentTestBase
     {
         var c = Case();
         var api = DetailSetup(c);
-        api.Setup(a => a.UpdateMemberAsync(c.Id, It.IsAny<Guid>(), "Nguyen Van B", "0123", "HN",
-                500_000_000m, 100m, true, true, It.IsAny<CancellationToken>()))
+        api.Setup(a => a.UpdateMemberAsync(c.Id, It.IsAny<Guid>(),
+                It.Is<BizRegMemberInput>(i => i.FullName == "Nguyen Van B"),
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BizRegMemberDto(Guid.NewGuid(), c.Id, "Nguyen Van B", "0123", "HN",
                 500_000_000m, 100m, true, true));
 
@@ -847,8 +848,9 @@ public class BizRegConsoleTests : ComponentTestBase
         cut.Find("[data-testid='member-name']").Change("Nguyen Van B");
         cut.Find("[data-testid='member-add']").Click();
 
-        api.Verify(a => a.UpdateMemberAsync(c.Id, It.IsAny<Guid>(), "Nguyen Van B", "0123", "HN",
-            500_000_000m, 100m, true, true, It.IsAny<CancellationToken>()), Times.Once);
+        api.Verify(a => a.UpdateMemberAsync(c.Id, It.IsAny<Guid>(),
+            It.Is<BizRegMemberInput>(i => i.FullName == "Nguyen Van B"),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

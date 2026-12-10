@@ -80,13 +80,18 @@ test.describe('BizReg console (BR-4)', () => {
       });
       expect([204, 422]).toContain(prof.status());
 
-      // 3. add member → validation sạch hơn
+      // 3. add member → validation sạch hơn (BR-9 P2: kèm person details)
       const member = await request.post(`${GATEWAY}/api/v1/business-registration/cases/${id}/members`, {
         headers: auth,
         data: { fullName: 'Tester', cccdNumber: '001234567890', address: 'HN',
-          capitalShare: 100000000, sharePercent: 100, isLegalRepresentative: true, isBeneficialOwner: true }
+          capitalShare: 100000000, sharePercent: 100, isLegalRepresentative: true, isBeneficialOwner: true,
+          dateOfBirth: '1990-05-15', gender: 'M', phone: '0901234567',
+          email: 'tester@x.vn', ward: 'Phường Test', city: 'Hà Nội' }
       });
       expect(member.ok()).toBeTruthy();
+      const memberJson = await member.json();
+      expect(memberJson.gender).toBe('M');
+      expect(memberJson.ward).toBe('Phường Test');
 
       // 4. allowed-transitions trả ma trận
       const allowed = await request.get(

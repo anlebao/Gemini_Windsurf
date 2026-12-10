@@ -65,6 +65,12 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.SharePercent).HasPrecision(5, 2);
             _ = builder.Property(e => e.CccdFrontDocKey).HasMaxLength(500);
             _ = builder.Property(e => e.CccdBackDocKey).HasMaxLength(500);
+            _ = builder.Property(e => e.DateOfBirth);
+            _ = builder.Property(e => e.Gender).HasMaxLength(10);
+            _ = builder.Property(e => e.Phone).HasMaxLength(30);
+            _ = builder.Property(e => e.Email).HasMaxLength(200);
+            _ = builder.Property(e => e.Ward).HasMaxLength(100);
+            _ = builder.Property(e => e.City).HasMaxLength(100);
             _ = builder.Property(e => e.CreatedAt);
             _ = builder.Property(e => e.UpdatedAt);
 

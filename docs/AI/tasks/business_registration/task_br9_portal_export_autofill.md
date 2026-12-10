@@ -1,6 +1,6 @@
 # TASK CARD — BR-9: Portal Export + Autofill (`dangkyquamang.dkkd.gov.vn`)
 
-> **Ngày:** 2026-12-10 · **Trạng thái:** PHASE 1 IMPLEMENTED + DEPLOYED + RV PROD 64/64 — chờ RV thật trên cổng (session user)
+> **Ngày:** 2026-12-10 · **Trạng thái:** PHASE 1 DEPLOYED + RV 64/64 · PHASE 2 DN-only implemented (HKD/HTX deferred — user) — chờ RV thật trên cổng (session user)
 > **Nguồn:** User request 2026-12-10 — "tích hợp cổng ĐKKD để khỏi nhập liệu 2 lần"; đã phân tích L2 vs L3, chọn **L2 (client-side autofill trong session đã login của user)**
 > **Phạm vi form cổng:** HKD (VNeID) + DN (tài khoản/chữ ký số) + **HTX** — cả 3 loại
 > **Phụ thuộc:** BR-8 (case detail form có cấu trúc + pack đã generate) · SRS v1.0 §3.2 ProfileJson, §3.8
@@ -121,6 +121,16 @@ Phase 3 nâng bookmarklet lên extension vì cần quyền đọc file ZIP user 
 - Full regression 64/64 (A1–A23 API + C1–C11 write-path + B1–B24 UI Playwright, case thật read-only).
 - **RV auth notes:** ① `sysadmin@vanan.vn` password ĐÃ ĐỔI (không còn `2026@vanan` — B1 401); dùng account RV-dedicated `rv-sysadmin@vanan.vn` theo procedure BR-8 (temp bcrypt hash → restore). ② ⚠️ BCrypt.Net chỉ nhận prefix `$2a$` — hash `$2b$` (python bcrypt default) → `SaltParseException` 500. ③ Đóng window: hash random vô danh (gốc bị ghi đè do quoting `$2` bị shell ăn — dùng script file scp thay `-c` inline) → verify login 401 + xóa mọi file tạm VPS/local.
 - Còn chờ: RV thật trên cổng ĐKKD (§6 — cần session user đã login); hkd/htx selector maps (Phase 0 chưa khảo sát được — form không nằm trên `dangkyquamang`).
+
+**2026-12-10 — Phase 2 (DN-only, user defer HKD+HTX) ✅ implemented:**
+
+- **Bug lớn vá:** Phase 1 bookmarklet dùng selector sai (`STREETFld`/`WARDFld`/`NAMEFld`/`ID_NUMBERFld`) so với `dn.json` surveyed (`STREET_NUMBERFld`/`WARD_IDFld`/`CITY_IDFld`/`FULL_NAMEFld`/`PERS_DOC_NOFld`) — v2 align toàn bộ theo map.
+- **`CaseMember` += 6 cột nullable** `DateOfBirth`/`Gender`(M/F)/`Phone`/`Email`/`Ward`/`City` + `UpdatePersonDetails` (gender guard) + EF config + migration `20261210114742` (6 ADD COLUMN, 0 DROP). `CaseMemberInput` record gom params; `MemberRequest` += optional fields → JSON backward-compat.
+- **Export** `PortalPersonDto` += `dateOfBirth`(yyyy-MM-dd)/gender/phone/email/ward/city + warnings per-member thiếu dob/gender.
+- **UI member form** += 6 input (dob date, gender select, phone, email, ward, city) + OCR CCCD apply → tự fill `_mDob` (parse dd/MM/yyyy).
+- **portal-fill.js v2:** steps 0 (reorg=N) · 1 (addr split street/ward/city + cascade-wait) · 2 VSIC loop · 4 tên (+foreign/short) · 5 vốn + nguồn tư nhân/VND 100% (findInput pattern-match) · 3 CSH radio Cá nhân + person block đầy đủ · 7 ĐDPL (Tạo mới + chức danh Giám đốc best-effort) · 11 người nộp (radio đại diện + postal) + biên lai. Report panel += list members điền tay + cảnh báo verify gender label (map ghi chú Nam/Nữ có thể ngược).
+- **Tests:** `PortalExportTests` 9/9 (+3: person fields, missing→warning, bad gender) · `RegistrationIntakeTests` update CaseMemberInput 71/71 suite · bUnit 45/45 (mock signature mới) · e2e spec += person-fields round-trip · sweep += A23b (export member có person-keys) + C4a.
+- **Còn:** bookmarklet link `?v=2` đổi (user cần kéo lại bookmarklet). RV thật trên cổng = §6.
 
 ## 7. RISKS
 
