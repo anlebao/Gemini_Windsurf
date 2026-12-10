@@ -132,6 +132,12 @@ Phase 3 nâng bookmarklet lên extension vì cần quyền đọc file ZIP user 
 - **Tests:** `PortalExportTests` 9/9 (+3: person fields, missing→warning, bad gender) · `RegistrationIntakeTests` update CaseMemberInput 71/71 suite · bUnit 45/45 (mock signature mới) · e2e spec += person-fields round-trip · sweep += A23b (export member có person-keys) + C4a.
 - **Còn:** bookmarklet link `?v=2` đổi (user cần kéo lại bookmarklet). RV thật trên cổng = §6.
 
+**2026-12-10 — Phase 2 RV PROD PASS 66/66 (sweep `bizreg-br8-rv-sweep.mjs` trên CD `e5a6d378`):**
+
+- **A23b** export member có person-keys (dob/gender/ward/city) — **PASS**. **C4a/C4c** member person-details persist + update persist trên prod — **PASS**. B15c/B15d member-form + address field render — **PASS**. Toàn bộ surface A1–A23 + C1–C11 + B1–B24 regression-clean.
+- RV ops: token mint `mint_sysadmin_jwt.py` (stdlib-only hmac — sub=random Guid → tv-check skip); rv-sysadmin `$2a$` hash qua `rv_set_hash.py` (scp file, KHÔNG inline `$2a$` qua `ssh -c`); window đóng = hash random vô danh + login verify **401** + xóa file tạm cả 2 VPS (`vanan-gateway`, `vanan-shop-a`) + local. 2 scripts giữ lại trong `6_Testing/rv-scripts/` — không chứa secret, tái dùng cho mọi RV window.
+- **BR-9 Phase 2 coi như HOÀN THÀNH tới mức automation-verify được.** Chỉ còn §6 RV thật trên cổng ĐKKD (cần user session VNeID đã login — không auto-verify được).
+
 ## 7. RISKS
 
 - Selector cổng không ổn định (WebForms id thay theo version deploy) → map theo `name`/label-proximity fallback, version pin map.
