@@ -132,6 +132,9 @@ Withdrawn/Rejected trong allowed list).
   hiện ở header trang chi tiết + cột alias trong danh sách + alert trong tab mails.
 - Khi điền thông tin trên cổng dangkykinhdoanh.gov.vn, **khai email nhận thông báo = alias này**
   (hoặc CC). Mail về Gmail → worker IMAP poll (mặc định 120s) → parse → match case → lưu.
+- **Thông báo mail mới:** danh sách case poll `mails/pending-summary` mỗi 60s —
+  banner vàng "📬 N mail chờ xác nhận" (kèm số mail chưa gán case) + badge 📬 trên từng
+  dòng case có mail Pending. Không có push — staff mở trang danh sách là thấy.
 
 ### Matching (theo thứ tự)
 

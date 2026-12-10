@@ -7,6 +7,7 @@
 @using VanAn.UI.Platform.Components
 @inject IBizRegApiClient Api
 @inject NavigationManager Nav
+@implements IAsyncDisposable
 
 @attribute [Authorize(Policy = "SystemAdmin")]
 
@@ -19,6 +20,18 @@
         </VanAButton>
     </div>
 </header>
+
+@if (_mailSummary is { Total: > 0 } ms)
+{
+    <VanAAlert Type="warning" Dismissible="false" data-testid="mail-pending-banner">
+        <span>📬 <b>@ms.Total</b> mail từ cổng ĐKKD đang chờ xác nhận
+        @if (ms.Unmatched > 0)
+        {
+            <span>· <b>@ms.Unmatched</b> chưa gán case</span>
+        }
+        — mở case → tab <b>Mail</b> để xử lý.</span>
+    </VanAAlert>
+}
 
 <div class="bizreg-filters">
     <select class="form-control" data-testid="filter-status" value="@_status"
@@ -68,6 +81,11 @@ else
                     <td>@c.Form <small class="text-muted">@c.Kind</small></td>
                     <td>
                         <span class="badge badge-@BadgeClass(c.Status)">@c.Status</span>
+                        @if (_mailSummary?.PerCase?.TryGetValue(c.Id, out var mailN) == true)
+                        {
+                            <span class="badge badge-info" data-testid="mail-badge"
+                                  title="Mail cổng ĐKKD chờ xác nhận">📬 @mailN</span>
+                        }
                         @if (IsStale(c))
                         {
                             <span class="badge badge-warning" data-testid="stale-badge">chậm >7d</span>
@@ -102,8 +120,41 @@ else
     private IReadOnlyList<BizRegCaseDto>? _cases;
     private string? _status, _kind, _q, _error;
     private int _page = 1;
+    private BizRegPendingMailSummaryDto? _mailSummary;
+    private readonly CancellationTokenSource _pollCts = new();
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        await LoadMailSummaryAsync();
+        _ = PollMailSummaryAsync();
+    }
+
+    private async Task LoadMailSummaryAsync()
+    {
+        try { _mailSummary = await Api.GetPendingMailSummaryAsync(_pollCts.Token); }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task PollMailSummaryAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(60));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_pollCts.Token))
+            {
+                await LoadMailSummaryAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _pollCts.CancelAsync();
+        _pollCts.Dispose();
+    }
 
     private async Task LoadAsync()
     {

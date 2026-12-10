@@ -344,6 +344,11 @@ public class BusinessRegistrationController(
     public async Task<IActionResult> UnmatchedMails(CancellationToken ct)
         => Ok(await ingest.ListUnmatchedAsync(ct));
 
+    /// <summary>Đếm mail Pending theo case — badge notification trên case list.</summary>
+    [HttpGet("mails/pending-summary")]
+    public async Task<IActionResult> PendingSummary(CancellationToken ct)
+        => Ok(await ingest.PendingSummaryAsync(ct));
+
     /// <summary>Gán case cho mail unmatched.</summary>
     [HttpPost("mails/{mailId:guid}/assign")]
     public async Task<IActionResult> AssignMail(Guid mailId, [FromBody] JsonElement body, CancellationToken ct)

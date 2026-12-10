@@ -51,6 +51,10 @@ public sealed record BizRegMailDto(Guid Id, string MessageId, Guid? CaseId, stri
     double Confidence, string? ParsedFieldsJson, string? EmlR2Key, Guid? MailDocId,
     bool AttachmentPending, string Source, DateTime ReceivedAt, string Suggestion);
 
+/// <summary>Đếm mail Pending theo case — mirror GET mails/pending-summary.</summary>
+public sealed record BizRegPendingMailSummaryDto(int Total, int Unmatched,
+    Dictionary<Guid, int> PerCase);
+
 /// <summary>BR-6: tenant hit cho wizard amendment picker — từ GET /api/tenants/search.</summary>
 public sealed record BizRegTenantHitDto(Guid Id, string Name, string? Address);
 
@@ -101,6 +105,7 @@ public interface IBizRegApiClient
     // BR-5 mails
     Task<IReadOnlyList<BizRegMailDto>> ListMailsAsync(Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<BizRegMailDto>> ListUnmatchedMailsAsync(CancellationToken ct = default);
+    Task<BizRegPendingMailSummaryDto?> GetPendingMailSummaryAsync(CancellationToken ct = default);
     Task ApplyMailAsync(Guid mailId, string status, CancellationToken ct = default);
     Task DismissMailAsync(Guid mailId, CancellationToken ct = default);
     Task AssignMailAsync(Guid mailId, Guid caseId, CancellationToken ct = default);
@@ -328,6 +333,18 @@ public sealed class BizRegApiClient : GatewayAdminApiClientBase, IBizRegApiClien
     {
         await AuthorizeAsync();
         return await HttpClient.GetFromJsonAsync<List<BizRegMailDto>>($"{Base}/mails/unmatched", ct) ?? new();
+    }
+
+    public async Task<BizRegPendingMailSummaryDto?> GetPendingMailSummaryAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            await AuthorizeAsync();
+            return await HttpClient.GetFromJsonAsync<BizRegPendingMailSummaryDto>(
+                $"{Base}/mails/pending-summary", ct);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { return null; }
     }
 
     public async Task ApplyMailAsync(Guid mailId, string status, CancellationToken ct = default)

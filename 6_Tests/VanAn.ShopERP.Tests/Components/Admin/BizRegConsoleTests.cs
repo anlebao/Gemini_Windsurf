@@ -18,6 +18,8 @@ public class BizRegConsoleTests : ComponentTestBase
     private Mock<IBizRegApiClient> Api()
     {
         var m = new Mock<IBizRegApiClient>(MockBehavior.Strict);
+        m.Setup(a => a.GetPendingMailSummaryAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync((BizRegPendingMailSummaryDto?)null);
         Services.AddSingleton<IBizRegApiClient>(m.Object);
         return m;
     }
@@ -95,6 +97,28 @@ public class BizRegConsoleTests : ComponentTestBase
         cut.Find("[data-testid='pager-next']").Click();
 
         api.Verify(a => a.ListCasesAsync(null, null, null, 2, 25, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void List_PendingMails_ShowsBannerAndRowBadge()
+    {
+        var api = Api();
+        var c = Case();
+        api.Setup(a => a.ListCasesAsync(null, null, null, 1, 25, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<BizRegCaseDto> { c });
+        api.Setup(a => a.GetPendingMailSummaryAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BizRegPendingMailSummaryDto(3, 1,
+                new Dictionary<Guid, int> { [c.Id] = 2 }));
+
+        var cut = RenderComponent<BizRegCaseList>();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[data-testid='mail-pending-banner']").Count.Should().Be(1);
+            cut.Markup.Should().Contain("3").And.Contain("chưa gán case");
+            cut.FindAll("[data-testid='mail-badge']").Count.Should().Be(1);
+            cut.Find("[data-testid='mail-badge']").TextContent.Should().Contain("2");
+        });
     }
 
     // ── New-case wizard ───────────────────────────────────────────────────

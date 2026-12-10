@@ -226,5 +226,22 @@ namespace VanAn.CoreHub.Services.BusinessRegistration
                 .Where(m => m.CaseId == null && !m.IsDeleted)
                 .OrderByDescending(m => m.ReceivedAt)
                 .ToListAsync(ct);
+
+        /// <summary>Đếm mail Pending (chờ sysadmin xác nhận) — badge trên case list, poll nhanh.</summary>
+        public async Task<PendingMailSummary> PendingSummaryAsync(CancellationToken ct = default)
+        {
+            var rows = await db.BusinessRegistrationMails.IgnoreQueryFilters()
+                .Where(m => !m.IsDeleted && m.Suggestion == RegistrationMail.SuggestionState.Pending)
+                .GroupBy(m => m.CaseId)
+                .Select(g => new { g.Key, Count = g.Count() })
+                .ToListAsync(ct);
+            var perCase = rows.Where(r => r.Key != null)
+                .ToDictionary(r => r.Key!.Value, r => r.Count);
+            var unmatched = rows.Where(r => r.Key == null).Sum(r => r.Count);
+            return new PendingMailSummary(perCase.Values.Sum() + unmatched, unmatched, perCase);
+        }
     }
+
+    public sealed record PendingMailSummary(int Total, int Unmatched,
+        IReadOnlyDictionary<Guid, int> PerCase);
 }

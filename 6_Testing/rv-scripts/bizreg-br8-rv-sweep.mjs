@@ -134,6 +134,14 @@ async function sweepApi() {
     check('A19 mails → 200', mails.status === 200, `got ${mails.status}`);
     const unmatched = await api('GET', '/api/v1/business-registration/mails/unmatched', { token: ADMIN_TOKEN });
     check('A20 mails unmatched → 200', unmatched.status === 200, `got ${unmatched.status}`);
+    const psum = await api('GET', '/api/v1/business-registration/mails/pending-summary', { token: ADMIN_TOKEN });
+    check('A20b pending-summary → 200 + total/unmatched/perCase', psum.status === 200
+        && typeof psum.json?.total === 'number'
+        && typeof psum.json?.unmatched === 'number'
+        && typeof psum.json?.perCase === 'object',
+        `got ${psum.status} ${JSON.stringify(psum.json)?.slice(0, 120)}`);
+    const psumNoAuth = await api('GET', '/api/v1/business-registration/mails/pending-summary');
+    check('A20c pending-summary không token → 401', psumNoAuth.status === 401, `got ${psumNoAuth.status}`);
 
     const vsic = await api('GET', '/api/v1/business-registration/vsic?q=tap', { token: ADMIN_TOKEN });
     check('A21 vsic search → 200', vsic.status === 200, `got ${vsic.status}`);
