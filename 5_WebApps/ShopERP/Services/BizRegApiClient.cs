@@ -17,7 +17,8 @@ public sealed record BizRegMemberDto(Guid Id, Guid CaseId, string FullName, stri
     bool IsLegalRepresentative, bool IsBeneficialOwner);
 
 public sealed record BizRegDocDto(Guid Id, Guid CaseId, string DocKind, string R2Key,
-    string? ExtractedJson, bool VerifiedByAdmin, Guid? VerifiedBy, DateTime? VerifiedAt);
+    string? ExtractedJson, bool VerifiedByAdmin, Guid? VerifiedBy, DateTime? VerifiedAt,
+    string? Url = null);
 
 public sealed record BizRegHistoryDto(string FromStatus, string ToStatus, Guid? ByUserId,
     DateTime At, string? Note, string Source);
@@ -47,6 +48,13 @@ public sealed record BizRegTenantHitDto(Guid Id, string Name, string? Address);
 /// <summary>BR-6: checklist hậu kiểm — mirror { items, done } của post-issue-checklist.</summary>
 public sealed record BizRegChecklistDto(List<string> Items, List<string> Done);
 
+/// <summary>BR-8: field schema cho profile form có cấu trúc — mirror ProfileFieldDef.</summary>
+public sealed record BizRegProfileFieldDto(string Key, string Label, string Type,
+    bool Required, string? Help);
+
+/// <summary>BR-8: kết quả upload ảnh qua /api/v1/images/upload?folder=bizreg.</summary>
+public sealed record BizRegImageUploadDto(string? Url, string? Key);
+
 /// <summary>
 /// BR-4 console surface — mọi mutation đi qua Gateway API (stop rule: no business logic in pages).
 /// bUnit mock interface này.
@@ -71,7 +79,13 @@ public interface IBizRegApiClient
     Task<IReadOnlyList<BizRegPackDocDto>> GeneratePackAsync(Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<BizRegPackDocDto>> ListPackAsync(Guid id, CancellationToken ct = default);
     Task<string?> GetPrintHtmlAsync(Guid id, Guid docId, CancellationToken ct = default);
+    Task<string?> GetGuidePrintHtmlAsync(Guid id, CancellationToken ct = default);
     Task<string?> GetGuideMarkdownAsync(Guid id, CancellationToken ct = default);
+    // BR-8: schema-driven profile form + doc upload trực tiếp
+    Task<IReadOnlyList<BizRegProfileFieldDto>> GetProfileSchemaAsync(string kind, string form,
+        CancellationToken ct = default);
+    Task<BizRegImageUploadDto?> UploadBizRegImageAsync(Stream content, string fileName,
+        string contentType, CancellationToken ct = default);
     Task<IReadOnlyList<BizRegProcedureDto>> GetProceduresAsync(CancellationToken ct = default);
     Task<IReadOnlyList<BizRegVsicDto>> SearchVsicAsync(string? q, CancellationToken ct = default);
     // BR-5 mails
@@ -231,6 +245,37 @@ public sealed class BizRegApiClient : GatewayAdminApiClientBase, IBizRegApiClien
         await AuthorizeAsync();
         var res = await HttpClient.GetAsync($"{Base}/cases/{id}/pack/{docId}/print", ct);
         return res.IsSuccessStatusCode ? await res.Content.ReadAsStringAsync(ct) : null;
+    }
+
+    public async Task<string?> GetGuidePrintHtmlAsync(Guid id, CancellationToken ct = default)
+    {
+        await AuthorizeAsync();
+        var res = await HttpClient.GetAsync($"{Base}/cases/{id}/submission-guide/print", ct);
+        return res.IsSuccessStatusCode ? await res.Content.ReadAsStringAsync(ct) : null;
+    }
+
+    public async Task<IReadOnlyList<BizRegProfileFieldDto>> GetProfileSchemaAsync(
+        string kind, string form, CancellationToken ct = default)
+    {
+        await AuthorizeAsync();
+        var res = await HttpClient.GetAsync(
+            $"{Base}/profile-schema?kind={Uri.EscapeDataString(kind)}&form={Uri.EscapeDataString(form)}", ct);
+        return res.IsSuccessStatusCode
+            ? await res.Content.ReadFromJsonAsync<List<BizRegProfileFieldDto>>(ct) ?? new()
+            : new List<BizRegProfileFieldDto>();
+    }
+
+    /// <summary>Upload ảnh giấy tờ — endpoint AllowAnonymous (images/upload), trả {url,key} để attach.</summary>
+    public async Task<BizRegImageUploadDto?> UploadBizRegImageAsync(
+        Stream content, string fileName, string contentType, CancellationToken ct = default)
+    {
+        using var form = new MultipartFormDataContent();
+        using var sc = new StreamContent(content);
+        sc.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+        form.Add(sc, "file", fileName);
+        var res = await HttpClient.PostAsync("api/v1/images/upload?folder=bizreg", form, ct);
+        return res.IsSuccessStatusCode
+            ? await res.Content.ReadFromJsonAsync<BizRegImageUploadDto>(ct) : null;
     }
 
     public async Task<string?> GetGuideMarkdownAsync(Guid id, CancellationToken ct = default)

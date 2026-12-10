@@ -4,11 +4,14 @@
 @using System.Text.Json
 @using System.Text.Json.Nodes
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
 @using VanAn.CoreHub.Services.BusinessRegistration
 @using VanAn.ShopERP.Services
 @using VanAn.UI.Platform.Components
 @inject IBizRegApiClient Api
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
 @attribute [Authorize(Policy = "SystemAdmin")]
 
@@ -29,10 +32,64 @@ else
 
     <div class="bizreg-meta">
         <span>@c.Form · @c.Kind · @c.SubMode</span>
-        @if (!string.IsNullOrEmpty(c.CaseMailAlias)) { <span>· Mail: <code>@c.CaseMailAlias</code></span> }
-        @if (!string.IsNullOrEmpty(c.IssuedTaxCode)) { <span>· MST: <strong>@c.IssuedTaxCode</strong></span> }
+        @if (!string.IsNullOrEmpty(c.CaseMailAlias))
+        {
+            <span>· Mail: <code>@c.CaseMailAlias</code>
+                <button type="button" class="btn btn-sm btn-link p-0" title="Copy alias"
+                        data-testid="copy-alias"
+                        @onclick="@(async () => await CopyAsync(c.CaseMailAlias!, "alias"))">📋</button>
+                @if (_copiedKey == "alias") { <small class="text-success">đã copy</small> }
+            </span>
+        }
+        @if (!string.IsNullOrEmpty(c.IssuedTaxCode))
+        {
+            <span>· MST: <strong>@c.IssuedTaxCode</strong>
+                <button type="button" class="btn btn-sm btn-link p-0" title="Copy MST"
+                        data-testid="copy-mst"
+                        @onclick="@(async () => await CopyAsync(c.IssuedTaxCode!, "mst"))">📋</button>
+            </span>
+        }
+        @if (!string.IsNullOrEmpty(c.PortalDossierRef))
+        {
+            <span>· Hồ sơ cổng: <code>@c.PortalDossierRef</code>
+                <button type="button" class="btn btn-sm btn-link p-0" title="Copy mã hồ sơ"
+                        data-testid="copy-ref"
+                        @onclick="@(async () => await CopyAsync(c.PortalDossierRef!, "ref"))">📋</button>
+            </span>
+        }
+        @if (c.LinkedTenantId != null)
+        {
+            <span>· <a href="/admin/tenants/@c.LinkedTenantId" data-testid="tenant-link">Tenant đã link</a></span>
+        }
         @if (!string.IsNullOrEmpty(c.DossierVersionNote)) { <span>· Pack @c.DossierVersionNote</span> }
     </div>
+
+    @* BR-8: stepper tiến trình + việc cần làm tiếp theo *@
+    <div class="bizreg-stepper" data-testid="stepper">
+        @foreach (var s in StepOrder)
+        {
+            <span class="step @StepClass(c.Status, s)" data-testid="@($"step-{s}")">@s</span>
+        }
+        @if (c.Status is "SupplementRequested" or "Withdrawn" or "Rejected")
+        {
+            <span class="step step-terminal" data-testid="@($"step-{c.Status}")">@c.Status</span>
+        }
+    </div>
+
+    <div class="bizreg-next" data-testid="next-action">
+        <strong>Việc tiếp theo:</strong> @NextAction(c)
+    </div>
+
+    @if (_pendingMailCount > 0)
+    {
+        <div data-testid="mail-banner">
+            <VanAAlert Type="warning" Dismissible="false">
+                <span>@_pendingMailCount mail từ cổng ĐKKD đang chờ xác nhận —
+                    <button type="button" class="btn btn-link btn-sm p-0" data-testid="mail-banner-go"
+                            @onclick="@(() => _tab = "mails")">xem &amp; xử lý</button></span>
+            </VanAAlert>
+        </div>
+    }
 
     <div class="bizreg-transitions" data-testid="transitions">
         <strong>Chuyển trạng thái:</strong>
@@ -55,7 +112,7 @@ else
     }
 
     <div class="bizreg-tabs">
-        @foreach (var t in new[] { "profile", "docs", "members", "dossier", "status", "guide", "mails", "postissue" })
+        @foreach (var t in TabIds)
         {
             var tab = t;
             <button class="tab-btn @(_tab == tab ? "active" : "")" data-testid="@($"tab-{tab}")"
@@ -69,6 +126,137 @@ else
             <div class="tab-pane" data-testid="pane-profile">
                 @if (c.Kind == "Amendment")
                 {
+                    <p>
+                        <VanAButton Variant="secondary" Size="small" data-testid="profile-prefill"
+                                    Disabled="@_busy" OnClick="PrefillAsync">Nạp profile từ tenant</VanAButton>
+                    </p>
+                }
+                @* BR-8: form có cấu trúc theo schema của (kind, form) — thay JSON thô *@
+                @if (_schema != null)
+                {
+                    <div class="profile-form" data-testid="profile-form">
+                        @foreach (var f in _schema)
+                        {
+                            <div class="form-field mb-2" data-testid="@($"field-{f.Key}")">
+                                @switch (f.Key)
+                                {
+                                    case "proposedNames":
+                                        <label class="form-label">@f.Label @(f.Required ? "*" : "")</label>
+                                        @for (var i = 0; i < _fNames.Count; i++)
+                                        {
+                                            var idx = i;
+                                            <div class="d-flex gap-1 mb-1" style="max-width:480px">
+                                                <input class="form-control" placeholder="@($"Phương án {idx + 1}")"
+                                                       data-testid="@($"f-name-{idx}")"
+                                                       @bind="_fNames[idx]" @bind:after="MarkDirty" />
+                                                @if (_fNames.Count > 1)
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-outline-danger"
+                                                            data-testid="@($"f-name-del-{idx}")"
+                                                            @onclick="@(() => { _fNames.RemoveAt(idx); MarkDirty(); })">×</button>
+                                                }
+                                            </div>
+                                        }
+                                        @if (_fNames.Count < 3)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-secondary"
+                                                    data-testid="f-name-add"
+                                                    @onclick="@(() => { _fNames.Add(""); MarkDirty(); })">+ Phương án</button>
+                                        }
+                                        break;
+                                    case "headquartersAddress":
+                                        <label class="form-label">@f.Label @(f.Required ? "*" : "")</label>
+                                        <input class="form-control" style="max-width:480px" data-testid="f-hq"
+                                               @bind="_fHq" @bind:after="MarkDirty" />
+                                        break;
+                                    case "vsicCodes":
+                                        <label class="form-label">@f.Label @(f.Required ? "*" : "")</label>
+                                        @if (f.Help != null) { <small class="text-muted d-block">@f.Help</small> }
+                                        <div class="vsic-chips mb-1">
+                                            @foreach (var v in _fVsic)
+                                            {
+                                                var vc = v;
+                                                <span class="badge bg-secondary me-1" data-testid="@($"vsic-chip-{vc}")">@vc
+                                                    <button type="button" class="btn-close btn-close-white btn-sm"
+                                                            aria-label="Bỏ @vc" data-testid="@($"vsic-del-{vc}")"
+                                                            @onclick="@(() => { _fVsic.Remove(vc); MarkDirty(); })"></button>
+                                                </span>
+                                            }
+                                        </div>
+                                        <div class="d-flex gap-1">
+                                            <input class="form-control" style="max-width:280px"
+                                                   placeholder="Tìm ngành (tên hoặc mã VSIC)"
+                                                   data-testid="vsic-q" @bind="_vsicQ" />
+                                            <button type="button" class="btn btn-sm btn-outline-primary"
+                                                    data-testid="vsic-search" @onclick="SearchVsicAsync">Tìm</button>
+                                        </div>
+                                        @if (_vsicResults is { Count: > 0 })
+                                        {
+                                            <ul class="list-unstyled mt-1" data-testid="vsic-results">
+                                                @foreach (var r in _vsicResults.Take(10))
+                                                {
+                                                    var hit = r;
+                                                    <li class="mb-1">
+                                                        <button type="button" class="btn btn-sm btn-link p-0"
+                                                                data-testid="@($"vsic-pick-{hit.Code}")"
+                                                                @onclick="@(() => AddVsic(hit))">@hit.Code — @hit.Name</button>
+                                                        @if (hit.IsConditional)
+                                                        { <span class="badge bg-warning text-dark">ngành điều kiện: @hit.ConditionNote</span> }
+                                                    </li>
+                                                }
+                                            </ul>
+                                        }
+                                        break;
+                                    case "legalRepresentativeName":
+                                        <label class="form-label">@f.Label @(f.Required ? "*" : "")</label>
+                                        <input class="form-control" style="max-width:360px" data-testid="f-legalrep"
+                                               @bind="_fLegalRep" @bind:after="MarkDirty" />
+                                        break;
+                                    case "existingTaxCode":
+                                        <label class="form-label">@f.Label @(f.Required ? "*" : "")</label>
+                                        <input class="form-control" style="max-width:240px" data-testid="f-taxcode"
+                                               @bind="_fTaxCode" @bind:after="MarkDirty" />
+                                        break;
+                                    case "amendmentTypes":
+                                        <div class="amend-types" data-testid="amend-types">
+                                            <strong>@f.Label @(f.Required ? "*" : "")</strong>
+                                            @foreach (var at in AmendTypeOptions)
+                                            {
+                                                <label style="margin-right:14px">
+                                                    <input type="checkbox" data-testid="@($"amend-{at}")"
+                                                           checked="@_amendTypes.Contains(at)"
+                                                           @onchange="@(e => { ToggleAmendType(at, e); MarkDirty(); })" /> @at
+                                                </label>
+                                            }
+                                        </div>
+                                        break;
+                                    case "charterCapital":
+                                        <label class="form-label">@f.Label @(f.Required ? "*" : "")</label>
+                                        <input type="number" class="form-control" style="max-width:280px" min="0" step="1000000"
+                                               data-testid="f-capital" @bind="_fCapital" @bind:after="MarkDirty" />
+                                        break;
+                                    case "declaredNoBeneficialOwner":
+                                        <label><input type="checkbox" data-testid="f-nobo"
+                                                      @bind="_fNoBO" @bind:after="MarkDirty" /> @f.Label</label>
+                                        break;
+                                    case "contactPhone":
+                                        <label class="form-label">@f.Label</label>
+                                        <input class="form-control" style="max-width:240px" data-testid="f-phone"
+                                               @bind="_fPhone" @bind:after="MarkDirty" />
+                                        break;
+                                    case "contactEmail":
+                                        <label class="form-label">@f.Label</label>
+                                        <input class="form-control" style="max-width:360px" data-testid="f-email"
+                                               @bind="_fEmail" @bind:after="MarkDirty" />
+                                        break;
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+                else if (c.Kind == "Amendment")
+                {
+                    @* fallback khi schema endpoint lỗi — vẫn cho tick loại thay đổi *@
                     <div class="amend-types" data-testid="amend-types">
                         <strong>Nội dung thay đổi (amendmentTypes):</strong>
                         @foreach (var at in AmendTypeOptions)
@@ -76,24 +264,28 @@ else
                             <label style="margin-right:14px">
                                 <input type="checkbox" data-testid="@($"amend-{at}")"
                                        checked="@_amendTypes.Contains(at)"
-                                       @onchange="@(e => ToggleAmendType(at, e))" /> @at
+                                       @onchange="@(e => { ToggleAmendType(at, e); MarkDirty(); })" /> @at
                             </label>
                         }
                     </div>
-                    <p>
-                        <VanAButton Variant="secondary" Size="small" data-testid="profile-prefill"
-                                    Disabled="@_busy" OnClick="PrefillAsync">Nạp profile từ tenant</VanAButton>
-                    </p>
                 }
-                <p><small>JSON profile — validate chạy lại sau khi lưu.</small></p>
-                <textarea class="form-control" rows="12" data-testid="profile-json"
-                          @bind="_profileJson"></textarea>
-                <VanAButton Variant="primary" Size="small" data-testid="profile-save"
-                            OnClick="SaveProfileAsync">Lưu profile</VanAButton>
+                <details class="mt-2" data-testid="json-advanced">
+                    <summary><small>Nâng cao — JSON thô (sửa ở đây sẽ đồng bộ lại form)</small></summary>
+                    <textarea class="form-control mt-1" rows="10" data-testid="profile-json"
+                              @bind="_profileJson" @bind:after="ResyncFromJson"></textarea>
+                </details>
+                <div class="mt-2">
+                    <VanAButton Variant="primary" Size="small" data-testid="profile-save"
+                                Disabled="@_busy" OnClick="SaveProfileAsync">Lưu profile</VanAButton>
+                    <VanAButton Variant="secondary" Size="small" data-testid="validate-btn"
+                                Disabled="@_busy" OnClick="ValidateAsync">Kiểm tra</VanAButton>
+                    @if (_profileDirty)
+                    { <span class="badge bg-warning text-dark" data-testid="profile-dirty">Chưa lưu</span> }
+                </div>
                 @if (_validationErrors.Count > 0)
                 {
                     <VanAAlert Type="warning" Dismissible="false">
-                        <ul>@foreach (var e in _validationErrors) { <li>@e</li> }</ul>
+                        <ul data-testid="validation-list">@foreach (var e in _validationErrors) { <li>@e</li> }</ul>
                     </VanAAlert>
                 }
             </div>
@@ -101,23 +293,50 @@ else
 
         case "docs":
             <div class="tab-pane" data-testid="pane-docs">
-                <table class="table table-sm">
-                    <thead><tr><th>Kind</th><th>R2Key</th><th>OCR extract</th><th>Verified</th><th></th></tr></thead>
-                    <tbody>
-                        @foreach (var d in _detail.Docs)
+                @foreach (var sec in DocSections())
+                {
+                    <section class="doc-slot border rounded p-2 mb-2" data-testid="@($"doc-slot-{sec.Kind}")">
+                        <header class="d-flex gap-2 align-items-center">
+                            <strong>@sec.Kind</strong>
+                            @if (sec.Required)
+                            {
+                                <span class="badge @SlotBadge(sec)"
+                                      data-testid="@($"slot-status-{sec.Kind}")">@SlotStatus(sec)</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-light text-dark">giấy tờ khác</span>
+                            }
+                        </header>
+                        @foreach (var d in sec.Docs)
                         {
-                            <tr>
-                                <td><code>@d.DocKind</code></td>
-                                <td><small>@d.R2Key</small></td>
-                                <td>
+                            <div class="doc-row d-flex gap-3 align-items-start mt-2" data-doc-id="@d.Id">
+                                <div>
+                                    @if (!string.IsNullOrEmpty(d.Url) && IsImageKey(d.R2Key))
+                                    {
+                                        <a href="@d.Url" target="_blank" rel="noopener">
+                                            <img src="@d.Url" data-testid="doc-img" alt="@d.DocKind"
+                                                 style="max-height:80px;border:1px solid #ccc;border-radius:4px" />
+                                        </a>
+                                    }
+                                    else if (!string.IsNullOrEmpty(d.Url))
+                                    {
+                                        <a href="@d.Url" target="_blank" rel="noopener" data-testid="doc-file"><small>@d.R2Key</small></a>
+                                    }
+                                    else
+                                    {
+                                        <small class="text-muted">@d.R2Key</small>
+                                    }
+                                </div>
+                                <div>
                                     @if (d.ExtractedJson != null)
                                     {
                                         <pre class="ocr-extract" data-testid="ocr-extract">@d.ExtractedJson</pre>
                                     }
-                                    else { <small class="text-muted">—</small> }
-                                </td>
-                                <td>@(d.VerifiedByAdmin ? "✓" : "✗")</td>
-                                <td>
+                                </div>
+                                <div>
+                                    <span class="badge @(d.VerifiedByAdmin ? "bg-success" : "bg-secondary")">
+                                        @(d.VerifiedByAdmin ? "✓ verified" : "chưa verify")</span>
                                     <VanAButton Variant="secondary" Size="small" data-testid="doc-ocr"
                                                 OnClick="@(async () => await RunOcr(d.Id))">OCR</VanAButton>
                                     <VanAButton Variant="@(d.VerifiedByAdmin ? "warning" : "primary")" Size="small"
@@ -125,16 +344,26 @@ else
                                                 OnClick="@(async () => await ToggleVerify(d))">
                                         @(d.VerifiedByAdmin ? "Bỏ verify" : "Verify")
                                     </VanAButton>
-                                </td>
-                            </tr>
+                                </div>
+                            </div>
                         }
-                    </tbody>
-                </table>
-                <div class="doc-attach">
-                    <input class="form-control" placeholder="docKind (vd cccd_front)" data-testid="attach-kind" @bind="_attachKind" style="max-width:220px" />
-                    <input class="form-control" placeholder="R2 key (upload qua images/upload?folder=bizreg)" data-testid="attach-key" @bind="_attachKey" style="max-width:320px" />
-                    <VanAButton Variant="secondary" Size="small" data-testid="attach-btn" OnClick="AttachAsync">Đính kèm</VanAButton>
-                </div>
+                        <div class="mt-2">
+                            <small>Tải ảnh giấy tờ lên (jpg/png/webp ≤5MB):</small>
+                            <InputFile OnChange="@(async e => await UploadSlotAsync(sec.Kind, e))"
+                                       accept=".jpg,.jpeg,.png,.webp"
+                                       data-testid="@($"upload-{sec.Kind}")" />
+                            @if (_uploadingKind == sec.Kind) { <small>đang tải…</small> }
+                        </div>
+                    </section>
+                }
+                <details class="mt-2" data-testid="attach-advanced">
+                    <summary><small>Nâng cao — đính kèm bằng R2 key thủ công</small></summary>
+                    <div class="doc-attach mt-1">
+                        <input class="form-control" placeholder="docKind (vd cccd_front)" data-testid="attach-kind" @bind="_attachKind" style="max-width:220px" />
+                        <input class="form-control" placeholder="R2 key" data-testid="attach-key" @bind="_attachKey" style="max-width:320px" />
+                        <VanAButton Variant="secondary" Size="small" data-testid="attach-btn" OnClick="AttachAsync">Đính kèm</VanAButton>
+                    </div>
+                </details>
             </div>
             break;
 
@@ -180,7 +409,7 @@ else
                 @if (_pack != null && _pack.Count > 0)
                 {
                     <table class="table table-sm">
-                        <thead><tr><th>Văn bản</th><th>Mẫu</th><th>Ver</th><th>Sinh lúc</th><th></th></tr></thead>
+                        <thead><tr><th>Văn bản</th><th>Mẫu</th><th>Ver</th><th>Sinh lúc</th><th></th><th></th></tr></thead>
                         <tbody>
                             @foreach (var d in _pack)
                             {
@@ -195,6 +424,11 @@ else
                                     <td>@d.TemplateVersion</td>
                                     <td><small>@d.GeneratedAt.ToString("dd/MM HH:mm")</small></td>
                                     <td><small>@d.SourceRef?.Split(':').LastOrDefault()</small></td>
+                                    <td>
+                                        <VanAButton Variant="secondary" Size="small" data-testid="pack-print"
+                                                    Disabled="@_busy"
+                                                    OnClick="@(async () => await PrintPackDocAsync(d.Id))">In</VanAButton>
+                                    </td>
                                 </tr>
                             }
                         </tbody>
@@ -228,6 +462,10 @@ else
 
         case "guide":
             <div class="tab-pane" data-testid="pane-guide">
+                <p>
+                    <VanAButton Variant="secondary" Size="small" data-testid="guide-print"
+                                Disabled="@_busy" OnClick="PrintGuideAsync">In hướng dẫn</VanAButton>
+                </p>
                 @if (_guide != null)
                 {
                     <div class="guide-md">@((MarkupString)MiniMarkdownRenderer.RenderBody(_guide))</div>
@@ -320,11 +558,20 @@ else
                     <div class="postissue-block">
                         <h4>Tenant</h4>
                         <p>MST: <code>@(c.IssuedTaxCode ?? "—")</code> · LinkedTenant:
-                            <code>@(c.LinkedTenantId?.ToString() ?? "—")</code></p>
+                            @if (c.LinkedTenantId != null)
+                            { <a href="/admin/tenants/@c.LinkedTenantId" data-testid="postissue-tenant-link">@c.LinkedTenantId</a> }
+                            else
+                            { <code>—</code> }
+                        </p>
                         <VanAButton Variant="primary" Size="small" data-testid="postissue-provision"
                                     Disabled="@_busy" OnClick="ProvisionAsync">Provision tenant mới</VanAButton>
-                        @if (!string.IsNullOrWhiteSpace(_provisionResult))
-                        { <VanAAlert Type="success" Dismissible="false"><span>@_provisionResult</span></VanAAlert> }
+                        @if (_provisionTenantId != null)
+                        {
+                            <VanAAlert Type="success" Dismissible="false">
+                                <span>Đã provision tenant
+                                    <a href="/admin/tenants/@_provisionTenantId" data-testid="provision-link">@_provisionTenantId</a></span>
+                            </VanAAlert>
+                        }
                         <div class="d-flex" style="gap:8px;margin-top:8px">
                             <input class="form-control" placeholder="TenantId có sẵn (HKD Case B)"
                                    style="max-width:360px" data-testid="link-tenant-id" @bind="_linkTenantId" />
@@ -370,38 +617,284 @@ else
     }
 }
 
+<script>
+// BR-8: mở cửa sổ in trang A4 (pack doc / submission guide) — pattern vananPrintOrderStandee.
+window.vananBizReg = {
+    openPrint: function (html) {
+        const w = window.open('', '_blank');
+        if (!w) { alert('Vui lòng cho phép popup để in.'); return; }
+        w.document.write(html);
+        w.document.close();
+        setTimeout(function () { w.print(); }, 300);
+    }
+};
+</script>
+
 @code {
     [Parameter] public Guid Id { get; set; }
+    [Parameter, SupplyParameterFromQuery] public string? Tab { get; set; }
+
+    private static readonly string[] TabIds =
+        { "profile", "docs", "members", "dossier", "status", "guide", "mails", "postissue" };
 
     private BizRegCaseDetailDto? _detail;
     private BizRegAllowedTransitionsDto? _allowed;
     private IReadOnlyList<BizRegPackDocDto>? _pack;
     private string? _guide;
     private string _tab = "profile";
+    private bool _tabInit;
     private string _profileJson = "";
-    private string? _error, _packError, _closeReason;
+    private string? _error, _packError, _closeReason, _copiedKey, _uploadingKind;
     private IReadOnlyList<string> _validationErrors = Array.Empty<string>();
     private bool _busy;
     private string _attachKind = "cccd_front", _attachKey = "";
     private string _mName = "", _mCccd = "", _mCapital = "", _mPct = "";
     private bool _mLegalRep, _mBeneficial;
+    private int _pendingMailCount;
+    private Guid? _provisionTenantId;
 
-    protected override async Task OnParametersSetAsync() => await LoadAsync();
+    // BR-8: schema-driven profile form + doc slots
+    private IReadOnlyList<BizRegProfileFieldDto>? _schema;
+    private IReadOnlyList<BizRegProcedureDto> _procedures = Array.Empty<BizRegProcedureDto>();
+    private List<string> _requiredKinds = new();
+    private List<string> _fNames = new() { "" };
+    private List<string> _fVsic = new();
+    private IReadOnlyList<BizRegVsicDto>? _vsicResults;
+    private string _fHq = "", _fLegalRep = "", _fTaxCode = "", _fPhone = "", _fEmail = "", _vsicQ = "";
+    private decimal? _fCapital;
+    private bool _fNoBO, _profileDirty;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!_tabInit)
+        {
+            if (TabIds.Contains(Tab)) _tab = Tab!;
+            _tabInit = true;
+        }
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
         _error = null;
         _detail = await Api.GetCaseAsync(Id);
         if (_detail == null) { _error = "Không tìm thấy case."; return; }
-        _profileJson = _detail.Case.ProfileJson ?? "{}";
+        var c = _detail.Case;
+        _profileJson = c.ProfileJson ?? "{}";
         _allowed = await Api.GetAllowedTransitionsAsync(Id);
         _pack = await Api.ListPackAsync(Id);
         _guide = await Api.GetGuideMarkdownAsync(Id);
         _mails = await Api.ListMailsAsync(Id);
+        _pendingMailCount = _mails.Count(m => m.Suggestion == "Pending");
         foreach (var m in _mails)
             _applyStatus[m.Id] = m.SuggestedStatus ?? _allowed?.Allowed.FirstOrDefault() ?? "SupplementRequested";
         _checklist = await Api.GetChecklistAsync(Id);
-        _amendTypes = ReadAmendTypes(_profileJson);
+        _procedures = await Api.GetProceduresAsync();
+        _requiredKinds = _procedures
+            .FirstOrDefault(p => string.Equals(p.Kind, c.Kind, StringComparison.OrdinalIgnoreCase)
+                              && string.Equals(p.Form, c.Form, StringComparison.OrdinalIgnoreCase))
+            ?.RequiredDocKinds?.ToList() ?? new();
+        var schema = await Api.GetProfileSchemaAsync(c.Kind, c.Form);
+        _schema = schema.Count > 0 ? schema : null;
+        SyncFormFromJson();
+    }
+
+    // ── BR-8: schema-driven profile form ───────────────────────────────────
+
+    private bool HasField(string key) => _schema?.Any(f => f.Key == key) == true;
+
+    private void MarkDirty() => _profileDirty = true;
+
+    /// <summary>JSON (textarea nâng cao) → đồng bộ lại các field form.</summary>
+    private void ResyncFromJson()
+    {
+        SyncFormFromJson();
+        _profileDirty = true;
+    }
+
+    private void SyncFormFromJson()
+    {
+        var p = CaseProfileData.TryParse(_profileJson);
+        _fNames = p?.ProposedNames?.ToList() ?? new List<string>();
+        if (_fNames.Count == 0) _fNames.Add("");
+        _fHq = p?.HeadquartersAddress ?? "";
+        _fCapital = p?.CharterCapital;
+        _fVsic = p?.VsicCodes?.ToList() ?? new List<string>();
+        _fLegalRep = p?.LegalRepresentativeName ?? "";
+        _fTaxCode = p?.ExistingTaxCode ?? "";
+        _fNoBO = p?.DeclaredNoBeneficialOwner ?? false;
+        _fPhone = p?.ContactPhone ?? "";
+        _fEmail = p?.ContactEmail ?? "";
+        _amendTypes = (p?.AmendmentTypes ?? new List<string>())
+            .Where(s => !string.IsNullOrWhiteSpace(s)).ToHashSet();
+    }
+
+    /// <summary>Form fields → merge vào JSON gốc (giữ các key lạ không có trong schema).</summary>
+    private string BuildProfileJson()
+    {
+        JsonObject node;
+        try { node = JsonNode.Parse(_profileJson) as JsonObject ?? new JsonObject(); }
+        catch { node = new JsonObject(); }
+
+        if (HasField("proposedNames"))
+            node["proposedNames"] = new JsonArray(_fNames
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select(n => (JsonNode?)JsonValue.Create(n.Trim())).ToArray());
+        if (HasField("headquartersAddress")) node["headquartersAddress"] = _fHq;
+        if (HasField("charterCapital")) node["charterCapital"] = _fCapital;
+        if (HasField("vsicCodes"))
+            node["vsicCodes"] = new JsonArray(_fVsic
+                .Select(v => (JsonNode?)JsonValue.Create(v)).ToArray());
+        if (HasField("legalRepresentativeName")) node["legalRepresentativeName"] = _fLegalRep;
+        if (HasField("existingTaxCode")) node["existingTaxCode"] = _fTaxCode;
+        if (HasField("declaredNoBeneficialOwner")) node["declaredNoBeneficialOwner"] = _fNoBO;
+        if (HasField("contactPhone")) node["contactPhone"] = _fPhone;
+        if (HasField("contactEmail")) node["contactEmail"] = _fEmail;
+        if (_amendTypes.Count > 0)
+            node["amendmentTypes"] = new JsonArray(_amendTypes.OrderBy(t => t)
+                .Select(t => (JsonNode?)JsonValue.Create(t)).ToArray());
+        return node.ToJsonString();
+    }
+
+    private async Task SearchVsicAsync()
+    {
+        _busy = true;
+        try { _vsicResults = await Api.SearchVsicAsync(_vsicQ); }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private void AddVsic(BizRegVsicDto v)
+    {
+        if (!_fVsic.Contains(v.Code)) { _fVsic.Add(v.Code); MarkDirty(); }
+        _vsicResults = null;
+    }
+
+    private async Task ValidateAsync()
+    {
+        _busy = true;
+        try { _validationErrors = await Api.ValidateCaseAsync(Id); }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    // ── BR-8: stepper + next action ────────────────────────────────────────
+
+    private static readonly string[] StepOrder =
+        { "Draft", "CollectingDocs", "DocsReady", "PackGenerated",
+          "ReadyToSubmit", "OwnerSubmitted", "Issued", "Completed" };
+
+    private static string StepClass(string current, string step)
+    {
+        var ci = Array.IndexOf(StepOrder, current);
+        var si = Array.IndexOf(StepOrder, step);
+        if (ci < 0 || si < 0) return "step-dim";   // Withdrawn/Rejected/SupplementRequested → dim
+        if (si < ci) return "step-done";
+        if (si == ci) return "step-current";
+        return "step-todo";
+    }
+
+    private int VerifiedRequired() => _detail == null ? 0 : _requiredKinds.Count(k =>
+        _detail.Docs.Any(d => string.Equals(d.DocKind, k, StringComparison.OrdinalIgnoreCase)
+                              && d.VerifiedByAdmin));
+
+    private string NextAction(BizRegCaseDto c) => c.Status switch
+    {
+        "Draft" => "Nhập profile (tab Profile) → chuyển CollectingDocs để thu giấy tờ.",
+        "CollectingDocs" => $"Giấy tờ bắt buộc đã verify {VerifiedRequired()}/{_requiredKinds.Count} — upload & verify đủ ở tab Docs → DocsReady.",
+        "DocsReady" => "Sinh bộ hồ sơ (tab Dossier → 'Sinh bộ hồ sơ').",
+        "PackGenerated" => "In từng văn bản (tab Dossier → In) → giao chủ hộ ký → ReadyToSubmit.",
+        "ReadyToSubmit" => "Nộp hồ sơ theo hướng dẫn (tab Guide) → chờ biên nhận cổng.",
+        "OwnerSubmitted" => $"Đang chờ cơ quan xử lý{(c.SubmittedAt != null ? $" ({(int)(DateTime.UtcNow - c.SubmittedAt.Value).TotalDays} ngày)" : "")} — theo dõi tab Mails; khi có GCN → tab Hậu kỳ ghi nhận MST.",
+        "SupplementRequested" => "Cơ quan yêu cầu bổ sung — sửa hồ sơ, sinh pack mới, chủ hộ nộp lại.",
+        "Issued" => "Hậu kỳ: provision/link tenant + checklist (tab Hậu kỳ).",
+        "Completed" => "Case đã hoàn tất.",
+        "Withdrawn" => "Case đã rút.",
+        "Rejected" => "Case bị từ chối — xem mail/lịch sử rồi quyết định.",
+        _ => ""
+    };
+
+    // ── BR-8: copy chips + print + docs slots ──────────────────────────────
+
+    private async Task CopyAsync(string text, string key)
+    {
+        try { await JS.InvokeVoidAsync("navigator.clipboard.writeText", text); _copiedKey = key; }
+        catch { _error = "Clipboard không khả dụng."; }
+    }
+
+    private async Task PrintPackDocAsync(Guid docId)
+    {
+        _busy = true;
+        try
+        {
+            var html = await Api.GetPrintHtmlAsync(Id, docId);
+            if (html != null) await JS.InvokeVoidAsync("vananBizReg.openPrint", html);
+            else _error = "Không lấy được trang in.";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task PrintGuideAsync()
+    {
+        _busy = true;
+        try
+        {
+            var html = await Api.GetGuidePrintHtmlAsync(Id);
+            if (html != null) await JS.InvokeVoidAsync("vananBizReg.openPrint", html);
+            else _error = "Không lấy được trang in.";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private sealed record DocSection(string Kind, List<BizRegDocDto> Docs, bool Required);
+
+    private List<BizRegDocDto> DocsOfKind(string kind) => _detail!.Docs
+        .Where(d => string.Equals(d.DocKind, kind, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private IEnumerable<DocSection> DocSections()
+    {
+        if (_detail == null) yield break;
+        foreach (var k in _requiredKinds)
+            yield return new DocSection(k, DocsOfKind(k), true);
+        var others = _detail.Docs
+            .Where(d => !_requiredKinds.Any(k => string.Equals(k, d.DocKind, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        yield return new DocSection("other", others, false);
+    }
+
+    private static string SlotStatus(DocSection s)
+        => s.Docs.Count == 0 ? "Thiếu"
+            : s.Docs.All(d => d.VerifiedByAdmin) ? "Đã verify" : "Đã tải — chờ verify";
+
+    private static string SlotBadge(DocSection s)
+        => s.Docs.Count == 0 ? "bg-danger"
+            : s.Docs.All(d => d.VerifiedByAdmin) ? "bg-success" : "bg-warning text-dark";
+
+    private static bool IsImageKey(string key)
+        => key.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
+        || key.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)
+        || key.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+        || key.EndsWith(".webp", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Upload ảnh → images/upload?folder=bizreg → attach doc; tự OCR với cccd_*.</summary>
+    private async Task UploadSlotAsync(string kind, InputFileChangeEventArgs e)
+    {
+        _busy = true; _uploadingKind = kind; _error = null;
+        try
+        {
+            var file = e.File;
+            await using var stream = file.OpenReadStream(5 * 1024 * 1024);
+            var up = await Api.UploadBizRegImageAsync(stream, file.Name, file.ContentType);
+            if (string.IsNullOrEmpty(up?.Key)) { _error = "Upload thất bại — kiểm tra lại file."; return; }
+            var doc = await Api.AttachDocAsync(Id, kind, up.Key);
+            if (doc != null && kind.StartsWith("cccd", StringComparison.OrdinalIgnoreCase))
+                await Api.RunOcrAsync(Id, doc.Id);
+            await LoadAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; _uploadingKind = null; }
     }
 
     // ── BR-6 amendment + post-issuance ─────────────────────────────────────
@@ -411,41 +904,13 @@ else
     private HashSet<string> _amendTypes = new();
     private BizRegChecklistDto? _checklist;
     private string _issuedTaxCode = "", _issuedGcnUrl = "", _linkTenantId = "";
-    private string? _provisionResult;
 
     private bool AllChecklistDone => _checklist != null
         && _checklist.Items.All(i => _checklist.Done.Contains(i));
 
-    private static HashSet<string> ReadAmendTypes(string? profileJson)
-    {
-        try
-        {
-            using var d = JsonDocument.Parse(profileJson ?? "{}");
-            return d.RootElement.TryGetProperty("amendmentTypes", out var n)
-                && n.ValueKind == JsonValueKind.Array
-                ? n.EnumerateArray().Select(e => e.GetString() ?? "").Where(s => s != "").ToHashSet()
-                : new();
-        }
-        catch { return new(); }
-    }
-
     private void ToggleAmendType(string type, ChangeEventArgs e)
     {
         if (e.Value is true) _amendTypes.Add(type); else _amendTypes.Remove(type);
-    }
-
-    /// <summary>Merge amendmentTypes đã tick vào profile JSON trước khi lưu (BR-6).</summary>
-    private string MergedProfileJson()
-    {
-        if (_detail?.Case.Kind != "Amendment" || _amendTypes.Count == 0) return _profileJson;
-        try
-        {
-            var node = JsonNode.Parse(_profileJson) as JsonObject ?? new JsonObject();
-            node["amendmentTypes"] = new JsonArray(_amendTypes.OrderBy(t => t)
-                .Select(t => JsonValue.Create(t)).ToArray());
-            return node.ToJsonString();
-        }
-        catch { return _profileJson; }
     }
 
     private async Task PrefillAsync()
@@ -454,7 +919,7 @@ else
         try
         {
             var json = await Api.PrefillProfileAsync(Id);
-            if (json != null) _profileJson = json;
+            if (json != null) { _profileJson = json; SyncFormFromJson(); _profileDirty = true; }
             else _error = "Prefill thất bại — kiểm tra LinkedTenantId.";
         }
         catch (Exception ex) { _error = ex.Message; }
@@ -479,8 +944,8 @@ else
         _busy = true; _error = null;
         try
         {
-            var tid = await Api.ProvisionTenantAsync(Id);
-            _provisionResult = tid != null ? $"Đã provision tenant {tid}" : "Provision thất bại.";
+            _provisionTenantId = await Api.ProvisionTenantAsync(Id);
+            if (_provisionTenantId == null) _error = "Provision thất bại.";
             await LoadAsync();
         }
         catch (Exception ex) { _error = ex.Message; }
@@ -569,10 +1034,13 @@ else
 
     private async Task SaveProfileAsync()
     {
-        var errs = await Api.UpdateProfileAsync(Id, MergedProfileJson());
+        var json = BuildProfileJson();
+        var errs = await Api.UpdateProfileAsync(Id, json);
         _validationErrors = errs;
         if (errs.Count == 0)
         {
+            _profileJson = json;
+            _profileDirty = false;
             _validationErrors = await Api.ValidateCaseAsync(Id);
             await LoadAsync();
         }

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using VanAn.CoreHub.Infrastructure;
+using VanAn.CoreHub.Services;
 using VanAn.CoreHub.Services.BusinessRegistration;
 using VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate;
 using CaseStatus = VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.BusinessRegistrationCase.CaseStatus;
@@ -27,7 +28,8 @@ public class BusinessRegistrationController(
     DossierPackService pack,
     RegistrationMailIngestService ingest,
     PostIssuanceService post,
-    IVanAnDbContext db) : ControllerBase
+    IVanAnDbContext db,
+    IR2StorageService r2Storage) : ControllerBase
 {
     // ── Cases ──────────────────────────────────────────────────────────────
 
@@ -60,7 +62,14 @@ public class BusinessRegistrationController(
             .Where(d => d.CaseId == id && !d.IsDeleted).ToListAsync(ct);
         var history = await db.BusinessRegistrationCaseStatusHistories.IgnoreQueryFilters()
             .Where(h => h.CaseId == id).OrderByDescending(h => h.At).Take(50).ToListAsync(ct);
-        return Ok(new { @case = c, members, docs, history });
+        // BR-8: kèm presigned URL (120') để console preview giấy tờ không cần tải thủ công.
+        var docDtos = docs.Select(d => new
+        {
+            d.Id, d.CaseId, d.DocKind, d.R2Key, d.ExtractedJson,
+            d.VerifiedByAdmin, d.VerifiedBy, d.VerifiedAt,
+            url = r2Storage.GetPresignedDownloadUrl(d.R2Key, 120)
+        });
+        return Ok(new { @case = c, members, docs = docDtos, history });
     }
 
     public sealed record UpdateProfileRequest(string ProfileJson);
@@ -157,6 +166,11 @@ public class BusinessRegistrationController(
     [HttpGet("procedures")]
     public IActionResult Procedures()
         => Ok(registry.All);
+
+    /// <summary>BR-8: schema field cho profile form có cấu trúc — thay JSON thô.</summary>
+    [HttpGet("profile-schema")]
+    public IActionResult ProfileSchema([FromQuery] CaseKind kind, [FromQuery] LegalForm form)
+        => Ok(BizRegProfileSchema.For(kind, form));
 
     [HttpGet("cases/{id:guid}/submission-guide")]
     public async Task<IActionResult> SubmissionGuide(Guid id, CancellationToken ct)
