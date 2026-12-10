@@ -94,8 +94,38 @@ Trang case detail hiện nhập profile bằng **chuỗi JSON thô** (`ProfileJs
 - [ ] Mọi item P0 có test: bUnit cho form/logic + E2E spec Gate 4 (happy path tạo case → nhập profile → docs → generate)
 - [ ] `guard-check.ps1` + `dotnet build VanAn.sln` PASS; RV production theo 5-layer sau deploy
 
-## 5. LƯU Ý
+## 5. VERIFY AGAINST IMPLEMENTATION (2026-12-10 — post-pull `83f7b544`)
+
+Đọc thật `5_WebApps/ShopERP/Components/Pages/Admin/BizReg/BizRegCaseDetail.razor` + `Services/BizRegApiClient.cs` — chỉnh lại giả định:
+
+### 5.1 Xác nhận đúng
+
+- **Profile = textarea JSON thô** (`data-testid="profile-json"`, line 89) — đúng complaint của user; validate chỉ chạy sau khi lưu (`SaveProfileAsync` → `UpdateProfile` → mới `ValidateCaseAsync`).
+- **Docs attach = gõ TAY R2 key** (`_attachKind` + `_attachKey` text input, line 134-136) — **tệ hơn giả định**: user phải tự upload qua `POST /api/v1/images/upload?folder=bizreg` ở chỗ khác rồi copy-paste key vào. Không có upload widget, không preview ảnh, `R2Key` hiển thị dạng text thuần.
+- **Pack không có nút xem/in** — `GetPrintHtmlAsync` (`GET .../pack/{docId}/print`) **đã tồn tại trong API client nhưng UI không gọi** → quick win: thêm nút "Xem/In" mở print view, gần như chỉ việc nối dây.
+- Không stepper, không copy-chip (`CaseMailAlias` chỉ là `<code>`), tab `_tab` không deep-link, không unsaved-changes guard, không member-OCR-prefill, không aging/deadline display.
+- `postissue` sau provision chỉ hiện text "Đã provision tenant {guid}" — không deep-link tới `/admin/tenants/{id}`.
+
+### 5.2 Điều chỉnh đề xuất (đã có sẵn / đổi thứ tự)
+
+- `GET .../cases/{id}/validation` **đã có** → realtime validation = chỉ nối UI vào endpoint sẵn, không cần endpoint `profile/validate` mới (bỏ khỏi §2.3 backend).
+- `GET .../procedures` trả `RequiredDocKinds`/`DossierTemplateCodes`/`PostIssueChecklist` **đã có** → upload-slot theo checklist (item 6) làm được ngay client-side.
+- **Item 13 (MailSuggestion)**: tab `mails` đã có apply/dismiss đầy đủ → hạ còn **banner đếm pending** trên header trang cho visibility (P1, không P0).
+- **Item 14 (timeline)**: tab `status` đã có bảng history đầy đủ → hạ xuống polish tùy chọn.
+- **Item mới lên P0**: upload widget thật cho docs (dùng `ImageUploadService`/`POST /api/v1/images/upload?folder=bizreg` sẵn có) + preview ảnh presigned — thay thế ô gõ R2 key.
+
+### 5.3 P0 cuối (sau verify)
+
+1. **Form có cấu trúc thay JSON** (§2 — schema-driven) — complaint chính.
+2. **Upload widget + preview ảnh cho docs** — thay gõ R2 key tay; slot theo `RequiredDocKinds`.
+3. **Nút Xem/In per pack doc** — wire `GetPrintHtmlAsync` sẵn có.
+4. Stepper status + "việc cần làm tiếp theo".
+5. Copy-chip (alias, MST, dossier ref).
+6. Validation realtime gọi `/validation` sẵn (per-field + summary).
+
+## 6. LƯU Ý
 
 - `ProfileJson` giữ nguyên shape trong DB — form serialize về cùng schema; không đổi Domain (không chạm Gate 5).
 - Nếu strategy chưa khai `ProfileSchema` → fallback render JSON thô + warning (không crash).
 - Không mở scope sang trang list `/admin/business-registration` (card riêng nếu cần).
+- Trang hiện dùng `InteractiveServer` + `AdminLayout` + `VanAButton`/`VanAAlert` + `data-testid` pattern; bUnit `BizRegConsoleTests.cs` đã có — mở rộng test theo pattern hiện tại, giữ `data-testid` conventions cho E2E.
