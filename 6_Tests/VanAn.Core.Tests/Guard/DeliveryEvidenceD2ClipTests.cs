@@ -475,6 +475,8 @@ public class DeliveryEvidenceD2ClipTests
 
     public sealed class FakeR2 : IR2StorageService
     {
+        public Task<byte[]?> GetObjectBytesAsync(string key, CancellationToken ct = default)
+            => Task.FromResult<byte[]?>(null);
         public List<string> UploadedKeys = new();
         public string GetPresignedDownloadUrl(string key, int ttlMinutes = 60) => $"https://r2/{key}?ttl={ttlMinutes}";
         public string GetPresignedUploadUrl(string key, string contentType, int ttlMinutes = 15) => $"https://r2/up/{key}";

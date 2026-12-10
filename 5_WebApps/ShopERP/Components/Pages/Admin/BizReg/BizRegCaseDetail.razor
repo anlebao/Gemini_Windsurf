@@ -96,7 +96,8 @@ else
         @foreach (var s in _allowed?.Allowed ?? Array.Empty<string>())
         {
             var st = s;
-            <VanAButton Variant="secondary" Size="small" data-testid="@($"transition-{st}")"
+            <VanAButton Variant="@(st is "Withdrawn" or "Rejected" ? "danger" : "primary")" Size="small"
+                        data-testid="@($"transition-{st}")"
                         OnClick="@(async () => await DoTransition(st))">@st</VanAButton>
         }
         @if (NeedsReason())
@@ -116,7 +117,7 @@ else
         {
             var tab = t;
             <button class="tab-btn @(_tab == tab ? "active" : "")" data-testid="@($"tab-{tab}")"
-                    @onclick="@(() => { _tab = tab; })">@tab</button>
+                    @onclick="@(() => { _tab = tab; })">@TabLabel(tab)</button>
         }
     </div>
 
@@ -329,9 +330,23 @@ else
                                     }
                                 </div>
                                 <div>
-                                    @if (d.ExtractedJson != null)
+                                    @{ var ocr = ParseOcr(d.ExtractedJson); }
+                                    @if (ocr != null)
                                     {
-                                        <pre class="ocr-extract" data-testid="ocr-extract">@d.ExtractedJson</pre>
+                                        <div class="ocr-fields" data-testid="ocr-extract">
+                                            @if (ocr.Name != null) { <span class="of"><strong>@ocr.Name</strong></span> }
+                                            @if (ocr.Cccd != null) { <span class="of">CCCD @ocr.Cccd</span> }
+                                            @if (ocr.Dob != null) { <span class="of">SN @ocr.Dob</span> }
+                                            @if (ocr.Address != null) { <span class="of">@ocr.Address</span> }
+                                        </div>
+                                        <div class="ocr-apply">
+                                            <VanAButton Variant="primary" Size="small" data-testid="ocr-apply-member"
+                                                        OnClick="@(() => ApplyOcrToMember(ocr))">→ Điền vào member</VanAButton>
+                                            <VanAButton Variant="secondary" Size="small" data-testid="ocr-apply-legalrep"
+                                                        OnClick="@(() => ApplyOcrToLegalRep(ocr))">→ ĐDPL profile</VanAButton>
+                                        </div>
+                                        <details class="mt-1"><summary><small>JSON thô</small></summary>
+                                            <pre class="ocr-extract">@d.ExtractedJson</pre></details>
                                     }
                                 </div>
                                 <div>
@@ -356,44 +371,73 @@ else
                         </div>
                     </section>
                 }
-                <details class="mt-2" data-testid="attach-advanced">
-                    <summary><small>Nâng cao — đính kèm bằng R2 key thủ công</small></summary>
-                    <div class="doc-attach mt-1">
-                        <input class="form-control" placeholder="docKind (vd cccd_front)" data-testid="attach-kind" @bind="_attachKind" style="max-width:220px" />
-                        <input class="form-control" placeholder="R2 key" data-testid="attach-key" @bind="_attachKey" style="max-width:320px" />
-                        <VanAButton Variant="secondary" Size="small" data-testid="attach-btn" OnClick="AttachAsync">Đính kèm</VanAButton>
-                    </div>
-                </details>
             </div>
             break;
 
         case "members":
             <div class="tab-pane" data-testid="pane-members">
-                <table class="table table-sm">
-                    <thead><tr><th>Họ tên</th><th>CCCD</th><th>Vốn góp</th><th>%</th><th>ĐDPL</th><th>CSHL</th><th></th></tr></thead>
-                    <tbody>
-                        @foreach (var m in _detail.Members)
+                <div class="member-table-wrap">
+                    <table class="table table-sm table-hover align-middle">
+                        <thead><tr><th>Họ tên</th><th>CCCD</th><th>Địa chỉ</th><th>Vốn góp</th><th>%</th><th>ĐDPL</th><th>CSHL</th><th></th></tr></thead>
+                        <tbody>
+                            @foreach (var m in _detail.Members)
+                            {
+                                <tr class="@(_editMemberId == m.Id ? "table-primary" : "")">
+                                    <td>@m.FullName</td><td><code>@(m.CccdNumber ?? "—")</code></td>
+                                    <td><small>@(m.Address ?? "—")</small></td>
+                                    <td>@(m.CapitalShare?.ToString("N0") ?? "—")</td>
+                                    <td>@(m.SharePercent?.ToString("0.##") ?? "—")</td>
+                                    <td>@(m.IsLegalRepresentative ? "✓" : "")</td>
+                                    <td>@(m.IsBeneficialOwner ? "✓" : "")</td>
+                                    <td>
+                                        <VanAButton Variant="secondary" Size="small" data-testid="member-edit"
+                                                    OnClick="@(() => EditMember(m))">Sửa</VanAButton>
+                                        <VanAButton Variant="danger" Size="small" data-testid="member-remove"
+                                                    OnClick="@(async () => await RemoveMember(m.Id))">Xóa</VanAButton>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="member-form" data-testid="member-form">
+                    <strong>@( _editMemberId == null ? "Thêm thành viên" : "Sửa thành viên" )</strong>
+                    <div class="mf-grid mt-2">
+                        <div>
+                            <label>Họ tên *</label>
+                            <input class="form-control" data-testid="member-name" @bind="_mName" />
+                        </div>
+                        <div>
+                            <label>Số CCCD</label>
+                            <input class="form-control" data-testid="member-cccd" @bind="_mCccd" />
+                        </div>
+                        <div>
+                            <label>Địa chỉ</label>
+                            <input class="form-control" data-testid="member-address" @bind="_mAddress" />
+                        </div>
+                        <div>
+                            <label>Vốn góp (đ)</label>
+                            <input class="form-control" data-testid="member-capital" @bind="_mCapital" />
+                        </div>
+                        <div>
+                            <label>Tỷ lệ %</label>
+                            <input class="form-control" data-testid="member-pct" @bind="_mPct" />
+                        </div>
+                    </div>
+                    <div class="mf-checks">
+                        <label><input type="checkbox" data-testid="member-legalrep" @bind="_mLegalRep" /> Đại diện pháp luật</label>
+                        <label><input type="checkbox" data-testid="member-beneficial" @bind="_mBeneficial" /> Chủ sở hữu hưởng lợi</label>
+                    </div>
+                    <div class="mf-actions">
+                        <VanAButton Variant="primary" Size="small" data-testid="member-add"
+                                    Disabled="@_busy" OnClick="SaveMemberAsync">
+                            @(_editMemberId == null ? "Thêm" : "Cập nhật")</VanAButton>
+                        @if (_editMemberId != null)
                         {
-                            <tr>
-                                <td>@m.FullName</td><td>@m.CccdNumber</td>
-                                <td>@(m.CapitalShare?.ToString("N0") ?? "—")</td>
-                                <td>@(m.SharePercent?.ToString("0.##") ?? "—")</td>
-                                <td>@(m.IsLegalRepresentative ? "✓" : "")</td>
-                                <td>@(m.IsBeneficialOwner ? "✓" : "")</td>
-                                <td><VanAButton Variant="danger" Size="small" data-testid="member-remove"
-                                                OnClick="@(async () => await RemoveMember(m.Id))">Xóa</VanAButton></td>
-                            </tr>
+                            <VanAButton Variant="secondary" Size="small" data-testid="member-cancel"
+                                        OnClick="CancelMemberEdit">Hủy</VanAButton>
                         }
-                    </tbody>
-                </table>
-                <div class="member-add">
-                    <input class="form-control" placeholder="Họ tên" data-testid="member-name" @bind="_mName" style="max-width:200px" />
-                    <input class="form-control" placeholder="CCCD" data-testid="member-cccd" @bind="_mCccd" style="max-width:160px" />
-                    <input class="form-control" placeholder="Vốn góp" data-testid="member-capital" @bind="_mCapital" style="max-width:140px" />
-                    <input class="form-control" placeholder="%" data-testid="member-pct" @bind="_mPct" style="max-width:80px" />
-                    <label><input type="checkbox" data-testid="member-legalrep" @bind="_mLegalRep" /> ĐDPL</label>
-                    <label><input type="checkbox" data-testid="member-beneficial" @bind="_mBeneficial" /> CSHL</label>
-                    <VanAButton Variant="primary" Size="small" data-testid="member-add" OnClick="AddMemberAsync">Thêm</VanAButton>
+                    </div>
                 </div>
             </div>
             break;
@@ -637,6 +681,13 @@ window.vananBizReg = {
     private static readonly string[] TabIds =
         { "profile", "docs", "members", "dossier", "status", "guide", "mails", "postissue" };
 
+    private static string TabLabel(string tab) => tab switch
+    {
+        "profile" => "Hồ sơ", "docs" => "Giấy tờ", "members" => "Thành viên",
+        "dossier" => "Bộ hồ sơ", "status" => "Lịch sử", "guide" => "Hướng dẫn",
+        "mails" => "Mail", "postissue" => "Hậu kỳ", _ => tab
+    };
+
     private BizRegCaseDetailDto? _detail;
     private BizRegAllowedTransitionsDto? _allowed;
     private IReadOnlyList<BizRegPackDocDto>? _pack;
@@ -647,9 +698,9 @@ window.vananBizReg = {
     private string? _error, _packError, _closeReason, _copiedKey, _uploadingKind;
     private IReadOnlyList<string> _validationErrors = Array.Empty<string>();
     private bool _busy;
-    private string _attachKind = "cccd_front", _attachKey = "";
-    private string _mName = "", _mCccd = "", _mCapital = "", _mPct = "";
+    private string _mName = "", _mCccd = "", _mAddress = "", _mCapital = "", _mPct = "";
     private bool _mLegalRep, _mBeneficial;
+    private Guid? _editMemberId;
     private int _pendingMailCount;
     private Guid? _provisionTenantId;
 
@@ -1046,12 +1097,38 @@ window.vananBizReg = {
         }
     }
 
-    private async Task AttachAsync()
+    // BR-8 fix: parse ExtractedJson từ OCR CCCD → điền form (human-review FR-03).
+    private sealed record OcrFields(string? Name, string? Cccd, string? Dob, string? Address);
+
+    private static OcrFields? ParseOcr(string? extractedJson)
     {
-        if (string.IsNullOrWhiteSpace(_attachKind) || string.IsNullOrWhiteSpace(_attachKey)) return;
-        await Api.AttachDocAsync(Id, _attachKind, _attachKey);
-        _attachKey = "";
-        await LoadAsync();
+        if (string.IsNullOrWhiteSpace(extractedJson)) return null;
+        try
+        {
+            using var d = JsonDocument.Parse(extractedJson);
+            var r = d.RootElement;
+            string? Get(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String
+                ? v.GetString() : null;
+            return new OcrFields(Get("fullName"), Get("cccdNumber"), Get("dob"), Get("address"));
+        }
+        catch { return null; }
+    }
+
+    private void ApplyOcrToMember(OcrFields o)
+    {
+        _mName = o.Name ?? ""; _mCccd = o.Cccd ?? ""; _mAddress = o.Address ?? "";
+        _editMemberId = null;
+        _tab = "members";
+    }
+
+    private void ApplyOcrToLegalRep(OcrFields o)
+    {
+        if (o.Name != null && HasField("legalRepresentativeName"))
+        {
+            _fLegalRep = o.Name;
+            _profileDirty = true;
+        }
+        _tab = "profile";
     }
 
     private async Task ToggleVerify(BizRegDocDto d)
@@ -1066,14 +1143,39 @@ window.vananBizReg = {
         await LoadAsync();
     }
 
-    private async Task AddMemberAsync()
+    private void EditMember(BizRegMemberDto m)
+    {
+        _editMemberId = m.Id;
+        _mName = m.FullName; _mCccd = m.CccdNumber ?? ""; _mAddress = m.Address ?? "";
+        _mCapital = m.CapitalShare?.ToString("0") ?? ""; _mPct = m.SharePercent?.ToString("0.##") ?? "";
+        _mLegalRep = m.IsLegalRepresentative; _mBeneficial = m.IsBeneficialOwner;
+    }
+
+    private void CancelMemberEdit()
+    {
+        _editMemberId = null;
+        _mName = _mCccd = _mAddress = _mCapital = _mPct = "";
+        _mLegalRep = _mBeneficial = false;
+    }
+
+    private async Task SaveMemberAsync()
     {
         if (string.IsNullOrWhiteSpace(_mName)) return;
-        decimal? cap = decimal.TryParse(_mCapital, out var cv) ? cv : null;
-        decimal? pct = decimal.TryParse(_mPct, out var pv) ? pv : null;
-        await Api.AddMemberAsync(Id, _mName, _mCccd, null, cap, pct, _mLegalRep, _mBeneficial);
-        _mName = _mCccd = _mCapital = _mPct = ""; _mLegalRep = _mBeneficial = false;
-        await LoadAsync();
+        _busy = true; _error = null;
+        try
+        {
+            decimal? cap = decimal.TryParse(_mCapital, out var cv) ? cv : null;
+            decimal? pct = decimal.TryParse(_mPct, out var pv) ? pv : null;
+            var addr = string.IsNullOrWhiteSpace(_mAddress) ? null : _mAddress.Trim();
+            if (_editMemberId is Guid mid)
+                await Api.UpdateMemberAsync(Id, mid, _mName, _mCccd, addr, cap, pct, _mLegalRep, _mBeneficial);
+            else
+                await Api.AddMemberAsync(Id, _mName, _mCccd, addr, cap, pct, _mLegalRep, _mBeneficial);
+            CancelMemberEdit();
+            await LoadAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
     }
 
     private async Task RemoveMember(Guid memberId)

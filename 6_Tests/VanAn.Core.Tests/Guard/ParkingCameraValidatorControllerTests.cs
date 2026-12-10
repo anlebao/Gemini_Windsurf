@@ -107,6 +107,8 @@ public class ParkingCameraControllerTests
 
     private sealed class StubR2 : IR2StorageService
     {
+        public Task<byte[]?> GetObjectBytesAsync(string key, CancellationToken ct = default)
+            => Task.FromResult<byte[]?>(null);
         public string GetPresignedDownloadUrl(string key, int ttlMinutes = 60) => $"https://r2/{key}?ttl={ttlMinutes}";
         public string GetPresignedUploadUrl(string key, string contentType, int ttlMinutes = 15) => $"u/{key}";
         public string GenerateKey(string prefix, Guid tenantId) => $"{prefix}/x.jpg";

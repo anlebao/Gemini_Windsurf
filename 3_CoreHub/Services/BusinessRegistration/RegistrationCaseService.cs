@@ -37,6 +37,9 @@ public interface IRegistrationCaseService
     Task<CaseMember> AddMemberAsync(Guid caseId, string fullName, string? cccdNumber,
         string? address, decimal? capitalShare, decimal? sharePercent,
         bool isLegalRepresentative, bool isBeneficialOwner, CancellationToken ct);
+    Task<CaseMember> UpdateMemberAsync(Guid caseId, Guid memberId, string fullName, string? cccdNumber,
+        string? address, decimal? capitalShare, decimal? sharePercent,
+        bool isLegalRepresentative, bool isBeneficialOwner, CancellationToken ct);
     Task RemoveMemberAsync(Guid caseId, Guid memberId, CancellationToken ct);
 
     Task<CaseDocument> AttachDocumentAsync(Guid caseId, string docKind, string r2Key, CancellationToken ct);
@@ -58,7 +61,8 @@ public sealed class RegistrationCaseService(
     RegistrationProcedureRegistry registry,
     IOcrAssistService? ocrAssist,
     ILogger<RegistrationCaseService> logger,
-    IAuditTrailService? auditTrail = null) : IRegistrationCaseService
+    IAuditTrailService? auditTrail = null,
+    IR2StorageService? r2Storage = null) : IRegistrationCaseService
 {
     /// <summary>Whitelist doc kinds (khớp comment CaseDocument.DocKind).</summary>
     private static readonly HashSet<string> DocKinds = new(StringComparer.OrdinalIgnoreCase)
@@ -142,6 +146,18 @@ public sealed class RegistrationCaseService(
         m.Update(fullName, cccdNumber, address, capitalShare, sharePercent,
             isLegalRepresentative, isBeneficialOwner);
         db.BusinessRegistrationCaseMembers.Add(m);
+        await db.SaveChangesAsync(ct);
+        return m;
+    }
+
+    public async Task<CaseMember> UpdateMemberAsync(Guid caseId, Guid memberId, string fullName,
+        string? cccdNumber, string? address, decimal? capitalShare, decimal? sharePercent,
+        bool isLegalRepresentative, bool isBeneficialOwner, CancellationToken ct)
+    {
+        var m = await MembersOf(caseId).FirstOrDefaultAsync(x => x.Id == memberId, ct)
+            ?? throw new KeyNotFoundException($"Member {memberId} không thuộc case {caseId}.");
+        m.Update(fullName, cccdNumber, address, capitalShare, sharePercent,
+            isLegalRepresentative, isBeneficialOwner);
         await db.SaveChangesAsync(ct);
         return m;
     }
@@ -232,8 +248,22 @@ public sealed class RegistrationCaseService(
         if (!d.DocKind.StartsWith("cccd_", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException($"Doc kind '{d.DocKind}' không phải CCCD.");
 
+        // BR-8 fix: R2Key KHÔNG phải URL — fetch bytes qua IR2StorageService rồi
+        // gửi ImageBase64 (kênh ImageUrl của OcrAssist yêu cầu AllowedUrlHost — không dùng được).
+        if (r2Storage is null) { logger.LogWarning("OCR CCCD skip — IR2StorageService chưa inject."); return false; }
+        var bytes = await r2Storage.GetObjectBytesAsync(d.R2Key, ct);
+        if (bytes is null || bytes.Length == 0)
+        {
+            logger.LogWarning("OCR CCCD: không tải được object {Key} từ R2", d.R2Key);
+            return false;
+        }
+        var contentType = d.R2Key.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png"
+            : d.R2Key.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ? "image/webp"
+            : "image/jpeg";
+
         var response = await ocrAssist.AssistAsync(
-            new OcrAssistRequest(OcrAssistKind.Cccd, ImageUrl: d.R2Key), ct);
+            new OcrAssistRequest(OcrAssistKind.Cccd,
+                ImageBase64: Convert.ToBase64String(bytes), ImageContentType: contentType), ct);
         if (response.Provider == "none")
         {
             logger.LogWarning("OCR CCCD unavailable for doc {DocId}: {Warning}", docId, response.Warning);

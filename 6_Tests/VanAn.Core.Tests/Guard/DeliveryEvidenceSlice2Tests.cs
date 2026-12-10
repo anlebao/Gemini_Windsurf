@@ -26,6 +26,8 @@ public class DeliveryEvidenceSlice2Tests
 
     private sealed class FakeR2 : IR2StorageService
     {
+        public Task<byte[]?> GetObjectBytesAsync(string key, CancellationToken ct = default)
+            => Task.FromResult<byte[]?>(null);
         public bool UploadResult = true;
         public List<string> UploadedKeys = new();
         public string GetPresignedDownloadUrl(string key, int ttlMinutes = 60) => $"https://r2/{key}?ttl={ttlMinutes}";

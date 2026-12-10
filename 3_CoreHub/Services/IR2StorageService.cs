@@ -42,6 +42,15 @@ namespace VanAn.CoreHub.Services
         Task<bool> UploadObjectAsync(string key, string base64Data, string contentType);
 
         /// <summary>
+        /// BR-8 fix: download object bytes server-side (vd feed ảnh vào OCR — kênh
+        /// ImageBase64, tránh phụ thuộc AllowedUrlHost của OcrAssist ImageUrl).
+        /// </summary>
+        /// <param name="key">Object key</param>
+        /// <param name="ct">Cancellation token</param>
+        /// <returns>Bytes, hoặc null khi object không tồn tại</returns>
+        Task<byte[]?> GetObjectBytesAsync(string key, CancellationToken ct = default);
+
+        /// <summary>
         /// R2 Cleanup: List all objects under a prefix (e.g. "plates/{tenantId}/").
         /// Handles R2 pagination (1000 keys per page) automatically.
         /// </summary>

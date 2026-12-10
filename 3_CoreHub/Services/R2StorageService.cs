@@ -127,6 +127,26 @@ namespace VanAn.CoreHub.Services
         }
 
         /// <summary>
+        /// BR-8 fix: download object bytes server-side (OCR feed — ImageBase64 channel).
+        /// </summary>
+        public async Task<byte[]?> GetObjectBytesAsync(string key, CancellationToken ct = default)
+        {
+            try
+            {
+                var response = await _s3Client.GetObjectAsync(_bucketName, key, ct);
+                await using var stream = response.ResponseStream;
+                using var ms = new MemoryStream();
+                await stream.CopyToAsync(ms, ct);
+                return ms.ToArray();
+            }
+            catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                _logger.LogWarning("R2 object not found: {Key}", key);
+                return null;
+            }
+        }
+
+        /// <summary>
         /// R2 Cleanup: List all objects under a prefix (e.g. "plates/{tenantId}/").
         /// Handles R2 pagination (1000 keys per page) via ContinuationToken loop.
         /// </summary>

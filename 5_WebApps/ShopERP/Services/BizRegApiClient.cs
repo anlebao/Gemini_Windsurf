@@ -70,6 +70,9 @@ public interface IBizRegApiClient
     Task<IReadOnlyList<string>> ValidateCaseAsync(Guid id, CancellationToken ct = default);
     Task<BizRegMemberDto?> AddMemberAsync(Guid id, string fullName, string? cccd, string? address,
         decimal? capital, decimal? pct, bool isLegalRep, bool isBeneficial, CancellationToken ct = default);
+    Task<BizRegMemberDto?> UpdateMemberAsync(Guid id, Guid memberId, string fullName, string? cccd,
+        string? address, decimal? capital, decimal? pct, bool isLegalRep, bool isBeneficial,
+        CancellationToken ct = default);
     Task RemoveMemberAsync(Guid id, Guid memberId, CancellationToken ct = default);
     Task<BizRegDocDto?> AttachDocAsync(Guid id, string docKind, string r2Key, CancellationToken ct = default);
     Task VerifyDocAsync(Guid id, Guid docId, bool verified, CancellationToken ct = default);
@@ -175,6 +178,17 @@ public sealed class BizRegApiClient : GatewayAdminApiClientBase, IBizRegApiClien
     {
         await AuthorizeAsync();
         var res = await HttpClient.PostAsJsonAsync($"{Base}/cases/{id}/members",
+            new { FullName = fullName, CccdNumber = cccd, Address = address, CapitalShare = capital,
+                SharePercent = pct, IsLegalRepresentative = isLegalRep, IsBeneficialOwner = isBeneficial }, ct);
+        return res.IsSuccessStatusCode ? await res.Content.ReadFromJsonAsync<BizRegMemberDto>(ct) : null;
+    }
+
+    public async Task<BizRegMemberDto?> UpdateMemberAsync(Guid id, Guid memberId, string fullName,
+        string? cccd, string? address, decimal? capital, decimal? pct, bool isLegalRep,
+        bool isBeneficial, CancellationToken ct = default)
+    {
+        await AuthorizeAsync();
+        var res = await HttpClient.PatchAsJsonAsync($"{Base}/cases/{id}/members/{memberId}",
             new { FullName = fullName, CccdNumber = cccd, Address = address, CapitalShare = capital,
                 SharePercent = pct, IsLegalRepresentative = isLegalRep, IsBeneficialOwner = isBeneficial }, ct);
         return res.IsSuccessStatusCode ? await res.Content.ReadFromJsonAsync<BizRegMemberDto>(ct) : null;

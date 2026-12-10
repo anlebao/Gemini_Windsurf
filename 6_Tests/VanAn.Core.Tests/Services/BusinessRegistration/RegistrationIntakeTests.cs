@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using VanAn.Core.Tests.Helpers;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Tests.TestInfrastructure;
+using VanAn.CoreHub.Services;
 using VanAn.CoreHub.Services.BusinessRegistration;
 using VanAn.CoreHub.Services.Ocr;
 using VanAn.Shared.Domain;
@@ -71,12 +72,14 @@ public class RegistrationIntakeTests
         => Strategy(code).ValidateProfile(profile, members, docs ?? new List<CaseDocument>()).ToList();
 
     private static RegistrationCaseService NewService(VanAnDbContext db,
-        RegistrationProcedureRegistry? registry = null, IOcrAssistService? ocr = null)
+        RegistrationProcedureRegistry? registry = null, IOcrAssistService? ocr = null,
+        IR2StorageService? r2 = null)
         => new(db,
             registry ?? new ServiceCollection().AddBusinessRegistrationModule()
                 .BuildServiceProvider().GetRequiredService<RegistrationProcedureRegistry>(),
             ocr,
-            NullLogger<RegistrationCaseService>.Instance);
+            NullLogger<RegistrationCaseService>.Instance,
+            r2Storage: r2);
 
     // ══ 1. Registry ═════════════════════════════════════════════════════════
 
@@ -490,24 +493,79 @@ public class RegistrationIntakeTests
             Name: "NGUYEN VAN A", Address: "Ha Noi",
             CccdNumber: "001234567890", DateOfBirth: "01/01/1990",
             IssueDate: "01/01/2021", IssuePlace: "CCSQLL"));
-        var svc = NewService(db, ocr: ocr);
+        var svc = NewService(db, ocr: ocr, r2: new FakeR2());
         var c = await svc.CreateCaseAsync(CaseKind.NewRegistration, LegalForm.TnhhOneMember,
             SubmissionMode.Owner, null, null, CancellationToken.None);
-        var doc = await svc.AttachDocumentAsync(c.Id, "cccd_front", "https://r2.example.com/x.jpg", CancellationToken.None);
+        var doc = await svc.AttachDocumentAsync(c.Id, "cccd_front", "bizreg/x.jpg", CancellationToken.None);
 
         var ok = await svc.RunCccdOcrAsync(doc.Id, CancellationToken.None);
 
         ok.Should().BeTrue();
+        ocr.LastRequest!.ImageBase64.Should().NotBeNullOrEmpty(); // BR-8 fix: base64 channel (R2Key ≠ URL)
         var loaded = await db.BusinessRegistrationCaseDocuments.IgnoreQueryFilters()
             .SingleAsync(d => d.Id == doc.Id);
         loaded.ExtractedJson.Should().Contain("001234567890");
         loaded.VerifiedByAdmin.Should().BeFalse(); // FR-03: human-review bắt buộc
     }
 
+    [Fact(DisplayName = "CaseService_RunCccdOcr_NoR2_ReturnsFalse")]
+    public async Task OcrCccd_NoR2_ReturnsFalse()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var db = scope.Context;
+        var svc = NewService(db, ocr: new FakeOcrAssist(new OcrAssistResponse("gemini", OcrAssistKind.Cccd)));
+        var c = await svc.CreateCaseAsync(CaseKind.NewRegistration, LegalForm.TnhhOneMember,
+            SubmissionMode.Owner, null, null, CancellationToken.None);
+        var doc = await svc.AttachDocumentAsync(c.Id, "cccd_front", "bizreg/x.jpg", CancellationToken.None);
+
+        (await svc.RunCccdOcrAsync(doc.Id, CancellationToken.None)).Should().BeFalse();
+    }
+
+    [Fact(DisplayName = "CaseService_UpdateMember_PersistsFields")]
+    public async Task UpdateMember_Persists()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var db = scope.Context;
+        var svc = NewService(db);
+        var c = await svc.CreateCaseAsync(CaseKind.NewRegistration, LegalForm.TnhhOneMember,
+            SubmissionMode.Owner, null, null, CancellationToken.None);
+        var m = await svc.AddMemberAsync(c.Id, "A", null, null, null, null, false, false, CancellationToken.None);
+
+        var upd = await svc.UpdateMemberAsync(c.Id, m.Id, "B", "0123", "HN",
+            100m, 50m, true, true, CancellationToken.None);
+
+        upd.FullName.Should().Be("B");
+        upd.CccdNumber.Should().Be("0123");
+        upd.Address.Should().Be("HN");
+        upd.IsLegalRepresentative.Should().BeTrue();
+        var loaded = await db.BusinessRegistrationCaseMembers.IgnoreQueryFilters()
+            .SingleAsync(x => x.Id == m.Id);
+        loaded.FullName.Should().Be("B");
+    }
+
     private sealed class FakeOcrAssist(OcrAssistResponse response) : IOcrAssistService
     {
+        public OcrAssistRequest? LastRequest { get; private set; }
         public Task<OcrAssistResponse> AssistAsync(OcrAssistRequest request, CancellationToken ct)
-            => Task.FromResult(response);
+        {
+            LastRequest = request;
+            return Task.FromResult(response);
+        }
+    }
+
+    private sealed class FakeR2 : IR2StorageService
+    {
+        public Task<byte[]?> GetObjectBytesAsync(string key, CancellationToken ct = default)
+            => Task.FromResult<byte[]?>(new byte[] { 1, 2, 3 });
+        public string GetPresignedUploadUrl(string key, string contentType, int ttlMinutes = 15) => "";
+        public string GetPresignedDownloadUrl(string key, int ttlMinutes = 60) => "";
+        public string GenerateKey(string prefix, Guid tenantId) => "";
+        public Task<bool> UploadObjectAsync(string key, string base64Data, string contentType)
+            => Task.FromResult(true);
+        public Task<List<S3ObjectInfo>> ListObjectsByPrefixAsync(string prefix, CancellationToken ct = default)
+            => Task.FromResult(new List<S3ObjectInfo>());
+        public Task<int> DeleteObjectsAsync(IEnumerable<string> keys, CancellationToken ct = default)
+            => Task.FromResult(0);
     }
 
     // ══ 6. VSIC catalog ════════════════════════════════════════════════════

@@ -174,6 +174,8 @@ public class CameraCaptureServiceTests
 
     private sealed class FakeR2 : IR2StorageService
     {
+        public Task<byte[]?> GetObjectBytesAsync(string key, CancellationToken ct = default)
+            => Task.FromResult<byte[]?>(null);
         public bool UploadOk = true;
         public string GetPresignedDownloadUrl(string key, int ttlMinutes = 60) => $"https://r2/{key}";
         public string GetPresignedUploadUrl(string key, string contentType, int ttlMinutes = 15) => $"https://r2up/{key}";
@@ -364,6 +366,8 @@ public class GuardServiceCameraCaptureTests
 
     private sealed class CameraCaptureServiceTestsFakeR2 : IR2StorageService
     {
+        public Task<byte[]?> GetObjectBytesAsync(string key, CancellationToken ct = default)
+            => Task.FromResult<byte[]?>(null);
         public string GetPresignedDownloadUrl(string key, int ttlMinutes = 60) => $"u/{key}";
         public string GetPresignedUploadUrl(string key, string contentType, int ttlMinutes = 15) => $"u/{key}";
         public string GenerateKey(string prefix, Guid tenantId) => $"{prefix}/{tenantId}/{Guid.NewGuid():N}.jpg";

@@ -96,6 +96,12 @@ public class BusinessRegistrationController(
         => Ok(await cases.AddMemberAsync(id, req.FullName, req.CccdNumber, req.Address,
             req.CapitalShare, req.SharePercent, req.IsLegalRepresentative, req.IsBeneficialOwner, ct));
 
+    // BR-8 fix: sửa member (UI trước đây chỉ có Thêm/Xóa — user phải xóa-nhập lại).
+    [HttpPatch("cases/{id:guid}/members/{memberId:guid}")]
+    public async Task<IActionResult> UpdateMember(Guid id, Guid memberId, [FromBody] MemberRequest req, CancellationToken ct)
+        => Ok(await cases.UpdateMemberAsync(id, memberId, req.FullName, req.CccdNumber, req.Address,
+            req.CapitalShare, req.SharePercent, req.IsLegalRepresentative, req.IsBeneficialOwner, ct));
+
     [HttpDelete("cases/{id:guid}/members/{memberId:guid}")]
     public async Task<IActionResult> RemoveMember(Guid id, Guid memberId, CancellationToken ct)
     {

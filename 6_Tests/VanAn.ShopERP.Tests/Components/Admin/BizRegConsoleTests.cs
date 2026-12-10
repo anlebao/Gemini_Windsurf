@@ -34,7 +34,8 @@ public class BizRegConsoleTests : ComponentTestBase
         new List<BizRegMemberDto> { new(Guid.NewGuid(), c.Id, "Nguyen Van A", "0123", "HN",
             500_000_000m, 100m, true, true) },
         new List<BizRegDocDto> { new(Guid.NewGuid(), c.Id, "cccd_front", "bizreg/x.jpg",
-            """{"hoTen":"NGUYEN VAN A"}""", false, null, null) },
+            """{"fullName":"NGUYEN VAN A","cccdNumber":"0123","dob":"01/01/1990","address":"HN"}""",
+            false, null, null) },
         new List<BizRegHistoryDto> { new("Draft", "CollectingDocs", null, DateTime.UtcNow, "t", "manual") });
 
     // ── List page ─────────────────────────────────────────────────────────
@@ -773,6 +774,122 @@ public class BizRegConsoleTests : ComponentTestBase
 
         api.Verify(a => a.GetPrintHtmlAsync(c.Id, doc.Id, It.IsAny<CancellationToken>()), Times.Once);
         JSInterop.VerifyInvoke("vananBizReg.openPrint", 1);
+    }
+
+    // ── BR-8 fix (manual RV fail): UI polish + member edit + OCR apply ──────
+
+    [Fact]
+    public void Detail_Tabs_RenderVietnameseLabels()
+    {
+        var c = Case();
+        DetailSetup(c);
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[data-testid='tab-profile']").TextContent.Should().Be("Hồ sơ");
+            cut.Find("[data-testid='tab-docs']").TextContent.Should().Be("Giấy tờ");
+            cut.Find("[data-testid='tab-members']").TextContent.Should().Be("Thành viên");
+            cut.Find("[data-testid='tab-mails']").TextContent.Should().Be("Mail");
+        });
+    }
+
+    [Fact]
+    public void Detail_Docs_NoManualR2KeyAttach()
+    {
+        var c = Case();
+        DetailSetup(c);
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-docs']").Click();
+
+        cut.WaitForAssertion(() =>
+            cut.FindAll("[data-testid='attach-advanced'],[data-testid='attach-key'],[data-testid='attach-btn']")
+                .Count.Should().Be(0));
+    }
+
+    [Fact]
+    public void Detail_MemberForm_Labeled_WithAddressField()
+    {
+        var c = Case();
+        DetailSetup(c);
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-members']").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[data-testid='member-form']").Count.Should().Be(1);
+            cut.FindAll("[data-testid='member-address']").Count.Should().Be(1);
+            cut.Markup.Should().Contain("Họ tên").And.Contain("Địa chỉ");
+        });
+    }
+
+    [Fact]
+    public void Detail_MemberEdit_Prefills_AndCallsUpdate()
+    {
+        var c = Case();
+        var api = DetailSetup(c);
+        api.Setup(a => a.UpdateMemberAsync(c.Id, It.IsAny<Guid>(), "Nguyen Van B", "0123", "HN",
+                500_000_000m, 100m, true, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BizRegMemberDto(Guid.NewGuid(), c.Id, "Nguyen Van B", "0123", "HN",
+                500_000_000m, 100m, true, true));
+
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-members']").Click();
+        cut.WaitForAssertion(() =>
+            cut.FindAll("[data-testid='member-edit']").Count.Should().Be(1));
+        cut.Find("[data-testid='member-edit']").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[data-testid='member-name']").GetAttribute("value").Should().Be("Nguyen Van A");
+            cut.Markup.Should().Contain("Sửa thành viên");
+        });
+        cut.Find("[data-testid='member-name']").Change("Nguyen Van B");
+        cut.Find("[data-testid='member-add']").Click();
+
+        api.Verify(a => a.UpdateMemberAsync(c.Id, It.IsAny<Guid>(), "Nguyen Van B", "0123", "HN",
+            500_000_000m, 100m, true, true, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void Detail_OcrApply_ToMember_PrefillsMemberForm()
+    {
+        var c = Case();
+        DetailSetup(c);
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-docs']").Click();
+
+        cut.WaitForAssertion(() =>
+            cut.FindAll("[data-testid='ocr-apply-member']").Count.Should().Be(1));
+        cut.Find("[data-testid='ocr-apply-member']").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[data-testid='pane-members']").Count.Should().Be(1);
+            cut.Find("[data-testid='member-name']").GetAttribute("value").Should().Be("NGUYEN VAN A");
+            cut.Find("[data-testid='member-cccd']").GetAttribute("value").Should().Be("0123");
+            cut.Find("[data-testid='member-address']").GetAttribute("value").Should().Be("HN");
+        });
+    }
+
+    [Fact]
+    public void Detail_OcrApply_ToLegalRep_PrefillsProfile_AndMarksDirty()
+    {
+        var c = Case();
+        DetailSetup(c);
+        var cut = RenderComponent<BizRegCaseDetail>(p => p.Add(x => x.Id, c.Id));
+        cut.Find("[data-testid='tab-docs']").Click();
+
+        cut.WaitForAssertion(() =>
+            cut.FindAll("[data-testid='ocr-apply-legalrep']").Count.Should().Be(1));
+        cut.Find("[data-testid='ocr-apply-legalrep']").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[data-testid='pane-profile']").Count.Should().Be(1);
+            cut.Find("[data-testid='f-legalrep']").GetAttribute("value").Should().Be("NGUYEN VAN A");
+            cut.FindAll("[data-testid='profile-dirty']").Count.Should().Be(1);
+        });
     }
 
     [Fact]
