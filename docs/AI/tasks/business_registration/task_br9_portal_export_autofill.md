@@ -1,8 +1,8 @@
-# TASK CARD — BR-9: Portal Export + Autofill (`dangkyquamang.dkkd.gov.vn`)
+# TASK CARD — BR-9: Portal Export + Autofill (DN + HTX + HKD)
 
-> **Ngày:** 2026-12-10 · **Trạng thái:** PHASE 1 DEPLOYED + RV 64/64 · PHASE 2 DN-only implemented (HKD/HTX deferred — user) — chờ RV thật trên cổng (session user)
+> **Ngày:** 2026-12-10 · **Trạng thái:** PHASE 1 DEPLOYED + RV 64/64 · PHASE 2-DN DEPLOYED + RV 66/66 · PHASE 3-HTX done (map+fill v3) — chờ RV thật trên cổng · HKD deferred (user chưa login được `hokinhdoanh.dkkd.gov.vn`)
 > **Nguồn:** User request 2026-12-10 — "tích hợp cổng ĐKKD để khỏi nhập liệu 2 lần"; đã phân tích L2 vs L3, chọn **L2 (client-side autofill trong session đã login của user)**
-> **Phạm vi form cổng:** HKD (VNeID) + DN (tài khoản/chữ ký số) + **HTX** — cả 3 loại
+> **Phạm vi form cổng:** DN = `dangkyquamang.dkkd.gov.vn` (VNeID/tài khoản ĐKKD) · **HTX = `htx.dkkd.gov.vn`** (tài khoản — cổng RIÊNG, không phải dangkyquamang) · **HKD = `hokinhdoanh.dkkd.gov.vn`** (VNeID SSO `dancuquocgia.gov.vn`)
 > **Phụ thuộc:** BR-8 (case detail form có cấu trúc + pack đã generate) · SRS v1.0 §3.2 ProfileJson, §3.8
 > **Mode khi thực thi:** IMPLEMENT theo `newfeaturebuild.md` — Gate 4 E2E cho thay đổi UI
 
@@ -57,19 +57,21 @@ Payload canonical (kind/form-aware), ví dụ:
 - `portalForm` suy ra từ `Kind`+`Form` (HouseholdBusiness→hkd; Cooperative→htx; còn lại→dn). Amendment → `dn` với block `thayDoi`.
 - `docs[].url` dùng presigned sẵn có (`IR2StorageService`); bookmarklet KHÔNG fetch — chỉ hiển thị checklist attach.
 
-### 3.2 Client tool — `portal-fill` bookmarklet (Phase 1)
+### 3.2 Client tool — `portal-fill` bookmarklet (v3)
 
 - File duy nhất `5_WebApps/ShopERP/wwwroot/js/portal-fill.js` + trang hướng dẫn trong case detail (nút **"Xuất cổng ĐKKD"** → tải `.json` + hiện hướng dẫn kéo bookmarklet).
-- Flow: user mở cổng (đã login) → bấm bookmarklet → file-picker chọn `.json` → script match `portalForm` → load selector map tương ứng → điền `fields` + `legalRep` + lặp `members` vào bảng lặp → highlight các ô không map được (màu vàng) + hiện panel "giấy tờ cần attach tay".
-- Không đụng `input[type=file]` (Phase 1); không tự bấm Nộp — user review + submit.
+- Flow: user mở cổng (đã login) → bấm bookmarklet → file-picker chọn `.json` → script match `portalForm` → điền `fields` + `legalRep` + `members` → report panel (đã điền / cần điền tay / docs attach / warnings).
+- **DN (`dn`):** single-page wizard — fill chuỗi các khối qua async postback (như cũ).
+- **HTX (`htx`) + HKD (`hkd`):** wizard = **trang .aspx riêng mỗi khối** (navigate thật → JS context mất) → payload lưu `sessionStorage`, mỗi lần bấm bookmarklet **nhận dạng form đang hiển thị rồi fill đúng phần đó**. Member loop: listing auto-`btnNew` → fill `member[ptr]` → ptr++. VSIC: mỗi lần chạy auto-add 1 mã. Nút "Nạp JSON mới" trong report.
+- Không đụng `input[type=file]`; không tự bấm Nộp — user review + submit.
 
 ### 3.3 Selector maps — `docs/portal-maps/`
 
-| Map | Form cổng | Auth khi khảo sát |
-|---|---|---|
-| `hkd.json` | Đăng ký hộ kinh doanh | VNeID |
-| `dn.json` | Giấy đề nghị đăng ký DN (+ thành phần lặp chủ sở hữu/ĐDPL) | Tài khoản ĐKKD / chữ ký số |
-| `htx.json` | Đăng ký hợp tác xã (≥7 thành viên lặp, dự thảo điều lệ, chương trình HĐ) | Tài khoản ĐKKD |
+| Map | Form cổng | Auth khi khảo sát | Status |
+|---|---|---|---|
+| `dn.json` | `dangkyquamang.dkkd.gov.vn` — ĐK DN (+ thành phần lặp chủ sở hữu/ĐDPL) | VNeID (user) | ✅ surveyed `5e08ae1a` |
+| `htx.json` | `htx.dkkd.gov.vn` — ĐK hợp tác xã (10 khối, member listing→form `MEM_PCtl_`) | Tài khoản ĐKKD (user) | ✅ surveyed `03a39f13` |
+| `hkd.json` | `hokinhdoanh.dkkd.gov.vn` — ĐK hộ kinh doanh | VNeID SSO `dancuquocgia.gov.vn` | ⏳ URL đã có — user chưa login được |
 
 > ⚠️ Map không viết mò — **Phase 0 khảo sát DOM thật** trên portal (user mở session login, lấy id/name các input). Đây là deliverable bắt buộc trước khi autofill chạy.
 
@@ -80,14 +82,16 @@ Payload canonical (kind/form-aware), ví dụ:
 
 ## 4. PHASING
 
-| Phase | Nội dung | Cần user |
-|---|---|---|
-| **0 — Khảo sát DOM cổng** | Với session user login: dump id/name input của 3 form (hkd/dn/htx) → viết `portal-maps/*.json` | ✅ login VNeID + tài khoản ĐKKD |
-| **1 — MVP fill text** | Endpoint export + bookmarklet + map **hkd.json** trước (form đơn giản nhất, VNeID tự prefill phần cá nhân) | ✅ RV thật 1 case HKD |
-| **2 — dn.json + htx.json** | Mapping form DN (bảng lặp member) + HTX (≥7 rows, chương trình HĐ) | ✅ RV thật mỗi loại 1 case |
-| **3 — File attach assist** | Extension (thay bookmarklet) + ZIP pack → `DataTransfer` inject vào file inputs + auto-attach | ✅ RV thật |
+| Phase | Nội dung | Status | Cần user |
+|---|---|---|---|
+| **0 — Khảo sát DOM cổng** | Dump id/name input của 3 form → `portal-maps/*.json` | dn ✅ `5e08ae1a` · htx ✅ `03a39f13` · **hkd ⏳** (URL có, chờ login VNeID được) | ✅ login |
+| **1 — MVP fill text (DN)** | Endpoint export + bookmarklet v1 | ✅ DEPLOYED `1389355f` + RV 64/64 | ✅ RV thật 1 case DN |
+| **2 — DN person-details + fill v2** | `CaseMember` +6 cột (dob/gender/…), export person-block, bookmarklet v2 đúng `dn.json` | ✅ DEPLOYED `e5a6d378` + RV 66/66 | ✅ RV thật |
+| **3 — HTX** | `htx.json` + fill v3 per-page (multi-.aspx wizard) | ✅ `03a39f13` (code done) | ✅ RV thật 1 case HTX (chạy bookmarklet từng khối) |
+| **4 — HKD** | `hkd.json` + align fill (flow hkd đã viết best-effort — survey xong verify) | ⏳ chờ login `hokinhdoanh.dkkd.gov.vn` | ✅ login VNeID + RV |
+| **5 — File attach assist** | Extension (thay bookmarklet) + ZIP pack → `DataTransfer` inject vào file inputs + auto-attach | chưa bắt đầu | ✅ RV thật |
 
-Phase 3 nâng bookmarklet lên extension vì cần quyền đọc file ZIP user chọn + set `input.files` — bookmarklet làm được qua DataTransfer nhưng UX mượt hơn với extension.
+Phase 5 nâng bookmarklet lên extension vì cần quyền đọc file ZIP user chọn + set `input.files` — bookmarklet làm được qua DataTransfer nhưng UX mượt hơn với extension.
 
 ## 5. TDD / TEST PLAN
 

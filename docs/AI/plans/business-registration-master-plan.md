@@ -42,16 +42,18 @@
 > **Nguyên tắc (user 2026-12-08):** KHÔNG viết task card chi tiết trước khi audit xong —
 > giả định trong SRS phải thành verified fact (file:line) trước. Chỉ BR-0 có card ngay.
 
-| Phase | Nội dung | Card | Phụ thuộc |
+| Phase | Nội dung | Card | Status |
 |---|---|---|---|
 | **BR-0** | **CODEBASE AUDIT** → `br0_audit_report.md` + 4 corrections + domain bundle Q1 | `task_br0_codebase_audit.md` | ✅ DONE |
-| **BR-1** | Domain `BusinessRegistrationAggregate` (4 entities) + state machine + enums (`DocumentKind`/`AuditableEntityType`/`NotificationCategory.BizReg`/`OcrAssistKind.Cccd`) + `PlatformTenantId` extract + EF + migration | `task_br1_domain_case_engine.md` | BR-0 ✅ + Q1 duyệt |
-| **BR-2** | Intake: case service + procedure registry + **6 strategies** (TNHH1/TNHH2/CP/DNTN/HKD/HTX) + OCR Cccd + VSIC + members + API | `task_br2_intake_ocr_vsic.md` | BR-1 |
-| **BR-3** | Dossier: 19 mẫu seed (NĐ168/TT68/NĐ295) + `DossierPackService` + mini-md→HTML A4 + submission guide + metering | `task_br3_dossier_generation.md` | BR-2 |
-| **BR-4** | Sysadmin console `/admin/business-registration` + bUnit + E2E (Gate 4) | `task_br4_sysadmin_console.md` | BR-3 |
-| **BR-5** | Email ingest: `IRegistrationMailSource` (Gmail IMAP primary/Brevo/CF) + SystemSetting toggle + parser + `MailSuggestion` + `.eml`→CaseDocument + OCR Gpdk + resync | `task_br5_mail_ingest.md` | BR-4 + [G8] mail mẫu + Gmail app password |
-| **BR-6** | Amendment + post-issuance (GCN→tenant) + checklist hậu kiểm + notify + retention job | `task_br6_amendment_post_issuance.md` | BR-5 |
-| **BR-7 (spike)** | Assisted submission feasibility — báo cáo go/no-go, KHÔNG production code | _viết khi cần_ | BR-6 |
+| **BR-1** | Domain `BusinessRegistrationAggregate` (4 entities) + state machine + enums (`DocumentKind`/`AuditableEntityType`/`NotificationCategory.BizReg`/`OcrAssistKind.Cccd`) + `PlatformTenantId` extract + EF + migration | `task_br1_domain_case_engine.md` | ✅ DONE `9c22f8c0` + deployed |
+| **BR-2** | Intake: case service + procedure registry + **6 strategies** (TNHH1/TNHH2/CP/DNTN/HKD/HTX) + OCR Cccd + VSIC + members + API | `task_br2_intake_ocr_vsic.md` | ✅ DONE `5f64a061` + deployed |
+| **BR-3** | Dossier: 21+ mẫu seed (NĐ168/TT68/NĐ295) + `DossierPackService` + mini-md→HTML A4 + submission guide + metering | `task_br3_dossier_generation.md` | ✅ DONE `9284283d` + deployed |
+| **BR-4** | Sysadmin console `/admin/business-registration` + bUnit + E2E (Gate 4) | `task_br4_sysadmin_console.md` | ✅ DONE `3b2b81e6` + deployed |
+| **BR-5** | Email ingest: `IRegistrationMailSource` (Gmail IMAP primary/Brevo/CF) + SystemSetting toggle + parser + `MailSuggestion` + `.eml`→CaseDocument + OCR Gpdk + resync | `task_br5_mail_ingest.md` | ✅ DONE `ba97a1a7` + deployed (mail lane LIVE prod — Gmail worker poll + 3 mail ingested) |
+| **BR-6** | Amendment + post-issuance (GCN→tenant) + checklist hậu kiểm + notify + retention job | `task_br6_amendment_post_issuance.md` | ✅ DONE + deployed (amendment UI `fa093dd5`, mails UI `9d72242a`) |
+| **BR-7 (spike)** | Assisted submission feasibility — báo cáo go/no-go | _viết khi cần_ | ⬜ open |
+| **BR-8** | Case detail UX: structured profile form + member edit + OCR base64 + VN labels + doc slots + print + stepper | `task_br8_case_detail_ux_upgrades.md` | ✅ DONE + RV PROD 56/56 |
+| **BR-9** | Portal export + autofill: `GET portal-export` + `portal-fill.js` bookmarklet + `portal-maps/` | `task_br9_portal_export_autofill.md` | 🚧 Ph1 DN `1389355f` RV 64/64 · Ph2 person-details `e5a6d378` RV 66/66 · Ph3 HTX `03a39f13` (htx.json + fill v3 per-page) · **HKD ⏳ chờ login `hokinhdoanh.dkkd.gov.vn`** · còn RV thật trên cổng |
 
 ## 4. VALIDATION MỖI PHASE
 
@@ -70,4 +72,4 @@
 
 ## 6. NEXT STEP
 
-User duyệt SRS (đặc biệt **Q1 Domain approval**) → viết task cards BR-0..BR-4 → IMPLEMENT theo phase isolation.
+BR-1..BR-6 + BR-8 deployed prod. **Đang dở BR-9** (portal export + autofill): DN+HTX code xong, chờ **RV thật trên cổng trong session user đã login** (§6 checklist task card BR-9 — không auto-verify được); **HKD chờ user login được `hokinhdoanh.dkkd.gov.vn`** để survey `hkd.json`. Còn lại backlog: BR-7 spike, unmatched-mail assign UI (trigger: mail unmatched thật — đã chạm), VSIC full data [G3], HTX NĐ295 verify [G10], retention enable confirm.
