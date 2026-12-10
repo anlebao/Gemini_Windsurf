@@ -1,6 +1,6 @@
 # TASK CARD — BR-8: Case Detail UX Upgrades (`/admin/business-registration/{id}`)
 
-> **Ngày:** 2026-12-10 · **Trạng thái:** DRAFT — chờ user duyệt scope
+> **Ngày:** 2026-12-10 · **Trạng thái:** IMPLEMENTED (commit `1236eb5c`) — chờ RV production
 > **Nguồn:** Review trang prod `app2.khachvip.online/admin/business-registration/{id}` + user feedback trực tiếp 2026-12-10
 > **Phụ thuộc:** BR-4 (sysadmin console) đã deploy · SRS v1.0 §3.8
 > **Mode khi thực thi:** IMPLEMENT theo `newfeaturebuild.md` — Gate 4 bắt buộc E2E cho thay đổi layout UI
@@ -129,3 +129,39 @@ Trang case detail hiện nhập profile bằng **chuỗi JSON thô** (`ProfileJs
 - Nếu strategy chưa khai `ProfileSchema` → fallback render JSON thô + warning (không crash).
 - Không mở scope sang trang list `/admin/business-registration` (card riêng nếu cần).
 - Trang hiện dùng `InteractiveServer` + `AdminLayout` + `VanAButton`/`VanAAlert` + `data-testid` pattern; bUnit `BizRegConsoleTests.cs` đã có — mở rộng test theo pattern hiện tại, giữ `data-testid` conventions cho E2E.
+
+---
+
+## 7. KẾT QUẢ IMPLEMENT (2026-12-10 — commit `1236eb5c`, TDD)
+
+### 7.1 Đã ship
+
+| P0 item | Implementation |
+|---|---|
+| 1. Form có cấu trúc | `BizRegProfileSchema.For(kind,form)` (CoreHub, single-source) + endpoint `GET /profile-schema`; form render theo field `key/type/required/label` — HKD/HTX không có `charterCapital`/`declaredNoBeneficialOwner`; amendment có `existingTaxCode`+`amendmentTypes`. JSON thô giữ trong `<details data-testid="json-advanced">` 2-chiều sync. |
+| 2. Upload widget + preview | Docs tab = slot per `RequiredDocKinds` (badge `Thiếu/Đã tải — chờ verify/Đã verify`); `InputFile` upload → `images/upload?folder=bizreg` → attach → auto-OCR `cccd_*`; `GetCase` kèm presigned `url` (120') → thumbnail `<img data-testid="doc-img">` inline; gõ R2 key tay giữ trong `<details data-testid="attach-advanced">`. |
+| 3. Nút In | Per pack doc (`pack-print`) + "In hướng dẫn" (`guide-print`) — wire `GetPrintHtmlAsync` + `GetGuidePrintHtmlAsync` (endpoint `submission-guide/print` sẵn) qua `vananBizReg.openPrint` (pattern `vananPrintOrderStandee`). |
+| 4. Stepper + next-action | `stepper` 8 trạng thái linear (done/current/todo/dim) + terminal chip SupplementRequested/Withdrawn/Rejected; card `next-action` gợi ý việc theo status (kèm `OwnerSubmitted X ngày` + `verify a/b` giấy tờ). |
+| 5. Copy-chip | `copy-alias` / `copy-mst` / `copy-ref` (PortalDossierRef) qua `navigator.clipboard.writeText`. |
+| 6. Validation realtime | Nút `Kiểm tra` (`validate-btn`) gọi `/validation` sẵn — hiển thị summary alert; badge `profile-dirty` "Chưa lưu". |
+| Bonus | Banner `mail-banner` đếm mail Pending → nhảy tab mails · deep-link `?tab=` (`SupplyParameterFromQuery`) · link `/admin/tenants/{id}` ở meta + postissue + sau provision. |
+
+### 7.2 Test (TDD — fail → pass)
+
+- `ProfileSchemaTests.cs` — 12 tests: field chung mọi form, HKD/HTX không capital/CSHL, amendment có taxCode+amendTypes, required flags, field types, label tiếng Việt per form.
+- `BizRegConsoleTests.cs` +14 bUnit: stepper current/done + next-action · copy-alias JSInterop · mail banner · `?tab=docs` deep-link · tenant deep-link · structured fields từ JSON · save serialize (CaseProfileData.TryParse assert) · validate button · HKD hides capital · slot statuses · upload→attach→auto-OCR · presigned img preview · pack print · guide print.
+- **Kết quả:** 38/38 BizRegConsoleTests · 133/133 BusinessRegistration Core tests · `dotnet build VanAn.sln` 0 lỗi · `guard-check.ps1` PASSED.
+- Gate 4: `bizreg-console.spec.ts` += `profile-schema` unauth check + auth-flow schema/detail-docs assertions.
+
+### 7.3 Chưa làm (defer P1/P2 — card kế tiếp)
+
+- OCR review side-by-side + "Apply vào member/profile" (item 8) — upload đã auto-OCR; phần apply-pre-fill member là P1.
+- ĐDPL select từ CaseMembers · tỉnh dropdown · radio SubmissionMode · soft-warning trùng tên · unsaved-changes guard khi rời trang · quick-contact tel/zalo · multi-upload drag-drop · In-tất-cả/ZIP · version history pack · deadline widget 90-ngày · responsive mobile.
+
+### 7.4 RV checklist (sau deploy)
+
+- [ ] Profile tab render form (không còn textarea JSON trước mặt) cho TNHH1 + HKD + Amendment
+- [ ] Upload ảnh vào slot `cccd_front` → attach + OCR tự chạy + thumbnail hiện
+- [ ] In 1 văn bản pack + in guide → mở cửa sổ in A4
+- [ ] `?tab=docs` deep-link; copy alias; banner mail pending khi có mail
+- [ ] Guard: PATCH profile contract không đổi (amendment merge amendmentTypes)

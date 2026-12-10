@@ -27,6 +27,13 @@ test.describe('BizReg console (BR-4)', () => {
     expect([401, 403]).toContain(resp.status());
   });
 
+  // BR-8: profile-schema (form có cấu trúc thay JSON thô)
+  test('API: profile-schema → 401/403 without JWT', async ({ request }) => {
+    const resp = await request.get(
+      `${GATEWAY}/api/v1/business-registration/profile-schema?kind=NewRegistration&form=TnhhOneMember`);
+    expect([401, 403]).toContain(resp.status());
+  });
+
   // ── Page loads (redirect to login khi chưa auth) ──────────────────────
   test('Page: /admin/business-registration loads (redirect khi chưa auth)', async ({ page }) => {
     await page.goto(`${SHOPERP}/admin/business-registration`);
@@ -80,6 +87,22 @@ test.describe('BizReg console (BR-4)', () => {
       expect(allowed.ok()).toBeTruthy();
       const matrix = await allowed.json();
       expect(Array.isArray(matrix.allowed)).toBeTruthy();
+
+      // 4b. BR-8: profile-schema trả field defs cho form có cấu trúc
+      const schema = await request.get(
+        `${GATEWAY}/api/v1/business-registration/profile-schema?kind=NewRegistration&form=TnhhOneMember`,
+        { headers: auth });
+      expect(schema.ok()).toBeTruthy();
+      const fields = await schema.json();
+      const keys = fields.map((f: { key: string }) => f.key);
+      expect(keys).toEqual(expect.arrayContaining(
+        ['proposedNames', 'headquartersAddress', 'vsicCodes', 'charterCapital']));
+
+      // 4c. BR-8: case detail kèm presigned url cho docs (preview ảnh inline)
+      const detail = await request.get(`${GATEWAY}/api/v1/business-registration/cases/${id}`, { headers: auth });
+      expect(detail.ok()).toBeTruthy();
+      const det = await detail.json();
+      expect(Array.isArray(det.docs)).toBeTruthy();
 
       // 5. generate-pack — thành công HOẶC 422 liệt kê params/doc thiếu (đều hợp lệ E2E)
       const pack = await request.post(
