@@ -1,6 +1,6 @@
 # TASK CARD BC2 — COMBO ĂN SÁNG: UI (P2 — POS + Storefront)
 
-> Status: 📋 PLAN — BC1 DONE+DEPLOYED (`26999b96`) · SRS `docs/specs/SRS_Breakfast_Combo_MVP_v1.0.md` · Plan `docs/AI/plans/breakfast-combo-master-plan.md`
+> Status: ✅ CODE DONE `1edd7da0` (2026-12-12, local — chờ push/deploy; T15–T34 TDD green 39 ShopERP.Tests + 9 Core.Tests · guard-check PASS · E2E `combo-flow.spec.ts` viết xong, chạy lại sau deploy) — BC1 DONE+DEPLOYED (`26999b96`) · SRS `docs/specs/SRS_Breakfast_Combo_MVP_v1.0.md` · Plan `docs/AI/plans/breakfast-combo-master-plan.md`
 > Phạm vi: ShopERP POS redeem + admin combo + combo API (host **ShopERP**) + KhachLink storefront/status/buy pages. UI Platform only.
 >
 > **TDD bắt buộc (như BC1):** viết test T15–T38 (§5) TRƯỚC, xem fail, mới implement. Không implement endpoint/component chưa có test.
