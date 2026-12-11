@@ -1,9 +1,14 @@
 # TASK CARD BC1 — COMBO ĂN SÁNG: DOMAIN + SERVICE — ✅ DONE (P1 — TDD, Gate 5)
 
-> Status: ✅ DONE — commit `3df56ed8`. 16/16 tests green (T1–T14, SQLite in-memory thật).
+> Status: ✅ DONE + DEPLOYED + RV PASS — commits `3df56ed8`, fix `b6e4a2cf`, parity `26999b96`.
+> 16/16 tests green (T1–T14, SQLite in-memory thật) · CI SUCCESS (`26999b96`) · CD SUCCESS ·
+> RV prod L1/L2 PASS: image `26999b96` trên shop-a, SQLite có 3 bảng combo + `Orders.PaidByComboId`
+> + `JournalTemplate.Code/Description`; PG `Orders.PaidByComboId` (uuid, nullable) applied
+> (`20261211154450_AddOrderPaidByComboId`); `/pos` 302 auth-gate.
 > Entities: `1_Shared/Domain.cs` (ComboTemplate/CustomerCombo/ComboRedemption + `Order.PaidByComboId`,
-> PG Ignore trong VanAnDbContext) · `5_WebApps/ShopERP/Services/ComboService.cs` · migration
-> `20261211150753_BreakfastComboBC1` (additive: 3 bảng + 1 cột) · hook `PaymentConfirmedSubscriber`
+> cột shared nên map ở CẢ VanAnDbContext PG lẫn ShopERPDbContext — KHÔNG Ignore) ·
+> `5_WebApps/ShopERP/Services/ComboService.cs` · migrations `20261211150753_BreakfastComboBC1`
+> (SQLite) + `20261211154450_AddOrderPaidByComboId` (PG) · hook `PaymentConfirmedSubscriber`
 > → `ActivateAfterPaymentAsync` · `CustomerMergeService.MigrateComboDataAsync` (T14).
 > Follow-up (không block): JE 3387 chi tiết cho purchase/redeem — điểm hook đã đánh dấu,
 > wire trong BC2/BC3 khi chốt accountCode doanh thu của tenant pilot.
