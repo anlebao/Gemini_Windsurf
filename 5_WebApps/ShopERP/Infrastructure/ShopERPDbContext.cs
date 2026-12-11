@@ -625,6 +625,11 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Entity<JournalTemplate>(entity =>
             {
                 _ = entity.HasKey(e => e.Id);
+                // Code/Description are get-only props — convention does NOT map them.
+                // Must map explicitly to match JournalTemplateConfiguration (CoreHub/PG):
+                // shared SQLite schema in tests is built by VanAnDbContext.EnsureCreated.
+                _ = entity.Property(e => e.Code).IsRequired().HasMaxLength(50);
+                _ = entity.Property(e => e.Description).IsRequired().HasMaxLength(500);
                 _ = entity.OwnsMany(e => e.Lines, lineBuilder =>
                 {
                     _ = lineBuilder.Property(l => l.AccountNumber).IsRequired().HasMaxLength(50);
