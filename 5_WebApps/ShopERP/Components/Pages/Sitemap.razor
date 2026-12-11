@@ -470,6 +470,23 @@
                         </a>
                     </div>
                 </VanACard>
+                @* DV-1 (2026-12-11): HTX membership — chỉ tenant HTX (Type=HTX) mới có chức năng.
+                   /admin/membership/members là SystemAdmin-only nên không liệt kê ở đây. *@
+                @if (_isHtx)
+                {
+                    <VanACard Header="🤝 Hợp tác xã" Hoverable="true" data-testid="card-htx-owner">
+                        <div class="sitemap-links">
+                            <a href="/admin/membership" class="sitemap-link" data-testid="link-membership-owner">
+                                <span class="sitemap-link-icon">📋</span>
+                                <span>Xét duyệt thành viên &amp; sổ đăng ký</span>
+                            </a>
+                            <a href="/admin/membership/htx-profile" class="sitemap-link" data-testid="link-htx-profile-owner">
+                                <span class="sitemap-link-icon">📜</span>
+                                <span>Hồ sơ HTX &amp; Điều lệ</span>
+                            </a>
+                        </div>
+                    </VanACard>
+                }
             </Authorized>
         </AuthorizeView>
 
@@ -832,6 +849,7 @@
     private string _roleName = string.Empty;
     private string _khachLinkUrl = string.Empty;
     private string _tenantName = string.Empty; // tên tenant hiện hành (user directive 2026-10-09)
+    private bool _isHtx;                        // DV-1: tenant.Type == HTX → hiện card Hợp tác xã
     // Issue #192 (2026-10-15): BCTC chỉ cho tenant KHÔNG phải HKD (HTX/DN — theo Tenant.Type,
     // KHÔNG dùng BusinessType vì HTX từ HKD vẫn giữ BusinessType=HouseholdBusiness).
     private bool _canAccessVasReports;
@@ -872,6 +890,8 @@
                 _tenantName = tenant?.Name ?? string.Empty;
                 // BCTC cho HTX/DN (Type != HKD); giống CanAccessVasReportsAsync (null → false)
                 _canAccessVasReports = tenant?.Type is not null && tenant?.Type != TenantType.HKD;
+                // DV-1 (2026-12-11): hiện card HTX (xét duyệt thành viên / Điều lệ) cho tenant HTX.
+                _isHtx = tenant?.Type == TenantType.HTX;
             }
             catch (Exception)
             {
