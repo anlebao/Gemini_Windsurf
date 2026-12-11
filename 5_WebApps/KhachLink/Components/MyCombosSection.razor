@@ -1,0 +1,82 @@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Services.Http
+@inject ComboHttpService ComboHttp
+@inject IJSRuntime JSRuntime
+@inject NavigationManager Navigation
+
+@* BREAKFAST COMBO BC2 (task_bc2 §4.1): "Combo của tôi" trên Profile — chỉ render
+   khi có customer_token (pattern MyConversationsSection). Chưa đăng nhập → ẩn hẳn. *@
+
+@if (_items.Count > 0)
+{
+    <h6 class="text-muted text-uppercase small fw-semibold mb-2 mt-3" data-testid="my-combos-title">
+        <i class="bi bi-gift me-1"></i> Combo của tôi
+    </h6>
+    <VanAnCard Shadow="true" CssClass="mb-3" data-testid="my-combos-section">
+        @foreach (var c in _items)
+        {
+            <div class="d-flex align-items-center gap-3 py-2 border-bottom" role="button"
+                 data-testid="@($"my-combo-{c.ComboId}")"
+                 @onclick="() => Open(c)" style="cursor:pointer;">
+                <div class="rounded-circle bg-warning-subtle text-warning d-flex align-items-center justify-content-center flex-shrink-0"
+                     style="width:40px;height:40px;">
+                    <i class="bi bi-ticket-perforated"></i>
+                </div>
+                <div class="flex-grow-1" style="min-width:0;">
+                    <div class="fw-semibold text-truncate">@c.TemplateName</div>
+                    <div class="text-muted small">
+                        Còn @c.UnitsRemaining/@c.TotalUnits suất
+                        @if (c.ExpiresAt.HasValue)
+                        {
+                            @:· hạn @c.ExpiresAt.Value.ToLocalTime().ToString("dd/MM/yyyy")
+                        }
+                    </div>
+                </div>
+                <span class="badge @BadgeClass(c.Status) text-nowrap">@StatusLabel(c.Status)</span>
+                <i class="bi bi-chevron-right text-muted flex-shrink-0"></i>
+            </div>
+        }
+    </VanAnCard>
+}
+
+@code {
+    private List<ComboHttpService.MyComboItem> _items = new();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var loggedOut = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "khachlink_logged_out");
+            if (loggedOut == "1") return;
+
+            var token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (string.IsNullOrWhiteSpace(token)) return;
+
+            _items = await ComboHttp.GetMyCombosAsync(token);
+            if (_items.Count > 0) StateHasChanged();
+        }
+        catch { /* fail-open — section ẩn */ }
+    }
+
+    private void Open(ComboHttpService.MyComboItem c)
+        => Navigation.NavigateTo($"/combo/{c.AccessCode}");
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "active" => "Đang dùng",
+        "pending" => "Chờ TT",
+        "exhausted" => "Hết suất",
+        "expired" => "Hết hạn",
+        "locked" => "Đã khóa",
+        _ => status
+    };
+
+    private static string BadgeClass(string status) => status switch
+    {
+        "active" => "bg-success",
+        "pending" => "bg-warning",
+        "locked" => "bg-danger",
+        _ => "bg-secondary"
+    };
+}

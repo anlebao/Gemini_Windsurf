@@ -1217,6 +1217,19 @@ namespace VanAn.ShopERP
                         QueueLimit = 0
                     });
                 });
+                // BREAKFAST COMBO BC2: public combo endpoints (purchase/status/templates) —
+                // 60 req/phút per IP. Anonymous surface qua /shoperp/ YARP.
+                options.AddPolicy("combo-public", context =>
+                {
+                    string clientIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                    return RateLimitPartition.GetFixedWindowLimiter(clientIp, _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 60,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    });
+                });
             });
 
             // ✅ FIXED: Add cascading authentication state.

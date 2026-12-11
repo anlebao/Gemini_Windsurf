@@ -17,6 +17,7 @@
 @inject IBalanceAlertService BalanceAlertService
 @inject IBankAccountService? BankAccountService
 @inject CoreHub.Services.Payment.IPaymentComplianceService PaymentCompliance
+@inject VanAn.ShopERP.Services.IComboService ComboService
 @inject ITenantProvider TenantProvider
 @inject ILogger<Payment> Logger
 @inject NavigationManager NavigationManager
@@ -410,6 +411,18 @@
             // Confirm payment via IOrderService (generates accounting entries).
             string transactionId = $"POS_{method.ToUpper()}_{OrderId}_{DateTime.UtcNow:yyyyMMddHHmmss}";
             await OrderService.ConfirmPaymentAsync(OrderId, tenantId, transactionId);
+
+            // BREAKFAST COMBO BC2: manual confirm không qua NATS — activate đơn mua combo
+            // ngay tại call-site (idempotent, no-op với order thường). Fail-open.
+            try
+            {
+                if (await ComboService.ActivateAfterPaymentAsync(OrderId))
+                    Logger.LogInformation("Activated CustomerCombo for order {OrderId} (manual POS confirm)", OrderId);
+            }
+            catch (Exception comboEx)
+            {
+                Logger.LogError(comboEx, "Combo activation failed for order {OrderId}", OrderId);
+            }
 
             // FIX: Transition to "preparing" (not "confirmed") — Kitchen ON flow is
             // pending→preparing→ready→completed. "confirmed" only exists in Kitchen OFF bypass.

@@ -24,6 +24,7 @@
 @inject IOrderFlowService FlowResolver
 @inject Microsoft.Extensions.DependencyInjection.IServiceScopeFactory ScopeFactory
 @inject IJSRuntime JSRuntime
+@inject VanAn.ShopERP.Services.IComboService ComboService
 
 <div class="orders-page @ThemeProvider.CurrentTheme">
     <!-- Tenant Filter (SystemAdmin only) -->
@@ -776,6 +777,18 @@
             Guid tenantId = TenantProvider.TenantId;
             string transactionId = $"MANUAL_{orderId}_{DateTime.UtcNow:yyyyMMddHHmmss}";
             await OrderService.ConfirmPaymentAsync(orderId, tenantId, transactionId);
+
+            // BREAKFAST COMBO BC2: manual confirm không qua NATS — activate đơn mua combo
+            // ngay tại call-site (idempotent, no-op với order thường). Fail-open.
+            try
+            {
+                if (await ComboService.ActivateAfterPaymentAsync(orderId))
+                    Logger.LogInformation("Activated CustomerCombo for order {OrderId} (manual confirm)", orderId);
+            }
+            catch (Exception comboEx)
+            {
+                Logger.LogError(comboEx, "Combo activation failed for order {OrderId}", orderId);
+            }
             await ReloadOrders();
         }
         catch (Exception ex)

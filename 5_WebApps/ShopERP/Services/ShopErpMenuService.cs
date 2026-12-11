@@ -90,6 +90,9 @@ public sealed class ShopErpMenuService : IShopErpMenuService
                 Children = new()
                 {
                     new() { Title = "POS", Icon = "bag", Url = "/pos" },
+                    // BREAKFAST COMBO BC2: trừ suất combo (quét thẻ) + quản lý gói
+                    new() { Title = "Combo — Giao suất", Icon = "ticket-perforated", Url = "/pos/combo-redeem" },
+                    new() { Title = "Combo — Gói đã bán", Icon = "gift", Url = "/pos/combos" },
                     // Feature 3 (2026-10-08): đặt lịch nhanh — Owner/StoreKeeper/Staff tạo thay khách
                     new() { Title = "Đặt lịch nhanh", Icon = "calendar-plus", Url = "/booking/create" },
                     new() { Title = "Bếp", Icon = "fire", Url = "/kitchen" },

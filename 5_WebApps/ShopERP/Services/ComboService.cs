@@ -51,9 +51,32 @@ public interface IComboService
     Task<CustomerCombo> LockCardAsync(Guid customerComboId, CancellationToken ct = default);
     /// <summary>Cấp mã mới — mã cũ chết ngay, số dư giữ (T11). Trả combo để caller lấy AccessCode mới.</summary>
     Task<CustomerCombo> ReissueCardAsync(Guid customerComboId, CancellationToken ct = default);
+
+    // --- BC2: pending TTL + POS/public reads ---
+    /// <summary>Đơn pending unpaid quá 24h (đơn bỏ dở chiếm lượt) → Expired + trả SoldCount về
+    /// template. Lazy — chạy trong ListTemplates/CreatePurchase + endpoint reads. Trả số combo expired.</summary>
+    Task<int> ExpirePendingAsync(DateTime utcNow, CancellationToken ct = default);
+    /// <summary>Idempotency lookup theo order mua — register-purchase gọi lại trả combo cũ.</summary>
+    Task<CustomerCombo?> FindByPurchaseOrderAsync(Guid purchaseOrderId, CancellationToken ct = default);
+    /// <summary>Combo đã bán kèm tên/SĐT khách — POS /pos/combos admin list.</summary>
+    Task<List<ComboCustomerInfo>> ListCombosAsync(int take = 100, CancellationToken ct = default);
+    /// <summary>Tìm theo accessCode (raw hoặc QR URL) / SĐT / tên khách — fallback khi camera hỏng.</summary>
+    Task<List<ComboCustomerInfo>> SearchCombosAsync(string query, int take = 10, CancellationToken ct = default);
+    /// <summary>Trạng thái public theo accessCode — projection sạch PII + lần nhận gần (không PosUserId).</summary>
+    Task<PublicComboStatusResult?> GetPublicStatusAsync(string accessCode, int recentTake = 5, CancellationToken ct = default);
+    /// <summary>Combos của một customer — MyCombosSection (auth ở caller layer).</summary>
+    Task<List<CustomerCombo>> ListByCustomerAsync(Guid customerId, CancellationToken ct = default);
 }
 
 public record ComboRedeemResult(Guid RedemptionId, Guid OrderId, int UnitsRemaining);
+
+/// <summary>Combo + thông tin khách cho POS (join Customers — SĐT/tên không lưu trên combo).</summary>
+public record ComboCustomerInfo(CustomerCombo Combo, string CustomerName, string CustomerPhone);
+
+/// <summary>Lần nhận public-safe — KHÔNG PosUserId (mã nhân viên nội bộ).</summary>
+public record ComboRedemptionEntry(DateTime RedeemedAt, int Units, bool Reversed);
+
+public record PublicComboStatusResult(CustomerCombo Combo, IReadOnlyList<ComboRedemptionEntry> RecentRedemptions);
 
 public class ComboService(ShopERPDbContext db, ITenantProvider tenant, ILogger<ComboService> logger) : IComboService
 {
@@ -94,10 +117,13 @@ public class ComboService(ShopERPDbContext db, ITenantProvider tenant, ILogger<C
         => await db.ComboTemplates.FirstOrDefaultAsync(t => t.Id == templateId && t.TenantId == CurrentTenant, ct);
 
     public async Task<List<ComboTemplate>> ListTemplatesAsync(bool includeInactive = false, CancellationToken ct = default)
-        => await db.ComboTemplates
+    {
+        await ExpirePendingAsync(DateTime.UtcNow, ct); // BC2: đơn bỏ dở quá TTL trả lượt về template
+        return await db.ComboTemplates
             .Where(t => t.TenantId == CurrentTenant && (includeInactive || t.IsActive))
             .OrderBy(t => t.Name)
             .ToListAsync(ct);
+    }
 
     private async Task<ComboTemplate> RequireTemplateAsync(Guid templateId, CancellationToken ct)
         => await db.ComboTemplates.FirstOrDefaultAsync(t => t.Id == templateId && t.TenantId == CurrentTenant, ct)
@@ -108,8 +134,11 @@ public class ComboService(ShopERPDbContext db, ITenantProvider tenant, ILogger<C
     public async Task<CustomerCombo> CreatePurchaseAsync(Guid templateId, Guid customerId,
         Guid purchaseOrderId, CancellationToken ct = default)
     {
-        // T10: SoldCount++ atomic với guard — hết suất bán / ngừng bán / sai tenant → 0 rows.
         var tenantId = CurrentTenant;
+        // BC2: expire pending quá TTL trước — lượt bị đơn bỏ dở chiếm tự giải phóng trước guard.
+        await ExpirePendingAsync(DateTime.UtcNow, ct);
+
+        // T10: SoldCount++ atomic với guard — hết suất bán / ngừng bán / sai tenant → 0 rows.
         var sold = await db.ComboTemplates
             .Where(t => t.Id == templateId && t.TenantId == tenantId && t.IsActive
                         && (t.MaxSales == null || t.SoldCount < t.MaxSales))
@@ -292,6 +321,141 @@ public class ComboService(ShopERPDbContext db, ITenantProvider tenant, ILogger<C
         combo.ReissueAccessCode(NewAccessCode());
         await db.SaveChangesAsync(ct);
         return combo;
+    }
+
+    // ==================== BC2: PENDING TTL + POS/PUBLIC READS ====================
+
+    /// <summary>Pending unpaid TTL — đơn bỏ dở sau QR (BC0-D: register-before-QR chiếm lượt trước).</summary>
+    private static readonly TimeSpan PendingTtl = TimeSpan.FromHours(24);
+
+    public async Task<int> ExpirePendingAsync(DateTime utcNow, CancellationToken ct = default)
+    {
+        var tenantId = CurrentTenant;
+        var cutoff = utcNow - PendingTtl;
+        var stale = await db.CustomerCombos
+            .Where(c => c.TenantId == tenantId && c.Status == CustomerComboStatus.Pending
+                        && c.CreatedAt < cutoff)
+            .Select(c => new { c.Id, c.TemplateId })
+            .ToListAsync(ct);
+        if (stale.Count == 0) return 0;
+
+        var expired = 0;
+        foreach (var grp in stale.GroupBy(s => s.TemplateId))
+        {
+            var ids = grp.Select(s => s.Id).ToList();
+            // Guard Status==Pending lần nữa — combo có thể vừa activate (payment confirm)
+            // giữa select và update; chỉ row thật sự expired mới trừ SoldCount.
+            var affected = await db.CustomerCombos
+                .Where(c => ids.Contains(c.Id) && c.Status == CustomerComboStatus.Pending)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(c => c.Status, CustomerComboStatus.Expired)
+                    .SetProperty(c => c.UpdatedAt, utcNow), ct);
+            if (affected == 0) continue;
+            await db.ComboTemplates
+                .Where(t => t.Id == grp.Key && t.TenantId == tenantId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(t => t.SoldCount,
+                        t => t.SoldCount > affected ? t.SoldCount - affected : 0), ct);
+            expired += affected;
+        }
+
+        if (expired > 0)
+            logger.LogInformation("Combo pending expire: {Count} combo quá {TtlHours}h unpaid → Expired, lượt trả về template",
+                expired, PendingTtl.TotalHours);
+        return expired;
+    }
+
+    public async Task<CustomerCombo?> FindByPurchaseOrderAsync(Guid purchaseOrderId, CancellationToken ct = default)
+    {
+        var combo = await db.CustomerCombos
+            .FirstOrDefaultAsync(c => c.PurchaseOrderId == purchaseOrderId && c.TenantId == CurrentTenant, ct);
+        if (combo != null && combo.RefreshExpiry(DateTime.UtcNow))
+            await db.SaveChangesAsync(ct);
+        return combo;
+    }
+
+    public async Task<List<ComboCustomerInfo>> ListCombosAsync(int take = 100, CancellationToken ct = default)
+    {
+        var tenantId = CurrentTenant;
+        var rows = await db.CustomerCombos
+            .Where(c => c.TenantId == tenantId)
+            .OrderByDescending(c => c.CreatedAt)
+            .Take(take)
+            .Join(db.Customers, c => c.CustomerId, cu => cu.Id,
+                (c, cu) => new { Combo = c, cu.FullName, cu.PhoneNumber })
+            .ToListAsync(ct);
+        var changed = false;
+        foreach (var r in rows) changed |= r.Combo.RefreshExpiry(DateTime.UtcNow);
+        if (changed) await db.SaveChangesAsync(ct);
+        return rows.Select(r => new ComboCustomerInfo(r.Combo, r.FullName, r.PhoneNumber)).ToList();
+    }
+
+    public async Task<List<ComboCustomerInfo>> SearchCombosAsync(string query, int take = 10,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return [];
+        var tenantId = CurrentTenant;
+        var code = ExtractAccessCode(query);
+        var text = query.Trim();
+
+        // AccessCode match trên SQL (không encrypted). Phone/name match client-side:
+        // Customer.PhoneNumber là cột PII-encrypted (non-deterministic protector) — SQL
+        // equality/Contains trên ciphertext không bao giờ match; decrypt xảy ra lúc materialize.
+        var byCode = await db.CustomerCombos
+            .Where(c => c.TenantId == tenantId && c.AccessCode == code)
+            .ToListAsync(ct);
+        var recent = await db.CustomerCombos
+            .Where(c => c.TenantId == tenantId)
+            .OrderByDescending(c => c.CreatedAt)
+            .Take(200)
+            .ToListAsync(ct);
+
+        var all = byCode.Concat(recent).GroupBy(c => c.Id).Select(g => g.First()).ToList();
+        var custIds = all.Select(c => c.CustomerId).Distinct().ToList();
+        var custs = await db.Customers.AsNoTracking()
+            .Where(c => custIds.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, ct);
+
+        var rows = all
+            .Where(c => c.AccessCode == code
+                        || (custs.TryGetValue(c.CustomerId, out var cu)
+                            && (cu.PhoneNumber.Contains(text, StringComparison.OrdinalIgnoreCase)
+                                || cu.FullName.Contains(text, StringComparison.OrdinalIgnoreCase))))
+            .OrderByDescending(c => c.CreatedAt)
+            .Take(take)
+            .ToList();
+        var changed = false;
+        foreach (var c in rows) changed |= c.RefreshExpiry(DateTime.UtcNow);
+        if (changed) await db.SaveChangesAsync(ct);
+        return rows.Select(c => new ComboCustomerInfo(c,
+            custs.TryGetValue(c.CustomerId, out var cu) ? cu.FullName : string.Empty,
+            custs.TryGetValue(c.CustomerId, out var cu2) ? cu2.PhoneNumber : string.Empty)).ToList();
+    }
+
+    public async Task<PublicComboStatusResult?> GetPublicStatusAsync(string accessCode, int recentTake = 5,
+        CancellationToken ct = default)
+    {
+        var combo = await FindByAccessCodeAsync(accessCode, ct);
+        if (combo == null) return null;
+        var recent = await db.ComboRedemptions.AsNoTracking()
+            .Where(r => r.CustomerComboId == combo.Id && r.Units > 0)
+            .OrderByDescending(r => r.RedeemedAt)
+            .Take(recentTake)
+            .Select(r => new ComboRedemptionEntry(r.RedeemedAt, r.Units, r.IsReversed))
+            .ToListAsync(ct);
+        return new PublicComboStatusResult(combo, recent);
+    }
+
+    public async Task<List<CustomerCombo>> ListByCustomerAsync(Guid customerId, CancellationToken ct = default)
+    {
+        var combos = await db.CustomerCombos
+            .Where(c => c.CustomerId == customerId && c.TenantId == CurrentTenant)
+            .OrderByDescending(c => c.CreatedAt)
+            .ToListAsync(ct);
+        var changed = false;
+        foreach (var c in combos) changed |= c.RefreshExpiry(DateTime.UtcNow);
+        if (changed) await db.SaveChangesAsync(ct);
+        return combos;
     }
 
     // ==================== HELPERS ====================

@@ -1,0 +1,114 @@
+@page "/combo/{AccessCode}"
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Services.Http
+@inject ComboHttpService ComboHttp
+
+@* BREAKFAST COMBO BC2 (task_bc2 §4.1): thẻ combo public anonymous — khách quét QR
+   trên thẻ → xem số dư / hạn dùng / trạng thái quán + lần nhận gần nhất. Không PII. *@
+
+<PageTitle>Thẻ combo</PageTitle>
+
+<div class="container py-4" style="max-width:480px;">
+    @if (_loading)
+    {
+        <div class="text-center py-5">
+            <span class="spinner-border text-primary" role="status"></span>
+            <p class="mt-2 text-muted">Đang tải thẻ combo...</p>
+        </div>
+    }
+    else if (_status == null)
+    {
+        <VanAnCard Shadow="true" CssClass="text-center p-4" data-testid="combo-status-invalid">
+            <i class="bi bi-x-circle text-danger" style="font-size:3rem;"></i>
+            <h5 class="mt-3">Mã thẻ không hợp lệ</h5>
+            <p class="text-muted">Thẻ có thể đã bị thu hồi hoặc mã quét không đúng. Liên hệ quán để được hỗ trợ.</p>
+        </VanAnCard>
+    }
+    else
+    {
+        <VanAnCard Shadow="true" CssClass="text-center p-4">
+            <h5 class="mb-1">@_status.TemplateName</h5>
+            <p class="text-muted mb-3">@_status.ProductName</p>
+
+            @if (_status.Status == "locked")
+            {
+                <div class="alert alert-danger" data-testid="combo-status-locked">
+                    <i class="bi bi-lock-fill me-1"></i>
+                    <strong>Thẻ đã khóa — liên hệ quán</strong>
+                    <div class="small mt-1">Quán đã tạm khóa thẻ này (báo mất/sự cố). Vui lòng liên hệ quán để mở lại hoặc cấp thẻ mới.</div>
+                </div>
+            }
+            else
+            {
+                <div class="display-3 fw-bold text-primary" data-testid="combo-status-balance">
+                    @_status.UnitsRemaining<span class="fs-4 text-muted">/@_status.TotalUnits</span>
+                </div>
+                <p class="text-muted">suất còn lại</p>
+            }
+
+            <div class="d-flex justify-content-center gap-3 flex-wrap mt-2">
+                <span class="badge @StatusBadgeClass" data-testid="combo-status-badge">@StatusLabel</span>
+                <span class="badge @(_status.ShopOpen ? "bg-success" : "bg-secondary")"
+                      data-testid="combo-status-shop">
+                    Quán: @(_status.ShopOpen ? "Đang mở" : "Nghỉ")
+                </span>
+            </div>
+
+            @if (_status.ExpiresAt.HasValue)
+            {
+                <p class="text-muted small mt-3" data-testid="combo-status-expiry">
+                    Hạn dùng: @_status.ExpiresAt.Value.ToLocalTime().ToString("dd/MM/yyyy")
+                </p>
+            }
+        </VanAnCard>
+
+        @if (_status.RecentRedemptions.Count > 0)
+        {
+            <VanAnCard Shadow="true" CssClass="mt-3" data-testid="combo-status-history">
+                <h6 class="text-muted text-uppercase small fw-semibold">Nhận gần đây</h6>
+                @foreach (var r in _status.RecentRedemptions.Take(5))
+                {
+                    <div class="d-flex justify-content-between py-2 border-bottom">
+                        <span>@r.RedeemedAt.ToLocalTime().ToString("dd/MM HH:mm")</span>
+                        <span>
+                            -@r.Units suất
+                            @if (r.Reversed) { <span class="badge bg-warning ms-1">đã hoàn</span> }
+                        </span>
+                    </div>
+                }
+            </VanAnCard>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public string? AccessCode { get; set; }
+
+    private bool _loading = true;
+    private ComboHttpService.ComboStatusResult? _status;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(AccessCode))
+            _status = await ComboHttp.GetStatusAsync(AccessCode);
+        _loading = false;
+    }
+
+    private string StatusLabel => _status?.Status switch
+    {
+        "active" => "Đang dùng được",
+        "pending" => "Chờ thanh toán",
+        "exhausted" => "Đã hết suất",
+        "expired" => "Đã hết hạn",
+        "locked" => "Đã khóa",
+        _ => _status?.Status ?? ""
+    };
+
+    private string StatusBadgeClass => _status?.Status switch
+    {
+        "active" => "bg-success",
+        "pending" => "bg-warning",
+        "locked" => "bg-danger",
+        _ => "bg-secondary"
+    };
+}

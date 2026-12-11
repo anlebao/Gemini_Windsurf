@@ -1,0 +1,389 @@
+@page "/pos/combos"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "StaffOrAbove")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.CoreHub.Services
+@using VanAn.Shared.Domain
+@using VanAn.Shared.Domain.Common
+@using VanAn.Shared.DTOs
+@using VanAn.ShopERP.Services
+@inject IComboService ComboService
+@inject IProductService ProductService
+@inject IQrCodeService QrCodeService
+@inject ITenantProvider TenantProvider
+@inject IConfiguration Config
+@inject ILogger<Combos> Logger
+
+<PageTitle>Combo — Quản lý gói</PageTitle>
+
+@* BREAKFAST COMBO BC2 (task_bc2 §3): admin gói combo — tạo template, danh sách
+   đã bán (khóa / cấp mã mới / in thẻ lại), In QR bán hàng (/combo-buy/{id}). *@
+
+<div class="pos-page">
+    <header class="page-header">
+        <h1>🎁 Combo khách quen — Quản lý</h1>
+    </header>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <VanAAlert Variant="error" Message="@errorMessage" Dismissible="true" OnDismiss="() => errorMessage = null" />
+    }
+    @if (!string.IsNullOrEmpty(successMessage))
+    {
+        <VanAAlert Variant="success" Message="@successMessage" Dismissible="true" OnDismiss="() => successMessage = null" />
+    }
+
+    @* ===== CREATE TEMPLATE ===== *@
+    <VanACard Header="@(editingId.HasValue ? "Sửa gói combo" : "Tạo gói combo mới")">
+        <div class="row g-2">
+            <div class="col-md-4">
+                <label class="form-label">Tên gói</label>
+                <input class="form-control" data-testid="combo-tpl-name" @bind="formName"
+                       placeholder="VD: Combo sáng 5 suất" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Món</label>
+                <select class="form-select" data-testid="combo-tpl-product" @bind="formProductId">
+                    <option value="">— chọn món —</option>
+                    @if (products != null)
+                    {
+                        @foreach (var p in products)
+                        {
+                            <option value="@p.ProductId">@p.Name (@p.Price.ToString("N0")đ)</option>
+                        }
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Số suất</label>
+                <input type="number" min="1" class="form-control" data-testid="combo-tpl-units" @bind="formUnits" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Giá combo (đ)</label>
+                <input type="number" min="0" step="1000" class="form-control" data-testid="combo-tpl-price" @bind="formPrice" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Số combo tối đa (trống = không giới hạn)</label>
+                <input type="number" min="1" class="form-control" data-testid="combo-tpl-maxsales" @bind="formMaxSales" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Hạn dùng (ngày, trống = vô hạn)</label>
+                <input type="number" min="1" class="form-control" data-testid="combo-tpl-expiry" @bind="formExpiryDays" />
+            </div>
+            <div class="col-md-6 d-flex align-items-end">
+                @if (DiscountHint != null)
+                {
+                    <span class="badge bg-info" data-testid="combo-discount-preview">@DiscountHint</span>
+                }
+            </div>
+        </div>
+        <div class="mt-3">
+            <VanAButton Variant="primary" Text="@(editingId.HasValue ? "Lưu thay đổi" : "Tạo gói")"
+                        OnClick="SaveTemplateAsync" data-testid="combo-tpl-create" />
+            @if (editingId.HasValue)
+            {
+                <VanAButton Variant="outline" Text="Hủy sửa" OnClick="ResetForm" />
+            }
+        </div>
+    </VanACard>
+
+    @* ===== TEMPLATES ===== *@
+    <VanACard Header="Gói đang có">
+        @if (templates == null)
+        {
+            <p>Đang tải...</p>
+        }
+        else if (templates.Count == 0)
+        {
+            <p class="text-muted">Chưa có gói combo nào.</p>
+        }
+        else
+        {
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr><th>Gói</th><th>Suất</th><th>Giá</th><th>Đã bán</th><th>Trạng thái</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var t in templates)
+                    {
+                        <tr data-testid="@($"combo-template-row-{t.Id}")">
+                            <td><strong>@t.Name</strong></td>
+                            <td>@t.TotalUnits suất</td>
+                            <td>@t.Price.ToString("N0")đ</td>
+                            <td>@t.SoldCount@(t.MaxSales.HasValue ? $"/{t.MaxSales}" : "")</td>
+                            <td>
+                                @if (t.IsActive)
+                                {
+                                    <span class="badge bg-success">Đang bán</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary">Ngừng bán</span>
+                                }
+                                @if (t.SoldCount > 0)
+                                {
+                                    <span class="badge bg-info ms-1" data-testid="@($"combo-sold-badge-{t.Id}")">Đã bán — chỉ ẩn</span>
+                                }
+                            </td>
+                            <td class="text-end">
+                                @if (t.SoldCount == 0)
+                                {
+                                    <button class="btn btn-sm btn-outline-primary"
+                                            data-testid="@($"combo-edit-{t.Id}")"
+                                            @onclick="() => StartEdit(t)">Sửa</button>
+                                }
+                                <button class="btn btn-sm btn-outline-warning"
+                                        data-testid="@($"combo-deactivate-{t.Id}")"
+                                        @onclick="() => ToggleActiveAsync(t)">
+                                    @(t.IsActive ? "Ngừng bán" : "Bán lại")
+                                </button>
+                                <button class="btn btn-sm btn-outline-secondary"
+                                        data-testid="@($"combo-buyqr-{t.Id}")"
+                                        @onclick="() => ShowBuyQr(t)">In QR bán hàng</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </VanACard>
+
+    @* ===== BUY QR ===== *@
+    @if (!string.IsNullOrEmpty(qrImageDataUrl))
+    {
+        <VanACard Header="QR bán hàng — khách quét → trang mua combo" data-testid="combo-buyqr-panel">
+            <div class="text-center">
+                <img src="@qrImageDataUrl" alt="QR mua combo" width="220" height="220"
+                     data-testid="combo-buyqr-img" />
+                <p class="mt-2"><a href="@qrTargetUrl" target="_blank">@qrTargetUrl</a></p>
+                <a class="btn btn-primary" href="@qrImageDataUrl" download="combo-buy-qr.png"
+                   data-testid="combo-buyqr-download">Tải ảnh QR</a>
+                <button class="btn btn-outline-secondary ms-2" @onclick="() => { qrImageDataUrl = null; }">Đóng</button>
+            </div>
+        </VanACard>
+    }
+
+    @* ===== SOLD COMBOS ===== *@
+    <VanACard Header="Combo đã bán">
+        @if (soldCombos == null)
+        {
+            <p>Đang tải...</p>
+        }
+        else if (soldCombos.Count == 0)
+        {
+            <p class="text-muted">Chưa có combo nào được bán.</p>
+        }
+        else
+        {
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr><th>Khách</th><th>SĐT</th><th>Gói</th><th>Còn</th><th>Trạng thái</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in soldCombos)
+                    {
+                        <tr data-testid="@($"combo-sold-row-{row.Combo.Id}")">
+                            <td>@row.CustomerName</td>
+                            <td>@row.CustomerPhone</td>
+                            <td>@row.Combo.TemplateName</td>
+                            <td>@row.Combo.UnitsRemaining/@row.Combo.TotalUnits</td>
+                            <td>@StatusLabel(row.Combo.Status)</td>
+                            <td class="text-end">
+                                @if (row.Combo.Status == CustomerComboStatus.Active || row.Combo.Status == CustomerComboStatus.Pending)
+                                {
+                                    <button class="btn btn-sm btn-outline-danger"
+                                            data-testid="@($"combo-lock-{row.Combo.Id}")"
+                                            @onclick="() => LockAsync(row.Combo.Id)">Khóa</button>
+                                }
+                                <button class="btn btn-sm btn-outline-warning"
+                                        data-testid="@($"combo-reissue-{row.Combo.Id}")"
+                                        @onclick="() => ReissueAsync(row.Combo.Id)">Cấp mã mới</button>
+                                <button class="btn btn-sm btn-outline-secondary"
+                                        data-testid="@($"combo-print-{row.Combo.Id}")"
+                                        @onclick="() => ShowCardQr(row.Combo.AccessCode)">In thẻ lại</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </VanACard>
+</div>
+
+@code {
+    private List<ComboTemplate>? templates;
+    private List<ComboCustomerInfo>? soldCombos;
+    private List<ProductDetailDto>? products;
+    private string? errorMessage;
+    private string? successMessage;
+
+    // create/edit form
+    private Guid? editingId;
+    private string formName = string.Empty;
+    private string formProductId = string.Empty;
+    private int formUnits = 10;
+    private decimal formPrice;
+    private int? formMaxSales;
+    private int? formExpiryDays;
+
+    // QR panel (dùng chung cho buy-QR + in thẻ lại)
+    private string? qrImageDataUrl;
+    private string? qrTargetUrl;
+
+    private string KhachLinkBase =>
+        (Config["ExternalUrls:KhachLink"] ?? "https://shopai.timlathay.com").TrimEnd('/');
+
+    /// <summary>% giảm so với giá lẻ × N — readonly, chỉ hiển thị (không lưu).</summary>
+    private string? DiscountHint
+    {
+        get
+        {
+            var p = products?.FirstOrDefault(p => p.ProductId.ToString() == formProductId);
+            if (p == null || formUnits <= 0 || formPrice <= 0) return null;
+            var full = p.Price * formUnits;
+            if (full <= 0) return null;
+            var pct = (int)Math.Round((1 - formPrice / full) * 100);
+            return pct >= 0
+                ? $"Giảm {pct}% so với giá lẻ ({full:N0}đ)"
+                : $"Cao hơn giá lẻ {-pct}% ({full:N0}đ)";
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var tenantId = TenantProvider.TenantId;
+            products = await ProductService.GetAllForManagementAsync(tenantId);
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Combos admin load failed");
+            errorMessage = $"Lỗi tải dữ liệu: {ex.Message}";
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        templates = await ComboService.ListTemplatesAsync(includeInactive: true);
+        soldCombos = await ComboService.ListCombosAsync(take: 100);
+    }
+
+    private void StartEdit(ComboTemplate t)
+    {
+        editingId = t.Id;
+        formName = t.Name;
+        formProductId = t.ProductId.ToString();
+        formUnits = t.TotalUnits;
+        formPrice = t.Price;
+        formMaxSales = t.MaxSales;
+        formExpiryDays = t.ExpiryDays;
+    }
+
+    private void ResetForm()
+    {
+        editingId = null;
+        formName = string.Empty;
+        formProductId = string.Empty;
+        formUnits = 10;
+        formPrice = 0;
+        formMaxSales = null;
+        formExpiryDays = null;
+    }
+
+    private async Task SaveTemplateAsync()
+    {
+        errorMessage = null;
+        successMessage = null;
+        if (string.IsNullOrWhiteSpace(formName) || !Guid.TryParse(formProductId, out var productId)
+            || productId == Guid.Empty)
+        {
+            errorMessage = "Nhập tên gói và chọn món.";
+            return;
+        }
+        try
+        {
+            if (editingId.HasValue)
+            {
+                await ComboService.UpdateTemplateAsync(editingId.Value, formName, productId,
+                    formUnits, formPrice, formMaxSales, formExpiryDays);
+                successMessage = "Đã lưu gói combo.";
+            }
+            else
+            {
+                await ComboService.CreateTemplateAsync(formName, productId, formUnits, formPrice,
+                    formMaxSales, formExpiryDays);
+                successMessage = "Đã tạo gói combo.";
+            }
+            ResetForm();
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+
+    private async Task ToggleActiveAsync(ComboTemplate t)
+    {
+        try
+        {
+            await ComboService.SetTemplateActiveAsync(t.Id, !t.IsActive);
+            await ReloadAsync();
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+    }
+
+    private void ShowBuyQr(ComboTemplate t)
+    {
+        qrTargetUrl = $"{KhachLinkBase}/combo-buy/{t.Id}";
+        qrImageDataUrl = ToDataUrl(qrTargetUrl);
+    }
+
+    private void ShowCardQr(string accessCode)
+    {
+        qrTargetUrl = $"{KhachLinkBase}/combo/{accessCode}";
+        qrImageDataUrl = ToDataUrl(qrTargetUrl);
+    }
+
+    private string ToDataUrl(string url)
+    {
+        var png = QrCodeService.GenerateQRCode(url);
+        return $"data:image/png;base64,{Convert.ToBase64String(png)}";
+    }
+
+    private async Task LockAsync(Guid comboId)
+    {
+        try
+        {
+            await ComboService.LockCardAsync(comboId);
+            await ReloadAsync();
+            successMessage = "Đã khóa thẻ.";
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+    }
+
+    private async Task ReissueAsync(Guid comboId)
+    {
+        try
+        {
+            var combo = await ComboService.ReissueCardAsync(comboId);
+            await ReloadAsync();
+            successMessage = $"Đã cấp mã mới — in thẻ lại cho khách.";
+            ShowCardQr(combo.AccessCode);
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+    }
+
+    private static string StatusLabel(CustomerComboStatus status) => status switch
+    {
+        CustomerComboStatus.Pending => "Chờ thanh toán",
+        CustomerComboStatus.Active => "Đang dùng",
+        CustomerComboStatus.Exhausted => "Hết suất",
+        CustomerComboStatus.Expired => "Hết hạn",
+        CustomerComboStatus.Locked => "Đã khóa",
+        _ => status.ToString()
+    };
+}

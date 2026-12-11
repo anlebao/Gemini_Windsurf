@@ -1,0 +1,50 @@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Services.Http
+@inject ComboHttpService ComboHttp
+
+@* BREAKFAST COMBO BC2 (task_bc2 §4): storefront section "Combo khách quen" —
+   hiển thị khi tenant có template IsActive còn lượt; rỗng → ẩn hẳn (T30). *@
+
+@if (_templates.Count > 0)
+{
+    <section class="store-section" id="combo" data-testid="store-combo-section">
+        <div class="section-header reveal-on-scroll">
+            <h2 class="section-title">
+                <span class="section-icon"><i class="bi bi-gift-fill"></i></span>
+                Combo Khách Quen
+            </h2>
+            <div class="section-divider"></div>
+        </div>
+        <div class="combo-grid">
+            @foreach (var t in _templates)
+            {
+                <article class="combo-card" data-testid="@($"combo-template-{t.Id}")">
+                    <div class="combo-card-body">
+                        <h5 class="combo-card-name">@t.Name</h5>
+                        <p class="combo-card-desc">@t.TotalUnits suất @t.ProductName</p>
+                        <div class="combo-card-meta">
+                            <span class="combo-card-price">@t.Price.ToString("N0")đ</span>
+                            @if (t.MaxSales.HasValue)
+                            {
+                                <span class="combo-card-remaining text-muted small">
+                                    còn @(t.MaxSales.Value - t.SoldCount) gói
+                                </span>
+                            }
+                        </div>
+                    </div>
+                    <a class="combo-card-cta" href="/combo-buy/@t.Id"
+                       data-testid="@($"combo-buy-{t.Id}")">Mua combo</a>
+                </article>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private List<ComboHttpService.ComboTemplateItem> _templates = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _templates = await ComboHttp.GetAvailableTemplatesAsync();
+    }
+}

@@ -22,6 +22,7 @@
 @inject IShopFeatureSettingsService FeatureSettings
 @inject IJSRuntime JSRuntime
 @inject VanAn.ShopERP.Services.DeliveryEvidenceApiClient EvidenceApi
+@inject VanAn.ShopERP.Services.IComboService ComboService
 
 <div class="order-detail-page @ThemeProvider.CurrentTheme">
     <header class="page-header">
@@ -575,6 +576,18 @@
             Guid tenantId = order?.TenantId ?? Guid.Empty;
             string transactionId = $"MANUAL_{OrderId}_{DateTime.UtcNow:yyyyMMddHHmmss}";
             await OrderService.ConfirmPaymentAsync(OrderId, tenantId, transactionId);
+
+            // BREAKFAST COMBO BC2: manual confirm không qua NATS — activate đơn mua combo
+            // ngay tại call-site (idempotent, no-op với order thường). Fail-open.
+            try
+            {
+                if (await ComboService.ActivateAfterPaymentAsync(OrderId))
+                    Logger.LogInformation("Activated CustomerCombo for order {OrderId} (manual confirm)", OrderId);
+            }
+            catch (Exception comboEx)
+            {
+                Logger.LogError(comboEx, "Combo activation failed for order {OrderId}", OrderId);
+            }
             await ReloadOrder();
         }
         catch (Exception ex)

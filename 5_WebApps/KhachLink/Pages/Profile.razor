@@ -37,6 +37,7 @@
             @* Guest mode: "Tiếp tục mua tại {last store}" — chip tự ẩn khi không có visit *@
             <BackToStoreChip CssClass="mb-3" />
             <MyConversationsSection />
+            <MyCombosSection />
             <MyStoresSection />
         }
         else
@@ -154,6 +155,9 @@
 
             @* === Unified Inbox (I1) — mọi conversation của khách, unread badge === *@
             <MyConversationsSection />
+
+            @* === BREAKFAST COMBO BC2: "Combo của tôi" — chỉ hiện khi có customer_token === *@
+            <MyCombosSection />
 
             @* === "Cửa hàng của tôi" — tenants đã mua + điểm/tenant (component self-loads) === *@
             <MyStoresSection />

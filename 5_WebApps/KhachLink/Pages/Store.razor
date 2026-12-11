@@ -251,6 +251,10 @@ else
                             SearchEmptyText="@_labels.SearchEmptyText" />
         }
 
+        @* BREAKFAST COMBO BC2 (task_bc2 §4): section "Combo khách quen" — sau header,
+           trước menu; tự ẩn khi tenant không có template còn lượt (T30). *@
+        <StoreComboSection />
+
         @* BS-3 (2026-10-14): entry point đặt lịch — khách bấm link hoặc quét QR (tenant profile page) *@
         @if (_bookingEntry is { Enabled: true, BookingLink: not null })
         {

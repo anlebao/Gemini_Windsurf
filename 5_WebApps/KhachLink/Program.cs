@@ -107,6 +107,9 @@ namespace VanAn.KhachLink
             // KhachLink Full Flow W0: Shop feature toggle settings
             _ = builder.Services.AddScoped<Services.Http.ShopFeatureSettingsHttpService>();
 
+            // BREAKFAST COMBO BC2: combo API client → ShopERP qua /shoperp/ YARP route.
+            _ = builder.Services.AddScoped<Services.Http.ComboHttpService>();
+
             // LIVESTREAM W2 (SRS G2): public playback info + storefront badge "ĐANG LIVE"
             _ = builder.Services.AddScoped<Services.Http.LivestreamHttpService>();
 

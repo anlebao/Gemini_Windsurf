@@ -1,0 +1,336 @@
+@page "/pos/combo-redeem"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "StaffOrAbove")]
+@using Microsoft.AspNetCore.Authorization
+@using System.Security.Claims
+@using VanAn.UI.Platform.Components
+@using VanAn.ShopERP.Services
+@using VanAn.Shared.Domain
+@inject IComboService ComboService
+@inject IJSRuntime JS
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthStateProvider
+@inject ILogger<ComboRedeem> Logger
+@implements IDisposable
+
+<PageTitle>Combo — Giao suất</PageTitle>
+
+@* BREAKFAST COMBO BC2 (task_bc2 §2): POS redeem — quét QR thẻ hoặc tra cứu tay
+   (mã / SĐT / tên khách), 1 chạm trừ suất, hoàn lượt quét nhầm gần nhất.
+   QR scanner reuse pattern Guard/Scan.razor.cs (vananQrScanner). *@
+
+<div class="pos-page">
+    <header class="page-header">
+        <h1>🎟️ Combo — Giao suất</h1>
+    </header>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <VanAAlert Variant="error" Message="@errorMessage" Dismissible="true" OnDismiss="() => errorMessage = null" />
+    }
+    @if (!string.IsNullOrEmpty(successMessage))
+    {
+        <VanAAlert Variant="success" Message="@successMessage" Dismissible="true" OnDismiss="() => successMessage = null" />
+    }
+
+    @if (selected == null)
+    {
+        <VanACard Header="Quét QR hoặc tra cứu thẻ combo">
+            <div id="combo-qr-reader" class="combo-qr-reader"></div>
+            <div class="d-flex gap-2 mb-3">
+                @if (!scanning)
+                {
+                    <VanAButton Variant="primary" Text="📷 Bắt đầu quét" OnClick="StartScanAsync"
+                                data-testid="combo-scan-start" />
+                }
+                else
+                {
+                    <VanAButton Variant="outline" Text="⏹ Dừng quét" OnClick="StopScanAsync" />
+                }
+            </div>
+
+            <div class="d-flex gap-2">
+                <input data-testid="combo-manual-input" class="form-control"
+                       @bind="manualQuery" @bind:event="oninput"
+                       placeholder="Mã thẻ / link /combo/... / SĐT / tên khách" />
+                <VanAButton Variant="primary" Text="Tra cứu" OnClick="LookupManualAsync"
+                            Disabled="processing" data-testid="combo-manual-lookup" />
+            </div>
+
+            @if (searchResults.Count > 0)
+            {
+                <div class="mt-3" data-testid="combo-results">
+                    @foreach (var r in searchResults)
+                    {
+                        <button type="button" class="btn btn-outline-secondary w-100 text-start mb-2"
+                                data-testid="@($"combo-result-{r.Combo.Id}")"
+                                @onclick="() => SelectCombo(r)">
+                            <strong>@r.CustomerName</strong> — @r.CustomerPhone<br />
+                            <small>@r.Combo.TemplateName · còn @r.Combo.UnitsRemaining/@r.Combo.TotalUnits suất · @r.Combo.Status</small>
+                        </button>
+                    }
+                </div>
+            }
+        </VanACard>
+    }
+    else
+    {
+        <VanACard Header="Thẻ combo" data-testid="combo-card">
+            <div class="text-center">
+                <h3 data-testid="combo-customer-name">@selected.CustomerName</h3>
+                <p class="text-muted mb-1">@selected.Combo.TemplateName · @selected.Combo.ProductName</p>
+
+                @if (selected.Combo.Status == CustomerComboStatus.Active)
+                {
+                    <div class="display-4 fw-bold text-primary my-3" data-testid="combo-balance">
+                        @DisplayRemaining suất
+                    </div>
+                    <p class="text-muted">còn lại / @selected.Combo.TotalUnits suất</p>
+                }
+                else
+                {
+                    <div class="alert alert-warning my-3" data-testid="combo-status-badge">
+                        @StatusLabel(selected.Combo.Status)
+                    </div>
+                    <div data-testid="combo-balance">@DisplayRemaining suất còn lại</div>
+                }
+
+                @if (selected.Combo.ExpiresAt.HasValue)
+                {
+                    <p class="text-muted small">Hạn dùng: @selected.Combo.ExpiresAt.Value.ToLocalTime().ToString("dd/MM/yyyy")</p>
+                }
+
+                <VanAButton Variant="success" Size="large" Text="✅ Giao 1 suất"
+                            OnClick="ServeAsync" Disabled="@(processing || !CanServe)"
+                            data-testid="combo-serve" />
+
+                <div class="d-flex gap-2 justify-content-center mt-3">
+                    @if (canReverse)
+                    {
+                        <VanAButton Variant="warning" Size="small" Text="↩ Hoàn lượt vừa rồi"
+                                    OnClick="ReverseAsync" Disabled="processing"
+                                    data-testid="combo-reverse" />
+                    }
+                    <VanAButton Variant="outline" Size="small" Text="👤 Khách khác"
+                                OnClick="ResetState" data-testid="combo-reset" />
+                </div>
+            </div>
+        </VanACard>
+    }
+</div>
+
+@code {
+    private string manualQuery = string.Empty;
+    private List<ComboCustomerInfo> searchResults = new();
+    private ComboCustomerInfo? selected;
+    private int? displayRemaining;
+    private bool processing;
+    private bool scanning;
+    private bool canReverse;
+    private string? errorMessage;
+    private string? successMessage;
+    private Guid posUserId = Guid.Empty;
+    private DotNetObjectReference<ComboRedeem>? dotNetRef;
+
+    private int DisplayRemaining => displayRemaining ?? selected?.Combo.UnitsRemaining ?? 0;
+
+    private bool CanServe => selected != null
+        && selected.Combo.Status == CustomerComboStatus.Active
+        && DisplayRemaining > 0;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        dotNetRef = DotNetObjectReference.Create(this);
+        try
+        {
+            var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+            posUserId = ResolvePosUserId(auth.User);
+        }
+        catch (Exception ex) { Logger.LogDebug(ex, "Combo redeem: posUserId resolve failed"); }
+    }
+
+    /// <summary>Staff identity cho PosUserId trên redemption. sub/NameIdentifier GUID →
+    /// dùng trực tiếp; sub dạng email/string → hash deterministic (md5) để reversal
+    /// "chỉ người đã quét được hoàn" vẫn đúng theo nhân viên.</summary>
+    internal static Guid ResolvePosUserId(ClaimsPrincipal user)
+    {
+        var sub = user.FindFirst("sub")?.Value
+            ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? user.FindFirst("user_id")?.Value;
+        if (string.IsNullOrWhiteSpace(sub)) return Guid.Empty;
+        if (Guid.TryParse(sub, out var id)) return id;
+        return new Guid(System.Security.Cryptography.MD5.HashData(
+            System.Text.Encoding.UTF8.GetBytes(sub.Trim().ToLowerInvariant())));
+    }
+
+    // ---------- Scanner ----------
+
+    private async Task StartScanAsync()
+    {
+        scanning = true;
+        errorMessage = null;
+        StateHasChanged();
+        var ok = await JS.InvokeAsync<bool>("vananQrScanner.startScanner", "combo-qr-reader", dotNetRef);
+        if (!ok)
+        {
+            scanning = false;
+            errorMessage = "Không bắt đầu được quét QR. Kiểm tra camera hoặc nhập tay mã thẻ.";
+            StateHasChanged();
+        }
+    }
+
+    private async Task StopScanAsync()
+    {
+        try { await JS.InvokeVoidAsync("vananQrScanner.stopScanner"); } catch { }
+        scanning = false;
+    }
+
+    [JSInvokable]
+    public async Task OnQrScanned(string decodedText)
+    {
+        await StopScanAsync();
+        await LookupAsync(decodedText);
+    }
+
+    [JSInvokable]
+    public Task OnQrError(string error)
+    {
+        scanning = false;
+        errorMessage = $"Lỗi quét QR: {error}";
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    // ---------- Lookup / select ----------
+
+    private async Task LookupManualAsync() => await LookupAsync(manualQuery.Trim());
+
+    private async Task LookupAsync(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return;
+        processing = true;
+        errorMessage = null;
+        successMessage = null;
+        try
+        {
+            searchResults = await ComboService.SearchCombosAsync(query, take: 10);
+            if (searchResults.Count == 0)
+            {
+                errorMessage = "Không tìm thấy combo. Kiểm tra lại mã / SĐT.";
+            }
+            else if (searchResults.Count == 1)
+            {
+                SelectCombo(searchResults[0]);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Combo lookup failed for {Query}", query);
+            errorMessage = $"Lỗi tra cứu: {ex.Message}";
+        }
+        finally
+        {
+            processing = false;
+            StateHasChanged();
+        }
+    }
+
+    private void SelectCombo(ComboCustomerInfo info)
+    {
+        selected = info;
+        displayRemaining = null;
+        searchResults = new();
+        canReverse = false;
+        errorMessage = null;
+        successMessage = null;
+        if (info.Combo.Status != CustomerComboStatus.Active)
+            errorMessage = StatusLabel(info.Combo.Status);
+        else if (info.Combo.UnitsRemaining <= 0)
+            errorMessage = "Combo đã hết suất.";
+        StateHasChanged();
+    }
+
+    // ---------- Serve / reverse ----------
+
+    private async Task ServeAsync()
+    {
+        if (selected == null || processing) return;
+        processing = true;
+        errorMessage = null;
+        successMessage = null;
+        try
+        {
+            // IdempotencyKey mới mỗi lần bấm — retry bUnit/network trả kết quả cũ (T5).
+            var result = await ComboService.RedeemAsync(
+                selected.Combo.AccessCode, units: 1, posUserId, Guid.NewGuid().ToString("N"));
+            displayRemaining = result.UnitsRemaining;
+            canReverse = true;
+            successMessage = $"Đã giao 1 suất — còn {result.UnitsRemaining} suất. Order đã vào bếp.";
+            try { await JS.InvokeVoidAsync("kitchenSound.alertNewOrder"); } catch { }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Combo redeem failed for {Code}", selected.Combo.AccessCode);
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            processing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ReverseAsync()
+    {
+        if (selected == null || processing) return;
+        processing = true;
+        errorMessage = null;
+        try
+        {
+            await ComboService.ReverseLastRedemptionAsync(selected.Combo.Id, posUserId);
+            var fresh = await ComboService.GetComboAsync(selected.Combo.Id);
+            if (fresh != null)
+                displayRemaining = fresh.UnitsRemaining;
+            canReverse = false;
+            successMessage = "Đã hoàn lượt quét nhầm.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Combo reversal failed for {Id}", selected.Combo.Id);
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            processing = false;
+            StateHasChanged();
+        }
+    }
+
+    private void ResetState()
+    {
+        selected = null;
+        displayRemaining = null;
+        searchResults = new();
+        manualQuery = string.Empty;
+        canReverse = false;
+        errorMessage = null;
+        successMessage = null;
+        StateHasChanged();
+    }
+
+    private static string StatusLabel(CustomerComboStatus status) => status switch
+    {
+        CustomerComboStatus.Pending => "Chờ thanh toán — chưa dùng được",
+        CustomerComboStatus.Exhausted => "Đã hết suất",
+        CustomerComboStatus.Expired => "Đã hết hạn sử dụng",
+        CustomerComboStatus.Locked => "Thẻ đã khóa — liên hệ quản lý",
+        _ => status.ToString()
+    };
+
+    public void Dispose()
+    {
+        _ = JS.InvokeVoidAsync("vananQrScanner.stopScanner");
+        dotNetRef?.Dispose();
+        GC.SuppressFinalize(this);
+    }
+}
