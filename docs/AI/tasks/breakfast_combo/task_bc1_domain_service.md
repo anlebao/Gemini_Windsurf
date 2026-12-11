@@ -1,3 +1,15 @@
+# TASK CARD BC1 — COMBO ĂN SÁNG: DOMAIN + SERVICE — ✅ DONE (P1 — TDD, Gate 5)
+
+> Status: ✅ DONE — commit `3df56ed8`. 16/16 tests green (T1–T14, SQLite in-memory thật).
+> Entities: `1_Shared/Domain.cs` (ComboTemplate/CustomerCombo/ComboRedemption + `Order.PaidByComboId`,
+> PG Ignore trong VanAnDbContext) · `5_WebApps/ShopERP/Services/ComboService.cs` · migration
+> `20261211150753_BreakfastComboBC1` (additive: 3 bảng + 1 cột) · hook `PaymentConfirmedSubscriber`
+> → `ActivateAfterPaymentAsync` · `CustomerMergeService.MigrateComboDataAsync` (T14).
+> Follow-up (không block): JE 3387 chi tiết cho purchase/redeem — điểm hook đã đánh dấu,
+> wire trong BC2/BC3 khi chốt accountCode doanh thu của tenant pilot.
+>
+> --- archived below ---
+
 # TASK CARD BC1 — COMBO ĂN SÁNG: DOMAIN + SERVICE (P1 — TDD, Gate 5)
 
 > Status: 📋 PLAN — chờ BC0 duyệt + Gate 5 (Domain entity mới) · SRS `docs/specs/SRS_Breakfast_Combo_MVP_v1.0.md` · Plan `docs/AI/plans/breakfast-combo-master-plan.md`

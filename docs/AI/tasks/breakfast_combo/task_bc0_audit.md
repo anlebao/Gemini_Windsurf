@@ -1,6 +1,8 @@
-# TASK CARD BC0 — COMBO ĂN SÁNG: AUDIT & QUYẾT ĐỊNH (P0 — ANALYZE ONLY)
+# TASK CARD BC0 — COMBO ĂN SÁNG: AUDIT & QUYẾT ĐỊNH — ✅ DONE (P0 — ANALYZE ONLY)
 
-> Status: 📋 PLAN (2026-12-11) · SRS `docs/specs/SRS_Breakfast_Combo_MVP_v1.0.md` · Master plan `docs/AI/plans/breakfast-combo-master-plan.md`
+> Status: ✅ DONE (2026-12-11) — A1–A8 verified; D1–D5 duyệt (D1 revised: Tingee auto-confirm
+> khi có PaymentProviderConfig → fallback manual POS). Gate 5 entities approved → BC1 (commit 3df56ed8).
+> SRS `docs/specs/SRS_Breakfast_Combo_MVP_v1.0.md` · Master plan `docs/AI/plans/breakfast-combo-master-plan.md`
 > Mode: ANALYZE — chỉ đọc code, KHÔNG sửa file code, KHÔNG implement.
 
 ---
