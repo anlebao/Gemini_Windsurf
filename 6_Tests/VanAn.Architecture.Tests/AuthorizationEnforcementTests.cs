@@ -240,6 +240,12 @@ public class AuthorizationEnforcementTests
             // rate-limit policies + Turnstile + honeypot + master flag). OTP stubs 501 (P4).
             // Same pattern as TenantRegistrationController submit endpoint.
             "MerchantSignupController",
+            // DV-1 (2026-12-10): IdentityDocumentsController — customer vault endpoints use
+            // X-Customer-Token header auth (validated via ShopERP /me forward); review endpoints
+            // use method-level [Authorize(Policy="SystemAdmin")]. Class-level [Authorize] cannot
+            // be used: anonymous customer-token endpoints must bypass the cookie/JWT pipeline
+            // (same pattern as MembershipApplicationsController).
+            "IdentityDocumentsController",
             // Self-Serve Onboarding (2026-11-09): PlatformOnboardingFlagsController — GET is
             // public ([AllowAnonymous], Directory SSR + KhachLink đọc entry-point toggles);
             // PUT is method-level [Authorize(Policy="SystemAdmin")]. Same mixed-auth pattern

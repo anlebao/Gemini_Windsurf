@@ -27,6 +27,32 @@ public interface IIdentityDocumentService
     /// <summary>Presigned URL để chủ sở hữu xem doc (IDOR: doc.CustomerId phải == caller).</summary>
     Task<string?> GetOwnerUrlAsync(Guid documentId, Guid customerId, int ttlMinutes = 60, CancellationToken ct = default);
 
+    /// <summary>
+    /// Chủ sở hữu xóa giấy tờ (soft delete — ẩn khỏi mọi list/picker; R2 object
+    /// purge sau bởi retention worker). IDOR: doc.CustomerId phải == caller.
+    /// </summary>
+    Task DeleteAsync(Guid documentId, Guid customerId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Chủ sở hữu thay thế giấy tờ: doc cũ → Superseded (Rejected/Superseded giữ
+    /// nguyên — đã terminal), doc mới attach (dedup áp dụng; trùng sha256 chính nó
+    /// → no-op). IDOR: doc.CustomerId phải == caller.
+    /// </summary>
+    Task<IdentityDocumentAttachResult> ReplaceAsync(Guid documentId, Guid customerId, AttachIdentityDocumentRequest request, CancellationToken ct = default);
+
+    /// <summary>Bytes nội dung cho chủ sở hữu — doc .enc decrypt server-side; plaintext → raw bytes.</summary>
+    Task<IdentityDocumentContent?> GetOwnerContentAsync(Guid documentId, Guid customerId, CancellationToken ct = default);
+
+    /// <summary>Bytes nội dung cho SysAdmin review — doc .enc decrypt server-side.</summary>
+    Task<IdentityDocumentContent?> GetAdminContentAsync(Guid documentId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Bytes nội dung cho HTX officer — chỉ khi doc được attach (VaultDocumentId)
+    /// vào một membership application thuộc tenant của officer. Doc .enc decrypt
+    /// server-side (officer presign key sẽ nhận ciphertext — bắt buộc qua đây).
+    /// </summary>
+    Task<IdentityDocumentContent?> GetOfficerContentAsync(Guid documentId, Guid htxTenantId, CancellationToken ct = default);
+
     /// <summary>SysAdmin duyệt: Pending → Verified.</summary>
     Task VerifyAsync(Guid documentId, Guid reviewerUserId, CancellationToken ct = default);
 
@@ -51,6 +77,9 @@ public sealed record AttachIdentityDocumentRequest(
     long? FileSizeBytes = null);
 
 public sealed record IdentityDocumentAttachResult(Guid DocumentId, bool Deduplicated);
+
+/// <summary>Bytes + metadata của doc — dùng cho download endpoints (doc .enc decrypt sẵn).</summary>
+public sealed record IdentityDocumentContent(byte[] Bytes, string ContentType, string? FileName);
 
 public sealed record IdentityDocumentDto(
     Guid Id,

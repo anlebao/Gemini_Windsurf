@@ -2,6 +2,7 @@
 @using VanAn.KhachLink.Services.Http
 @using VanAn.KhachLink.Models
 @inject IdentityDocsHttpService IdentityDocs
+@inject ImageUploadService ImageUpload
 @inject IJSRuntime JSRuntime
 
 @* DV-1 (2026-12-11): "Giấy tờ của tôi" — Customer Document Vault trên Profile.
@@ -38,6 +39,19 @@
                         <i class="bi bi-eye"></i>
                     </a>
                 }
+                @if (doc.Status is "Pending" or "Verified" or "Rejected")
+                {
+                    @* Thay thế: InputFile hidden per-doc + label button — file mới → doc cũ Superseded *@
+                    <InputFile OnChange="e => OnReplaceFileSelected(doc, e)" accept=".jpg,.jpeg,.png,.webp" hidden id="@($"replace-file-{doc.Id}")" />
+                    <label for="@($"replace-file-{doc.Id}")" class="btn btn-sm btn-outline-secondary mb-0 flex-shrink-0" title="Tải lên bản mới">
+                        <i class="bi bi-arrow-repeat"></i>
+                    </label>
+                    <button type="button" class="btn btn-sm btn-outline-danger flex-shrink-0" title="Xóa khỏi ví giấy tờ"
+                            disabled="@(_busyDocId == doc.Id)"
+                            @onclick="() => DeleteDocAsync(doc)">
+                        <i class="bi bi-trash"></i>
+                    </button>
+                }
             </div>
         }
         @if (_docs.Count > 5)
@@ -46,11 +60,17 @@
                 <span class="small text-muted">+@(_docs.Count - 5) giấy tờ khác</span>
             </div>
         }
+        @if (!string.IsNullOrEmpty(_statusMessage))
+        {
+            <div class="small text-muted pt-2" data-testid="my-docs-status">@_statusMessage</div>
+        }
     </VanAnCard>
 }
 
 @code {
     private List<IdentityDocDto> _docs = new();
+    private string? _statusMessage;
+    private Guid? _busyDocId;
 
     /// <summary>Nav flags từ MainLayout — ShowIdentityDocs=false → ẩn section.</summary>
     [CascadingParameter(Name = "NavFlags")]
@@ -68,6 +88,86 @@
                 StateHasChanged();
         }
         catch { /* non-critical — ẩn section khi lỗi */ }
+    }
+
+    private async Task<string?> GetTokenAsync()
+        => await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+
+    /// <summary>Xóa giấy tờ khỏi vault (confirm trước) — soft delete server-side.</summary>
+    private async Task DeleteDocAsync(IdentityDocDto doc)
+    {
+        var token = await GetTokenAsync();
+        if (string.IsNullOrEmpty(token)) return;
+        var ok = await JSRuntime.InvokeAsync<bool>("confirm",
+            $"Xóa \"{DocTypeName(doc.DocType)}\" khỏi ví giấy tờ? Giấy tờ sẽ không dùng lại được cho các lần sau.");
+        if (!ok) return;
+
+        _busyDocId = doc.Id; _statusMessage = null;
+        var (success, error) = await IdentityDocs.DeleteDocAsync(token, doc.Id);
+        if (success)
+        {
+            _docs.RemoveAll(d => d.Id == doc.Id);
+            _statusMessage = "✅ Đã xóa giấy tờ.";
+        }
+        else _statusMessage = $"❌ {error ?? "Xóa thất bại."}";
+        _busyDocId = null;
+        StateHasChanged();
+    }
+
+    /// <summary>
+    /// Thay thế giấy tờ: bytes → SHA-256 → upload R2 (folder identity-docs — mã hóa
+    /// at-rest khi server có key) → POST replace (doc cũ Superseded, mới Pending).
+    /// </summary>
+    private async Task OnReplaceFileSelected(IdentityDocDto doc, InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file is null) return;
+        var token = await GetTokenAsync();
+        if (string.IsNullOrEmpty(token)) return;
+        if (file.Size > 5 * 1024 * 1024) { _statusMessage = "❌ File quá lớn (tối đa 5MB)."; return; }
+
+        _busyDocId = doc.Id; _statusMessage = "Đang tải lên bản mới…";
+        try
+        {
+            byte[] bytes;
+            await using (var stream = file.OpenReadStream(5 * 1024 * 1024))
+            {
+                using var ms = new MemoryStream();
+                await stream.CopyToAsync(ms);
+                bytes = ms.ToArray();
+            }
+            var sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+
+            var upload = await ImageUpload.UploadImageBytesAsync(
+                bytes, file.Name, "identity-docs",
+                string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType);
+            if (!upload.Success || string.IsNullOrEmpty(upload.Key))
+            {
+                _statusMessage = $"❌ {upload.Error ?? "Upload thất bại."}";
+                _busyDocId = null;
+                return;
+            }
+
+            var (newId, error) = await IdentityDocs.ReplaceDocAsync(
+                token, doc.Id, doc.DocType, upload.Key, sha256,
+                sourceFlow: "vault-manage", consentVersion: "vault-manage-v1",
+                fileName: file.Name, contentType: file.ContentType, fileSizeBytes: bytes.Length);
+
+            _statusMessage = newId is not null
+                ? "✅ Đã thay thế giấy tờ — bản mới chờ xác minh."
+                : $"❌ {error ?? "Thay thế thất bại."}";
+            if (newId is not null)
+                _docs = await IdentityDocs.ListMyDocsAsync(token);
+        }
+        catch (Exception)
+        {
+            _statusMessage = "❌ Có lỗi khi thay thế giấy tờ. Vui lòng thử lại.";
+        }
+        finally
+        {
+            _busyDocId = null;
+            StateHasChanged();
+        }
     }
 
     private static string DocTypeName(string docType) => docType switch

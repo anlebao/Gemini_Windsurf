@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using VanAn.CoreHub.Infrastructure;
@@ -26,7 +27,8 @@ public class IdentityDocumentServiceTests
 
     private readonly Mock<IR2StorageService> _r2Mock = new();
 
-    private (TestContextScope scope, IdentityDocumentService sut) Setup(bool withR2 = true)
+    private (TestContextScope scope, IdentityDocumentService sut) Setup(
+        bool withR2 = true, byte[]? encryptionKey = null)
     {
         var scope = VanAnDbContextTestFactory.Create();
         if (withR2)
@@ -34,10 +36,16 @@ public class IdentityDocumentServiceTests
             _r2Mock.Setup(r => r.GetPresignedDownloadUrl(It.IsAny<string>(), It.IsAny<int>()))
                 .Returns((string key, int ttl) => $"https://r2.example/{key}?sig=abc&ttl={ttl}");
         }
+        IConfiguration? config = encryptionKey is null ? null
+            : new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["IdentityDocs:EncryptionKey"] = Convert.ToBase64String(encryptionKey)
+            }).Build();
         var sut = new IdentityDocumentService(
             scope.Context,
             NullLogger<IdentityDocumentService>.Instance,
-            withR2 ? _r2Mock.Object : null);
+            withR2 ? _r2Mock.Object : null,
+            config);
         return (scope, sut);
     }
 
@@ -329,6 +337,391 @@ public class IdentityDocumentServiceTests
             var docs = await sut.ListForCustomerAsync(CustomerId);
 
             docs[0].Url.Should().Be("raw-key.jpg");
+        }
+    }
+
+    // ── DeleteAsync (customer xóa doc của mình — soft delete) ─────────────
+
+    [Fact(DisplayName = "DeleteAsync_Owner_SoftDeletes_AndHidesFromList")]
+    public async Task Delete_Owner_Hides()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            var doc = await sut.AttachAsync(CustomerId, Req());
+
+            await sut.DeleteAsync(doc.DocumentId, CustomerId);
+
+            (await sut.ListForCustomerAsync(CustomerId)).Should().BeEmpty();
+            (await sut.GetReusableAsync(CustomerId, IdentityDocumentType.IdCardFront)).Should().BeNull();
+            var raw = await scope.Context.CustomerIdentityDocuments.IgnoreQueryFilters()
+                .FirstAsync(d => d.Id == doc.DocumentId);
+            raw.IsDeleted.Should().BeTrue();
+        }
+    }
+
+    [Fact(DisplayName = "DeleteAsync_NonOwner_ThrowsUnauthorized")]
+    public async Task Delete_NonOwner_Throws()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            var doc = await sut.AttachAsync(CustomerId, Req());
+
+            var act = () => sut.DeleteAsync(doc.DocumentId, OtherCustomerId);
+            await act.Should().ThrowAsync<UnauthorizedAccessException>();
+        }
+    }
+
+    [Fact(DisplayName = "DeleteAsync_UnknownDoc_ThrowsNotFound")]
+    public async Task Delete_Unknown_Throws()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            var act = () => sut.DeleteAsync(Guid.NewGuid(), CustomerId);
+            await act.Should().ThrowAsync<KeyNotFoundException>();
+        }
+    }
+
+    // ── ReplaceAsync (customer thay thế doc — cũ Superseded, mới attach) ──
+
+    [Fact(DisplayName = "ReplaceAsync_OldSuperseded_NewDocAttached")]
+    public async Task Replace_SupersedesOld()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            var old = await sut.AttachAsync(CustomerId, Req(r2Key: "identity/old.jpg", sha256: "h-old"));
+
+            var result = await sut.ReplaceAsync(old.DocumentId, CustomerId,
+                Req(r2Key: "identity/new.jpg", sha256: "h-new"));
+
+            result.Deduplicated.Should().BeFalse();
+            result.DocumentId.Should().NotBe(old.DocumentId);
+
+            var oldDoc = await scope.Context.CustomerIdentityDocuments.IgnoreQueryFilters()
+                .FirstAsync(d => d.Id == old.DocumentId);
+            oldDoc.Status.Should().Be(IdentityDocumentStatus.Superseded);
+
+            var list = await sut.ListForCustomerAsync(CustomerId);
+            list.Should().HaveCount(2);
+            var reusable = await sut.GetReusableAsync(CustomerId, IdentityDocumentType.IdCardFront);
+            reusable!.Id.Should().Be(result.DocumentId);
+        }
+    }
+
+    [Fact(DisplayName = "ReplaceAsync_NonOwner_ThrowsUnauthorized")]
+    public async Task Replace_NonOwner_Throws()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            var doc = await sut.AttachAsync(CustomerId, Req());
+
+            var act = () => sut.ReplaceAsync(doc.DocumentId, OtherCustomerId,
+                Req(r2Key: "identity/x.jpg", sha256: "h-x"));
+            await act.Should().ThrowAsync<UnauthorizedAccessException>();
+        }
+    }
+
+    [Fact(DisplayName = "ReplaceAsync_UnknownDoc_ThrowsNotFound")]
+    public async Task Replace_Unknown_Throws()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            var act = () => sut.ReplaceAsync(Guid.NewGuid(), CustomerId,
+                Req(r2Key: "identity/x.jpg", sha256: "h-x"));
+            await act.Should().ThrowAsync<KeyNotFoundException>();
+        }
+    }
+
+    [Fact(DisplayName = "ReplaceAsync_SameFile_DedupToSelf_NoSupersede")]
+    public async Task Replace_SameSha_NoSupersede()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            // Khách "thay thế" bằng đúng file cũ (cùng sha256) → dedup trả chính doc → no-op.
+            var old = await sut.AttachAsync(CustomerId, Req(sha256: "h-same"));
+
+            var result = await sut.ReplaceAsync(old.DocumentId, CustomerId, Req(sha256: "h-same"));
+
+            result.DocumentId.Should().Be(old.DocumentId);
+            result.Deduplicated.Should().BeTrue();
+            var raw = await scope.Context.CustomerIdentityDocuments.IgnoreQueryFilters()
+                .FirstAsync(d => d.Id == old.DocumentId);
+            raw.Status.Should().Be(IdentityDocumentStatus.Pending); // không bị supersede chính mình
+        }
+    }
+
+    [Fact(DisplayName = "ReplaceAsync_RejectedDoc_NewAttaches_OldStaysRejected")]
+    public async Task Replace_Rejected_StaysRejected()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            var old = await sut.AttachAsync(CustomerId, Req(sha256: "h-rej"));
+            await sut.RejectAsync(old.DocumentId, ReviewerId, "ảnh mờ");
+
+            var result = await sut.ReplaceAsync(old.DocumentId, CustomerId,
+                Req(r2Key: "identity/fresh.jpg", sha256: "h-fresh"));
+
+            result.Deduplicated.Should().BeFalse();
+            var raw = await scope.Context.CustomerIdentityDocuments.IgnoreQueryFilters()
+                .FirstAsync(d => d.Id == old.DocumentId);
+            raw.Status.Should().Be(IdentityDocumentStatus.Rejected); // terminal — không đổi
+        }
+    }
+
+    [Fact(DisplayName = "Dedup_SkipsRejectedAndDeletedDocs_AllowsReupload")]
+    public async Task Dedup_SkipsNonUsable()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            // Doc bị reject rồi upload lại đúng file → phải tạo entry MỚI (rejected doc không revive).
+            var old = await sut.AttachAsync(CustomerId, Req(sha256: "h-dupe"));
+            await sut.RejectAsync(old.DocumentId, ReviewerId, "sai giấy tờ");
+
+            var reup = await sut.AttachAsync(CustomerId, Req(r2Key: "identity/reup.jpg", sha256: "h-dupe"));
+
+            reup.Deduplicated.Should().BeFalse();
+            reup.DocumentId.Should().NotBe(old.DocumentId);
+        }
+    }
+
+    // ── Encrypted docs (.enc — NĐ13 encryption-at-rest) ────────────────────
+
+    private async Task<CustomerIdentityDocument> SeedEncDoc(
+        TestContextScope scope, string r2Key = "identity-docs/e1.enc", string sha = "h-enc")
+    {
+        var doc = CustomerIdentityDocument.Create(
+            CustomerId, IdentityDocumentType.IdCardFront, r2Key, sha, "membership",
+            consentVersion: "v1", fileName: "cccd.jpg", contentType: "image/jpeg");
+        scope.Context.CustomerIdentityDocuments.Add(doc);
+        await scope.Context.SaveChangesAsync();
+        return doc;
+    }
+
+    [Fact(DisplayName = "DtoUrl_EncKey_PointToDownloadEndpoint_NotPresigned")]
+    public async Task EncKey_UrlIsDownload()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            var doc = await SeedEncDoc(scope);
+
+            var list = await sut.ListForCustomerAsync(CustomerId);
+
+            list[0].Url.Should().Be($"api/v1/identity-docs/{doc.Id}/download");
+            _r2Mock.Verify(r => r.GetPresignedDownloadUrl(It.IsAny<string>(), It.IsAny<int>()), Times.Never);
+        }
+    }
+
+    [Fact(DisplayName = "ListForReview_EncKey_UrlIsAdminDownloadEndpoint")]
+    public async Task EncKey_AdminUrlIsDownload()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            var doc = await SeedEncDoc(scope);
+
+            var list = await sut.ListForReviewAsync(null, null);
+
+            list[0].Url.Should().Be($"api/v1/admin/identity-docs/{doc.Id}/download");
+        }
+    }
+
+    [Fact(DisplayName = "GetOwnerUrl_EncKey_ReturnsDownloadPath")]
+    public async Task EncKey_OwnerUrlIsDownload()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            var doc = await SeedEncDoc(scope);
+
+            var url = await sut.GetOwnerUrlAsync(doc.Id, CustomerId);
+
+            url.Should().Be($"api/v1/identity-docs/{doc.Id}/download");
+        }
+    }
+
+    [Fact(DisplayName = "GetOwnerContent_EncBlob_DecryptsToPlaintext")]
+    public async Task OwnerContent_Encrypted_Decrypts()
+    {
+        var encKey = IdentityDocCrypto.GenerateKey();
+        var (scope, sut) = Setup(encryptionKey: encKey);
+        using (scope)
+        {
+            var plain = "CCCD-PII-bytes"u8.ToArray();
+            var blob = IdentityDocCrypto.Encrypt(plain, encKey);
+            _r2Mock.Setup(r => r.GetObjectBytesAsync("identity-docs/e1.enc", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(blob);
+            var doc = await SeedEncDoc(scope);
+
+            var content = await sut.GetOwnerContentAsync(doc.Id, CustomerId);
+
+            content.Should().NotBeNull();
+            content!.Bytes.Should().Equal(plain);
+            content.ContentType.Should().Be("image/jpeg");
+            content.FileName.Should().Be("cccd.jpg");
+        }
+    }
+
+    [Fact(DisplayName = "GetOwnerContent_NonOwner_ThrowsUnauthorized")]
+    public async Task OwnerContent_NonOwner_Throws()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            var doc = await SeedEncDoc(scope);
+
+            var act = () => sut.GetOwnerContentAsync(doc.Id, OtherCustomerId);
+            await act.Should().ThrowAsync<UnauthorizedAccessException>();
+        }
+    }
+
+    [Fact(DisplayName = "GetOwnerContent_PlainKey_ReturnsRawBytes")]
+    public async Task OwnerContent_Plain_Passthrough()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            var plain = "raw-jpg"u8.ToArray();
+            _r2Mock.Setup(r => r.GetObjectBytesAsync("identity/plain.jpg", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(plain);
+            var doc = await SeedEncDoc(scope, r2Key: "identity/plain.jpg", sha: "h-plain");
+
+            var content = await sut.GetOwnerContentAsync(doc.Id, CustomerId);
+
+            content!.Bytes.Should().Equal(plain); // doc cũ plaintext → trả nguyên, không decrypt
+        }
+    }
+
+    [Fact(DisplayName = "GetOwnerContent_EncNoKeyConfigured_Throws")]
+    public async Task OwnerContent_NoKey_Throws()
+    {
+        var (scope, sut) = Setup(encryptionKey: null);
+        using (scope)
+        {
+            _r2Mock.Setup(r => r.GetObjectBytesAsync("identity-docs/e1.enc", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new byte[] { 1, 2, 3 });
+            var doc = await SeedEncDoc(scope);
+
+            var act = () => sut.GetOwnerContentAsync(doc.Id, CustomerId);
+            await act.Should().ThrowAsync<InvalidOperationException>();
+        }
+    }
+
+    [Fact(DisplayName = "GetAdminContent_Missing_ReturnsNull")]
+    public async Task AdminContent_Missing_Null()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            (await sut.GetAdminContentAsync(Guid.NewGuid())).Should().BeNull();
+        }
+    }
+
+    [Fact(DisplayName = "GetAdminContent_EncBlob_Decrypts")]
+    public async Task AdminContent_Encrypted_Decrypts()
+    {
+        var encKey = IdentityDocCrypto.GenerateKey();
+        var (scope, sut) = Setup(encryptionKey: encKey);
+        using (scope)
+        {
+            var plain = "admin-view"u8.ToArray();
+            _r2Mock.Setup(r => r.GetObjectBytesAsync("identity-docs/e1.enc", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(IdentityDocCrypto.Encrypt(plain, encKey));
+            var doc = await SeedEncDoc(scope);
+
+            var content = await sut.GetAdminContentAsync(doc.Id);
+
+            content!.Bytes.Should().Equal(plain);
+        }
+    }
+
+    // ── Officer content (HTX officer xem doc attach vào hồ sơ của mình) ─────
+
+    /// <summary>Seed: HTX tenant + customer + application + MembershipDocument vault-attached.</summary>
+    private async Task SeedOfficerAttachmentAsync(
+        TestContextScope scope, CustomerIdentityDocument vaultDoc, TenantId htxId)
+    {
+        var htx = VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant.CreateCompany(htxId, "HTX Test");
+        htx.MarkAsHtx();
+        scope.Context.Tenants.Add(htx);
+        var customer = new VanAn.Shared.Domain.Customer(htxId, "Nguyễn Văn A", "0901234567");
+        scope.Context.Customers.Add(customer);
+        var app = VanAn.Shared.Domain.Aggregates.MembershipAggregate.MembershipApplication.Create(
+            htxId, customer.Id, VanAn.Shared.Domain.Aggregates.MembershipAggregate.MembershipType.OfficialMember,
+            "Nguyễn Văn A", "0901234567", null, null,
+            VanAn.Shared.Domain.Aggregates.MembershipAggregate.ExpectedRole.Seller);
+        scope.Context.MembershipApplications.Add(app);
+        var mdoc = VanAn.Shared.Domain.Aggregates.MembershipAggregate.MembershipDocument.Create(
+            htxId, app.Id, VanAn.Shared.Domain.Aggregates.MembershipAggregate.MembershipDocumentType.PaperApplication,
+            "v1", vaultDoc.R2Key, vaultDoc.Sha256, vaultDoc.Id);
+        scope.Context.MembershipDocuments.Add(mdoc);
+        await scope.Context.SaveChangesAsync();
+    }
+
+    [Fact(DisplayName = "GetOfficerContent_DocAttachedToTenant_DecryptsAndReturns")]
+    public async Task OfficerContent_Attached_Ok()
+    {
+        var encKey = IdentityDocCrypto.GenerateKey();
+        var htxId = new TenantId(Guid.NewGuid());
+        var (scope, sut) = Setup(encryptionKey: encKey);
+        using (scope)
+        {
+            var plain = "officer-view"u8.ToArray();
+            _r2Mock.Setup(r => r.GetObjectBytesAsync("identity-docs/e1.enc", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(IdentityDocCrypto.Encrypt(plain, encKey));
+            var doc = await SeedEncDoc(scope);
+            await SeedOfficerAttachmentAsync(scope, doc, htxId);
+
+            var content = await sut.GetOfficerContentAsync(doc.Id, htxId.Value);
+
+            content.Should().NotBeNull();
+            content!.Bytes.Should().Equal(plain);
+        }
+    }
+
+    [Fact(DisplayName = "GetOfficerContent_WrongTenant_ThrowsUnauthorized")]
+    public async Task OfficerContent_WrongTenant_Throws()
+    {
+        var htxId = new TenantId(Guid.NewGuid());
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            var doc = await SeedEncDoc(scope);
+            await SeedOfficerAttachmentAsync(scope, doc, htxId);
+
+            var act = () => sut.GetOfficerContentAsync(doc.Id, Guid.NewGuid());
+            await act.Should().ThrowAsync<UnauthorizedAccessException>();
+        }
+    }
+
+    [Fact(DisplayName = "GetOfficerContent_NotAttached_ThrowsUnauthorized")]
+    public async Task OfficerContent_NotAttached_Throws()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            var doc = await SeedEncDoc(scope);
+
+            var act = () => sut.GetOfficerContentAsync(doc.Id, Guid.NewGuid());
+            await act.Should().ThrowAsync<UnauthorizedAccessException>();
+        }
+    }
+
+    [Fact(DisplayName = "GetOfficerContent_Missing_ReturnsNull")]
+    public async Task OfficerContent_Missing_Null()
+    {
+        var (scope, sut) = Setup();
+        using (scope)
+        {
+            (await sut.GetOfficerContentAsync(Guid.NewGuid(), Guid.NewGuid())).Should().BeNull();
         }
     }
 }

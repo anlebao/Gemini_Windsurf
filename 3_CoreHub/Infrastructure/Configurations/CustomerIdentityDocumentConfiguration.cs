@@ -42,11 +42,13 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.CreatedAt);
             _ = builder.Property(e => e.UpdatedAt);
 
-            // Dedup — cùng (customer, file hash) chỉ 1 entry. Filtered: cho phép null hash.
+            // Dedup enforce ở service level (chỉ match doc còn dùng được) — index
+            // KHÔNG unique: doc Rejected/Superseded/deleted giữ nguyên sha256 cho
+            // audit, và re-upload cùng file phải tạo được entry mới. Index chỉ
+            // tăng tốc tra cứu dedup. Filtered: bỏ qua null hash.
             _ = builder.HasIndex(e => new { e.CustomerId, e.Sha256 })
-                .IsUnique()
                 .HasFilter("\"Sha256\" IS NOT NULL")
-                .HasDatabaseName("UX_CustomerIdentityDocuments_Customer_Sha256");
+                .HasDatabaseName("IX_CustomerIdentityDocuments_Customer_Sha256");
             _ = builder.HasIndex(e => new { e.CustomerId, e.DocType, e.Status })
                 .HasDatabaseName("IX_CustomerIdentityDocuments_Customer_Type_Status");
         }

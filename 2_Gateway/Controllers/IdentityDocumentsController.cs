@@ -75,7 +75,113 @@ namespace VanAn.Gateway.Controllers
             }
         }
 
+        /// <summary>Chủ sở hữu xóa giấy tờ khỏi vault (soft delete — R2 purge qua retention worker).</summary>
+        [HttpDelete("api/v1/identity-docs/{id:guid}")]
+        [AllowAnonymous]
+        public async Task<IActionResult> Delete(Guid id)
+        {
+            var (customerId, error) = await GetCustomerIdFromTokenAsync();
+            if (error is not null) return error;
+
+            try
+            {
+                await documentService.DeleteAsync(id, customerId!.Value, HttpContext.RequestAborted);
+                return NoContent();
+            }
+            catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
+            catch (UnauthorizedAccessException) { return Forbid(); }
+        }
+
+        /// <summary>Chủ sở hữu thay thế giấy tờ — body giống attach (key đã upload qua images/upload).</summary>
+        [HttpPost("api/v1/identity-docs/{id:guid}/replace")]
+        [AllowAnonymous]
+        [EnableRateLimiting("image-upload")]
+        public async Task<IActionResult> Replace(Guid id, [FromBody] AttachIdentityDocumentRequest request)
+        {
+            var (customerId, error) = await GetCustomerIdFromTokenAsync();
+            if (error is not null) return error;
+
+            try
+            {
+                var result = await documentService.ReplaceAsync(id, customerId!.Value, request, HttpContext.RequestAborted);
+                return Ok(result);
+            }
+            catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
+            catch (UnauthorizedAccessException) { return Forbid(); }
+            catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
+            catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message }); }
+        }
+
+        /// <summary>
+        /// Download nội dung doc — bắt buộc cho doc .enc (NĐ13 encryption-at-rest:
+        /// presigned URL chỉ trả ciphertext; server decrypt tại đây). IDOR-guarded.
+        /// </summary>
+        [HttpGet("api/v1/identity-docs/{id:guid}/download")]
+        [AllowAnonymous]
+        public async Task<IActionResult> Download(Guid id)
+        {
+            var (customerId, error) = await GetCustomerIdFromTokenAsync();
+            if (error is not null) return error;
+
+            try
+            {
+                var content = await documentService.GetOwnerContentAsync(id, customerId!.Value, HttpContext.RequestAborted);
+                if (content is null) return NotFound(new { error = $"Document {id} not found." });
+                return File(content.Bytes, content.ContentType, content.FileName ?? "document");
+            }
+            catch (UnauthorizedAccessException) { return Forbid(); }
+            catch (InvalidOperationException ex)
+            {
+                logger.LogError(ex, "Vault download failed — encryption misconfigured");
+                return StatusCode(503, new { error = "Dịch vụ giải mã tạm thời không khả dụng." });
+            }
+        }
+
         // ── SysAdmin review ─────────────────────────────────────────────────
+
+        /// <summary>SysAdmin download nội dung doc (review .enc — server decrypt).</summary>
+        [HttpGet("api/v1/admin/identity-docs/{id:guid}/download")]
+        [Authorize(Policy = "SystemAdmin")]
+        public async Task<IActionResult> AdminDownload(Guid id)
+        {
+            try
+            {
+                var content = await documentService.GetAdminContentAsync(id, HttpContext.RequestAborted);
+                if (content is null) return NotFound(new { error = $"Document {id} not found." });
+                return File(content.Bytes, content.ContentType, content.FileName ?? "document");
+            }
+            catch (InvalidOperationException ex)
+            {
+                logger.LogError(ex, "Admin vault download failed — encryption misconfigured");
+                return StatusCode(503, new { error = "Dịch vụ giải mã tạm thời không khả dụng." });
+            }
+        }
+
+        /// <summary>
+        /// HTX officer download vault doc — chỉ doc đã attach vào hồ sơ của HTX mình.
+        /// Bắt buộc cho doc .enc (presigned trả ciphertext — officer presign hỏng).
+        /// </summary>
+        [HttpGet("api/v1/identity-docs/{id:guid}/officer-download")]
+        [Authorize(Policy = "HtxMembershipOfficer")]
+        public async Task<IActionResult> OfficerDownload(Guid id)
+        {
+            var claim = User.FindFirst("tenant_id")?.Value ?? User.FindFirst("tenantid")?.Value;
+            if (!Guid.TryParse(claim, out var tenantId) || tenantId == Guid.Empty)
+                return Unauthorized(new { error = "Missing or invalid tenant_id claim." });
+
+            try
+            {
+                var content = await documentService.GetOfficerContentAsync(id, tenantId, HttpContext.RequestAborted);
+                if (content is null) return NotFound(new { error = $"Document {id} not found." });
+                return File(content.Bytes, content.ContentType, content.FileName ?? "document");
+            }
+            catch (UnauthorizedAccessException) { return Forbid(); }
+            catch (InvalidOperationException ex)
+            {
+                logger.LogError(ex, "Officer vault download failed — encryption misconfigured");
+                return StatusCode(503, new { error = "Dịch vụ giải mã tạm thời không khả dụng." });
+            }
+        }
 
         /// <summary>Review queue — filter customerId/status optional.</summary>
         [HttpGet("api/v1/admin/identity-docs")]

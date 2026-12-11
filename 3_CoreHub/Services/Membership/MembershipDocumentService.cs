@@ -92,7 +92,12 @@ namespace VanAn.CoreHub.Services.Membership
                 ApplicationId: d.ApplicationId,
                 DocumentType: d.DocumentType.ToString(),
                 DocumentVersion: d.DocumentVersion,
-                StorageReference: ResolveRef(d.StorageReference),
+                // DV-1 Phase 3: vault doc mã hóa (.enc) → presign trả ciphertext;
+                // officer xem qua officer-download endpoint (server decrypt + IDOR tenant).
+                StorageReference: d.StorageReference.EndsWith(".enc", StringComparison.OrdinalIgnoreCase)
+                    && d.VaultDocumentId is Guid vaultId
+                        ? $"api/v1/identity-docs/{vaultId}/officer-download"
+                        : ResolveRef(d.StorageReference),
                 Hash: d.Hash,
                 CreatedAt: d.CreatedAt,
                 VaultDocumentId: d.VaultDocumentId)).ToList();

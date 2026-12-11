@@ -3536,8 +3536,7 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CustomerId", "Sha256")
-                        .IsUnique()
-                        .HasDatabaseName("UX_CustomerIdentityDocuments_Customer_Sha256")
+                        .HasDatabaseName("IX_CustomerIdentityDocuments_Customer_Sha256")
                         .HasFilter("\"Sha256\" IS NOT NULL");
 
                     b.HasIndex("CustomerId", "DocType", "Status")

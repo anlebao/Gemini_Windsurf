@@ -78,6 +78,73 @@ public class IdentityDocsHttpService(IHttpClientFactory httpClientFactory, ILogg
         }
     }
 
+    /// <summary>DELETE /api/v1/identity-docs/{id} — chủ sở hữu xóa giấy tờ khỏi vault.</summary>
+    public async Task<(bool Success, string? Error)> DeleteDocAsync(
+        string customerToken, Guid documentId, CancellationToken ct = default)
+    {
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Delete, $"api/v1/identity-docs/{documentId}");
+            request.Headers.Add("X-Customer-Token", customerToken);
+            var resp = await _httpClient.SendAsync(request, ct);
+            if (resp.IsSuccessStatusCode) return (true, null);
+            _logger.LogWarning("DeleteDoc failed: {Status} for {DocId}", resp.StatusCode, documentId);
+            return (false, resp.StatusCode == System.Net.HttpStatusCode.Forbidden
+                ? "Không có quyền xóa giấy tờ này."
+                : $"Xóa thất bại (HTTP {(int)resp.StatusCode}).");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "DeleteDoc exception");
+            return (false, "Lỗi kết nối khi xóa giấy tờ.");
+        }
+    }
+
+    /// <summary>POST /api/v1/identity-docs/{id}/replace — thay thế bằng file mới (key đã upload).</summary>
+    public async Task<(Guid? DocumentId, string? Error)> ReplaceDocAsync(
+        string customerToken,
+        Guid documentId,
+        string docType,
+        string r2Key,
+        string? sha256 = null,
+        string sourceFlow = "manual",
+        string? consentVersion = null,
+        string? fileName = null,
+        string? contentType = null,
+        long? fileSizeBytes = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, $"api/v1/identity-docs/{documentId}/replace");
+            request.Headers.Add("X-Customer-Token", customerToken);
+            request.Content = JsonContent.Create(new
+            {
+                DocType = docType,
+                R2Key = r2Key,
+                Sha256 = sha256,
+                SourceFlow = sourceFlow,
+                ConsentVersion = consentVersion,
+                FileName = fileName,
+                ContentType = contentType,
+                FileSizeBytes = fileSizeBytes
+            });
+            var resp = await _httpClient.SendAsync(request, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("ReplaceDoc failed: {Status} for {DocId}", resp.StatusCode, documentId);
+                return (null, $"Thay thế thất bại (HTTP {(int)resp.StatusCode}).");
+            }
+            var body = await resp.Content.ReadFromJsonAsync<AttachResultBody>(cancellationToken: ct);
+            return (body?.DocumentId, null);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ReplaceDoc exception");
+            return (null, "Lỗi kết nối khi thay thế giấy tờ.");
+        }
+    }
+
     private sealed record AttachResultBody(Guid DocumentId, bool Deduplicated);
 }
 

@@ -1702,6 +1702,9 @@ namespace VanAn.Gateway
             _ = builder.Services.AddBusinessRegistrationModule();
             _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.BusinessRegistration.RegistrationMailIngestWorker>();
             _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.BusinessRegistration.BizRegRetentionWorker>();
+            // DV-1 Phase 3 (NĐ13): purge vault docs Rejected/Superseded/deleted +30d — dry-run
+            // mặc định, destructive khi SystemSetting IdentityDocs.Retention.Enabled = "true".
+            _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.IdentityDocument.IdentityDocsRetentionWorker>();
 
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IGuardService, VanAn.CoreHub.Services.GuardService>();
 

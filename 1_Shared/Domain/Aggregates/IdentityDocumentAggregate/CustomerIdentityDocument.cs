@@ -138,6 +138,9 @@ namespace VanAn.Shared.Domain.Aggregates.IdentityDocumentAggregate
             UpdateAudit();
         }
 
+        /// <summary>Chủ sở hữu xóa giấy tờ khỏi vault — soft delete (ẩn khỏi mọi query; R2 purge qua retention worker).</summary>
+        public void SoftDelete() => MarkAsDeleted();
+
         // ── Query helpers ─────────────────────────────────────────────────────
         public bool IsUsable() => Status is IdentityDocumentStatus.Pending or IdentityDocumentStatus.Verified;
     }

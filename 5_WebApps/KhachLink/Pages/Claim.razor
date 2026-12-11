@@ -5,7 +5,9 @@
 @inject TenantProfileHttpService TenantProfileService
 @inject ImageUploadService ImageUpload
 @inject ClaimHttpService ClaimService
+@inject IdentityDocsHttpService IdentityDocs
 @inject NavigationManager Navigation
+@inject IJSRuntime JSRuntime
 @inject ILogger<Claim> Logger
 
 <PageTitle>Xác nhận doanh nghiệp — KhachLink</PageTitle>
@@ -100,12 +102,31 @@
 
                 <div class="mb-4">
                     <label class="form-label">Ảnh Giấy phép kinh doanh (GPKD) <span class="text-danger">*</span></label>
+
+                    @* DV-1: reuse GPKD đã lưu trong ví giấy tờ — không cần upload lại *@
+                    @if (_vaultGpkdDocs.Count > 0)
+                    {
+                        <div class="border rounded p-2 mb-2 bg-light" data-testid="vault-gpkd-picker">
+                            <div class="small fw-semibold mb-1"><i class="bi bi-folder-check me-1"></i> GPKD đã lưu của bạn — chọn để dùng lại:</div>
+                            @foreach (var doc in _vaultGpkdDocs)
+                            {
+                                <div class="d-flex align-items-center gap-2 py-1">
+                                    <span class="badge @(doc.Status == "Verified" ? "bg-success" : "bg-warning text-dark")">
+                                        @(doc.Status == "Verified" ? "Đã xác minh" : "Chờ xác minh")
+                                    </span>
+                                    <span class="small text-truncate flex-grow-1">@(doc.FileName ?? "GPKD") · @doc.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</span>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => UseVaultDoc(doc)">Dùng giấy tờ này</button>
+                                </div>
+                            }
+                        </div>
+                    }
+
                     <InputFile OnChange="@OnFileSelected" accept=".jpg,.jpeg,.png,.webp" />
                     <div class="form-text">JPG/PNG/WebP, tối đa 5MB. Ảnh rõ nét, toàn bộ GPKD.</div>
                     @if (!string.IsNullOrEmpty(_uploadedImageUrl))
                     {
                         <div class="mt-2 text-success small">
-                            <i class="bi bi-check-circle-fill"></i> Đã tải lên thành công.
+                            <i class="bi bi-check-circle-fill"></i> @(_vaultDocUsed ? "Đã chọn GPKD từ ví giấy tờ." : "Đã tải lên thành công.")
                         </div>
                     }
                     else if (_uploading)
@@ -143,9 +164,33 @@
     private string? _errorMessage;
     private string? _fileError;
     private string? _uploadedImageUrl;
+    private bool _vaultDocUsed;
     private string _submitMessage = string.Empty;
     private ShopDto? _store;
     private ClaimForm _form = new();
+    private List<IdentityDocDto> _vaultGpkdDocs = new();   // DV-1: GPKD đã lưu — reuse picker
+    private string? _customerToken;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _customerToken = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (!string.IsNullOrEmpty(_customerToken))
+            {
+                // Chỉ GPKD còn dùng được + KHÔNG .enc (claim officer xem qua presigned
+                // URL — doc mã hóa chỉ đọc được qua download endpoint, không reuse ở đây).
+                var docs = await IdentityDocs.ListMyDocsAsync(_customerToken);
+                _vaultGpkdDocs = docs.Where(d => d.DocType == "BusinessLicense"
+                        && (d.Status == "Pending" || d.Status == "Verified")
+                        && !d.R2Key.EndsWith(".enc", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (_vaultGpkdDocs.Count > 0) StateHasChanged();
+            }
+        }
+        catch (Exception ex) { Logger.LogWarning(ex, "Load vault docs failed (non-blocking)"); }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -184,10 +229,19 @@
         return string.Empty;
     }
 
+    /// <summary>DV-1: chọn GPKD từ ví giấy tờ — claim nhận R2 key trực tiếp, không upload lại.</summary>
+    private void UseVaultDoc(IdentityDocDto doc)
+    {
+        _uploadedImageUrl = doc.R2Key;
+        _vaultDocUsed = true;
+        _fileError = null;
+    }
+
     private async Task OnFileSelected(InputFileChangeEventArgs e)
     {
         _fileError = null;
         _uploadedImageUrl = null;
+        _vaultDocUsed = false;
 
         if (e.FileCount == 0)
             return;
@@ -196,12 +250,36 @@
         _uploading = true;
         try
         {
-            var outcome = await ImageUpload.UploadGpkdAsync(file);
+            // Đọc bytes 1 lần → sha256 cho vault dedup + upload R2.
+            byte[] bytes;
+            await using (var stream = file.OpenReadStream(5 * 1024 * 1024))
+            {
+                using var ms = new MemoryStream();
+                await stream.CopyToAsync(ms);
+                bytes = ms.ToArray();
+            }
+
+            var outcome = await ImageUpload.UploadImageBytesAsync(
+                bytes, file.Name, "gpkd-claims",
+                string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType);
             if (outcome.Success)
             {
                 // DV-1: lưu R2 KEY (không phải presigned URL — hết hạn 7 ngày).
                 // Gateway TenantClaimService presign on-demand khi SysAdmin xem claim.
                 _uploadedImageUrl = outcome.Key ?? outcome.Url;
+
+                // Khách đã đăng nhập → lưu vào ví giấy tờ để tái dùng các flow sau
+                // (non-blocking: lỗi vault không chặn claim — file đã có key).
+                if (!string.IsNullOrEmpty(_customerToken) && !string.IsNullOrEmpty(outcome.Key))
+                {
+                    var sha256 = Convert.ToHexString(
+                        System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+                    _ = IdentityDocs.AttachToVaultAsync(
+                        _customerToken, "BusinessLicense", outcome.Key, sha256,
+                        sourceFlow: "claim", consentVersion: "claim-v1",
+                        fileName: file.Name, contentType: file.ContentType,
+                        fileSizeBytes: bytes.Length);
+                }
             }
             else
             {

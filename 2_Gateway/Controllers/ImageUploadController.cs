@@ -19,9 +19,11 @@ namespace VanAn.Gateway.Controllers
     [Route("api/v1/images")]
     public class ImageUploadController(
         IR2StorageService r2Storage,
+        IConfiguration configuration,
         ILogger<ImageUploadController> logger) : ControllerBase
     {
         private readonly IR2StorageService _r2Storage = r2Storage;
+        private readonly IConfiguration _configuration = configuration;
         private readonly ILogger<ImageUploadController> _logger = logger;
 
         // Giới hạn khớp KhachLink ImageUploadService (5MB, .jpg/.jpeg/.png/.webp).
@@ -66,17 +68,10 @@ namespace VanAn.Gateway.Controllers
 
             try
             {
-                // R2 key: {folder}/{kind}/{guid}.{ext} — kind=null giữ pattern legacy (plates/customers/{tenantId}/...).
-                // Thumb luôn JPEG 320px từ client → key cố định .jpg.
-                var key = thumb
-                    ? $"onboarding-thumbs/{kind}/{Guid.NewGuid():N}.jpg"
-                    : kind != null
-                        ? $"{folder}/{kind}/{Guid.NewGuid():N}{ext.ToLowerInvariant()}"
-                        : $"{folder}/{Guid.NewGuid():N}{ext.ToLowerInvariant()}";
                 await using var stream = file.OpenReadStream();
                 using var ms = new MemoryStream();
                 await stream.CopyToAsync(ms, ct);
-                var base64 = Convert.ToBase64String(ms.ToArray());
+                var bytes = ms.ToArray();
                 var contentType = thumb ? "image/jpeg" : ext.ToLowerInvariant() switch
                 {
                     ".png" => "image/png",
@@ -84,6 +79,31 @@ namespace VanAn.Gateway.Controllers
                     _ => "image/jpeg"
                 };
 
+                // DV-1 Phase 3 (NĐ13): folder "identity-docs" = vault PII → mã hóa
+                // AES-256-GCM at-rest khi có IdentityDocs:EncryptionKey; key ".enc"
+                // → mọi đọc phải qua download endpoint (server decrypt).
+                var vaultKey = string.Equals(folder, "identity-docs", StringComparison.OrdinalIgnoreCase)
+                    ? VanAn.CoreHub.Services.IdentityDocument.IdentityDocCrypto.ParseKey(
+                        _configuration["IdentityDocs:EncryptionKey"])
+                    : null;
+
+                // R2 key: {folder}/{kind}/{guid}.{ext} — kind=null giữ pattern legacy (plates/customers/{tenantId}/...).
+                // Thumb luôn JPEG 320px từ client → key cố định .jpg.
+                var key = thumb
+                    ? $"onboarding-thumbs/{kind}/{Guid.NewGuid():N}.jpg"
+                    : vaultKey is not null
+                        ? $"{folder}/{Guid.NewGuid():N}{VanAn.CoreHub.Services.IdentityDocument.IdentityDocCrypto.EncryptedKeySuffix}"
+                        : kind != null
+                            ? $"{folder}/{kind}/{Guid.NewGuid():N}{ext.ToLowerInvariant()}"
+                            : $"{folder}/{Guid.NewGuid():N}{ext.ToLowerInvariant()}";
+
+                if (vaultKey is not null)
+                {
+                    bytes = VanAn.CoreHub.Services.IdentityDocument.IdentityDocCrypto.Encrypt(bytes, vaultKey);
+                    contentType = "application/octet-stream";
+                }
+
+                var base64 = Convert.ToBase64String(bytes);
                 var ok = await _r2Storage.UploadObjectAsync(key, base64, contentType);
                 if (!ok)
                 {
