@@ -259,8 +259,11 @@
                 bytes = ms.ToArray();
             }
 
+            // DV-1/NĐ13: khách đã đăng nhập → upload vào identity-docs (encryption-at-rest
+            // nếu key configured + vào vault). Anonymous → gpkd-claims (officer xem trực tiếp).
+            var folder = !string.IsNullOrEmpty(_customerToken) ? "identity-docs" : "gpkd-claims";
             var outcome = await ImageUpload.UploadImageBytesAsync(
-                bytes, file.Name, "gpkd-claims",
+                bytes, file.Name, folder,
                 string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType);
             if (outcome.Success)
             {

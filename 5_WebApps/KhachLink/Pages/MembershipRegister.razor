@@ -490,8 +490,10 @@
             }
             var sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
 
+            // DV-1/NĐ13: form ký tay vào vault → upload folder identity-docs (encryption-at-rest
+            // nếu key configured). Officer xem qua officer-download (VaultDocumentId route).
             var upload = await ImageUpload.UploadImageBytesAsync(
-                bytes, file.Name, "membership-paper-forms",
+                bytes, file.Name, "identity-docs",
                 string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType);
             if (!upload.Success || string.IsNullOrEmpty(upload.Key))
             {

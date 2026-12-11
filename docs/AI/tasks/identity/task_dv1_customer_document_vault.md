@@ -166,3 +166,14 @@ public class CustomerIdentityDocument : BaseEntity   // AggregateRoot-lite, khô
   - **CI fix kèm:** W12-G7 exempt `IdentityDocumentsController` (mixed-auth: X-Customer-Token + method-level SystemAdmin — precedent MembershipApplicationsController)
   - **Tests mới 21:** service 12 (delete/replace/enc-url/content/officer-content) + crypto 7 + retention 2 — **64/64 IdentityDoc xanh** · regression Membership+Claims+IdentityDoc **159/159** · builds CoreHub/Gateway/KhachLink 0 err
   - **Còn:** RV prod (3 migrations apply + smoke + toggle flag app2) · vault picker các flow khác (CTV verify, onboarding)
+- **2026-12-12 (RV prod + encryption folder uniformization):**
+  - **Folder uniformization** (coverage mã hóa đồng nhất khi `IdentityDocs:EncryptionKey` được cấu hình — sha256 client tính trên plaintext nên dedup không vỡ): `Claim.razor` upload → `identity-docs` khi có `customer_token` (authed, vault-bound), `gpkd-claims` khi anonymous (officer xem trực tiếp — KHÔNG được encrypt key mồ côi) · `MembershipRegister` paper form `membership-paper-forms` → `identity-docs` · **signature giữ `membership-signatures`** — bypass vault (direct attach, không VaultDocumentId → encrypt sẽ làm officer view hỏng)
+  - **RV prod PASS:**
+    - CI `43e84d28` **success** (W12-G7 exemption + dedup-index fix đều xanh; Accounting Tests cancelled = pre-existing)
+    - Deploy image `ghcr.io/anlebao/vanan-gateway:43e84d28` trên `vanan-gateway` VPS (auto-migrate EF khi startup)
+    - PG prod: `__EFMigrationsHistory` có đủ `20261211061639` + `20261211075712` + `20261211093123` · `CustomerIdentityDocuments` tồn tại, index dedup đã non-unique `IX_` (UX_ đã drop) · `NavFlags_ShowIdentityDocs` column = t trên 8 instances
+    - Endpoints live: `GET my` 401 · `DELETE` 401 · `GET download` 401 · `POST` 400 model-validation (route tồn tại) · admin review 302→login
+    - **Flag round-trip E2E:** DB set false → `by-domain` trả `showIdentityDocs:false` → revert true → `true` (lookup direct DB, no cache)
+    - `app2.khachvip.online` không có CustomDomain row → PWA fallback FullCommerce default → flag mặc định ON (muốn toggle riêng app2 cần tạo instance — quyết định ops)
+  - **Ops decision pending (không tự ý cấu hình prod):** `IdentityDocs:EncryptionKey` env (base64 32B — mất key = mất dữ liệu .enc) · `IdentityDocs.Retention.Enabled="true"` SystemSetting (đang DRY-RUN)
+  - **Còn:** vault picker các flow khác (CTV verify, onboarding) — cần flow đó dùng customer_token
