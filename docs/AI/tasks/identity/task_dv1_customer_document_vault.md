@@ -175,5 +175,9 @@ public class CustomerIdentityDocument : BaseEntity   // AggregateRoot-lite, khô
     - Endpoints live: `GET my` 401 · `DELETE` 401 · `GET download` 401 · `POST` 400 model-validation (route tồn tại) · admin review 302→login
     - **Flag round-trip E2E:** DB set false → `by-domain` trả `showIdentityDocs:false` → revert true → `true` (lookup direct DB, no cache)
     - `app2.khachvip.online` không có CustomDomain row → PWA fallback FullCommerce default → flag mặc định ON (muốn toggle riêng app2 cần tạo instance — quyết định ops)
-  - **Ops decision pending (không tự ý cấu hình prod):** `IdentityDocs:EncryptionKey` env (base64 32B — mất key = mất dữ liệu .enc) · `IdentityDocs.Retention.Enabled="true"` SystemSetting (đang DRY-RUN)
-  - **Còn:** vault picker các flow khác (CTV verify, onboarding) — cần flow đó dùng customer_token
+- **2026-12-12 (OPS prod — encryption armed + retention destructive, commit `fd834ef7`):**
+  - **Encryption LIVE:** `IDENTITYDOCS_ENCRYPTION_KEY` (base64 32B, openssl rand) → `.env.gateway` trên VPS + compose env `IdentityDocs__EncryptionKey` → gateway recreate Healthy, key 44 chars in-container · **CD-durable:** preserve-pattern `EXISTING_ID_KEY`/`FINAL_ID_KEY` + `DEPLOY_IDENTITYDOCS_ENCRYPTION_KEY` envs allowlist + secrets mapping — deploy sau không xóa key · **backup offline:** `C:\VibeCoding\secure-keys\identity-docs-encryption-key-20261211.txt` (chmod 600, NGOÀI repo — key không in ra conversation)
+  - **Retention destructive:** `SystemSettings["IdentityDocs.Retention.Enabled"]="true"` (TenantId=Guid.Empty, upsert ON CONFLICT Key) — worker tick đầu đã đọc key đúng; vault rỗng → 0 purge, an toàn
+  - **Verify:** health 200 · identity-docs 401 no-token · no errors in gateway logs post-recreate
+  - **Note:** `BizReg.Retention.Enabled=false` (vẫn dry-run — feature khác, không đụng)
+  - **Còn:** vault picker các flow khác (CTV verify/onboarding = N/A — không có doc upload) · app2 = ShopERP không qua KhachLinkInstance (flag PWA-side chỉ áp cho KhachLink instances)
