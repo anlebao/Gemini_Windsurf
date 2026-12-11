@@ -135,6 +135,22 @@ namespace VanAn.ShopERP.Services
                     _logger.LogInformation("PaymentConfirmedSubscriber: order {OrderId} already Paid in SQLite (idempotent)", orderId);
                 }
 
+                // BREAKFAST COMBO BC1 (D1): đơn mua combo đã Paid → activate CustomerCombo.
+                // Idempotent theo PurchaseOrderId — manual POS confirm converge cùng method này (T9/T13).
+                var comboService = scope.ServiceProvider.GetService<IComboService>();
+                if (comboService != null)
+                {
+                    try
+                    {
+                        if (await comboService.ActivateAfterPaymentAsync(orderId))
+                            _logger.LogInformation("PaymentConfirmedSubscriber: activated CustomerCombo for order {OrderId}", orderId);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "PaymentConfirmedSubscriber: combo activation failed for order {OrderId}", orderId);
+                    }
+                }
+
                 // Generate accounting entries (idempotent — checks JournalEntry.Reference)
                 bool accountingEnabled = true;
                 var shopFeatureSettingsService = scope.ServiceProvider.GetService<IShopFeatureSettingsService>();

@@ -389,6 +389,13 @@ namespace VanAn.CoreHub.Infrastructure
             modelBuilder.Ignore<StoreVisitEvent>();
             modelBuilder.Ignore<CustomerPreferenceLabel>();
             modelBuilder.Ignore<CustomerIncident>();
+            // BREAKFAST COMBO MVP — BC1: ledger ShopERP SQLite-only (D2) — không map PG.
+            modelBuilder.Ignore<ComboTemplate>();
+            modelBuilder.Ignore<CustomerCombo>();
+            modelBuilder.Ignore<ComboRedemption>();
+            // Order.PaidByComboId: cột SQLite-only (redemption order tạo tại POS local).
+            // Ignore ở PG — nếu cần reporting cross-shop thì thêm PG migration additive sau.
+            modelBuilder.Entity<Order>().Ignore(o => o.PaidByComboId);
 
             base.OnModelCreating(modelBuilder);
 

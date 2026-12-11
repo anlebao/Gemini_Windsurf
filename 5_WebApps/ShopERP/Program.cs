@@ -711,6 +711,8 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.PickupCodeStoreService>();
             // CAFE TAKE-AWAY W4: preference memory (SRS §12)
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.CustomerPreferenceService>();
+            // BREAKFAST COMBO MVP — BC1: ledger gói suất trả trước (SQLite, atomic redeem)
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Services.IComboService, VanAn.ShopERP.Services.ComboService>();
             // Customer Context CC-W1 (2026-12-02): ngữ cảnh khách tại quầy — module trong ShopERP (SRS D14)
             _ = builder.Services.AddScoped<
                 VanAn.ShopERP.Modules.CustomerContext.ICustomerContextService,

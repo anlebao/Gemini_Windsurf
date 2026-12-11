@@ -109,6 +109,7 @@ public class CustomerMergeService(
             // withdrawal requests stay attached to a deleted customer and disappear from UI
             // (prod incident: CTV wallet showed 0 because data was orphaned on a stub).
             await MigrateCommunityDataAsync(stub.Id, loginCustomerId);
+            await MigrateComboDataAsync(stub.Id, loginCustomerId);
 
             // Soft-delete the stub to prevent future fragmentation
             stub.SoftDelete();
@@ -206,6 +207,42 @@ public class CustomerMergeService(
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "MigrateCommunityData: failed for stub {StubId} → {LoginId} — merge continues, fix orphaned rows via SQL", stubId, loginCustomerId);
+        }
+    }
+
+    /// <summary>
+    /// BREAKFAST COMBO — BC1 T14: re-point CustomerCombos.CustomerId từ stub sang login customer.
+    /// CustomerCombo là SQLite-only (ShopERP ledger, D2) — entity KHÔNG map trong VanAnDbContext
+    /// (PG Ignored), nên guard bằng Model.FindEntityType: chỉ re-point khi context thực sự map
+    /// (ShopERPDbContext). Gateway-scope merge skip an toàn — combo vẫn redeem được qua AccessCode.
+    /// Best-effort như MigrateCommunityDataAsync: lỗi log nhưng không abort merge.
+    /// </summary>
+    private async Task MigrateComboDataAsync(Guid stubId, Guid loginCustomerId)
+    {
+        if (_dbContext is not DbContext ctx
+            || ctx.Model.FindEntityType(typeof(CustomerCombo)) == null)
+        {
+            return; // context không map CustomerCombo (PG side) — không có gì để re-point
+        }
+
+        try
+        {
+            // IgnoreQueryFilters: stub có thể thuộc tenant scope khác ambient (guest mua tại quầy
+            // trước khi login). Chỉ re-point owner FK — TenantId/số dư giữ nguyên, không leak.
+            int combos = await ctx.Set<CustomerCombo>()
+                .IgnoreQueryFilters()
+                .Where(c => c.CustomerId == stubId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.CustomerId, loginCustomerId));
+
+            if (combos > 0)
+            {
+                _logger.LogInformation("MigrateComboData: stub {StubId} → {LoginId}: combos={Combos}",
+                    stubId, loginCustomerId, combos);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "MigrateComboData: failed for stub {StubId} → {LoginId} — merge continues", stubId, loginCustomerId);
         }
     }
 

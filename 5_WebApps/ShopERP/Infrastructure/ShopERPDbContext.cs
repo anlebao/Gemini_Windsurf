@@ -236,6 +236,12 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<CustomerPreferenceLabel> CustomerPreferenceLabels { get; set; }
         public DbSet<CustomerIncident> CustomerIncidents { get; set; }
 
+        // BREAKFAST COMBO MVP — BC1 (SRS_Breakfast_Combo_MVP_v1.0): ledger gói suất
+        // trả trước — SQLite-only, ownership ShopERP (D2). PG: Ignored trong VanAnDbContext.
+        public DbSet<ComboTemplate> ComboTemplates { get; set; }
+        public DbSet<CustomerCombo> CustomerCombos { get; set; }
+        public DbSet<ComboRedemption> ComboRedemptions { get; set; }
+
         // KhachLink Multi-Profile R1: PG-only (Gateway), ignored in ShopERP SQLite
         public DbSet<VanAn.Shared.Domain.Aggregates.KhachLinkAggregate.KhachLinkInstance> KhachLinkInstances { get; set; }
 
@@ -412,6 +418,43 @@ namespace VanAn.ShopERP.Infrastructure
                 _ = b.HasIndex(e => new { e.TenantId, e.CustomerId, e.OpenedAt });
                 _ = b.HasQueryFilter(e => !e.IsDeleted);
                 _ = b.ToTable("CustomerIncidents");
+            });
+
+            // BREAKFAST COMBO MVP — BC1: combo ledger — SQLITE-ONLY (inline, không shared config).
+            _ = modelBuilder.Entity<ComboTemplate>(b =>
+            {
+                _ = b.HasKey(e => e.Id);
+                _ = b.Ignore(e => e.ComboTemplateId);   // Single-Identity: business key VO — không cột DB
+                _ = b.Property(e => e.Name).HasMaxLength(200).IsRequired();
+                _ = b.Property(e => e.Price).HasPrecision(18, 2);
+                _ = b.HasIndex(e => new { e.TenantId, e.IsActive });
+                _ = b.HasQueryFilter(e => !e.IsDeleted);
+                _ = b.ToTable("ComboTemplates");
+            });
+            _ = modelBuilder.Entity<CustomerCombo>(b =>
+            {
+                _ = b.HasKey(e => e.Id);
+                _ = b.Ignore(e => e.CustomerComboId);
+                _ = b.Property(e => e.Status).HasConversion<string>().HasMaxLength(20);
+                _ = b.Property(e => e.TemplateName).HasMaxLength(200).IsRequired();
+                _ = b.Property(e => e.ProductName).HasMaxLength(200);
+                _ = b.Property(e => e.PaidPrice).HasPrecision(18, 2);
+                _ = b.Property(e => e.AccessCode).HasMaxLength(64).IsRequired();
+                _ = b.HasIndex(e => new { e.TenantId, e.AccessCode }).IsUnique();
+                _ = b.HasIndex(e => new { e.TenantId, e.CustomerId });
+                _ = b.HasIndex(e => e.PurchaseOrderId).IsUnique(); // activation idempotency anchor (T9/T13)
+                _ = b.HasQueryFilter(e => !e.IsDeleted);
+                _ = b.ToTable("CustomerCombos");
+            });
+            _ = modelBuilder.Entity<ComboRedemption>(b =>
+            {
+                _ = b.HasKey(e => e.Id);
+                _ = b.Ignore(e => e.ComboRedemptionId);
+                _ = b.Property(e => e.IdempotencyKey).HasMaxLength(80).IsRequired();
+                _ = b.HasIndex(e => new { e.TenantId, e.IdempotencyKey }).IsUnique(); // T5 — retry-safe
+                _ = b.HasIndex(e => new { e.CustomerComboId, e.RedeemedAt });
+                _ = b.HasQueryFilter(e => !e.IsDeleted);
+                _ = b.ToTable("ComboRedemptions");
             });
 
             // Community Commerce Sprint 0 (F8 fix 2026-07-26): 11 community entities are PG-only (v1.3).

@@ -2905,6 +2905,22 @@ namespace VanAn.Shared.Domain
             DepositPaidAmount = amount;
             UpdateAudit();
         }
+
+        /// <summary>
+        /// BREAKFAST COMBO MVP (SRS_Breakfast_Combo_MVP_v1.0 — BC1, Gate 5 approved):
+        /// đơn được thanh toán bằng lượt combo trả trước — trỏ về CustomerCombo đã trừ suất.
+        /// Nullable additive — đơn thường = NULL. SQLite-only cột (PG Ignore trong
+        /// VanAnDbContext cho tới khi cần reporting cross-shop).
+        /// </summary>
+        public Guid? PaidByComboId { get; protected set; }
+
+        public void SetPaidByCombo(Guid customerComboId)
+        {
+            if (customerComboId == Guid.Empty)
+                throw new ArgumentException("PaidByComboId cannot be empty.", nameof(customerComboId));
+            PaidByComboId = customerComboId;
+            UpdateAudit();
+        }
     }
 
     // ====================== ORDER FLOW CONFIG + STATUS HISTORY (Issue #195, 2026-10-19) ======================
@@ -8370,4 +8386,267 @@ namespace VanAn.Shared.Domain
     public record OrderFlowProfileId(Guid Value);
     public record OrderFlowStepId(Guid Value);
     public record OrderStatusHistoryId(Guid Value);
+
+    // ================== BREAKFAST COMBO MVP (SRS_Breakfast_Combo_MVP_v1.0 — BC1, Gate 5 approved) ==================
+    // Ledger gói suất ăn trả trước — SQLite-only (ShopERP), ownership ShopERP per D2.
+    // PG: entities + Order.PaidByComboId Ignored trong VanAnDbContext cho tới khi cần reporting.
+    // Single-Identity: ctor sync Id = XxxId.Value; business key VO Ignore trong EF config.
+
+    /// <summary>Trạng thái gói combo của khách — append semantic, lưu DB dạng string.</summary>
+    public enum CustomerComboStatus
+    {
+        Pending = 0,    // đã tạo khi checkout, chờ order → Paid (Tingee webhook hoặc manual POS confirm)
+        Active = 1,
+        Exhausted = 2,  // hết suất
+        Expired = 3,    // quá ExpiresAt
+        Locked = 4      // thẻ bị khoá (báo mất) — reissue để mở
+    }
+
+    /// <summary>
+    /// Template gói combo do quán định nghĩa: N suất món X, giá gói (suy ra % giảm),
+    /// số combo tối đa bán (null = không giới hạn), hạn dùng tính theo ngày (null = vô hạn).
+    /// Sau khi đã bán (SoldCount > 0) chỉ được ngừng bán — KHÔNG sửa điều khoản (T8),
+    /// vì CustomerCombo snapshot điều khoản tại thời điểm mua.
+    /// </summary>
+    public class ComboTemplate : BaseEntity, IMustHaveTenant
+    {
+        public ComboTemplateId ComboTemplateId { get; private set; } = null!; // business key VO (ignored in EF)
+        public string Name { get; protected set; } = string.Empty;
+        public Guid ProductId { get; protected set; }    // món gốc — Product.Id (loose FK, không nav)
+        public int TotalUnits { get; protected set; }    // số suất trong gói
+        public decimal Price { get; protected set; }     // giá bán gói
+        public int? MaxSales { get; protected set; }     // null = không giới hạn
+        public int? ExpiryDays { get; protected set; }   // null = không hết hạn
+        public bool IsActive { get; protected set; }
+        public int SoldCount { get; protected set; }
+
+        protected ComboTemplate() { }
+
+        public ComboTemplate(TenantId tenantId, string name, Guid productId, int totalUnits, decimal price,
+            int? maxSales = null, int? expiryDays = null)
+            : base(tenantId)
+        {
+            if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Combo name is required.", nameof(name));
+            if (productId == Guid.Empty) throw new ArgumentException("ProductId is required.", nameof(productId));
+            if (totalUnits <= 0) throw new ArgumentException("TotalUnits must be > 0.", nameof(totalUnits));
+            if (price < 0) throw new ArgumentException("Price cannot be negative.", nameof(price));
+            if (maxSales is <= 0) throw new ArgumentException("MaxSales must be > 0 when set.", nameof(maxSales));
+            if (expiryDays is <= 0) throw new ArgumentException("ExpiryDays must be > 0 when set.", nameof(expiryDays));
+
+            ComboTemplateId = new ComboTemplateId(Guid.NewGuid());
+            Id = ComboTemplateId.Value; // Single-Identity Pattern sync
+            Name = name.Trim();
+            ProductId = productId;
+            TotalUnits = totalUnits;
+            Price = price;
+            MaxSales = maxSales;
+            ExpiryDays = expiryDays;
+            IsActive = true;
+            SoldCount = 0;
+        }
+
+        /// <summary>T8: đã bán rồi → không được sửa điều khoản (khách cũ giữ snapshot). Chỉ SetActive.</summary>
+        public void Update(string name, Guid productId, int totalUnits, decimal price, int? maxSales, int? expiryDays)
+        {
+            if (SoldCount > 0)
+                throw new InvalidOperationException("Combo đã bán — không sửa điều khoản. Ngừng bán (SetActive=false) thay thế.");
+            if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Combo name is required.", nameof(name));
+            if (productId == Guid.Empty) throw new ArgumentException("ProductId is required.", nameof(productId));
+            if (totalUnits <= 0) throw new ArgumentException("TotalUnits must be > 0.", nameof(totalUnits));
+            if (price < 0) throw new ArgumentException("Price cannot be negative.", nameof(price));
+
+            Name = name.Trim();
+            ProductId = productId;
+            TotalUnits = totalUnits;
+            Price = price;
+            MaxSales = maxSales;
+            ExpiryDays = expiryDays;
+            UpdateAudit();
+        }
+
+        public void SetActive(bool isActive)
+        {
+            IsActive = isActive;
+            UpdateAudit();
+        }
+    }
+
+    /// <summary>
+    /// Gói combo khách đã mua — ledger số dư suất + credential thẻ (AccessCode opaque).
+    /// Snapshot đầy đủ điều khoản lúc mua (template sửa/xoá sau không ảnh hưởng).
+    /// Trừ suất atomic qua ExecuteUpdate trong ComboService — entity giữ invariant domain.
+    /// </summary>
+    public class CustomerCombo : BaseEntity, IMustHaveTenant
+    {
+        public CustomerComboId CustomerComboId { get; private set; } = null!; // business key VO (ignored in EF)
+        public Guid CustomerId { get; protected set; }
+        public Guid TemplateId { get; protected set; }
+        /// <summary>Order mua gói — anchor idempotency activation (T9/T13: mọi trigger converge).</summary>
+        public Guid PurchaseOrderId { get; protected set; }
+
+        // --- Snapshot điều khoản lúc mua (T8) ---
+        public string TemplateName { get; protected set; } = string.Empty;
+        public Guid ProductId { get; protected set; }
+        public string ProductName { get; protected set; } = string.Empty;
+        public int TotalUnits { get; protected set; }
+        public decimal PaidPrice { get; protected set; }
+        public DateTime? ExpiresAt { get; protected set; }
+
+        // --- Số dư + credential ---
+        public int UnitsRemaining { get; protected set; }
+        /// <summary>Mã opaque revocable — encode vào QR trên thẻ (URL /combo/{accessCode}). CSPRNG, không sequential.</summary>
+        public string AccessCode { get; protected set; } = string.Empty;
+        public CustomerComboStatus Status { get; protected set; }
+
+        protected CustomerCombo() { }
+
+        public CustomerCombo(TenantId tenantId, Guid customerId, ComboTemplate template,
+            Guid purchaseOrderId, string productName, string accessCode)
+            : base(tenantId)
+        {
+            if (customerId == Guid.Empty) throw new ArgumentException("CustomerId is required.", nameof(customerId));
+            if (purchaseOrderId == Guid.Empty) throw new ArgumentException("PurchaseOrderId is required.", nameof(purchaseOrderId));
+            if (string.IsNullOrWhiteSpace(accessCode)) throw new ArgumentException("AccessCode is required.", nameof(accessCode));
+
+            CustomerComboId = new CustomerComboId(Guid.NewGuid());
+            Id = CustomerComboId.Value; // Single-Identity Pattern sync
+            CustomerId = customerId;
+            TemplateId = template.Id;
+            PurchaseOrderId = purchaseOrderId;
+            TemplateName = template.Name;
+            ProductId = template.ProductId;
+            ProductName = productName ?? string.Empty;
+            TotalUnits = template.TotalUnits;
+            PaidPrice = template.Price;
+            ExpiresAt = template.ExpiryDays.HasValue ? DateTime.UtcNow.AddDays(template.ExpiryDays.Value) : null;
+            UnitsRemaining = template.TotalUnits;
+            AccessCode = accessCode.Trim();
+            Status = CustomerComboStatus.Pending;
+        }
+
+        /// <summary>T9/T13: Pending → Active, idempotent — gọi lại khi đã Active là no-op của service.</summary>
+        public void Activate()
+        {
+            if (Status != CustomerComboStatus.Pending)
+                throw new InvalidOperationException($"Combo ở trạng thái {Status} — chỉ activate từ Pending.");
+            if (IsExpiredAt(DateTime.UtcNow))
+            {
+                Status = CustomerComboStatus.Expired;
+                UpdateAudit();
+                return;
+            }
+            Status = CustomerComboStatus.Active;
+            UpdateAudit();
+        }
+
+        public bool IsExpiredAt(DateTime utcNow)
+            => ExpiresAt.HasValue && ExpiresAt.Value <= utcNow;
+
+        /// <summary>Gọi khi đọc — chuyển Active → Expired nếu quá hạn (lazy transition).</summary>
+        public bool RefreshExpiry(DateTime utcNow)
+        {
+            if (Status == CustomerComboStatus.Active && IsExpiredAt(utcNow))
+            {
+                Status = CustomerComboStatus.Expired;
+                UpdateAudit();
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Service gọi sau khi atomic decrement (ExecuteUpdate) thành công — đồng bộ
+        /// tracked entity với DB (ExecuteUpdate bypass change tracker) + flip Exhausted.
+        /// </summary>
+        public void ApplyRedeemedUnits(int units)
+        {
+            if (units <= 0) throw new ArgumentException("Units must be > 0.", nameof(units));
+            UnitsRemaining = Math.Max(0, UnitsRemaining - units);
+            if (UnitsRemaining == 0 && Status == CustomerComboStatus.Active)
+                Status = CustomerComboStatus.Exhausted;
+            UpdateAudit();
+        }
+
+        /// <summary>Reversal: hoàn suất. Nếu đang Exhausted → quay lại Active.</summary>
+        public void RestoreUnits(int units)
+        {
+            if (units <= 0) throw new ArgumentException("Units must be > 0.", nameof(units));
+            UnitsRemaining = Math.Min(TotalUnits, UnitsRemaining + units);
+            if (Status == CustomerComboStatus.Exhausted && UnitsRemaining > 0)
+                Status = CustomerComboStatus.Active;
+            UpdateAudit();
+        }
+
+        public void Lock()
+        {
+            if (Status != CustomerComboStatus.Active && Status != CustomerComboStatus.Pending)
+                throw new InvalidOperationException($"Không khoá được combo ở trạng thái {Status}.");
+            Status = CustomerComboStatus.Locked;
+            UpdateAudit();
+        }
+
+        /// <summary>Cấp lại thẻ: AccessCode mới; thẻ đang Locked → mở lại Active. Số dư giữ nguyên (T11).</summary>
+        public void ReissueAccessCode(string newAccessCode)
+        {
+            if (string.IsNullOrWhiteSpace(newAccessCode)) throw new ArgumentException("AccessCode is required.", nameof(newAccessCode));
+            AccessCode = newAccessCode.Trim();
+            if (Status == CustomerComboStatus.Locked)
+                Status = CustomerComboStatus.Active;
+            UpdateAudit();
+        }
+    }
+
+    /// <summary>
+    /// Log append-only mỗi lượt trừ suất / hoàn suất — ledger chứng cứ, không update dòng cũ
+    /// (ngoài cờ IsReversed). Reversal = dòng mới Units âm với ReversalOfId trỏ lượt gốc.
+    /// IdempotencyKey unique per tenant — client POS sinh mỗi lần bấm; retry trả kết quả cũ (T5).
+    /// </summary>
+    public class ComboRedemption : BaseEntity, IMustHaveTenant
+    {
+        public ComboRedemptionId ComboRedemptionId { get; private set; } = null!; // business key VO (ignored in EF)
+        public Guid CustomerComboId { get; protected set; }
+        /// <summary>Order POS tạo để món vào kitchen — order gốc; reversal = null.</summary>
+        public Guid? OrderId { get; protected set; }
+        /// <summary>Dương = trừ suất; âm = reversal.</summary>
+        public int Units { get; protected set; }
+        public Guid PosUserId { get; protected set; }
+        public string IdempotencyKey { get; protected set; } = string.Empty;
+        public Guid? ReversalOfId { get; protected set; }
+        public bool IsReversed { get; protected set; }
+        public DateTime RedeemedAt { get; protected set; }
+
+        protected ComboRedemption() { }
+
+        public ComboRedemption(TenantId tenantId, Guid customerComboId, int units, Guid posUserId,
+            string idempotencyKey, Guid? orderId = null, Guid? reversalOfId = null)
+            : base(tenantId)
+        {
+            if (customerComboId == Guid.Empty) throw new ArgumentException("CustomerComboId is required.", nameof(customerComboId));
+            if (units == 0) throw new ArgumentException("Units cannot be 0.", nameof(units));
+            if (string.IsNullOrWhiteSpace(idempotencyKey)) throw new ArgumentException("IdempotencyKey is required.", nameof(idempotencyKey));
+
+            ComboRedemptionId = new ComboRedemptionId(Guid.NewGuid());
+            Id = ComboRedemptionId.Value; // Single-Identity Pattern sync
+            CustomerComboId = customerComboId;
+            OrderId = orderId;
+            Units = units;
+            PosUserId = posUserId;
+            IdempotencyKey = idempotencyKey.Trim();
+            ReversalOfId = reversalOfId;
+            IsReversed = false;
+            RedeemedAt = DateTime.UtcNow;
+        }
+
+        /// <summary>Append-only: đánh cờ lượt gốc đã hoàn — không sửa Units/OrderId.</summary>
+        public void MarkReversed()
+        {
+            if (IsReversed) throw new InvalidOperationException("Redemption đã được hoàn trước đó.");
+            IsReversed = true;
+            UpdateAudit();
+        }
+    }
+
+    public record ComboTemplateId(Guid Value);
+    public record CustomerComboId(Guid Value);
+    public record ComboRedemptionId(Guid Value);
 }
