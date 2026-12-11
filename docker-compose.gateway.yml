@@ -173,6 +173,10 @@ services:
       # #130: R2 storage credentials — BẮT BUỘC qua .env.gateway (CD ghi từ GitHub secrets,
       # hoặc set tay trên VPS). KHÔNG hardcode secret trong repo (token cũ bị rotate/deny 2026-10).
       - R2__Endpoint=${R2_ENDPOINT:-https://18947627801f833aecc202f086d66af5.r2.cloudflarestorage.com}
+      # DV-1 NĐ13: AES-256-GCM encryption-at-rest cho folder identity-docs (opt-in).
+      # Empty → plaintext (by design). Set IDENTITYDOCS_ENCRYPTION_KEY (base64 32B) trên
+      # .env.gateway để bật — mất key = mất vĩnh viễn file .enc (backup key offline).
+      - IdentityDocs__EncryptionKey=${IDENTITYDOCS_ENCRYPTION_KEY:-}
       - R2__AccessKey=${R2_ACCESS_KEY:-}
       - R2__SecretKey=${R2_SECRET_KEY:-}
       - R2__BucketName=${R2_BUCKET_NAME:-vanan-guard-photos}
