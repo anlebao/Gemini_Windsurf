@@ -182,6 +182,48 @@
         }
     }
 
+    // ── DV-1: giấy tờ đính kèm (lazy load per application) ─────────────────
+
+    private Guid? _expandedDocsAppId;
+    private readonly Dictionary<Guid, List<MembershipDocumentApiDto>> _docsCache = new();
+    private bool _docsLoading;
+
+    private async Task ToggleDocsAsync(Guid applicationId)
+    {
+        if (_expandedDocsAppId == applicationId)
+        {
+            _expandedDocsAppId = null;
+            return;
+        }
+        _expandedDocsAppId = applicationId;
+        if (_docsCache.ContainsKey(applicationId)) return;
+
+        _docsLoading = true;
+        try
+        {
+            _docsCache[applicationId] = await MembershipApi.ListDocumentsAsync(applicationId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Load documents for {ApplicationId} failed", applicationId);
+            _docsCache[applicationId] = new();
+            ShowAlert("error", "Không tải được giấy tờ đính kèm.");
+        }
+        finally
+        {
+            _docsLoading = false;
+        }
+    }
+
+    private static string DocTypeName(string docType) => docType switch
+    {
+        "Charter" => "Điều lệ đã ký",
+        "PaperApplication" => "Đơn giấy đã ký",
+        "Signature" => "Chữ ký online",
+        "IdProof" => "CCCD/CMND",
+        _ => "Giấy tờ khác"
+    };
+
     private async Task ReactivateAsync(Guid memberId)
     {
         try
@@ -246,6 +288,9 @@
                                 }
                             </td>
                             <td>
+                                <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => ToggleDocsAsync(a.Id)" title="Giấy tờ đính kèm">
+                                    <i class="bi bi-paperclip"></i>
+                                </button>
                                 @if (a.Status == "Submitted")
                                 {
                                     <button class="btn btn-sm btn-success me-1" @onclick="() => ApproveAsync(a.Id)">
@@ -258,12 +303,41 @@
                                         <i class="bi bi-x-lg"></i> Từ chối
                                     </button>
                                 }
-                                else
-                                {
-                                    <span class="text-muted small">—</span>
-                                }
                             </td>
                         </tr>
+                        @if (_expandedDocsAppId == a.Id)
+                        {
+                            <tr>
+                                <td colspan="7" class="bg-light">
+                                    @if (_docsLoading)
+                                    {
+                                        <small class="text-muted">Đang tải giấy tờ...</small>
+                                    }
+                                    else if (!_docsCache.TryGetValue(a.Id, out var docs) || docs.Count == 0)
+                                    {
+                                        <small class="text-muted">Chưa có giấy tờ đính kèm.</small>
+                                    }
+                                    else
+                                    {
+                                        <div class="small">
+                                            @foreach (var d in docs)
+                                            {
+                                                <div class="d-flex align-items-center gap-2 mb-1">
+                                                    <i class="bi bi-file-earmark-text"></i>
+                                                    <span>@DocTypeName(d.DocumentType)</span>
+                                                    @if (d.VaultDocumentId is not null)
+                                                    {
+                                                        <span class="badge text-bg-info">từ ví giấy tờ</span>
+                                                    }
+                                                    <span class="text-muted">@d.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
+                                                    <a href="@d.StorageReference" target="_blank" rel="noopener noreferrer">xem</a>
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+                                </td>
+                            </tr>
+                        }
                     }
                 </tbody>
             </table>

@@ -293,6 +293,10 @@ namespace VanAn.CoreHub.Infrastructure
         // form giấy scan). PG-only. Append-only evidence.
         public DbSet<MembershipDocument> MembershipDocuments { get; set; }
 
+        // DV-1 (2026-12-10): Customer Document Vault — giấy tờ gắn NGƯỜI (CustomerId network ID).
+        // PG-only. TenantId = PlatformIds.PlatformTenant (pseudo — KHÔNG FK Tenants).
+        public DbSet<VanAn.Shared.Domain.Aggregates.IdentityDocumentAggregate.CustomerIdentityDocument> CustomerIdentityDocuments { get; set; }
+
         // Cooperative Economic Engine CE-1.1 (2026-12-20): sổ vốn góp append-only + nhiệm kỳ/chức danh
         // quản trị HTX (Luật HTX 2023 Đ62, Đ74–Đ75). PG-only — KHÔNG thêm vào IVanAnDbContext
         // (tránh ShopERPDbContext SQLite), pattern giống Booking*.

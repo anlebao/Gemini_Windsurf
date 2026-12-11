@@ -76,8 +76,8 @@ public class ImageUploadService(IHttpClientFactory httpClientFactory, ILogger<Im
             if (string.IsNullOrEmpty(result?.Url))
                 return ImageUploadOutcome.Failed("Server không trả về URL ảnh.");
 
-            _logger.LogInformation("Image uploaded: {Name} → {Url} (folder {Folder})", file.Name, result.Url, folder);
-            return ImageUploadOutcome.Ok(result.Url);
+            _logger.LogInformation("Image uploaded: {Name} → key {Key} (folder {Folder})", file.Name, result.Key, folder);
+            return ImageUploadOutcome.Ok(result.Url, result.Key);
         }
         catch (OperationCanceledException)
         {
@@ -149,8 +149,8 @@ public class ImageUploadService(IHttpClientFactory httpClientFactory, ILogger<Im
             if (string.IsNullOrEmpty(result?.Url))
                 return ImageUploadOutcome.Failed("Server không trả về URL ảnh.");
 
-            _logger.LogInformation("Image (bytes) uploaded → {Url} (folder {Folder})", result.Url, folder);
-            return ImageUploadOutcome.Ok(result.Url);
+            _logger.LogInformation("Image (bytes) uploaded → key {Key} (folder {Folder})", result.Key, folder);
+            return ImageUploadOutcome.Ok(result.Url, result.Key);
         }
         catch (OperationCanceledException)
         {
@@ -164,13 +164,15 @@ public class ImageUploadService(IHttpClientFactory httpClientFactory, ILogger<Im
     }
 
     // ── Local DTOs matching Gateway response bodies ─────────────────────────
-    private sealed record UploadResultBody(string Url);
+    // DV-1: Key = R2 object key — LƯU KEY vào DB (Url là presigned GET, hết hạn 7 ngày).
+    private sealed record UploadResultBody(string Url, string? Key = null);
     private sealed record ErrorBody(string? Error);
 }
 
-/// <summary>Outcome of an upload attempt — either Ok (with URL) or Failed (with user-facing message).</summary>
-public sealed record ImageUploadOutcome(bool Success, string? Url, string? Error)
+/// <summary>Outcome of an upload attempt — either Ok (with URL + R2 key) or Failed (with user-facing message).
+/// Key = R2 object key để lưu vào DB (DV-1 — presigned Url hết hạn 7 ngày, không dùng cho persist).</summary>
+public sealed record ImageUploadOutcome(bool Success, string? Url, string? Error, string? Key = null)
 {
-    public static ImageUploadOutcome Ok(string url) => new(true, url, null);
+    public static ImageUploadOutcome Ok(string url, string? key = null) => new(true, url, null, key);
     public static ImageUploadOutcome Failed(string error) => new(false, null, error);
 }

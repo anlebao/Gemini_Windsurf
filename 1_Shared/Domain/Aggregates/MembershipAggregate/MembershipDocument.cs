@@ -20,8 +20,11 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
         public Guid ApplicationId { get; private set; }   // FK MembershipApplications.Id
         public MembershipDocumentType DocumentType { get; private set; }
         public string DocumentVersion { get; private set; } = string.Empty;
-        public string StorageReference { get; private set; } = string.Empty;  // URL Cloudinary / storage
+        public string StorageReference { get; private set; } = string.Empty;  // R2 object key (DV-1: trước đây là presigned URL — 7 ngày hết hạn)
         public string? Hash { get; private set; }          // SHA-256 — toàn vẹn bằng chứng
+
+        /// <summary>DV-1: giấy tờ attach từ Customer Document Vault (tái sử dụng — không upload lại). Null = upload trực tiếp.</summary>
+        public Guid? VaultDocumentId { get; private set; }
 
         // EF Core requires parameterless constructor
         private MembershipDocument() { }
@@ -33,15 +36,17 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
         /// <param name="applicationId">Hồ sơ xin gia nhập (FK MembershipApplications.Id).</param>
         /// <param name="documentType">Signature / PaperApplication / Charter / IdProof.</param>
         /// <param name="documentVersion">Phiên bản tài liệu (VD: "v2026-09-01").</param>
-        /// <param name="storageReference">URL tham chiếu file đã upload (Cloudinary).</param>
+        /// <param name="storageReference">R2 object key của file đã upload (legacy rows có thể là URL).</param>
         /// <param name="hash">SHA-256 file (optional — toàn vẹn bằng chứng).</param>
+        /// <param name="vaultDocumentId">DV-1: id giấy tờ trong Customer Document Vault khi attach bằng reuse.</param>
         public static MembershipDocument Create(
             TenantId htxTenantId,
             Guid applicationId,
             MembershipDocumentType documentType,
             string documentVersion,
             string storageReference,
-            string? hash = null)
+            string? hash = null,
+            Guid? vaultDocumentId = null)
         {
             if (applicationId == Guid.Empty)
                 throw new ArgumentException("ApplicationId cannot be empty.", nameof(applicationId));
@@ -53,7 +58,8 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
                 DocumentType = documentType,
                 DocumentVersion = documentVersion ?? string.Empty,
                 StorageReference = storageReference,
-                Hash = hash
+                Hash = hash,
+                VaultDocumentId = vaultDocumentId
             };
             document.SetTenantId(htxTenantId);
             return document;

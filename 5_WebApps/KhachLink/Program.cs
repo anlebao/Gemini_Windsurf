@@ -58,6 +58,8 @@ namespace VanAn.KhachLink
             _ = builder.Services.AddScoped<Services.Http.MerchantSignupHttpService>();
             // Membership Infrastructure (2026-09-29): Hồ sơ xin gia nhập HTX + consent (SRS §7, §14).
             _ = builder.Services.AddScoped<Services.Http.MembershipHttpService>();
+            // DV-1 (2026-12-10): Customer Document Vault — giấy tờ tái sử dụng cross-flow.
+            _ = builder.Services.AddScoped<Services.Http.IdentityDocsHttpService>();
             // GTM Drill Machine W2 (2026-09-08): Merchant registration from demo/direct form.
             _ = builder.Services.AddScoped<Services.Http.RegistrationHttpService>();
 

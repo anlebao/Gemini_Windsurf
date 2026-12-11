@@ -3457,6 +3457,95 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("TenantDomains", (string)null);
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.IdentityDocumentAggregate.CustomerIdentityDocument", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ConsentVersion")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("ContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DocType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<long?>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("R2Key")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Sha256")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("SourceFlow")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<Guid?>("SourceRefId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("VerifiedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("VerifiedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId", "Sha256")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CustomerIdentityDocuments_Customer_Sha256")
+                        .HasFilter("\"Sha256\" IS NOT NULL");
+
+                    b.HasIndex("CustomerId", "DocType", "Status")
+                        .HasDatabaseName("IX_CustomerIdentityDocuments_Customer_Type_Status");
+
+                    b.ToTable("CustomerIdentityDocuments", (string)null);
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.KhachLinkAggregate.KhachLinkInstance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3896,6 +3985,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
 
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text");
+
+                    b.Property<Guid?>("VaultDocumentId")
+                        .HasColumnType("uuid");
 
                     b.HasKey("Id");
 

@@ -1591,6 +1591,10 @@ namespace VanAn.ShopERP
             var ocrContentTypeProvider = new FileExtensionContentTypeProvider();
             ocrContentTypeProvider.Mappings[".onnx"] = "application/octet-stream";
             ocrContentTypeProvider.Mappings[".wasm"] = "application/wasm";
+            // BR-9 (2026-12-10): bookmarklet installer scripts — .bat/.ps1 không có trong
+            // default MIME map → UseStaticFiles 404 ("Failed - No file").
+            ocrContentTypeProvider.Mappings[".bat"] = "application/octet-stream";
+            ocrContentTypeProvider.Mappings[".ps1"] = "application/octet-stream";
             _ = app.UseStaticFiles(new StaticFileOptions
             {
                 ContentTypeProvider = ocrContentTypeProvider

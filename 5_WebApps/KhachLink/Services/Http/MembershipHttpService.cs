@@ -186,11 +186,12 @@ public class MembershipHttpService(IHttpClientFactory httpClientFactory, ILogger
         string documentVersion,
         string storageReference,
         string? hash = null,
+        Guid? vaultDocumentId = null,
         CancellationToken ct = default)
     {
         try
         {
-            var body = new AttachDocumentRequestDto(documentType, documentVersion, storageReference, hash);
+            var body = new AttachDocumentRequestDto(documentType, documentVersion, storageReference, hash, vaultDocumentId);
             var response = await PostWithTokenAsync(
                 $"api/membership/applications/{applicationId}/documents", body, customerToken, ct);
 
@@ -336,12 +337,13 @@ public sealed record HtxProfileDto(
     string TermsVersion,
     string? CharterUrl);
 
-/// <summary>Request DTO mirrors AttachMembershipDocumentRequest.</summary>
+/// <summary>Request DTO mirrors AttachMembershipDocumentRequest (DV-1: += VaultDocumentId reuse).</summary>
 public sealed record AttachDocumentRequestDto(
     string DocumentType,
     string DocumentVersion,
     string StorageReference,
-    string? Hash = null);
+    string? Hash = null,
+    Guid? VaultDocumentId = null);
 
 /// <summary>CE-2.4: Application của applicant (GET /api/membership/applications/my — mirrors MembershipApplicationDto).</summary>
 public sealed record MyApplicationDto(

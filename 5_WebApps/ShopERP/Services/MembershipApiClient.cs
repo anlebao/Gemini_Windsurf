@@ -54,6 +54,13 @@ public sealed class MembershipApiClient : GatewayAdminApiClientBase
         }
     }
 
+    /// <summary>GET /api/membership/applications/{id}/documents — giấy tờ đính kèm (DV-1: StorageReference = presigned URL xem được; VaultDocumentId nếu reuse từ vault).</summary>
+    public async Task<List<MembershipDocumentApiDto>> ListDocumentsAsync(Guid applicationId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get, $"api/membership/applications/{applicationId}/documents");
+        return await SendAndReadAsync<List<MembershipDocumentApiDto>>(HttpClient, req, ct) ?? new();
+    }
+
     /// <summary>POST /api/membership/applications/{id}/request-info — yêu cầu bổ sung.</summary>
     public async Task RequestMoreInfoAsync(Guid applicationId, string reason, CancellationToken ct = default)
     {
@@ -175,6 +182,18 @@ public sealed record MemberApiDto(
     decimal? CapitalContributionAmount); // 2026-10-02: vốn góp cam kết (Luồng 2)
 
 public sealed record ApproveResultApiDto(Guid MemberId);
+
+/// <summary>DV-1: giấy tờ đính kèm hồ sơ — StorageReference = presigned URL (Gateway resolve từ R2 key).</summary>
+public sealed record MembershipDocumentApiDto(
+    Guid Id,
+    Guid HtxTenantId,
+    Guid ApplicationId,
+    string DocumentType,
+    string DocumentVersion,
+    string StorageReference,
+    string? Hash,
+    DateTime CreatedAt,
+    Guid? VaultDocumentId = null);
 
 public sealed record HtxProfileApiDto(
     Guid Id,

@@ -20,6 +20,7 @@ namespace VanAn.CoreHub.Services.Membership
             string documentVersion,
             string storageReference,
             string? hash = null,
+            Guid? vaultDocumentId = null,
             CancellationToken ct = default);
 
         /// <summary>Danh sách tài liệu của 1 hồ sơ (officer hoặc applicant sở hữu).</summary>

@@ -130,7 +130,7 @@ namespace VanAn.Gateway.Controllers
             {
                 var documentId = await documentService.AttachAsync(
                     id, customerId.Value, documentType, request.DocumentVersion, request.StorageReference, request.Hash,
-                    HttpContext.RequestAborted);
+                    request.VaultDocumentId, HttpContext.RequestAborted);
                 return Ok(new { documentId });
             }
             catch (KeyNotFoundException ex)

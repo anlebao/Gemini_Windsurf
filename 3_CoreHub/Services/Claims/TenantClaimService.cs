@@ -14,7 +14,8 @@ namespace VanAn.CoreHub.Services.Claims
     public class TenantClaimService(
         IVanAnDbContext dbContext,
         ITenantOnboardingService onboardingService,
-        ILogger<TenantClaimService> logger) : ITenantClaimService
+        ILogger<TenantClaimService> logger,
+        IR2StorageService? r2Storage = null) : ITenantClaimService
     {
         public async Task<Guid> SubmitClaimAsync(
             Guid tenantId,
@@ -140,7 +141,24 @@ namespace VanAn.CoreHub.Services.Claims
             return MapToDto(claim, tenant?.Name);
         }
 
-        private static ClaimDto MapToDto(TenantClaimRequest claim, string? tenantName)
+        /// <summary>
+        /// DV-1: GpkdImageUrl giờ lưu R2 KEY (legacy rows = presigned URL 7 ngày, đã hết hạn).
+        /// http* → passthrough; key → presign on-demand 120'. r2Storage null → ref thô.
+        /// </summary>
+        private string ResolveGpkdRef(string stored)
+        {
+            if (string.IsNullOrWhiteSpace(stored)) return stored;
+            if (stored.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return stored;
+            if (r2Storage is null) return stored;
+            try { return r2Storage.GetPresignedDownloadUrl(stored, 120); }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Presign failed for GPKD key {Key}", stored);
+                return stored;
+            }
+        }
+
+        private ClaimDto MapToDto(TenantClaimRequest claim, string? tenantName)
             => new(
                 Id: claim.Id,
                 TenantId: claim.TenantId.Value,
@@ -148,7 +166,7 @@ namespace VanAn.CoreHub.Services.Claims
                 ClaimantName: claim.ClaimantName,
                 ClaimantPhone: claim.ClaimantPhone,
                 ClaimantEmail: claim.ClaimantEmail,
-                GpkdImageUrl: claim.GpkdImageUrl,
+                GpkdImageUrl: ResolveGpkdRef(claim.GpkdImageUrl),
                 TaxCodeSubmitted: claim.TaxCodeSubmitted,
                 Status: claim.Status.ToString(),
                 SubmittedAt: claim.SubmittedAt,

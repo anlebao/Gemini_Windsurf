@@ -1599,6 +1599,8 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IConsentService, VanAn.CoreHub.Services.Membership.ConsentService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IHtxProfileService, VanAn.CoreHub.Services.Membership.HtxProfileService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IMembershipDocumentService, VanAn.CoreHub.Services.Membership.MembershipDocumentService>();
+            // DV-1 (2026-12-10): Customer Document Vault — giấy tờ gắn người, tái dùng cross-flow.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IdentityDocument.IIdentityDocumentService, VanAn.CoreHub.Services.IdentityDocument.IdentityDocumentService>();
             // Notification Hub (2026-10-15): thông báo owner + inbox khách (ghi PG — source of truth)
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.INotificationCenterService, VanAn.CoreHub.Services.NotificationCenterService>();
             // Notification Hub (2026-10-15): NATS notification.created → NotificationsHub (badge realtime)

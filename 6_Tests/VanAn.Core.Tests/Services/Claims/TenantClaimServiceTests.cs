@@ -22,6 +22,7 @@ namespace VanAn.Core.Tests.Services.Claims;
 public class TenantClaimServiceTests
 {
     private readonly Mock<ITenantOnboardingService> _onboardingMock = new();
+    private readonly Mock<IR2StorageService> _r2Mock = new();
 
     private static CrawlListingDto DefaultListing(string? taxCode = "0106463914") => new(
         Name: "Cafe ABC",
@@ -48,7 +49,8 @@ public class TenantClaimServiceTests
             NullLogger<TenantOnboardingService>.Instance);
         var tenantId = await onboarding.OnboardUnverifiedAsync(DefaultListing());
 
-        var sut = new TenantClaimService(scope.Context, _onboardingMock.Object, NullLogger<TenantClaimService>.Instance);
+        var sut = new TenantClaimService(scope.Context, _onboardingMock.Object, NullLogger<TenantClaimService>.Instance,
+            _r2Mock.Object);
         return (scope, tenantId, sut);
     }
 
@@ -275,6 +277,44 @@ public class TenantClaimServiceTests
         {
             var dto = await sut.GetClaimAsync(Guid.NewGuid());
             dto.Should().BeNull();
+        }
+    }
+
+    // ── DV-1: presign-at-read (GpkdImageUrl lưu R2 key, không phải URL 7 ngày) ──
+
+    [Fact(DisplayName = "GetClaimAsync_GpkdKey_ResolvesToPresignedUrl")]
+    public async Task GetClaimAsync_GpkdKey_Presigns()
+    {
+        var (scope, tenantId, sut) = await SetupAsync();
+        using (scope)
+        {
+            _r2Mock.Setup(r => r.GetPresignedDownloadUrl("claims/gpkd/abc.jpg", 120))
+                .Returns("https://r2.example/claims/gpkd/abc.jpg?sig=x");
+            var req = DefaultClaimRequest() with { GpkdImageUrl = "claims/gpkd/abc.jpg" };
+            var claimId = await sut.SubmitClaimAsync(tenantId, req);
+
+            var dto = await sut.GetClaimAsync(claimId);
+
+            dto!.GpkdImageUrl.Should().Be("https://r2.example/claims/gpkd/abc.jpg?sig=x");
+            // DB giữ key thô — không lưu presigned URL.
+            var claim = await scope.Context.TenantClaimRequests
+                .IgnoreQueryFilters().FirstAsync(c => c.Id == claimId);
+            claim.GpkdImageUrl.Should().Be("claims/gpkd/abc.jpg");
+        }
+    }
+
+    [Fact(DisplayName = "GetClaimAsync_LegacyHttpUrl_Passthrough")]
+    public async Task GetClaimAsync_LegacyUrl_Passthrough()
+    {
+        var (scope, tenantId, sut) = await SetupAsync();
+        using (scope)
+        {
+            var claimId = await sut.SubmitClaimAsync(tenantId, DefaultClaimRequest()); // http* stored
+
+            var dto = await sut.GetClaimAsync(claimId);
+
+            dto!.GpkdImageUrl.Should().Be("https://cloudinary.com/gpkd.jpg");
+            _r2Mock.Verify(r => r.GetPresignedDownloadUrl(It.IsAny<string>(), It.IsAny<int>()), Times.Never);
         }
     }
 }

@@ -7,6 +7,7 @@
 @using Microsoft.AspNetCore.Components.Forms
 @inject MembershipHttpService MembershipService
 @inject ImageUploadService ImageUpload
+@inject IdentityDocsHttpService IdentityDocs
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject ILogger<MembershipRegister> Logger
@@ -66,6 +67,28 @@
                 @if (!string.IsNullOrEmpty(_paperFormStatus))
                 {
                     <VanAnAlert Variant="@(_paperFormStatus.StartsWith("✅") ? AlertVariant.Success : AlertVariant.Error)" Message="@_paperFormStatus" CssClass="mb-3" />
+                }
+
+                @* DV-1: Giấy tờ đã lưu trong vault — dùng lại không cần upload *@
+                @if (_vaultDocs.Count > 0)
+                {
+                    <div class="border rounded p-3 mb-3 bg-light" data-testid="vault-docs-picker">
+                        <div class="small fw-semibold mb-2"><i class="bi bi-folder-check me-1"></i> Giấy tờ đã lưu của bạn — dùng lại, không cần tải lên lại:</div>
+                        @foreach (var doc in _vaultDocs)
+                        {
+                            <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                                <span class="small">
+                                    @DocTypeName(doc.DocType)
+                                    @if (doc.Status == "Verified") { <span class="badge bg-success">đã xác minh</span> }
+                                    <span class="text-muted">· @doc.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy")</span>
+                                </span>
+                                <span class="d-flex gap-2">
+                                    @if (!string.IsNullOrEmpty(doc.Url)) { <a href="@doc.Url" target="_blank" class="small">xem</a> }
+                                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => AttachVaultDocAsync(doc)">Dùng giấy tờ này</button>
+                                </span>
+                            </div>
+                        }
+                    </div>
                 }
 
                 <div class="d-flex gap-2 flex-wrap mb-3">
@@ -215,6 +238,7 @@
     private string? _errorMessage;
     private string? _paperFormStatus;
     private Guid? _applicationId;
+    private List<IdentityDocDto> _vaultDocs = new();   // DV-1: giấy tờ đã lưu — reuse picker
 
     private IJSObjectReference? _sigModule;
     private readonly RegisterForm _form = new();
@@ -339,8 +363,10 @@
                             var upload = await ImageUpload.UploadBytesAsync(bytes, "signature.png", "membership-signatures");
                             if (upload.Success && !string.IsNullOrEmpty(upload.Url))
                             {
+                                // DV-1: lưu R2 KEY vào StorageReference — gateway presign khi officer xem.
                                 await MembershipService.AttachDocumentAsync(
-                                    customerToken, applicationId.Value, "Signature", _profile.CharterVersion, upload.Url);
+                                    customerToken, applicationId.Value, "Signature", _profile.CharterVersion,
+                                    upload.Key ?? upload.Url);
                             }
                             else
                             {
@@ -366,6 +392,7 @@
 
             _submitted = true;
             Logger.LogInformation("Membership application {ApplicationId} submitted by customer", applicationId);
+            await LoadVaultDocsAsync(customerToken);
         }
         catch (Exception ex)
         {
@@ -383,13 +410,69 @@
         try { await JS.InvokeVoidAsync("print"); } catch { /* non-blocking */ }
     }
 
+    // ── DV-1: Customer Document Vault — reuse giấy tờ đã upload ─────────────
+
+    private async Task LoadVaultDocsAsync(string customerToken)
+    {
+        try
+        {
+            _vaultDocs = await IdentityDocs.ListMyDocsAsync(customerToken);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Load vault docs failed (non-blocking)");
+        }
+    }
+
+    /// <summary>Attach giấy tờ đã lưu vào hồ sơ hiện tại — KHÔNG upload lại (reuse by vaultDocumentId).</summary>
+    private async Task AttachVaultDocAsync(IdentityDocDto doc)
+    {
+        if (_applicationId is null) return;
+        _paperFormStatus = null;
+        try
+        {
+            var customerToken = await JS.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (string.IsNullOrEmpty(customerToken))
+            {
+                _paperFormStatus = "❌ Phiên đăng nhập hết hạn.";
+                return;
+            }
+
+            var (attached, attachError) = await MembershipService.AttachDocumentAsync(
+                customerToken, _applicationId.Value, "PaperApplication",
+                _profile?.CharterVersion ?? "v1", string.Empty,
+                vaultDocumentId: doc.Id);
+
+            _paperFormStatus = attached
+                ? "✅ Đã đính kèm giấy tờ đã lưu vào hồ sơ."
+                : $"❌ {attachError ?? "Không đính kèm được giấy tờ."}";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Attach vault doc failed");
+            _paperFormStatus = "❌ Có lỗi khi đính kèm giấy tờ. Vui lòng thử lại.";
+        }
+    }
+
+    private static string DocTypeName(string docType) => docType switch
+    {
+        "IdCardFront" => "CCCD mặt trước",
+        "IdCardBack" => "CCCD mặt sau",
+        "BusinessLicense" => "Giấy phép kinh doanh",
+        "Signature" => "Chữ ký",
+        "PaperForm" => "Form giấy đã ký",
+        "Portrait" => "Ảnh chân dung",
+        _ => "Giấy tờ khác"
+    };
+
     private async Task OnPaperFormSelected(InputFileChangeEventArgs e)
     {
         var file = e.File;
         if (file is null) return;
 
         _paperFormStatus = null;
-        if (_applicationId is null || string.IsNullOrEmpty(await JS.InvokeAsync<string?>("localStorage.getItem", "customer_token")))
+        var customerToken = await JS.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+        if (_applicationId is null || string.IsNullOrEmpty(customerToken))
         {
             _paperFormStatus = "❌ Không xác định được hồ sơ hoặc phiên đăng nhập.";
             return;
@@ -397,20 +480,52 @@
 
         try
         {
-            var upload = await ImageUpload.UploadGpkdAsync(file, "membership-paper-forms");
-            if (!upload.Success || string.IsNullOrEmpty(upload.Url))
+            // DV-1: đọc bytes 1 lần → SHA-256 dedup → upload → vào vault → attach qua vaultDocumentId.
+            byte[] bytes;
+            await using (var stream = file.OpenReadStream(5 * 1024 * 1024))
+            {
+                using var ms = new MemoryStream();
+                await stream.CopyToAsync(ms);
+                bytes = ms.ToArray();
+            }
+            var sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+
+            var upload = await ImageUpload.UploadImageBytesAsync(
+                bytes, file.Name, "membership-paper-forms",
+                string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType);
+            if (!upload.Success || string.IsNullOrEmpty(upload.Key))
             {
                 _paperFormStatus = $"❌ {upload.Error ?? "Upload thất bại."}";
                 return;
             }
 
-            var customerToken = await JS.InvokeAsync<string?>("localStorage.getItem", "customer_token");
-            var (attached, attachError) = await MembershipService.AttachDocumentAsync(
-                customerToken!, _applicationId.Value, "PaperApplication", _profile?.CharterVersion ?? "v1", upload.Url);
+            // Vault trước (dedup theo hash — cùng file không tạo entry mới) → attach qua reference.
+            var (vaultId, vaultError) = await IdentityDocs.AttachToVaultAsync(
+                customerToken, "PaperForm", upload.Key, sha256,
+                sourceFlow: "membership", sourceRefId: _applicationId,
+                consentVersion: _profile?.CharterVersion,
+                fileName: file.Name, contentType: file.ContentType, fileSizeBytes: bytes.Length);
+
+            bool attached; string? attachError;
+            if (vaultId is not null)
+            {
+                (attached, attachError) = await MembershipService.AttachDocumentAsync(
+                    customerToken, _applicationId.Value, "PaperApplication",
+                    _profile?.CharterVersion ?? "v1", string.Empty, vaultDocumentId: vaultId);
+            }
+            else
+            {
+                Logger.LogWarning("Vault attach failed ({Error}) — fallback direct attach", vaultError);
+                (attached, attachError) = await MembershipService.AttachDocumentAsync(
+                    customerToken, _applicationId.Value, "PaperApplication",
+                    _profile?.CharterVersion ?? "v1", upload.Key, sha256);
+            }
 
             _paperFormStatus = attached
-                ? "✅ Đã nhận bản ký tay. HTX sẽ xem xét cùng hồ sơ."
+                ? "✅ Đã nhận bản ký tay — giấy tờ được lưu để dùng lại cho các lần sau."
                 : $"❌ {attachError ?? "Không đính kèm được bản ký tay."}";
+
+            if (attached) await LoadVaultDocsAsync(customerToken);
         }
         catch (Exception ex)
         {

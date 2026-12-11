@@ -209,6 +209,10 @@ namespace VanAn.CoreHub.Infrastructure
         // Membership Infrastructure (2026-09-29): Tài liệu đính kèm hồ sơ (PG-only, append-only evidence).
         DbSet<MembershipDocument> MembershipDocuments { get; }
 
+        // DV-1 (2026-12-10): Customer Document Vault — giấy tờ gắn NGƯỜI (CustomerId network ID),
+        // tái sử dụng cross-flow. PG-only, TenantId = PlatformIds.PlatformTenant (pseudo).
+        DbSet<VanAn.Shared.Domain.Aggregates.IdentityDocumentAggregate.CustomerIdentityDocument> CustomerIdentityDocuments { get; }
+
         // Issue #195 (2026-10-19): Order flow profiles — cấu hình trạng thái/hành động đơn.
         // PG-only (Gateway source of truth — ShopERP đọc qua Gateway tenant API).
         DbSet<OrderFlowProfile> OrderFlowProfiles { get; }

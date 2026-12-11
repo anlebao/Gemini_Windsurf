@@ -199,7 +199,9 @@
             var outcome = await ImageUpload.UploadGpkdAsync(file);
             if (outcome.Success)
             {
-                _uploadedImageUrl = outcome.Url;
+                // DV-1: lưu R2 KEY (không phải presigned URL — hết hạn 7 ngày).
+                // Gateway TenantClaimService presign on-demand khi SysAdmin xem claim.
+                _uploadedImageUrl = outcome.Key ?? outcome.Url;
             }
             else
             {

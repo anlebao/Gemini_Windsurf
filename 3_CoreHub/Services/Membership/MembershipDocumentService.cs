@@ -12,7 +12,8 @@ namespace VanAn.CoreHub.Services.Membership
     /// </summary>
     public class MembershipDocumentService(
         IVanAnDbContext dbContext,
-        ILogger<MembershipDocumentService> logger) : IMembershipDocumentService
+        ILogger<MembershipDocumentService> logger,
+        IR2StorageService? r2Storage = null) : IMembershipDocumentService
     {
         public async Task<Guid> AttachAsync(
             Guid applicationId,
@@ -21,9 +22,9 @@ namespace VanAn.CoreHub.Services.Membership
             string documentVersion,
             string storageReference,
             string? hash = null,
+            Guid? vaultDocumentId = null,
             CancellationToken ct = default)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(storageReference);
             if (applicantCustomerId == Guid.Empty)
                 throw new ArgumentException("ApplicantCustomerId cannot be empty.", nameof(applicantCustomerId));
 
@@ -36,13 +37,34 @@ namespace VanAn.CoreHub.Services.Membership
             if (application.ApplicantCustomerId != applicantCustomerId)
                 throw new UnauthorizedAccessException("Applicant does not own this application.");
 
+            // DV-1: attach bằng reuse từ Customer Document Vault — copy R2Key + hash,
+            // IDOR guard: vault doc phải thuộc về applicant.
+            if (vaultDocumentId is not null)
+            {
+                var vaultDoc = await dbContext.CustomerIdentityDocuments
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(d => d.Id == vaultDocumentId.Value, ct)
+                    ?? throw new KeyNotFoundException($"Vault document {vaultDocumentId} not found.");
+                if (vaultDoc.CustomerId != applicantCustomerId)
+                    throw new UnauthorizedAccessException("Vault document does not belong to this applicant.");
+                if (!vaultDoc.IsUsable())
+                    throw new InvalidOperationException($"Vault document is not usable (status {vaultDoc.Status}).");
+
+                storageReference = vaultDoc.R2Key;
+                hash = vaultDoc.Sha256;
+            }
+
+            ArgumentException.ThrowIfNullOrWhiteSpace(storageReference);
+
             var document = MembershipDocument.Create(
                 application.TenantId,
                 applicationId,
                 documentType,
                 documentVersion,
                 storageReference,
-                hash);
+                hash,
+                vaultDocumentId);
 
             dbContext.MembershipDocuments.Add(document);
             await dbContext.SaveChangesAsync(ct);
@@ -70,9 +92,27 @@ namespace VanAn.CoreHub.Services.Membership
                 ApplicationId: d.ApplicationId,
                 DocumentType: d.DocumentType.ToString(),
                 DocumentVersion: d.DocumentVersion,
-                StorageReference: d.StorageReference,
+                StorageReference: ResolveRef(d.StorageReference),
                 Hash: d.Hash,
-                CreatedAt: d.CreatedAt)).ToList();
+                CreatedAt: d.CreatedAt,
+                VaultDocumentId: d.VaultDocumentId)).ToList();
+        }
+
+        /// <summary>
+        /// DV-1: DB value → URL xem được. Legacy rows lưu presigned URL (http*) →
+        /// passthrough; R2 key mới → presign on-demand 120'. r2Storage null → ref thô.
+        /// </summary>
+        private string? ResolveRef(string? stored)
+        {
+            if (string.IsNullOrWhiteSpace(stored)) return null;
+            if (stored.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return stored;
+            if (r2Storage is null) return stored;
+            try { return r2Storage.GetPresignedDownloadUrl(stored, 120); }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Presign failed for doc key {Key}", stored);
+                return null;
+            }
         }
     }
 }

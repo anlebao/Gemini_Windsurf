@@ -30,6 +30,7 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.DocumentVersion).HasMaxLength(50);
             _ = builder.Property(e => e.StorageReference).IsRequired().HasMaxLength(1000);
             _ = builder.Property(e => e.Hash).HasMaxLength(128);
+            _ = builder.Property(e => e.VaultDocumentId);   // DV-1: nullable — attach từ vault
 
             // ── Audit fields từ BaseEntity ──
             _ = builder.Property(e => e.CreatedAt);

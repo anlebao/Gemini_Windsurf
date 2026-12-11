@@ -133,12 +133,15 @@ namespace VanAn.CoreHub.Services.Membership
         string DocumentVersion,
         string StorageReference,
         string? Hash,
-        DateTime CreatedAt);
+        DateTime CreatedAt,
+        Guid? VaultDocumentId = null);
 
-    /// <summary>Request đính kèm tài liệu (applicant sở hữu hồ sơ).</summary>
+    /// <summary>Request đính kèm tài liệu (applicant sở hữu hồ sơ).
+    /// VaultDocumentId: DV-1 — attach bằng reuse từ Customer Document Vault (không cần StorageReference).</summary>
     public record AttachMembershipDocumentRequest(
         string DocumentType,
         string DocumentVersion,
         string StorageReference,
-        string? Hash = null);
+        string? Hash = null,
+        Guid? VaultDocumentId = null);
 }
