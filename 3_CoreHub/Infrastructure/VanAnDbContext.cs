@@ -393,9 +393,10 @@ namespace VanAn.CoreHub.Infrastructure
             modelBuilder.Ignore<ComboTemplate>();
             modelBuilder.Ignore<CustomerCombo>();
             modelBuilder.Ignore<ComboRedemption>();
-            // Order.PaidByComboId: cột SQLite-only (redemption order tạo tại POS local).
-            // Ignore ở PG — nếu cần reporting cross-shop thì thêm PG migration additive sau.
-            modelBuilder.Entity<Order>().Ignore(o => o.PaidByComboId);
+            // Order.PaidByComboId: map CẢ PG — Orders là shared entity, integration tests
+            // EnsureCreated schema từ VanAnDbContext (superset model) cho cùng DB SQLite
+            // mà ShopERPDbContext cũng ghi vào → Ignore gây "no column named PaidByComboId".
+            // PG migration additive: AddOrderPaidByComboId.
 
             base.OnModelCreating(modelBuilder);
 

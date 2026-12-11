@@ -8367,6 +8367,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<Guid?>("OwnerTenantId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("PaidByComboId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("PaymentMethod")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
