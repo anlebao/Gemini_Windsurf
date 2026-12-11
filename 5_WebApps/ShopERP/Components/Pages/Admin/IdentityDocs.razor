@@ -1,0 +1,286 @@
+@page "/admin/identity-docs"
+@rendermode InteractiveServer
+@layout AdminLayout
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.ShopERP.Services
+@inject IdentityDocsAdminApiClient IdentityDocsApi
+@inject ILogger<IdentityDocs> Logger
+
+@attribute [Authorize(Policy = "SystemAdmin")]
+
+@* DV-1 (2026-12-12): SysAdmin review queue — Customer Document Vault.
+   Giấy tờ khách upload vào vault (dedup SHA-256, gắn CustomerId) mặc định Pending.
+   Xác minh → Verified: ưu tiên reuse cross-flow + badge "đã xác minh" cho officer HTX.
+   Từ chối → Rejected (reason bắt buộc, audit): IsUsable()=false, loại khỏi picker reuse.
+   Xem file qua presigned URL (sinh on-demand lúc đọc — không lưu link chết). *@
+
+<div class="identity-docs-page">
+    <header class="page-header">
+        <h1>Giấy tờ khách hàng (Vault)</h1>
+        <div class="header-actions">
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadData">
+                <i class="bi bi-arrow-clockwise me-1"></i> Làm mới
+            </VanAButton>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Type="@_alertType" Message="@_alertMessage" OnClose="() => _alertMessage = string.Empty" />
+    }
+
+    <div class="d-flex gap-2 align-items-end mb-3 flex-wrap">
+        <div>
+            <label class="form-label mb-1">Trạng thái</label>
+            <select class="vanan-select" @bind="_statusFilter" data-testid="filter-status">
+                <option value="">Tất cả</option>
+                <option value="Pending">Chờ xác minh</option>
+                <option value="Verified">Đã xác minh</option>
+                <option value="Rejected">Bị từ chối</option>
+                <option value="Superseded">Đã thay thế</option>
+            </select>
+        </div>
+        <div>
+            <label class="form-label mb-1">Customer ID (tùy chọn)</label>
+            <input class="form-control" style="min-width:280px;" placeholder="GUID khách hàng"
+                   @bind="_customerIdFilter" data-testid="filter-customer" />
+        </div>
+        <VanAButton Variant="primary" Size="small" OnClick="ApplyFilter" data-testid="filter-apply">
+            <i class="bi bi-funnel me-1"></i> Lọc
+        </VanAButton>
+    </div>
+
+    @if (_isLoading)
+    {
+        <VanACard>
+            <div class="loading-state">
+                <VanASpinner Size="large" />
+                <p>Đang tải dữ liệu...</p>
+            </div>
+        </VanACard>
+    }
+    else if (_docs.Count == 0)
+    {
+        <VanACard>
+            <div class="empty-state">
+                <p>Không có giấy tờ nào khớp bộ lọc.</p>
+            </div>
+        </VanACard>
+    }
+    else
+    {
+        <VanACard Header="@($"Hàng chờ xem xét ({_docs.Count})")">
+            <p class="text-muted small mb-3">
+                Verified → khách tái sử dụng ở mọi luồng không cần review lại (officer thấy badge "đã xác minh").
+                Rejected → bị loại khỏi picker reuse vĩnh viễn, khách thấy lý do trong profile.
+            </p>
+            <table class="vanan-table">
+                <thead>
+                    <tr>
+                        <th>Giấy tờ</th>
+                        <th>Khách hàng</th>
+                        <th>Nguồn</th>
+                        <th>Nộp lúc</th>
+                        <th>Trạng thái</th>
+                        <th>Hành động</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var d in _docs)
+                    {
+                        <tr data-testid="@($"doc-row-{d.Id}")">
+                            <td>
+                                <strong>@DocTypeName(d.DocType)</strong>
+                                @if (!string.IsNullOrEmpty(d.FileName))
+                                {
+                                    <br /><small class="text-muted">@d.FileName</small>
+                                }
+                            </td>
+                            <td><code>@d.CustomerId.ToString()[..8]…</code></td>
+                            <td>@d.SourceFlow</td>
+                            <td>@d.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                            <td>
+                                <span class="badge @StatusBadgeClass(d.Status)">@StatusName(d.Status)</span>
+                                @if (!string.IsNullOrEmpty(d.ReviewNote))
+                                {
+                                    <br /><small class="text-muted">@d.ReviewNote</small>
+                                }
+                                @if (d.VerifiedAt is not null)
+                                {
+                                    <br /><small class="text-muted">@d.VerifiedAt.Value.ToLocalTime().ToString("dd/MM/yyyy")</small>
+                                }
+                            </td>
+                            <td>
+                                @if (!string.IsNullOrEmpty(d.Url))
+                                {
+                                    <a href="@d.Url" target="_blank" rel="noopener noreferrer"
+                                       class="btn btn-sm btn-outline-primary me-1" title="Xem file (presigned 120')">
+                                        <i class="bi bi-eye"></i>
+                                    </a>
+                                }
+                                @if (d.Status == "Pending")
+                                {
+                                    <button class="btn btn-sm btn-success me-1" @onclick="() => VerifyAsync(d.Id)"
+                                            data-testid="@($"verify-{d.Id}")">
+                                        <i class="bi bi-check-lg"></i> Xác minh
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => StartReject(d.Id)"
+                                            data-testid="@($"reject-{d.Id}")">
+                                        <i class="bi bi-x-lg"></i> Từ chối
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </VanACard>
+    }
+
+    @RejectDialog
+</div>
+
+@code {
+    private bool _isLoading = true;
+    private string? _alertMessage;
+    private string _alertType = "success";
+
+    private List<IdentityDocAdminApiDto> _docs = new();
+    private string _statusFilter = "Pending";
+    private string _customerIdFilter = string.Empty;
+
+    private Guid? _rejectDocId;
+    private string _rejectReason = string.Empty;
+
+    protected override async Task OnInitializedAsync() => await LoadData();
+
+    private async Task ApplyFilter() => await LoadData();
+
+    private async Task LoadData()
+    {
+        _isLoading = true;
+        try
+        {
+            Guid? customerId = Guid.TryParse(_customerIdFilter.Trim(), out var cid) ? cid : null;
+            _docs = await IdentityDocsApi.ListForReviewAsync(
+                customerId,
+                string.IsNullOrWhiteSpace(_statusFilter) ? null : _statusFilter);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Load identity docs failed");
+            ShowAlert("error", "Không tải được danh sách giấy tờ. Kiểm tra Gateway hoặc quyền SystemAdmin.");
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void ShowAlert(string type, string message)
+    {
+        _alertType = type;
+        _alertMessage = message;
+    }
+
+    private async Task VerifyAsync(Guid docId)
+    {
+        try
+        {
+            await IdentityDocsApi.VerifyAsync(docId);
+            ShowAlert("success", "Đã xác minh — giấy tờ tái sử dụng được ở mọi luồng.");
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Verify {DocId} failed", docId);
+            ShowAlert("error", $"Xác minh thất bại: {ex.Message}");
+        }
+    }
+
+    private void StartReject(Guid docId)
+    {
+        _rejectDocId = docId;
+        _rejectReason = string.Empty;
+    }
+
+    private void CloseDialog() => _rejectDocId = null;
+
+    private async Task ConfirmRejectAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_rejectReason))
+        {
+            ShowAlert("error", "Vui lòng nhập lý do từ chối (bắt buộc — audit trail).");
+            return;
+        }
+        try
+        {
+            await IdentityDocsApi.RejectAsync(_rejectDocId!.Value, _rejectReason);
+            ShowAlert("success", "Đã từ chối giấy tờ.");
+            _rejectDocId = null;
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Reject {DocId} failed", _rejectDocId);
+            ShowAlert("error", $"Từ chối thất bại: {ex.Message}");
+        }
+    }
+
+    private RenderFragment RejectDialog => __builder =>
+    {
+        if (_rejectDocId is null) return;
+
+        <div class="modal d-block" tabindex="-1" style="background: rgba(0,0,0,0.4);" @onclick="CloseDialog">
+            <div class="modal-dialog" @onclick:stopPropagation="true">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Từ chối giấy tờ</h5>
+                        <button type="button" class="btn-close" @onclick="CloseDialog"></button>
+                    </div>
+                    <div class="modal-body">
+                        <label class="form-label">Lý do <span class="text-danger">*</span></label>
+                        <textarea class="form-control" rows="3" @bind="_rejectReason"
+                                  placeholder="Ghi rõ lý do — khách thấy trong profile + lưu audit trail"
+                                  data-testid="reject-reason"></textarea>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" @onclick="CloseDialog">Hủy</button>
+                        <button class="btn btn-danger" @onclick="ConfirmRejectAsync" data-testid="reject-confirm">Từ chối</button>
+                    </div>
+                </div>
+            </div>
+        </div>;
+    };
+
+    private static string DocTypeName(string docType) => docType switch
+    {
+        "IdCardFront" => "CCCD/CMND mặt trước",
+        "IdCardBack" => "CCCD/CMND mặt sau",
+        "BusinessLicense" => "Giấy phép kinh doanh",
+        "Signature" => "Chữ ký online",
+        "Passport" => "Hộ chiếu",
+        "HouseholdBook" => "Sổ hộ khẩu",
+        _ => "Giấy tờ khác"
+    };
+
+    private static string StatusName(string status) => status switch
+    {
+        "Pending" => "Chờ xác minh",
+        "Verified" => "Đã xác minh",
+        "Rejected" => "Bị từ chối",
+        "Superseded" => "Đã thay thế",
+        _ => status
+    };
+
+    private static string StatusBadgeClass(string status) => status switch
+    {
+        "Verified" => "text-bg-success",
+        "Pending" => "text-bg-warning",
+        "Rejected" => "text-bg-danger",
+        "Superseded" => "text-bg-secondary",
+        _ => "text-bg-light"
+    };
+}

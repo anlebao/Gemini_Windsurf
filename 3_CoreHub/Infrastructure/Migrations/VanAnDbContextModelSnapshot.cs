@@ -11223,6 +11223,12 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                                 .HasDefaultValue(true)
                                 .HasColumnName("NavFlags_ShowHome");
 
+                            b1.Property<bool>("ShowIdentityDocs")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("boolean")
+                                .HasDefaultValue(true)
+                                .HasColumnName("NavFlags_ShowIdentityDocs");
+
                             b1.Property<bool>("ShowJobs")
                                 .ValueGeneratedOnAdd()
                                 .HasColumnType("boolean")

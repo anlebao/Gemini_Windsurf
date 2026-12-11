@@ -48,4 +48,6 @@ public sealed class KhachLinkNavFlagsDto
     public bool ShowJobs { get; set; } = false; // R3 — hidden in R1
     public bool ShowProfile { get; set; } = true;
     public bool ShowStaffDashboard { get; set; } = true;
+    /// <summary>DV-1 (2026-12-12): gate section "Giấy tờ của tôi" trên /profile.</summary>
+    public bool ShowIdentityDocs { get; set; } = true;
 }

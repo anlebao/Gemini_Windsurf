@@ -91,6 +91,7 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
                 nf.Property(p => p.ShowJobs).HasDefaultValue(false).HasColumnName("NavFlags_ShowJobs");
                 nf.Property(p => p.ShowProfile).HasDefaultValue(true).HasColumnName("NavFlags_ShowProfile");
                 nf.Property(p => p.ShowStaffDashboard).HasDefaultValue(true).HasColumnName("NavFlags_ShowStaffDashboard");
+                nf.Property(p => p.ShowIdentityDocs).HasDefaultValue(true).HasColumnName("NavFlags_ShowIdentityDocs");
             });
 
             // Audit fields from BaseEntity

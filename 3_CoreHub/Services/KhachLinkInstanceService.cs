@@ -128,7 +128,8 @@ namespace VanAn.CoreHub.Services
                 instance.NavFlags.ShowLoyaltyHistory, instance.NavFlags.ShowMissions, instance.NavFlags.ShowRewards,
                 instance.NavFlags.ShowAllianceWallet, instance.NavFlags.ShowStores, instance.NavFlags.ShowCampaigns,
                 instance.NavFlags.ShowScan, instance.NavFlags.ShowQrClaim, instance.NavFlags.ShowCommunity,
-                instance.NavFlags.ShowJobs, instance.NavFlags.ShowProfile, instance.NavFlags.ShowStaffDashboard
+                instance.NavFlags.ShowJobs, instance.NavFlags.ShowProfile, instance.NavFlags.ShowStaffDashboard,
+                instance.NavFlags.ShowIdentityDocs
             });
             var oldStyleJson = JsonSerializer.Serialize(new
             {
@@ -165,7 +166,8 @@ namespace VanAn.CoreHub.Services
                 instance.NavFlags.ShowLoyaltyHistory, instance.NavFlags.ShowMissions, instance.NavFlags.ShowRewards,
                 instance.NavFlags.ShowAllianceWallet, instance.NavFlags.ShowStores, instance.NavFlags.ShowCampaigns,
                 instance.NavFlags.ShowScan, instance.NavFlags.ShowQrClaim, instance.NavFlags.ShowCommunity,
-                instance.NavFlags.ShowJobs, instance.NavFlags.ShowProfile, instance.NavFlags.ShowStaffDashboard
+                instance.NavFlags.ShowJobs, instance.NavFlags.ShowProfile, instance.NavFlags.ShowStaffDashboard,
+                instance.NavFlags.ShowIdentityDocs
             });
             var newStyleJson = JsonSerializer.Serialize(new
             {

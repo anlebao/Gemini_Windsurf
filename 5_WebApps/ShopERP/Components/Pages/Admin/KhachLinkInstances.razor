@@ -418,7 +418,7 @@
 
     private List<VanASelect.SelectOption> _tenantOptions = new();
 
-    // 15 nav flag toggles — reflection-friendly accessor
+    // 16 nav flag toggles — reflection-friendly accessor
     private readonly List<FlagToggle> _flagToggles = new()
     {
         new("ShowHome", "Trang chủ"),
@@ -437,7 +437,10 @@
         // W3-2 (FR-V3): ShowJobs ẩn khỏi admin — dead flag, /jobs chưa ship (chờ M1).
         // Flag vẫn trong DTO/preset; bật lại khi M1 land.
         new("ShowProfile", "Tài khoản"),
-        new("ShowStaffDashboard", "Staff Dashboard")
+        new("ShowStaffDashboard", "Staff Dashboard"),
+        // DV-1 (2026-12-12): gate section "Giấy tờ của tôi" trên /profile (vault reuse).
+        // Chỉ ẩn UI — API identity-docs không bị chặn theo flag này.
+        new("ShowIdentityDocs", "Giấy tờ của tôi", "Ví giấy tờ vault — tái sử dụng cross-flow")
     };
 
     protected override async Task OnInitializedAsync()

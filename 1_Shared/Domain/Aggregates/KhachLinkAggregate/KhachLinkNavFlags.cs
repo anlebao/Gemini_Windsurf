@@ -22,6 +22,7 @@ namespace VanAn.Shared.Domain.Aggregates.KhachLinkAggregate
         public bool ShowJobs { get; init; } = false;      // Type 3 only — trỏ đến /jobs (R3)
         public bool ShowProfile { get; init; } = true;
         public bool ShowStaffDashboard { get; init; } = true;
+        public bool ShowIdentityDocs { get; init; } = true;   // DV-1: gate section "Giấy tờ của tôi" trên /profile
 
         // Public parameterless ctor — init-only properties default to FullCommerce preset.
         // EF Core uses this for materialization; code uses `new KhachLinkNavFlags()` for default.

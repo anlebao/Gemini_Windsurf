@@ -114,7 +114,8 @@ public class KhachLinkInstanceHttpService(
                     ShowCommunity = dto.NavFlags?.ShowCommunity ?? true,
                     ShowJobs = dto.NavFlags?.ShowJobs ?? false,
                     ShowProfile = dto.NavFlags?.ShowProfile ?? true,
-                    ShowStaffDashboard = dto.NavFlags?.ShowStaffDashboard ?? true
+                    ShowStaffDashboard = dto.NavFlags?.ShowStaffDashboard ?? true,
+                    ShowIdentityDocs = dto.NavFlags?.ShowIdentityDocs ?? true
                 }
             };
 
@@ -205,5 +206,6 @@ public class KhachLinkInstanceHttpService(
         public bool ShowJobs { get; set; }
         public bool ShowProfile { get; set; }
         public bool ShowStaffDashboard { get; set; }
+        public bool ShowIdentityDocs { get; set; }
     }
 }

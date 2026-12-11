@@ -105,7 +105,8 @@ namespace VanAn.Gateway.Controllers
                         ShowCommunity = request.NavFlagsOverride.ShowCommunity,
                         ShowJobs = request.NavFlagsOverride.ShowJobs,
                         ShowProfile = request.NavFlagsOverride.ShowProfile,
-                        ShowStaffDashboard = request.NavFlagsOverride.ShowStaffDashboard
+                        ShowStaffDashboard = request.NavFlagsOverride.ShowStaffDashboard,
+                        ShowIdentityDocs = request.NavFlagsOverride.ShowIdentityDocs
                     };
                 }
 
@@ -184,7 +185,8 @@ namespace VanAn.Gateway.Controllers
                     ShowCommunity = request.NavFlags.ShowCommunity,
                     ShowJobs = request.NavFlags.ShowJobs,
                     ShowProfile = request.NavFlags.ShowProfile,
-                    ShowStaffDashboard = request.NavFlags.ShowStaffDashboard
+                    ShowStaffDashboard = request.NavFlags.ShowStaffDashboard,
+                    ShowIdentityDocs = request.NavFlags.ShowIdentityDocs
                 };
 
                 var updated = await _instanceService.UpdateAsync(
@@ -308,7 +310,8 @@ namespace VanAn.Gateway.Controllers
                 ShowCommunity = i.NavFlags.ShowCommunity,
                 ShowJobs = i.NavFlags.ShowJobs,
                 ShowProfile = i.NavFlags.ShowProfile,
-                ShowStaffDashboard = i.NavFlags.ShowStaffDashboard
+                ShowStaffDashboard = i.NavFlags.ShowStaffDashboard,
+                ShowIdentityDocs = i.NavFlags.ShowIdentityDocs
             }
         };
     }
@@ -354,6 +357,7 @@ namespace VanAn.Gateway.Controllers
         public bool ShowJobs { get; set; } = false;
         public bool ShowProfile { get; set; } = true;
         public bool ShowStaffDashboard { get; set; } = true;
+        public bool ShowIdentityDocs { get; set; } = true;
     }
 
     public sealed class CreateKhachLinkInstanceRequest

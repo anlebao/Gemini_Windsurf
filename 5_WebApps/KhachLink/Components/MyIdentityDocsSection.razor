@@ -1,14 +1,17 @@
 @using VanAn.UI.Platform.Components.Atomic
 @using VanAn.KhachLink.Services.Http
+@using VanAn.KhachLink.Models
 @inject IdentityDocsHttpService IdentityDocs
 @inject IJSRuntime JSRuntime
 
 @* DV-1 (2026-12-11): "Giấy tờ của tôi" — Customer Document Vault trên Profile.
    Self-loading như MyCoopApplicationsSection: chỉ hiện khi có giấy tờ đã lưu.
    Giấy tờ upload ở một flow (membership/claim/…) dùng lại được ở mọi flow sau —
-   section này cho khách xem trạng thái + mở file đã lưu. *@
+   section này cho khách xem trạng thái + mở file đã lưu.
+   DV-1 (2026-12-12): gate theo NavFlags.ShowIdentityDocs (SystemAdmin toggle —
+   chỉ ẩn UI, không chặn API identity-docs). *@
 
-@if (_docs.Count > 0)
+@if (_navFlags.ShowIdentityDocs && _docs.Count > 0)
 {
     <h6 class="text-muted text-uppercase small fw-semibold mb-2 mt-3" data-testid="my-docs-title">
         <i class="bi bi-folder-check me-1"></i> Giấy tờ của tôi
@@ -49,9 +52,13 @@
 @code {
     private List<IdentityDocDto> _docs = new();
 
+    /// <summary>Nav flags từ MainLayout — ShowIdentityDocs=false → ẩn section.</summary>
+    [CascadingParameter(Name = "NavFlags")]
+    private KhachLinkNavFlagsDto _navFlags { get; set; } = new();
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
+        if (!firstRender || !_navFlags.ShowIdentityDocs) return;
         try
         {
             var token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");

@@ -116,6 +116,7 @@ namespace VanAn.ShopERP.Services
         public bool ShowJobs { get; set; } = false;
         public bool ShowProfile { get; set; } = true;
         public bool ShowStaffDashboard { get; set; } = true;
+        public bool ShowIdentityDocs { get; set; } = true;
     }
 
     public sealed class CreateKhachLinkInstanceRequest
