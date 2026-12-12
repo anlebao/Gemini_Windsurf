@@ -64,4 +64,37 @@ public class GoogleMapsTests : TestContext
         cut.FindAll("iframe").Should().BeEmpty();
         cut.Markup.Should().Contain("Chưa cập nhật tọa độ");
     }
+
+    // ---------- SF-W3 (SF3-6): contact card không render icon khi field rỗng ----------
+
+    [Fact]
+    public void Hides_EmptyContactRows()
+    {
+        UseKey(null);
+        var cut = RenderComponent<GoogleMaps>(p => p
+            .Add(c => c.ShopConfig, new ShopConfig
+            {
+                Latitude = 10.5, Longitude = 106.7,
+                Address = "", Phone = "", Email = ""
+            }));
+
+        cut.Markup.Should().NotContain("bi-telephone-fill");
+        cut.Markup.Should().NotContain("bi-envelope-fill");
+    }
+
+    [Fact]
+    public void Shows_ContactRows_WhenPopulated()
+    {
+        UseKey(null);
+        var cut = RenderComponent<GoogleMaps>(p => p
+            .Add(c => c.ShopConfig, new ShopConfig
+            {
+                Latitude = 10.5, Longitude = 106.7,
+                Address = "1 Lê Lợi", Phone = "0901234567", Email = "q@x.vn"
+            }));
+
+        cut.Markup.Should().Contain("bi-telephone-fill");
+        cut.Markup.Should().Contain("bi-envelope-fill");
+        cut.Markup.Should().Contain("0901234567");
+    }
 }

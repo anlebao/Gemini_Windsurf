@@ -1,0 +1,90 @@
+/* SF-W3 (C1): combo section đồng bộ design language với .campaign-card
+   (Store.razor inline style) — cùng radius/shadow/hover + accent tokens. */
+
+.combo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 1.5rem;
+}
+
+.combo-card {
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 1px solid #f3f4f6;
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+    transition: all 0.3s ease;
+}
+
+.combo-card:hover {
+    transform: translateY(-6px);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.15);
+}
+
+.combo-card-body {
+    flex: 1;
+    padding: 1.25rem 1.25rem 0.75rem;
+}
+
+.combo-card-name {
+    font-size: 1.1rem;
+    font-weight: 700;
+    margin: 0 0 0.5rem;
+    color: #1f2937;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.combo-card-desc {
+    font-size: 0.9rem;
+    color: #6b7280;
+    margin: 0 0 0.75rem;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.combo-card-meta {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.25rem;
+}
+
+.combo-card-price {
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: var(--store-accent-color, #ff5e62);
+}
+
+.combo-card-remaining {
+    font-size: 0.8rem;
+}
+
+.combo-card-cta {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    margin: 0.75rem 1.25rem 1.25rem;
+    padding: 0.7rem 1rem;
+    border-radius: 12px;
+    background: var(--store-accent-gradient, linear-gradient(135deg, #ff9966, #ff5e62));
+    color: #fff;
+    font-weight: 700;
+    font-size: 0.95rem;
+    text-decoration: none;
+    transition: all 0.2s ease;
+}
+
+.combo-card-cta:hover {
+    color: #fff;
+    filter: brightness(1.08);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
+}

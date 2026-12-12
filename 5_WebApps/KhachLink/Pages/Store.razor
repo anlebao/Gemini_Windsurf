@@ -165,12 +165,6 @@ else
         {
             <img src="@_store.LogoUrl" alt="@_store.Name" class="hero-logo" />
         }
-        else
-        {
-            <div class="hero-logo-placeholder">
-                <i class="bi bi-shop"></i>
-            </div>
-        }
         <div class="hero-content">
             <h1 class="hero-title">@_store.Name</h1>
             @if (!string.IsNullOrWhiteSpace(_store.BrandStory))
@@ -319,7 +313,9 @@ else
         <!-- ════════════════════════════════════════════════════════════════
              CAMPAIGN SECTION — promotions as beautiful cards
         ════════════════════════════════════════════════════════════════ -->
-        @if (_features.Campaign_Section_Enabled)
+        @* SF-W3 (M2): ẩn hẳn section khi không có campaign — header rỗng + "chưa có"
+           làm trang nhìn nửa vời. Loading vẫn hiện skeleton. *@
+        @if (_features.Campaign_Section_Enabled && (_campaignLoading || _campaigns.Count > 0))
         {
             <section class="store-section" id="campaigns">
                 <div class="section-header reveal-on-scroll">
@@ -372,10 +368,6 @@ else
                             </article>
                         }
                     </div>
-                }
-                else
-                {
-                    <p class="section-empty">Cửa hàng hiện chưa có chương trình khuyến mãi nào.</p>
                 }
             </section>
         }
@@ -460,7 +452,11 @@ else
         <!-- ════════════════════════════════════════════════════════════════
              SOCIAL HUB — Facebook + TikTok embeds
         ════════════════════════════════════════════════════════════════ -->
-        @if (_features.SocialHub_Section_Enabled)
+        @* SF-W3 (M3): không có social link nào → ẩn hẳn section (mirror guard
+           trong SocialHub.razor — tránh header rỗng). *@
+        @if (_features.SocialHub_Section_Enabled
+            && (!string.IsNullOrWhiteSpace(_shopConfig?.SocialLinksFb)
+                || !string.IsNullOrWhiteSpace(_shopConfig?.SocialLinksTiktok)))
         {
             <section class="store-section" id="social">
                 <div class="section-header reveal-on-scroll">
@@ -498,7 +494,7 @@ else
              FOOTER
         ════════════════════════════════════════════════════════════════ -->
         <footer class="store-footer">
-            <p>&copy; @DateTime.UtcNow.Year @_store.Name. All rights reserved.</p>
+            <p>&copy; @DateTime.UtcNow.Year @_store.Name. Đã đăng ký bản quyền.</p>
             <p class="powered-by">Powered by <strong>KhachLink</strong></p>
         </footer>
     </div>
@@ -521,7 +517,10 @@ else
                 <i class="bi bi-camera-video-fill"></i>
                 <span>Gọi video</span>
             </button>
-            <small class="store-call-fabs-note">Chưa đăng nhập: 1 lượt gọi miễn phí</small>
+            @if (_customerToken is null)
+            {
+                <small class="store-call-fabs-note">Chưa đăng nhập: 1 lượt gọi miễn phí</small>
+            }
         </div>
     }
 
@@ -658,8 +657,8 @@ else
     .store-backdrop {
         position: fixed; inset: 0; z-index: -1;
         background-size: cover; background-position: center;
-        opacity: 0.14;
-        filter: saturate(1.05);
+        opacity: 0.07;
+        filter: saturate(1.05) blur(3px);
         pointer-events: none;
     }
 
@@ -698,7 +697,7 @@ else
         from { opacity: 0; transform: translateY(30px); }
         to { opacity: 1; transform: translateY(0); }
     }
-    .hero-logo, .hero-logo-placeholder {
+    .hero-logo {
         /* FIX 2026-11-25: góc trái phía trên hero (trước: giữa, trong flow hero-content) */
         position: absolute;
         top: calc(1.25rem + env(safe-area-inset-top, 0px));
@@ -714,13 +713,14 @@ else
         border: 3px solid rgba(255,255,255,0.5);
         box-shadow: 0 8px 32px rgba(0,0,0,0.3);
     }
-    .hero-logo-placeholder i { font-size: 2.25rem; color: white; }
     .hero-title {
-        font-size: clamp(2.5rem, 6vw, 4.5rem);
+        font-size: clamp(2rem, 6vw, 3.75rem);
         font-weight: 800;
         margin-bottom: 1rem;
         text-shadow: 0 2px 20px rgba(0,0,0,0.3);
         letter-spacing: -0.02em;
+        text-wrap: balance;
+        overflow-wrap: break-word;
     }
     .hero-story {
         font-size: clamp(1rem, 2vw, 1.25rem);
@@ -752,29 +752,43 @@ else
         display: flex; flex-direction: column; align-items: flex-start;
         gap: 0.6rem;
     }
+    /* SF-W3 (C5): unify theo accent theme — audio = filled accent (primary),
+       video = outlined accent (secondary); mobile icon-only tiết kiệm diện tích. */
     .store-call-fab {
         display: inline-flex; align-items: center; gap: 0.5rem;
         border: none; border-radius: 999px;
         padding: 0.75rem 1.1rem;
-        background: #157347; color: #fff;
+        background: var(--store-accent-gradient, linear-gradient(135deg, #198754, #157347));
+        color: #fff;
         font-size: 0.92rem; font-weight: 600;
-        box-shadow: 0 6px 20px rgba(21,115,71,0.4);
+        box-shadow: 0 6px 20px rgba(0,0,0,0.28);
         cursor: pointer;
         transition: transform .15s ease, box-shadow .15s ease;
     }
     .store-call-fab i { font-size: 1.05rem; }
-    .store-call-fab:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(21,115,71,0.5); }
+    .store-call-fab:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(0,0,0,0.34); }
     .store-call-fab:active { transform: translateY(0); }
-    .store-call-fab-video { background: linear-gradient(135deg, #1e3c72 0%, #2a5298 45%, #4fc3f7 100%); box-shadow: 0 6px 20px rgba(30,60,114,0.45), inset 0 1px 0 rgba(255,255,255,0.35); }
-    .store-call-fab-video:hover { box-shadow: 0 10px 26px rgba(30,60,114,0.55), inset 0 1px 0 rgba(255,255,255,0.45); }
+    .store-call-fab-video {
+        background: rgba(255,255,255,0.95);
+        color: var(--store-accent-color, #157347);
+        border: 1.5px solid var(--store-accent-color, #157347);
+        box-shadow: 0 6px 20px rgba(0,0,0,0.2);
+    }
+    .store-call-fab-video:hover {
+        background: var(--store-accent-color, #157347);
+        color: #fff;
+        box-shadow: 0 10px 26px rgba(0,0,0,0.3);
+    }
     .store-call-fabs-note {
-        color: #6b7280; font-size: 0.72rem;
-        background: rgba(255,255,255,0.9);
+        color: #6b7280; font-size: 0.68rem;
+        background: rgba(255,255,255,0.92);
         padding: 0.15rem 0.5rem; border-radius: 999px;
         box-shadow: 0 2px 8px rgba(0,0,0,0.08);
     }
     @@media (max-width: 576px) {
-        .store-call-fab { padding: 0.65rem 0.95rem; font-size: 0.85rem; }
+        /* Icon-only tròn — giảm footprint đáy màn hình */
+        .store-call-fab { padding: 0.7rem; border-radius: 50%; }
+        .store-call-fab span { display: none; }
         .store-call-fabs { left: 0.75rem; bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)); }
     }
 
@@ -795,7 +809,7 @@ else
         box-shadow: 0 20px 60px rgba(0,0,0,0.35);
         display: flex; flex-direction: column; gap: 0.9rem; align-items: center;
     }
-    .store-quicklogin-icon { font-size: 2.5rem; color: #157347; }
+    .store-quicklogin-icon { font-size: 2.5rem; color: var(--store-accent-color, #157347); }
     .store-quicklogin-text { margin: 0; font-weight: 600; color: #1a1a2e; }
     .store-quicklogin-text small { font-weight: 400; color: #6b7280; }
     .store-quicklogin-dismiss {
@@ -862,10 +876,11 @@ else
     .section-header { text-align: center; margin-bottom: 3rem; }
     .section-title {
         display: inline-flex; align-items: center; gap: 0.75rem;
-        font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+        font-size: clamp(1.6rem, 3.5vw, 2.5rem);
         font-weight: 700;
         color: #1f2937;
         margin: 0;
+        text-wrap: balance;
     }
     .section-icon {
         display: inline-flex; align-items: center; justify-content: center;
@@ -981,7 +996,7 @@ else
     .chat-cta-text { flex: 1 1 220px; display: flex; flex-direction: column; gap: 0.25rem; }
     .chat-cta-text strong { font-size: 1.1rem; }
     .chat-cta-text span { font-size: 0.9rem; opacity: 0.95; }
-    .chat-cta-card .btn-cta { background: #fff; color: #157347; }
+    .chat-cta-card .btn-cta { background: #fff; color: var(--store-accent-color, #157347); }
     @@media (max-width: 576px) { .chat-cta-card { flex-direction: column; text-align: center; } }
 
     /* ── SF-W1: skeleton shimmer ─────────────────────────────────────── */
@@ -1075,7 +1090,7 @@ else
     .booking-entry-info .btn-cta {
         display: inline-block;
         background: #fff;
-        color: #157347;
+        color: var(--store-accent-color, #157347);
         font-weight: 700;
         padding: 0.6rem 1.25rem;
         border-radius: 999px;
@@ -1091,7 +1106,7 @@ else
         padding: 0.5rem;
     }
     .booking-entry-qr img { display: block; border-radius: 8px; }
-    .booking-entry-qr small { color: #157347; font-weight: 600; }
+    .booking-entry-qr small { color: var(--store-accent-color, #157347); font-weight: 600; }
 
     /* ── AI-P11: offerings đặt lịch — service items route booking flow ───────── */
     .booking-offerings {
@@ -1124,7 +1139,7 @@ else
         flex-shrink: 0;
         padding: 0.45rem 1rem;
         border-radius: 999px;
-        background: #157347;
+        background: var(--store-accent-color, #157347);
         color: #fff;
         font-weight: 600;
         font-size: 0.85rem;
@@ -1157,13 +1172,12 @@ else
         .campaign-grid { grid-template-columns: 1fr; }
         .hero-meta { flex-direction: column; gap: 0.75rem; }
         /* Logo góc trái trên — nhỏ hơn trên mobile tránh đè title căn giữa */
-        .hero-logo, .hero-logo-placeholder {
+        .hero-logo {
             width: 64px; height: 64px;
             top: calc(0.875rem + env(safe-area-inset-top, 0px));
             left: 0.875rem;
             border-width: 2px;
         }
-        .hero-logo-placeholder i { font-size: 1.5rem; }
     }
 
     /* Mobile nhỏ: cân bằng lại chiều ngang/cao cho các section — giảm padding
@@ -1172,6 +1186,9 @@ else
         .store-body { padding: 1.5rem 0.5rem; }
         .store-section { margin-bottom: 2.5rem; }
         .section-header { margin-bottom: 1.25rem; }
+        /* SF-W3 (C3): icon + title nhỏ lại — tránh wrap gãy ngang chữ trên mobile */
+        .section-icon { width: 40px; height: 40px; font-size: 1.25rem; border-radius: 12px; }
+        .section-title { font-size: 1.45rem; gap: 0.55rem; }
     }
 </style>
 

@@ -113,4 +113,28 @@ public class VibeShowcaseTests : TestContext
         cut.Find(".vibe-pager-prev").HasAttribute("disabled").Should().BeTrue();
         cut.Find(".vibe-pager-next").HasAttribute("disabled").Should().BeFalse();
     }
+
+    // ---------- SF-W3 (SF3-7/8): product không ảnh → placeholder giữ chiều cao card đều ----------
+
+    [Fact]
+    public void NoImage_RendersPlaceholder()
+    {
+        var cut = RenderComponent<VibeShowcase>(p => p
+            .Add(c => c.Products, new List<ProductDto> { Sample() }));
+
+        cut.FindAll(".vibe-thumb-placeholder").Count.Should().BeGreaterThanOrEqualTo(1,
+            "product không ImageUrl phải có placeholder thay vì khoảng trống");
+    }
+
+    [Fact]
+    public void WithImage_RendersThumb_NoPlaceholder()
+    {
+        var product = Sample();
+        product.ImageUrl = "https://cdn.test/img.png";
+        var cut = RenderComponent<VibeShowcase>(p => p
+            .Add(c => c.Products, new List<ProductDto> { product }));
+
+        cut.FindAll("img.vibe-thumb").Count.Should().BeGreaterThanOrEqualTo(1);
+        cut.FindAll(".vibe-thumb-placeholder").Should().BeEmpty();
+    }
 }

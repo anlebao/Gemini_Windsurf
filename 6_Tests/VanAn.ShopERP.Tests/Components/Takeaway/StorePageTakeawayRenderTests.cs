@@ -50,6 +50,7 @@ public class StorePageTakeawayRenderTests : TestContext
         Services.AddSingleton(sp => new MeteringCheckHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<MeteringCheckHttpService>>()));
         Services.AddSingleton(sp => new PublicTopupHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<PublicTopupHttpService>>()));
         Services.AddSingleton(sp => new LivestreamHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<LivestreamHttpService>>()));
+        Services.AddSingleton(sp => new ComboHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<ComboHttpService>>()));
         Services.AddSingleton(sp => new SecurityHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<SecurityHttpService>>()));
         Services.AddSingleton(sp => new KhachLinkInstanceHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IJSRuntime>(), sp.GetRequiredService<ILogger<KhachLinkInstanceHttpService>>()));
         Services.AddSingleton(sp => new LastInteractionService(sp.GetRequiredService<IJSRuntime>()));
@@ -76,6 +77,12 @@ public class StorePageTakeawayRenderTests : TestContext
         }
 
         public bool ForceNotFound;
+        public bool ForceCampaignFlagOn;
+        public bool ForceSocialFlagOn;
+        public bool ForceVoiceFlagOn;
+        public bool ForceSocialLink;
+
+        private static string Bool(bool b) => b ? "true" : "false";
 
         private HttpResponseMessage Route(string path)
         {
@@ -86,9 +93,14 @@ public class StorePageTakeawayRenderTests : TestContext
                 var p when p.Contains("by-slug") => """{"id":"e2d91cdf-d3c4-4399-b96e-e772a7a41630","name":"An Tâm","slug":"an-tam","isActive":true,"isPending":false}""",
                 var p when p.Contains("feature-settings") => ForceFlagOff
                     ? """{"takeaway_Mode_Enabled":false,"qR_TableNumber_Enabled":true}"""
-                    : """{"takeaway_Mode_Enabled":true,"qR_TableNumber_Enabled":true,"campaign_Section_Enabled":false,"googleMap_Section_Enabled":false,"socialHub_Section_Enabled":false,"vibeShowcase_Section_Enabled":true,"aiChat_Enabled":false}""",
+                    : $$"""{"takeaway_Mode_Enabled":true,"qR_TableNumber_Enabled":true,"campaign_Section_Enabled":{{Bool(ForceCampaignFlagOn)}},"googleMap_Section_Enabled":false,"socialHub_Section_Enabled":{{Bool(ForceSocialFlagOn)}},"vibeShowcase_Section_Enabled":true,"aiChat_Enabled":false,"voice_Call_Enabled":{{Bool(ForceVoiceFlagOn)}}}""",
+                var p when p.Contains("customer-identity/me") => """{"customerId":"11111111-1111-1111-1111-111111111111"}""",
+                var p when p.Contains("store-info") => ForceSocialLink
+                    ? """{"socialLinksFb":"https://facebook.com/antam"}"""
+                    : "{}",
                 var p when p.Contains("shop-config") || p.Contains("shoperp/api/products") => "[]",
                 var p when p.Contains("metering/check") => """{"allowed":true}""",
+                var p when p.Contains("combo-templates") => "[]",
                 var p when p.Contains("campaigns") => "[]",
                 _ => "{}",
             };
@@ -138,5 +150,79 @@ public class StorePageTakeawayRenderTests : TestContext
         cut.WaitForState(() => cut.Markup.Contains("Không tìm thấy cửa hàng") || cut.Markup.Contains("store-loading"),
             TimeSpan.FromSeconds(10));
         cut.Markup.Should().Contain("Không tìm thấy cửa hàng");
+    }
+
+    // ---------- SF-W3: storefront UI consistency (task_sf_w3_ui_consistency) ----------
+
+    [Fact(DisplayName = "SF3-1: không logo → không render hero-logo-placeholder (vòng mờ như watermark trên banner)")]
+    public void Store_NoLogo_HidesPlaceholder()
+    {
+        var cut = RenderComponent<Store>(p => p.Add(x => x.Slug, "an-tam"));
+
+        cut.Markup.Should().Contain("store-hero");
+        cut.Markup.Should().NotContain("hero-logo-placeholder");
+    }
+
+    [Fact(DisplayName = "SF3-2: campaign flag ON + không campaign → ẩn hẳn section #campaigns (không header rỗng)")]
+    public void Store_EmptyCampaigns_HidesSection()
+    {
+        _handler.ForceCampaignFlagOn = true;
+        var cut = RenderComponent<Store>(p => p.Add(x => x.Slug, "an-tam"));
+
+        cut.Markup.Should().Contain("store-hero");
+        cut.Markup.Should().NotContain("id=\"campaigns\"");
+        cut.Markup.Should().NotContain("Khuyến Mãi Nổi Bật");
+    }
+
+    [Fact(DisplayName = "SF3-3a: social flag ON + không social link → ẩn hẳn section #social")]
+    public void Store_NoSocialLinks_HidesSection()
+    {
+        _handler.ForceSocialFlagOn = true;
+        var cut = RenderComponent<Store>(p => p.Add(x => x.Slug, "an-tam"));
+
+        cut.Markup.Should().Contain("store-hero");
+        cut.Markup.Should().NotContain("id=\"social\"");
+        cut.Markup.Should().NotContain("Kết Nối Mạng Xã Hội");
+    }
+
+    [Fact(DisplayName = "SF3-3b: social flag ON + có fb link → #social vẫn render")]
+    public void Store_WithSocialLink_ShowsSection()
+    {
+        _handler.ForceSocialFlagOn = true;
+        _handler.ForceSocialLink = true;
+        var cut = RenderComponent<Store>(p => p.Add(x => x.Slug, "an-tam"));
+
+        cut.Markup.Should().Contain("id=\"social\"");
+    }
+
+    [Fact(DisplayName = "SF3-4: footer tiếng Việt — không còn 'All rights reserved'")]
+    public void Store_Footer_Vietnamese()
+    {
+        var cut = RenderComponent<Store>(p => p.Add(x => x.Slug, "an-tam"));
+
+        cut.Markup.Should().Contain("Đã đăng ký bản quyền");
+        cut.Markup.Should().NotContain("All rights reserved");
+    }
+
+    [Fact(DisplayName = "SF3-5a: voice flag ON + guest → note '1 lượt gọi miễn phí' hiện")]
+    public void Store_GuestFabs_ShowNote()
+    {
+        _handler.ForceVoiceFlagOn = true;
+        var cut = RenderComponent<Store>(p => p.Add(x => x.Slug, "an-tam"));
+
+        cut.FindAll(".store-call-fabs").Should().HaveCount(1);
+        // Element-based assert: markup string chứa cả <style> inline → nhiễu.
+        cut.FindAll(".store-call-fabs-note").Should().HaveCount(1);
+    }
+
+    [Fact(DisplayName = "SF3-5b: voice flag ON + đã đăng nhập → note miễn phí ẩn")]
+    public void Store_LoggedInFabs_HideNote()
+    {
+        _handler.ForceVoiceFlagOn = true;
+        JSInterop.Setup<string?>("localStorage.getItem", "customer_token").SetResult("tok-abc");
+        var cut = RenderComponent<Store>(p => p.Add(x => x.Slug, "an-tam"));
+
+        cut.FindAll(".store-call-fabs").Should().HaveCount(1);
+        cut.FindAll(".store-call-fabs-note").Should().BeEmpty();
     }
 }

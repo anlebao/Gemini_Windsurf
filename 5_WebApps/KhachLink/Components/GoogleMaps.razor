@@ -41,9 +41,18 @@
         <VanAnCard CssClass="map-info-card mt-3" Shadow="false">
             <div class="text-center">
                 <h3>@ShopConfig.ShopName</h3>
-                <p class="mb-1"><i class="bi bi-geo-alt-fill"></i> @ShopConfig.Address</p>
-                <p class="mb-1"><i class="bi bi-telephone-fill"></i> @ShopConfig.Phone</p>
-                <p class="mb-0"><i class="bi bi-envelope-fill"></i> @ShopConfig.Email</p>
+                @if (!string.IsNullOrWhiteSpace(ShopConfig.Address))
+                {
+                    <p class="mb-1"><i class="bi bi-geo-alt-fill"></i> @ShopConfig.Address</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(ShopConfig.Phone))
+                {
+                    <p class="mb-1"><i class="bi bi-telephone-fill"></i> @ShopConfig.Phone</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(ShopConfig.Email))
+                {
+                    <p class="mb-0"><i class="bi bi-envelope-fill"></i> @ShopConfig.Email</p>
+                }
             </div>
         </VanAnCard>
     }
