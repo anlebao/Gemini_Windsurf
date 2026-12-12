@@ -77,6 +77,11 @@
 | [FILE_4] | [IMPACT_4] | [MITIGATION_4] |
 | [FILE_5] | [IMPACT_5] | [MITIGATION_5] |
 
+- **Consumers affected (T5 — BẮT BUỘC khi task emit payload/format/endpoint mới):** [CONSUMERS_LIST]
+  - Liệt kê MỌI parser/reader/consumer phải cập nhật kèm commit (vd QR payload mới → trang scanner; DTO mới → mọi client deserialize; event mới → subscribers).
+  - Nếu không có: ghi `none — no new payload/format/endpoint`.
+  - Evidence T5: combo-buy QR URL → `/scan` parser không hiểu → manual test fail (2026-12-13).
+
 ## 9. TDD & E2E TESTING STRATEGY
 - **[TEST_STRATEGY_1_TITLE]:**
   - [TEST_STRATEGY_1_DETAIL_1]

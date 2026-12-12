@@ -162,8 +162,8 @@ namespace VanAn.E2E.Tests.Infrastructure
 
         private Process StartWebApp(string appName, string port, string dbPath)
         {
-            // Use existing built DLLs from solution
-            var solutionDir = @"C:\VibeCoding\Gemini_Windsurf";
+            // Use existing built DLLs from solution (repo root = 5 levels up from bin/Debug/net8.0)
+            var solutionDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
             var dllPath = Path.Combine(solutionDir, "5_WebApps", appName, "bin", "Debug", "net8.0", $"VanAn.{appName}.dll");
             
             Console.WriteLine($"Starting {appName} from: {dllPath}");

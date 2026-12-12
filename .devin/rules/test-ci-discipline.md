@@ -14,6 +14,8 @@
 - Khi review hoặc khi thấy test chỉ pass local mà CI không bắt được: đối chiếu `ls 6_Tests/*.csproj` vs các step test trong workflows — drift nào thì vá ngay.
 - Test suite nào không chạy được trên CI (e.g. cần GPU, thiết bị thật) → ghi rõ lý do + skip có chủ đích trong workflow comment, KHÔNG âm thầm thiếu.
 
+**Enforcement (2026-12-13):** `guard-check.ps1` check 0.7 — mọi `*.csproj` trong `6_Tests/` được liệt kê trong `VanAn.sln` PHẢI xuất hiện trong workflow trigger-on-push/PR, hoặc nằm trong `.devin/test-ci-exclusions.txt` kèm lý do → FAIL commit nếu vi phạm.
+
 ---
 
 ## T2 — Thêm `[Inject]` vào component được nhiều nơi render = blast radius
@@ -48,6 +50,8 @@
 - Response rỗng (`[]`, `0 items`, null) trên endpoint đáng lẽ có data → coi là **FAIL / cần điều tra**, không phải pass.
 - Sweep script: check xanh phải kèm giá trị assert cụ thể trong output (ví dụ `combo-templates count=1 ✓`, không phải `200 ✓`).
 
+**Enforcement (2026-12-13):** đã viết thành rule "Positive-Data Assertion" trong `.devin/rules/runtime-verification.md` — file được trỏ trực tiếp từ governance §RUNTIME VERIFICATION.
+
 ---
 
 ## T5 — Format/payload mới → task card PHẢI có mục "Consumers affected"
@@ -59,9 +63,12 @@
 - Checklist tối thiểu khi thêm QR/URL scheme: `Scan.razor` handler · deep-link/router · các app instance khác (KhachLink/GuardApp/PWA) · docs.
 - Verify giả định bằng ground truth (public API/DB) trước khi kết luận root cause — vd. "mất tính năng" dễ đoán flag bug; `by-domain` 30s chứng minh flags giống hệt → root cause discoverability (entry chỉ trong new-user hero).
 
+**Enforcement (2026-12-13):** `Template_phase_task_card.md` §8 thêm field bắt buộc **"Consumers affected"** — card thiếu mục này = card thiếu chuẩn.
+
 ---
 
-## Appendix — automation candidates (chưa bắt buộc)
+## Appendix — automation status
 
-- **D2 guard-check.ps1:** thêm scan cảnh báo `File.WriteAllText(@"C:\` / `Console.WriteLine` / `TODO DEBUG` trong `6_Tests/**` — chặn debug leftover vào commit.
-- **D1 workflow audit:** `gh run list --workflow=<w> --limit 10` — workflow có ≥3 cancel/fail liên tiếp trên main → audit timeout (phải ≥ build-time thật ×2) hoặc disable tường minh có lý do. (Đã fix `test-accounting.yml` 10/15→40min — `unit-tests` xanh lần đầu sau 15 push.)
+- **D2 debug-leftover scan — ĐÃ ENFORCE (2026-12-13):** `guard-check.ps1` check 0.8 block commit khi `6_Tests/**.cs` chứa drive-letter path literal (`@"C:\...`) hoặc `Debugger.Break()`. `Console.WriteLine`/`File.WriteAllText(temp)` là use legit → không block.
+- **T1 CI coverage — ĐÃ ENFORCE (2026-12-13):** `guard-check.ps1` check 0.7 + `.devin/test-ci-exclusions.txt`.
+- **D1 workflow audit (vẫn manual):** `gh run list --workflow=<w> --limit 10` — workflow có ≥3 cancel/fail liên tiếp trên main → audit timeout (phải ≥ build-time thật ×2) hoặc disable tường minh có lý do. (Đã fix `test-accounting.yml` 10/15→40min — `unit-tests` xanh lần đầu sau 15 push.)

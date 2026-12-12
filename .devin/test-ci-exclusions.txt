@@ -1,0 +1,8 @@
+# Test projects listed in VanAn.sln that are DELIBERATELY not wired into a
+# push/PR-triggered CI workflow. Enforced by guard-check.ps1 (rule T1 —
+# .devin/rules/test-ci-discipline.md). Every exclusion needs a reason —
+# an exclusion with no reason is treated as a violation.
+# Format: <ProjectName> # <reason>
+
+VanAn.E2E.Tests # spawns multi-process web apps (SelfHostedTestFactory) — needs port/process isolation; not CI-safe yet
+VanAn.Load.Tests # perf suite — runs manually via full-test-suite.yml (workflow_dispatch), not a per-push gate

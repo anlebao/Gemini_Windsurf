@@ -186,6 +186,67 @@ if ($nonUtf8Files) {
 
 Write-Host "[OK] Source file encodings: PASSED" -ForegroundColor Green
 
+# 0.7 PRE-CHECK: Test-suite CI coverage (T1 — .devin/rules/test-ci-discipline.md)
+# Every test project under 6_Tests/ listed in VanAn.sln must appear in a workflow
+# triggered on push/PR/schedule, OR be deliberately excluded in .devin/test-ci-exclusions.txt
+Write-Host "Checking test-suite CI coverage (T1)..." -ForegroundColor Yellow
+
+$slnContent = Get-Content VanAn.sln -Raw
+$testProjects = [regex]::Matches($slnContent, '6_Tests\\[^\\]+\\([^\\]+\.csproj)') |
+    ForEach-Object { $_.Groups[1].Value -replace '\.csproj$','' } | Sort-Object -Unique
+
+$ciContent = (Get-ChildItem '.github/workflows' -Filter *.yml | Where-Object {
+    $c = Get-Content $_.FullName -Raw
+    $c -match '(?m)^on:\s*\[[^\]]*(push|pull_request)' -or
+    $c -match '(?m)^on:\s*(push|pull_request|merge_group)\b' -or
+    $c -match '(?m)^\s{2,}(push|pull_request|merge_group|workflow_run|schedule):'
+} | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
+
+$exclusions = @()
+if (Test-Path '.devin/test-ci-exclusions.txt') {
+    $exclusions = Get-Content '.devin/test-ci-exclusions.txt' |
+        ForEach-Object { ($_ -split '#')[0].Trim() } | Where-Object { $_ }
+}
+
+$uncovered = $testProjects | Where-Object {
+    $ciContent -notmatch [regex]::Escape($_) -and $exclusions -notcontains $_
+}
+
+if ($uncovered) {
+    Write-Host "`n[FAIL] TEST SUITES WITHOUT CI COVERAGE (rule T1):" -ForegroundColor Red
+    $uncovered | ForEach-Object { Write-Host "   $_" -ForegroundColor Red }
+    Write-Host "`nA test suite CI never runs is invisible debt — failures land on main silently." -ForegroundColor Yellow
+    Write-Host "FIX (choose one):" -ForegroundColor Cyan
+    Write-Host "   a) Add 'dotnet test 6_Tests/<proj>/' step to .github/workflows/ci.yml" -ForegroundColor White
+    Write-Host "   b) Add '<proj> # reason' to .devin/test-ci-exclusions.txt (deliberate exclusion)" -ForegroundColor White
+    exit 1
+}
+
+Write-Host "[OK] Test-suite CI coverage (T1): PASSED ($($testProjects.Count) suites checked)" -ForegroundColor Green
+
+# 0.8 PRE-CHECK: Debug leftovers in test files (D2)
+# Hardcoded drive-letter paths (@"C:\...) and Debugger.Break die on Linux CI / other clones.
+# Console.WriteLine / File.WriteAllText(temp paths) are legitimate — only literals blocked.
+Write-Host "Checking for debug leftovers in test files..." -ForegroundColor Yellow
+
+$debugLeftovers = @()
+Get-ChildItem '6_Tests' -Recurse -Filter '*.cs' |
+    Where-Object { $_.FullName -notmatch '\\obj\\|\\bin\\' } |
+    ForEach-Object {
+        $c = Get-Content $_.FullName -Raw
+        if ($c -match '@?"[A-Za-z]:[\\/]') { $debugLeftovers += "$($_.FullName): hardcoded drive-letter path (breaks on CI/other clones — use relative path)" }
+        if ($c -match 'Debugger\.Break') { $debugLeftovers += "$($_.FullName): Debugger.Break()" }
+    }
+
+if ($debugLeftovers) {
+    Write-Host "`n[FAIL] DEBUG LEFTOVERS IN TEST FILES (rule D2):" -ForegroundColor Red
+    $debugLeftovers | ForEach-Object { Write-Host "   $_" -ForegroundColor Red }
+    Write-Host "`nFIX: use Path.GetTempPath()/AppContext.BaseDirectory for files; remove Debugger.Break." -ForegroundColor Cyan
+    exit 1
+}
+
+Write-Host "[OK] Debug leftovers in test files: PASSED" -ForegroundColor Green
+
 # 1. Run windsurf-guard.js
 Write-Host "Running windsurf-guard.js v6.0..." -ForegroundColor Yellow
 node windsurf-guard.js

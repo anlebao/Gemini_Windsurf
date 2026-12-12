@@ -34,6 +34,15 @@ Code can build + pass CI but still fail at runtime due to:
 
 Endpoint list returning `[]`/200 KHÔNG chứng minh feature hoạt động — có thể write path chưa từng chạy (dead code). Ví dụ ATRS: `EnsureDeviceAsync` tồn tại + tests pass nhưng **không controller nào gọi** → device registry vĩnh viễn rỗng, mọi passkey đều orphan. Trong sweep: với mỗi entity/registry, verify có ≥1 row được TẠO qua API thật (không phải seed SQL), và entity con tham chiếu đúng parent (FK/recordId non-null).
 
+### Positive-Data Assertion (T4 — bắt buộc, lesson 2026-12-13 combo-templates `200 []`)
+
+`200` + empty/`[]`/`{}` KHÔNG được ghi `[PASS]`. Mọi API check trong RV sweep phải rơi vào 1 trong 2 loại:
+
+- **Positive-data check**: assert nội dung cụ thể — seed/tạo data trước rồi verify nó xuất hiện (vd tạo combo-template → `GET /combo-templates` phải chứa record đó). Đây là dạng mặc định cho mọi list/feature endpoint.
+- **Structure-only check**: chỉ verify status/shape (vd endpoint require-auth trả 401). Phải ghi nhãn `[PASS-STRUCT]` trong report, KHÔNG tính vào PASS coverage, và phải nêu lý do không seed được data.
+
+`200 []` mà đánh dấu `[PASS]` = test giả — chính lỗi này để lọt `EnsureTenantScope` bug (user phải manual test mới phát hiện, QR-fix session 2026-12-13).
+
 ### Layer 1: API-Level Checks (curl/Invoke-WebRequest — 10 seconds)
 Fastest verification. No browser needed. Check before anything else.
 
