@@ -12,6 +12,19 @@ if [ -n "$UNTRACKED" ]; then
 fi
 echo "? Untracked source files: PASSED"
 
+# 0.5 Test-discipline checks (T1 CI-coverage + D2 debug leftovers — <2s, no build)
+if command -v pwsh >/dev/null 2>&1; then
+  pwsh -NoProfile -File scripts/test-discipline-check.ps1
+elif command -v powershell >/dev/null 2>&1; then
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-discipline-check.ps1
+else
+  echo "?? SKIP: PowerShell not found — test-discipline checks will run on CI"
+fi
+if [ $? -ne 0 ]; then
+  echo "?? GUARD FAILED - COMMIT BLOCKED (test-discipline)"
+  exit 1
+fi
+
 # 1. Windsurf guard
 node windsurf-guard.js
 

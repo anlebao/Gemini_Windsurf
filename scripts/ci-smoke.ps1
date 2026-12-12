@@ -129,6 +129,15 @@ if ($runTests -and -not $failed) {
     if ($codeFiles | Where-Object { $_ -match '^5_WebApps/ShopERP/' }) {
         $testTargets += '6_Tests/VanAn.ShopERP.Tests/VanAn.ShopERP.Tests.csproj'
     }
+    # KhachLink: component tests live in ShopERP.Tests (Components/KhachLink/*),
+    # service/unit tests in Core.Tests — map to both (T1 coverage, 2026-12-13)
+    if ($codeFiles | Where-Object { $_ -match '^5_WebApps/KhachLink/' }) {
+        $testTargets += '6_Tests/VanAn.ShopERP.Tests/VanAn.ShopERP.Tests.csproj'
+        $testTargets += '6_Tests/VanAn.Core.Tests/VanAn.Core.Tests.csproj'
+    }
+    if ($codeFiles | Where-Object { $_ -match '^5_WebApps/GuardApp/' }) {
+        $testTargets += '6_Tests/VanAn.GuardApp.Tests/VanAn.GuardApp.Tests.csproj'
+    }
     foreach ($t in ($testTargets | Select-Object -Unique)) {
         if (Test-Path $t) {
             Write-Host "[SMOKE] dotnet test $t" -ForegroundColor Cyan

@@ -285,8 +285,11 @@ jobs:
     needs: build
     timeout-minutes: 2
     steps:
-      - name: Guard Check Stub
-        run: echo "Guard check delegated to pre-commit hook (runs locally). Build passed."
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Test-discipline checks (T1 + D2)
+        run: pwsh -NoProfile -File scripts/test-discipline-check.ps1
 
   # Job 4: Code Quality (Optional)
   code-quality:
