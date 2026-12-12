@@ -17,7 +17,7 @@ namespace VanAn.CoreHub.Services.BusinessRegistration;
 public static class BizRegTemplateCatalog
 {
     public sealed record Spec(
-        string Code, string Name, DocumentKind Kind,
+        LegalFormScope Scope, string Code, string Name, DocumentKind Kind,
         string BodyMarkdown, string ParamSchemaJson, bool PendingLegalReview = true);
 
     private const string Draft = "> **DRAFT — CHƯA REVIEW PHÁP CHẾ** — bản tham khảo tự động sinh, kiểm tra lại trước khi nộp.\n";
@@ -29,7 +29,7 @@ public static class BizRegTemplateCatalog
     public static readonly IReadOnlyList<Spec> All = new[]
     {
         // ── ĐKDN chung ─────────────────────────────────────────────────────
-        new Spec("DKDN_GIAYDENNGHI", "GIẤY ĐỀ NGHỊ ĐĂNG KÝ DOANH NGHIỆP (Phụ lục I-1 NĐ 168/2025)",
+        new Spec(LegalFormScope.TnhhOneMember | LegalFormScope.TnhhMultiMember | LegalFormScope.JointStock | LegalFormScope.PrivateEnterprise, "DKDN_GIAYDENNGHI", "GIẤY ĐỀ NGHỊ ĐĂNG KÝ DOANH NGHIỆP (Phụ lục I-1 NĐ 168/2025)",
             DocumentKind.GiayDeNghiDangKy,
             Draft + """
             # GIẤY ĐỀ NGHỊ ĐĂNG KÝ DOANH NGHIỆP
@@ -65,7 +65,7 @@ public static class BizRegTemplateCatalog
                 ("P.7", "dai_dien_phap_luat", true), ("P.8", "sdt_lien_he", false),
                 ("P.9", "email_lien_he", false), ("P.10", "ngay_thang", true))),
 
-        new Spec("DKDN_DIEULE_TNHH1", "ĐIỀU LỆ CÔNG TY TNHH MỘT THÀNH VIÊN",
+        new Spec(LegalFormScope.TnhhOneMember, "DKDN_DIEULE_TNHH1", "ĐIỀU LỆ CÔNG TY TNHH MỘT THÀNH VIÊN",
             DocumentKind.DieuLe,
             Draft + """
             # ĐIỀU LỆ — CÔNG TY TNHH MỘT THÀNH VIÊN [P.1]
@@ -89,7 +89,7 @@ public static class BizRegTemplateCatalog
                 ("P.3", "von_dieu_le", true), ("P.4", "nganh_nghe_ds", true),
                 ("P.5", "ds_cshl_table", false), ("P.6", "dai_dien_phap_luat", true))),
 
-        new Spec("DKDN_DIEULE_TNHH2", "ĐIỀU LỆ CÔNG TY TNHH HAI THÀNH VIÊN TRỞ LÊN",
+        new Spec(LegalFormScope.TnhhMultiMember, "DKDN_DIEULE_TNHH2", "ĐIỀU LỆ CÔNG TY TNHH HAI THÀNH VIÊN TRỞ LÊN",
             DocumentKind.DieuLe,
             Draft + """
             # ĐIỀU LỆ — CÔNG TY TNHH [P.1]
@@ -113,7 +113,7 @@ public static class BizRegTemplateCatalog
                 ("P.3", "von_dieu_le", true), ("P.4", "nganh_nghe_ds", true),
                 ("P.5", "ds_thanh_vien_table", true), ("P.6", "dai_dien_phap_luat", true))),
 
-        new Spec("DKDN_DIEULE_CP", "ĐIỀU LỆ CÔNG TY CỔ PHẦN",
+        new Spec(LegalFormScope.JointStock, "DKDN_DIEULE_CP", "ĐIỀU LỆ CÔNG TY CỔ PHẦN",
             DocumentKind.DieuLe,
             Draft + """
             # ĐIỀU LỆ — CÔNG TY CỔ PHẦN [P.1]
@@ -134,7 +134,7 @@ public static class BizRegTemplateCatalog
                 ("P.3", "von_dieu_le", true), ("P.4", "nganh_nghe_ds", true),
                 ("P.5", "ds_codong_table", true), ("P.6", "dai_dien_phap_luat", true))),
 
-        new Spec("DKDN_DIEULE_DNTN", "QUY ĐỊNH TỔ CHỨC DOANH NGHIỆP TƯ NHÂN",
+        new Spec(LegalFormScope.PrivateEnterprise, "DKDN_DIEULE_DNTN", "QUY ĐỊNH TỔ CHỨC DOANH NGHIỆP TƯ NHÂN",
             DocumentKind.DieuLe,
             Draft + """
             # QUY ĐỊNH TỔ CHỨC — DOANH NGHIỆP TƯ NHÂN [P.1]
@@ -151,7 +151,7 @@ public static class BizRegTemplateCatalog
                 ("P.3", "von_dieu_le", true), ("P.4", "nganh_nghe_ds", true),
                 ("P.5", "dai_dien_phap_luat", true))),
 
-        new Spec("DKDN_DS_THANHVIEN", "DANH SÁCH THÀNH VIÊN CÔNG TY (Phụ lục I-2)",
+        new Spec(LegalFormScope.TnhhMultiMember, "DKDN_DS_THANHVIEN", "DANH SÁCH THÀNH VIÊN CÔNG TY (Phụ lục I-2)",
             DocumentKind.DanhSachChuThe,
             Draft + """
             # DANH SÁCH THÀNH VIÊN — [P.1]
@@ -164,7 +164,7 @@ public static class BizRegTemplateCatalog
             Schema(("P.1", "ten_doanh_nghiep", true), ("P.2", "ds_thanh_vien_table", true),
                 ("P.3", "ngay_thang", true))),
 
-        new Spec("DKDN_DS_CODONG", "DANH SÁCH CỔ ĐÔNG SÁNG LẬP (Phụ lục I-7)",
+        new Spec(LegalFormScope.JointStock, "DKDN_DS_CODONG", "DANH SÁCH CỔ ĐÔNG SÁNG LẬP (Phụ lục I-7)",
             DocumentKind.DanhSachChuThe,
             Draft + """
             # DANH SÁCH CỔ ĐÔNG SÁNG LẬP — [P.1]
@@ -177,7 +177,7 @@ public static class BizRegTemplateCatalog
             Schema(("P.1", "ten_doanh_nghiep", true), ("P.2", "ds_codong_table", true),
                 ("P.3", "ngay_thang", true))),
 
-        new Spec("DKDN_DS_CSHL", "DANH SÁCH CHỦ SỞ HỮU CÓ LỢI (Phụ lục I-11 — NĐ 168/2025 Đ.17)",
+        new Spec(LegalFormScope.TnhhOneMember | LegalFormScope.TnhhMultiMember | LegalFormScope.JointStock | LegalFormScope.PrivateEnterprise, "DKDN_DS_CSHL", "DANH SÁCH CHỦ SỞ HỮU CÓ LỢI (Phụ lục I-11 — NĐ 168/2025 Đ.17)",
             DocumentKind.DanhSachChuThe,
             Draft + """
             # DANH SÁCH CHỦ SỞ HỮU CÓ LỢI — [P.1]
@@ -192,7 +192,7 @@ public static class BizRegTemplateCatalog
             Schema(("P.1", "ten_doanh_nghiep", true), ("P.2", "khai_bao_cshl", true),
                 ("P.3", "ds_cshl_table", false), ("P.4", "ngay_thang", true))),
 
-        new Spec("DKDN_UYQUYEN", "GIẤY ỦY QUYỀN NỘP HỒ SƠ ĐKDN (Phụ lục I-3)",
+        new Spec(LegalFormScope.TnhhOneMember | LegalFormScope.TnhhMultiMember | LegalFormScope.JointStock | LegalFormScope.PrivateEnterprise, "DKDN_UYQUYEN", "GIẤY ỦY QUYỀN NỘP HỒ SƠ ĐKDN (Phụ lục I-3)",
             DocumentKind.GiayUyQuyen,
             Draft + """
             # GIẤY ỦY QUYỀN
@@ -213,7 +213,7 @@ public static class BizRegTemplateCatalog
                 ("P.5", "ngay_thang", true))),
 
         // ── Thay đổi ĐKDN (BR-6 dùng — seed sẵn) ────────────────────────────
-        new Spec("TBDK_THAYDOI", "THÔNG BÁO THAY ĐỔI NỘI DUNG ĐĂNG KÝ DOANH NGHIỆP",
+        new Spec(LegalFormScope.All, "TBDK_THAYDOI", "THÔNG BÁO THAY ĐỔI NỘI DUNG ĐĂNG KÝ DOANH NGHIỆP",
             DocumentKind.ThongBaoThayDoi,
             Draft + """
             # THÔNG BÁO THAY ĐỔI NỘI DUNG ĐĂNG KÝ DOANH NGHIỆP
@@ -232,7 +232,7 @@ public static class BizRegTemplateCatalog
             Schema(("P.1", "ten_doanh_nghiep", true), ("P.2", "ma_so_doanh_nghiep", false),
                 ("P.3", "noi_dung_thay_doi", false), ("P.4", "ngay_thang", true))),
 
-        new Spec("TBDK_BIENBAN_HDT", "BIÊN BẢN HỌP HỘI ĐỒNG THÀNH VIÊN (TNHH2)",
+        new Spec(LegalFormScope.TnhhMultiMember, "TBDK_BIENBAN_HDT", "BIÊN BẢN HỌP HỘI ĐỒNG THÀNH VIÊN (TNHH2)",
             DocumentKind.BienBan,
             Draft + """
             # BIÊN BẢN HỌP HỘI ĐỒNG THÀNH VIÊN — [P.1]
@@ -248,7 +248,7 @@ public static class BizRegTemplateCatalog
             Schema(("P.1", "ten_doanh_nghiep", true), ("P.2", "ds_thanh_vien_table", true),
                 ("P.3", "noi_dung_thay_doi", false), ("P.4", "ngay_thang", true))),
 
-        new Spec("TBDK_BIENBAN_DHDCD", "BIÊN BẢN HỌP ĐẠI HỘI ĐỒNG CỔ ĐÔNG (CTCP)",
+        new Spec(LegalFormScope.JointStock, "TBDK_BIENBAN_DHDCD", "BIÊN BẢN HỌP ĐẠI HỘI ĐỒNG CỔ ĐÔNG (CTCP)",
             DocumentKind.BienBan,
             Draft + """
             # BIÊN BẢN HỌP ĐẠI HỘI ĐỒNG CỔ ĐÔNG — [P.1]
@@ -264,7 +264,7 @@ public static class BizRegTemplateCatalog
             Schema(("P.1", "ten_doanh_nghiep", true), ("P.2", "ds_codong_table", true),
                 ("P.3", "noi_dung_thay_doi", false), ("P.4", "ngay_thang", true))),
 
-        new Spec("TBDK_QUYETDINH_CSH", "QUYẾT ĐỊNH CỦA CHỦ SỞ HỮU (TNHH1/DNTN)",
+        new Spec(LegalFormScope.TnhhOneMember | LegalFormScope.PrivateEnterprise, "TBDK_QUYETDINH_CSH", "QUYẾT ĐỊNH CỦA CHỦ SỞ HỮU (TNHH1/DNTN)",
             DocumentKind.BienBan,
             Draft + """
             # QUYẾT ĐỊNH — [P.1]
@@ -281,7 +281,7 @@ public static class BizRegTemplateCatalog
             Schema(("P.1", "ten_doanh_nghiep", true), ("P.2", "dai_dien_phap_luat", true),
                 ("P.3", "noi_dung_thay_doi", false), ("P.4", "ngay_thang", true))),
 
-        new Spec("TBDK_BIENBAN_HTX", "BIÊN BẢN HỌP THÀNH VIÊN HỢP TÁC XÃ",
+        new Spec(LegalFormScope.Cooperative, "TBDK_BIENBAN_HTX", "BIÊN BẢN HỌP THÀNH VIÊN HỢP TÁC XÃ",
             DocumentKind.BienBan,
             Draft + """
             # BIÊN BẢN HỌP THÀNH VIÊN — [P.1]
@@ -298,7 +298,7 @@ public static class BizRegTemplateCatalog
                 ("P.3", "noi_dung_thay_doi", false), ("P.4", "ngay_thang", true))),
 
         // ── Hộ kinh doanh (TT 68/2025) ─────────────────────────────────────
-        new Spec("HKD_GIAYDENNGHI", "GIẤY ĐỀ NGHỊ ĐĂNG KÝ HỘ KINH DOANH (Mẫu 01 TT 68/2025)",
+        new Spec(LegalFormScope.HouseholdBusiness, "HKD_GIAYDENNGHI", "GIẤY ĐỀ NGHỊ ĐĂNG KÝ HỘ KINH DOANH (Mẫu 01 TT 68/2025)",
             DocumentKind.GiayDeNghiDangKy,
             Draft + """
             # GIẤY ĐỀ NGHỊ ĐĂNG KÝ HỘ KINH DOANH
@@ -323,7 +323,7 @@ public static class BizRegTemplateCatalog
                 ("P.3", "nganh_nghe_ds", true), ("P.4", "chu_ho", true),
                 ("P.5", "sdt_lien_he", false), ("P.6", "ngay_thang", true))),
 
-        new Spec("HKD_BIENBAN_HOGIADINH", "BIÊN BẢN HỌP THÀNH VIÊN HỘ GIA ĐÌNH",
+        new Spec(LegalFormScope.HouseholdBusiness, "HKD_BIENBAN_HOGIADINH", "BIÊN BẢN HỌP THÀNH VIÊN HỘ GIA ĐÌNH",
             DocumentKind.BienBan,
             Draft + """
             # BIÊN BẢN HỌP THÀNH VIÊN HỘ GIA ĐÌNH
@@ -342,7 +342,7 @@ public static class BizRegTemplateCatalog
             Schema(("P.1", "ten_ho_kinh_doanh", true), ("P.2", "thanh_vien_ho_table", true),
                 ("P.3", "ngay_thang", true))),
 
-        new Spec("HKD_UYQUYEN_CHUHO", "VĂN BẢN CỬ/ỦY QUYỀN CHỦ HỘ",
+        new Spec(LegalFormScope.HouseholdBusiness, "HKD_UYQUYEN_CHUHO", "VĂN BẢN CỬ/ỦY QUYỀN CHỦ HỘ",
             DocumentKind.GiayUyQuyen,
             Draft + """
             # VĂN BẢN CỬ CHỦ HỘ / ỦY QUYỀN
@@ -358,7 +358,7 @@ public static class BizRegTemplateCatalog
                 ("P.3", "nguoi_uy_quyen", false), ("P.4", "ngay_thang", true))),
 
         // ── Hợp tác xã (Luật HTX 2023 + NĐ 295/2026) — [G10] pending legal ──
-        new Spec("HTX_GIAYDENNGHI", "GIẤY ĐỀ NGHỊ ĐĂNG KÝ HỢP TÁC XÃ (NĐ 295/2026)",
+        new Spec(LegalFormScope.Cooperative, "HTX_GIAYDENNGHI", "GIẤY ĐỀ NGHỊ ĐĂNG KÝ HỢP TÁC XÃ (NĐ 295/2026)",
             DocumentKind.GiayDeNghiDangKy,
             Draft + """
             # GIẤY ĐỀ NGHỊ ĐĂNG KÝ THÀNH LẬP HỢP TÁC XÃ
@@ -383,7 +383,7 @@ public static class BizRegTemplateCatalog
                 ("P.3", "so_thanh_vien", true), ("P.4", "nganh_nghe_ds", true),
                 ("P.5", "dai_dien_phap_luat", true), ("P.6", "ngay_thang", true))),
 
-        new Spec("HTX_DIEULE", "ĐIỀU LỆ HỢP TÁC XÃ",
+        new Spec(LegalFormScope.Cooperative, "HTX_DIEULE", "ĐIỀU LỆ HỢP TÁC XÃ",
             DocumentKind.DieuLe,
             Draft + """
             # ĐIỀU LỆ — HỢP TÁC XÃ [P.1]
@@ -404,7 +404,7 @@ public static class BizRegTemplateCatalog
             Schema(("P.1", "ten_hop_tac_xa", true), ("P.2", "tru_so", true),
                 ("P.3", "nganh_nghe_ds", true), ("P.4", "ds_thanh_vien_htx_table", true))),
 
-        new Spec("HTX_DS_THANHVIEN", "DANH SÁCH THÀNH VIÊN THÀNH LẬP HTX",
+        new Spec(LegalFormScope.Cooperative, "HTX_DS_THANHVIEN", "DANH SÁCH THÀNH VIÊN THÀNH LẬP HTX",
             DocumentKind.DanhSachChuThe,
             Draft + """
             # DANH SÁCH THÀNH VIÊN THÀNH LẬP — HTX [P.1]
@@ -417,7 +417,7 @@ public static class BizRegTemplateCatalog
             Schema(("P.1", "ten_hop_tac_xa", true), ("P.2", "ds_thanh_vien_htx_table", true),
                 ("P.3", "ngay_thang", true))),
 
-        new Spec("HTX_BIENBAN_THANHLAP", "BIÊN BẢN HỌP THÀNH LẬP HỢP TÁC XÃ",
+        new Spec(LegalFormScope.Cooperative, "HTX_BIENBAN_THANHLAP", "BIÊN BẢN HỌP THÀNH LẬP HỢP TÁC XÃ",
             DocumentKind.BienBan,
             Draft + """
             # BIÊN BẢN HỌP THÀNH LẬP — HTX [P.1]
@@ -435,7 +435,7 @@ public static class BizRegTemplateCatalog
             Schema(("P.1", "ten_hop_tac_xa", true), ("P.2", "ds_thanh_vien_htx_table", true),
                 ("P.3", "dai_dien_phap_luat", true), ("P.4", "ngay_thang", true))),
 
-        new Spec("HTX_CHUONGTRINH_HD", "CHƯƠNG TRÌNH DỰ KIẾN HOẠT ĐỘNG HTX",
+        new Spec(LegalFormScope.Cooperative, "HTX_CHUONGTRINH_HD", "CHƯƠNG TRÌNH DỰ KIẾN HOẠT ĐỘNG HTX",
             DocumentKind.ChuongTrinhHoatDong,
             Draft + """
             # CHƯƠNG TRÌNH DỰ KIẾN HOẠT ĐỘNG — HTX [P.1]
@@ -450,7 +450,7 @@ public static class BizRegTemplateCatalog
                 ("P.3", "nganh_nghe_ds", true), ("P.4", "chuong_trinh_hd", false))),
 
         // ── Nội bộ ─────────────────────────────────────────────────────────
-        new Spec("HD_NOP", "HƯỚNG DẪN NỘP HỒ SƠ (tài liệu nội bộ đội dịch vụ)",
+        new Spec(LegalFormScope.All, "HD_NOP", "HƯỚNG DẪN NỘP HỒ SƠ (tài liệu nội bộ đội dịch vụ)",
             DocumentKind.HuongDanNop,
             Draft + """
             # CHECKLIST NỘP HỒ SƠ — TÀI LIỆU NỘI BỘ
@@ -486,18 +486,25 @@ public static class BizRegTemplateCatalog
     {
         var existing = await db.DocumentTemplates.IgnoreQueryFilters()
             .Where(t => t.IsPlatformDefault)
-            .Select(t => new { t.Code, t.Version })
             .ToListAsync(ct);
         var missing = All
             .Where(s => !existing.Any(e => e.Code == s.Code && e.Version == 1))
             .Select(s => new DocumentTemplate(
                 TenantId.Empty, s.Code, s.Name, s.Kind,
                 version: 1, new DateTime(2026, 1, 1), HtxSector.Common, parentCode: null,
-                s.BodyMarkdown, s.ParamSchemaJson, isPlatformDefault: true))
+                s.BodyMarkdown, s.ParamSchemaJson, s.Scope, isPlatformDefault: true))
             .ToList();
-        if (missing.Count == 0) return 0;
         db.DocumentTemplates.AddRange(missing);
+
+        var touched = missing.Count;
+        foreach (var tpl in existing)
+        {
+            var spec = All.FirstOrDefault(s => s.Code == tpl.Code && tpl.Version == 1);
+            if (spec is not null && tpl.Scope != spec.Scope) { tpl.SetScope(spec.Scope); touched++; }
+        }
+
+        if (touched == 0) return 0;
         await db.SaveChangesAsync(ct);
-        return missing.Count;
+        return touched;
     }
 }

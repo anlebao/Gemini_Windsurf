@@ -32,6 +32,24 @@ public enum HtxSector
 }
 
 /// <summary>
+/// DOCLIB-D1: loại hình pháp lý mà mẫu văn bản áp dụng. Flags — một mẫu có thể
+/// dùng cho nhiều loại hình (vd giấy ủy quyền, TB thay đổi). Bit position =
+/// giá trị BusinessRegistrationCase.LegalForm → map trực tiếp 1 &lt;&lt; (int)form.
+/// </summary>
+[Flags]
+public enum LegalFormScope
+{
+    None = 0,
+    TnhhOneMember = 1,
+    TnhhMultiMember = 2,
+    JointStock = 4,
+    PrivateEnterprise = 8,
+    HouseholdBusiness = 16,
+    Cooperative = 32,
+    All = 63
+}
+
+/// <summary>
 /// B4: văn bản mẫu có tham số (điều lệ/nghị quyết/…). Versioned theo EffectiveFrom
 /// (pattern HtxDistributionConfig) — văn bản đã sinh giữ đúng nội dung lúc sinh.
 /// BodyMarkdown chứa placeholder [P.x] hoặc [P.x — gợi ý]; ParamSchemaJson định nghĩa
@@ -49,8 +67,10 @@ public class DocumentTemplate : BaseEntity, IMustHaveTenant
     /// <summary>Code của skeleton mà annex này merge vào (null = skeleton/mẫu độc lập).</summary>
     public string? ParentCode { get; private set; }
     public string BodyMarkdown { get; private set; } = string.Empty;
-    /// <summary>[{"key":"P.1","label":"Tên HTX","required":true}]</summary>
+    /// <summary>[{"key":"P.1","label":"Tên HTX","required":true,"source":"tenant.name"}] — source optional (DOCLIB-D1).</summary>
     public string ParamSchemaJson { get; private set; } = "[]";
+    /// <summary>Loại hình pháp lý mẫu này áp dụng (DOCLIB-D1). All = dùng chung mọi loại hình.</summary>
+    public LegalFormScope Scope { get; private set; } = LegalFormScope.All;
     public bool IsPlatformDefault { get; private set; }
     public bool IsActive { get; private set; } = true;
 
@@ -58,13 +78,14 @@ public class DocumentTemplate : BaseEntity, IMustHaveTenant
 
     public DocumentTemplate(TenantId tenantId, string code, string name, DocumentKind kind,
         int version, DateTime effectiveFrom, HtxSector sector, string? parentCode,
-        string bodyMarkdown, string paramSchemaJson, bool isPlatformDefault)
+        string bodyMarkdown, string paramSchemaJson, LegalFormScope scope, bool isPlatformDefault)
         : base(tenantId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(bodyMarkdown);
         if (version <= 0) throw new ArgumentOutOfRangeException(nameof(version));
+        if (scope == LegalFormScope.None) throw new ArgumentOutOfRangeException(nameof(scope));
         if (sector == HtxSector.Common && parentCode != null)
             throw new ArgumentException("Common skeleton cannot have ParentCode", nameof(parentCode));
         if (sector != HtxSector.Common && parentCode == null)
@@ -79,7 +100,29 @@ public class DocumentTemplate : BaseEntity, IMustHaveTenant
         ParentCode = parentCode;
         BodyMarkdown = bodyMarkdown;
         ParamSchemaJson = paramSchemaJson;
+        Scope = scope;
         IsPlatformDefault = isPlatformDefault;
+    }
+
+    /// <summary>Mẫu áp dụng cho loại hình này không (in-memory check; LINQ filter theo int).</summary>
+    public bool AppliesTo(LegalFormScope form) => (Scope & form) != 0;
+
+    /// <summary>DOCLIB-D1: backfill scope cho row đã tồn tại (seed idempotent).</summary>
+    public void SetScope(LegalFormScope scope)
+    {
+        if (scope == LegalFormScope.None) throw new ArgumentOutOfRangeException(nameof(scope));
+        if (Scope == scope) return;
+        Scope = scope;
+        UpdateAudit();
+    }
+
+    /// <summary>DOCLIB-D1: cập nhật schema params (vd thêm source keys) — chỉ platform maintenance.</summary>
+    public void SetParamSchema(string paramSchemaJson)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(paramSchemaJson);
+        if (ParamSchemaJson == paramSchemaJson) return;
+        ParamSchemaJson = paramSchemaJson;
+        UpdateAudit();
     }
 
     public void SetActive(bool active)
@@ -143,7 +186,7 @@ public class GeneratedDocument : BaseEntity, IMustHaveTenant
 /// </summary>
 public static partial class TemplateParamFiller
 {
-    public sealed record ParamSpec(string Key, string Label, bool Required);
+    public sealed record ParamSpec(string Key, string Label, bool Required, string? Source = null);
 
     public static IReadOnlyList<ParamSpec> ParseSchema(string schemaJson)
     {
@@ -155,7 +198,8 @@ public static partial class TemplateParamFiller
             var key = el.GetProperty("key").GetString()!;
             var label = el.TryGetProperty("label", out var l) ? l.GetString() ?? key : key;
             var required = el.TryGetProperty("required", out var r) && r.GetBoolean();
-            list.Add(new ParamSpec(key, label, required));
+            var source = el.TryGetProperty("source", out var s) ? s.GetString() : null;
+            list.Add(new ParamSpec(key, label, required, source));
         }
         return list;
     }

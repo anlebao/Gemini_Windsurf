@@ -421,12 +421,22 @@ public sealed class HtxAdminApiClient : GatewayAdminApiClientBase
     // ── B4: document templates ──
 
     public async Task<DocumentTemplateListApiDto?> ListDocumentTemplatesAsync(
-        Guid htxTenantId, int? sector = null, CancellationToken ct = default)
+        Guid htxTenantId, int? sector = null, LegalFormScope? legalForm = null, CancellationToken ct = default)
     {
         var uri = $"api/admin/htx/document-templates?htxTenantId={htxTenantId}";
         if (sector is not null) uri += $"&sector={sector}";
+        if (legalForm is not null) uri += $"&legalForm={(int)legalForm.Value}";
         var req = await CreateRequestAsync(HttpMethod.Get, uri);
         return await SendAndReadAsync<DocumentTemplateListApiDto>(HttpClient, req, ct);
+    }
+
+    /// <summary>DOCLIB-D1: dict source-key → value cho auto-fill params.</summary>
+    public async Task<Dictionary<string, string>> GetParamContextAsync(
+        Guid htxTenantId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get,
+            $"api/admin/htx/document-templates/param-context?htxTenantId={htxTenantId}");
+        return await SendAndReadAsync<Dictionary<string, string>>(HttpClient, req, ct) ?? new();
     }
 
     public async Task<DocumentTemplateApiDto?> CloneTemplateAsync(
@@ -600,7 +610,7 @@ public sealed record PayoutVoucherApiDto(Guid JournalEntryId, string? VoucherNum
 public sealed record DocumentTemplateApiDto(
     Guid Id, string Code, string Name, DocumentKind Kind, int Version,
     DateTime EffectiveFrom, HtxSector Sector, string? ParentCode,
-    string BodyMarkdown, string ParamSchemaJson,
+    string BodyMarkdown, string ParamSchemaJson, LegalFormScope Scope,
     bool IsPlatformDefault, bool IsActive);
 
 public sealed record DocumentTemplateListApiDto(

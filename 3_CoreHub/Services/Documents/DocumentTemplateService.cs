@@ -31,11 +31,17 @@ public sealed class DocumentTemplateService
             .OrderByDescending(t => t.Version)
             .FirstOrDefaultAsync(ct);
 
-    /// <summary>Danh sách mẫu platform active (kèm annex của sector khi chỉ định).</summary>
-    public async Task<List<DocumentTemplate>> ListPlatformAsync(HtxSector? sector = null, CancellationToken ct = default)
+    /// <summary>
+    /// Danh sách mẫu platform active — CHỈ skeleton/độc lập (ParentCode == null; annex
+    /// không bao giờ list vì chỉ merge qua RenderAsync). DOCLIB-D1: scope filter theo
+    /// loại hình pháp lý (null = tất cả).
+    /// </summary>
+    public async Task<List<DocumentTemplate>> ListPlatformAsync(
+        HtxSector? sector = null, LegalFormScope? scope = null, CancellationToken ct = default)
         => await _db.DocumentTemplates.IgnoreQueryFilters()
-            .Where(t => t.IsPlatformDefault && t.IsActive
-                && (sector == null || t.Sector == HtxSector.Common || t.Sector == sector))
+            .Where(t => t.IsPlatformDefault && t.IsActive && t.ParentCode == null
+                && (sector == null || t.Sector == HtxSector.Common || t.Sector == sector)
+                && (scope == null || (t.Scope & scope.Value) != 0))
             .OrderBy(t => t.Kind).ThenBy(t => t.Code).ThenByDescending(t => t.Version)
             .ToListAsync(ct);
 
@@ -58,7 +64,7 @@ public sealed class DocumentTemplateService
         var clone = new DocumentTemplate(new TenantId(tenantId), src.Code,
             string.IsNullOrWhiteSpace(newName) ? $"{src.Name} (bản {tenantId:N[..8]})" : newName,
             src.Kind, src.Version, DateTime.UtcNow, src.Sector, src.ParentCode,
-            src.BodyMarkdown, src.ParamSchemaJson, isPlatformDefault: false);
+            src.BodyMarkdown, src.ParamSchemaJson, src.Scope, isPlatformDefault: false);
         _db.DocumentTemplates.Add(clone);
         await _db.SaveChangesAsync(ct);
         _logger.LogInformation("Template {Code} cloned for tenant {Tenant}", src.Code, tenantId);
@@ -130,7 +136,13 @@ public sealed class DocumentTemplateService
         var specs = TemplateParamFiller.ParseSchema(a)
             .Concat(TemplateParamFiller.ParseSchema(b))
             .GroupBy(p => p.Key)
-            .Select(g => new { key = g.Key, label = g.First().Label, required = g.Any(p => p.Required) })
+            .Select(g => new
+            {
+                key = g.Key,
+                label = g.First().Label,
+                required = g.Any(p => p.Required),
+                source = g.Select(p => p.Source).FirstOrDefault(s => s != null)
+            })
             .ToList();
         return JsonSerializer.Serialize(specs);
     }

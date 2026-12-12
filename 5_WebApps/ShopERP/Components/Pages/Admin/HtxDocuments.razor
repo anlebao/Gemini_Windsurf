@@ -7,20 +7,22 @@
 @using VanAn.UI.Platform.Components
 @using VanAn.UI.Platform.Components.Composite
 @using VanAn.Shared.Services
+@using VanAn.Shared.Domain
 @using VanAn.Shared.Domain.Aggregates.DocumentAggregate
 @using VanAn.ShopERP.Services
 @inject HtxAdminApiClient HtxAdminApi
-@inject MembershipAdminApiClient MembershipAdminApi
+@inject TenantApiClient TenantApi
 @inject IJSRuntime JS
 @inject IThemeProvider ThemeProvider
 @inject ILogger<HtxDocuments> Logger
 
-@* B4 (2026-12-08): văn bản mẫu HTX — thư viện mẫu platform + clone + điền params
-   → render snapshot (markdown lưu PG) → tải docx client-side (OpenXml).
+@* DOCLIB-D1 (2026-12-12): kho văn bản mẫu đa loại hình (HKD/TNHH/CTCP/DNTN/HTX).
+   Filter loại hình auto-derive từ tenant + filter loại văn bản + phụ lục ngành
+   chỉ merge lúc render. Params auto-fill từ param-context (badge "tự điền").
    Mọi output có footer "mẫu tham khảo" theo DoD B4. *@
 <div class="report-page @ThemeProvider.CurrentTheme">
     <header class="page-header">
-        <h1>Văn bản mẫu HTX (B4)</h1>
+        <h1>Kho văn bản mẫu</h1>
     </header>
 
     @if (!string.IsNullOrEmpty(_alertMessage))
@@ -28,20 +30,37 @@
         <VanAAlert Variant="@_alertType" Message="@_alertMessage" CssClass="mb-3" />
     }
 
-    <VanACard Header="Chọn Hợp tác xã">
+    <VanACard Header="Chọn tenant &amp; bộ lọc">
         <div class="d-flex gap-2 align-items-center flex-wrap">
-            <select class="vanan-select" style="min-width:320px;" @bind="_selectedHtxId" @bind:after="LoadAll" data-testid="htx-picker">
-                <option value="">-- Chọn HTX --</option>
-                @foreach (var htx in _htxList)
+            <select class="vanan-select" style="min-width:300px;" @bind="_selectedTenantId" @bind:after="LoadAll" data-testid="tenant-picker">
+                <option value="">-- Chọn tenant --</option>
+                @foreach (var t in _tenants)
                 {
-                    <option value="@htx.HtxTenantId">@htx.TenantName</option>
+                    <option value="@t.Id">@t.Name (@TenantTypeLabel(t))</option>
                 }
             </select>
-            <select class="vanan-select" style="max-width:200px;" @bind="_sector" @bind:after="LoadAll" data-testid="sector-picker">
-                <option value="0">Khung chung</option>
-                <option value="1">Phụ lục TM·DV·CN</option>
-                <option value="2">Phụ lục Nông nghiệp</option>
-                <option value="3">Phụ lục TTCN</option>
+            <select class="vanan-select" style="max-width:200px;" @bind="_legalForm" data-testid="legalform-picker">
+                <option value="0">Mọi loại hình</option>
+                <option value="15">Doanh nghiệp (tất cả)</option>
+                <option value="1">Công ty TNHH 1 TV</option>
+                <option value="2">Công ty TNHH 2+ TV</option>
+                <option value="4">Công ty cổ phần</option>
+                <option value="8">Doanh nghiệp tư nhân</option>
+                <option value="16">Hộ kinh doanh</option>
+                <option value="32">Hợp tác xã</option>
+            </select>
+            <select class="vanan-select" style="max-width:190px;" @bind="_kind" data-testid="kind-picker">
+                <option value="0">Mọi loại văn bản</option>
+                @foreach (var k in Enum.GetValues<DocumentKind>())
+                {
+                    <option value="@((int)k)">@KindName(k)</option>
+                }
+            </select>
+            <select class="vanan-select" style="max-width:200px;" @bind="_sector" title="Phụ lục ngành merge vào skeleton lúc sinh văn bản" data-testid="sector-picker">
+                <option value="0">Không gộp phụ lục</option>
+                <option value="1">+ Phụ lục TM·DV·CN</option>
+                <option value="2">+ Phụ lục Nông nghiệp</option>
+                <option value="3">+ Phụ lục TTCN</option>
             </select>
         </div>
     </VanACard>
@@ -50,34 +69,62 @@
     {
         <VanACard><div class="loading-state"><VanASpinner Size="large" /><p>Đang tải...</p></div></VanACard>
     }
-    else if (!string.IsNullOrEmpty(_selectedHtxId))
+    else if (!string.IsNullOrEmpty(_selectedTenantId))
     {
         <div class="row g-3">
             <div class="col-12 col-lg-6">
-                <VanACard Header="Thư viện mẫu" CssClass="h-100">
-                    <table class="table table-sm align-middle" data-testid="template-table">
-                        <thead><tr><th>Mẫu</th><th>Loại</th><th>v</th><th></th></tr></thead>
-                        <tbody>
-                        @foreach (var t in _templates)
-                        {
-                            <tr>
-                                <td>@t.Name @if (!t.IsPlatformDefault) { <span class="badge bg-info ms-1">clone</span> }</td>
-                                <td>@KindName(t.Kind)</td>
-                                <td>@t.Version</td>
-                                <td>
-                                    <VanAButton Variant="primary" Size="small" OnClick="() => SelectTemplate(t)" data-testid="pick-template">
-                                        Chọn
-                                    </VanAButton>
-                                    @if (t.IsPlatformDefault)
-                                    {
-                                        <VanAButton Variant="outline" Size="small" OnClick="() => CloneTemplate(t)">Clone</VanAButton>
-                                    }
-                                </td>
-                            </tr>
-                        }
-                        </tbody>
-                    </table>
+                <VanACard Header="Mẫu platform" CssClass="h-100">
+                    @if (FilteredPlatform.Count == 0)
+                    {
+                        <p class="text-muted">Không có mẫu nào khớp bộ lọc.</p>
+                    }
+                    else
+                    {
+                        <table class="table table-sm align-middle" data-testid="template-table">
+                            <thead><tr><th>Mẫu</th><th>Loại</th><th>v</th><th></th></tr></thead>
+                            <tbody>
+                            @foreach (var t in FilteredPlatform)
+                            {
+                                <tr>
+                                    <td>@t.Name</td>
+                                    <td>@KindName(t.Kind)</td>
+                                    <td>@t.Version</td>
+                                    <td>
+                                        <VanAButton Variant="primary" Size="small" OnClick="() => SelectTemplate(t)" data-testid="pick-template">
+                                            Chọn
+                                        </VanAButton>
+                                        <VanAButton Variant="outline" Size="small" OnClick="() => OpenCloneModal(t)">Clone</VanAButton>
+                                    </td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    }
                 </VanACard>
+
+                @if (FilteredClones.Count > 0)
+                {
+                    <VanACard Header="Mẫu riêng của tenant" CssClass="mt-3">
+                        <table class="table table-sm align-middle" data-testid="clone-table">
+                            <thead><tr><th>Mẫu</th><th>Loại</th><th>v</th><th></th></tr></thead>
+                            <tbody>
+                            @foreach (var t in FilteredClones)
+                            {
+                                <tr>
+                                    <td>@t.Name <span class="badge bg-info ms-1">clone</span></td>
+                                    <td>@KindName(t.Kind)</td>
+                                    <td>@t.Version</td>
+                                    <td>
+                                        <VanAButton Variant="primary" Size="small" OnClick="() => SelectTemplate(t)" data-testid="pick-clone">
+                                            Chọn
+                                        </VanAButton>
+                                    </td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    </VanACard>
+                }
             </div>
             <div class="col-12 col-lg-6">
                 <VanACard Header="Điền tham số & sinh văn bản" CssClass="h-100">
@@ -88,10 +135,17 @@
                     else
                     {
                         <h6>@_selectedTemplate.Name</h6>
+                        @if (_autoFilled.Count > 0)
+                        {
+                            <p class="text-muted small mb-2">@_autoFilled.Count trường tự điền từ dữ liệu hệ thống — kiểm tra lại trước khi sinh.</p>
+                        }
                         @foreach (var p in _paramSpecs)
                         {
                             <div class="mb-2">
-                                <label class="form-label small mb-1">@p.Key — @p.Label @if (p.Required) { <span class="text-danger">*</span> }</label>
+                                <label class="form-label small mb-1">
+                                    @p.Key — @p.Label @if (p.Required) { <span class="text-danger">*</span> }
+                                    @if (_autoFilled.Contains(p.Key)) { <span class="badge bg-success-subtle text-success ms-1">tự điền</span> }
+                                </label>
                                 <input class="form-control form-control-sm" data-testid="param-@p.Key"
                                        @bind="_paramValues[p.Key]" />
                             </div>
@@ -108,7 +162,7 @@
         {
             <VanACard Header="@($"Đã sinh: {_rendered.Title} (mẫu v{_rendered.TemplateVersion})")" CssClass="mt-3">
                 <div class="d-flex gap-2 mb-2">
-                    <VanAButton Variant="primary" Size="small" OnClick="DownloadDocx" data-testid="download-docx">
+                    <VanAButton Variant="primary" Size="small" OnClick="() => DownloadDocx(_rendered)" data-testid="download-docx">
                         <i class="bi bi-download me-1"></i> Tải .docx
                     </VanAButton>
                     <span class="text-muted small align-self-center">hash: @_rendered.RenderedHash[..16]…</span>
@@ -125,13 +179,18 @@
             else
             {
                 <table class="table table-sm" data-testid="generated-table">
-                    <thead><tr><th>Tiêu đề</th><th>Mẫu v</th><th>Nguồn</th><th>Sinh lúc</th></tr></thead>
+                    <thead><tr><th>Tiêu đề</th><th>Mẫu v</th><th>Nguồn</th><th>Sinh lúc</th><th></th></tr></thead>
                     <tbody>
                     @foreach (var d in _generated)
                     {
                         <tr>
                             <td>@d.Title</td><td>v@d.TemplateVersion</td><td>@(d.SourceRef ?? "—")</td>
                             <td>@d.GeneratedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                            <td>
+                                <VanAButton Variant="outline" Size="small" OnClick="() => DownloadDocx(d)" data-testid="download-generated">
+                                    <i class="bi bi-download"></i> .docx
+                                </VanAButton>
+                            </td>
                         </tr>
                     }
                     </tbody>
@@ -141,36 +200,69 @@
     }
 </div>
 
-@code {
-    private sealed record ParamSpec(string Key, string Label, bool Required);
+@if (_cloneTarget is not null)
+{
+    <VanAModal Title="@($"Clone mẫu: {_cloneTarget.Name}")" IsVisible="true" OnClose="CloseCloneModal">
+        <Body>
+            <p class="text-muted small">Tạo bản riêng của tenant — mẫu platform gốc không đổi.</p>
+            <label class="form-label small mb-1">Tên bản clone (để trống = tự đặt)</label>
+            <input class="form-control form-control-sm" @bind="_cloneName" data-testid="clone-name"
+                   placeholder="@($"{_cloneTarget.Name} (bản riêng)")" />
+        </Body>
+        <Footer>
+            <VanAButton Variant="primary" Size="small" OnClick="ConfirmClone" Disabled="@_cloning" data-testid="clone-confirm">Clone</VanAButton>
+            <VanAButton Variant="outline" Size="small" OnClick="CloseCloneModal">Hủy</VanAButton>
+        </Footer>
+    </VanAModal>
+}
 
-    private List<HtxProfileSummaryApiDto> _htxList = new();
-    private List<DocumentTemplateApiDto> _templates = new();
+@code {
+    private sealed record ParamSpec(string Key, string Label, bool Required, string? Source);
+
+    private List<TenantApiDto> _tenants = new();
+    private List<DocumentTemplateApiDto> _platform = new();
+    private List<DocumentTemplateApiDto> _clones = new();
     private List<GeneratedDocumentApiDto> _generated = new();
     private DocumentTemplateApiDto? _selectedTemplate;
+    private DocumentTemplateApiDto? _cloneTarget;
     private GeneratedDocumentApiDto? _rendered;
     private List<ParamSpec> _paramSpecs = new();
     private readonly Dictionary<string, string> _paramValues = new();
-    private string _selectedHtxId = string.Empty;
-    private int _sector = 0;
-    private bool _loading, _rendering;
-    private string? _alertMessage;
+    private Dictionary<string, string> _paramContext = new();
+    private readonly HashSet<string> _autoFilled = new();
+    private string _selectedTenantId = string.Empty;
+    private int _legalForm, _kind, _sector;
+    private bool _loading, _rendering, _cloning;
+    private string? _alertMessage, _cloneName;
     private string _alertType = "info";
+
+    private List<DocumentTemplateApiDto> FilteredPlatform => Filter(_platform);
+    private List<DocumentTemplateApiDto> FilteredClones => Filter(_clones);
+
+    private List<DocumentTemplateApiDto> Filter(List<DocumentTemplateApiDto> src) => src
+        .Where(t => _kind == 0 || (int)t.Kind == _kind)
+        .Where(t => _legalForm == 0 || ((int)t.Scope & _legalForm) != 0)
+        .ToList();
 
     protected override async Task OnInitializedAsync()
     {
-        _htxList = await MembershipAdminApi.ListHtxProfilesAsync();
+        var page = await TenantApi.ListPagedAsync(page: 1, pageSize: 200, sort: "name", sortDir: "asc");
+        _tenants = page.Items;
     }
 
     private async Task LoadAll()
     {
-        if (string.IsNullOrEmpty(_selectedHtxId)) return;
+        if (string.IsNullOrEmpty(_selectedTenantId)) return;
+        var tenant = _tenants.FirstOrDefault(t => t.Id.ToString() == _selectedTenantId);
+        if (tenant is not null) _legalForm = ScopeForTenant(tenant);
         _loading = true;
         try
         {
-            var tid = Guid.Parse(_selectedHtxId);
-            var list = await HtxAdminApi.ListDocumentTemplatesAsync(tid, _sector);
-            _templates = list is null ? new() : list.Platform.Concat(list.Clones).ToList();
+            var tid = Guid.Parse(_selectedTenantId);
+            var list = await HtxAdminApi.ListDocumentTemplatesAsync(tid);
+            _platform = list?.Platform ?? new();
+            _clones = list?.Clones ?? new();
+            _paramContext = await HtxAdminApi.GetParamContextAsync(tid);
             _generated = await HtxAdminApi.ListGeneratedDocumentsAsync(tid);
             _selectedTemplate = null;
             _rendered = null;
@@ -184,18 +276,43 @@
         _selectedTemplate = t;
         _paramSpecs = ParseSchema(t.ParamSchemaJson);
         _paramValues.Clear();
-        foreach (var p in _paramSpecs) _paramValues[p.Key] = string.Empty;
+        _autoFilled.Clear();
+        foreach (var p in _paramSpecs)
+        {
+            if (p.Source is not null && _paramContext.TryGetValue(p.Source, out var v) && !string.IsNullOrWhiteSpace(v))
+            {
+                _paramValues[p.Key] = v;
+                _autoFilled.Add(p.Key);
+            }
+            else
+            {
+                _paramValues[p.Key] = string.Empty;
+            }
+        }
     }
 
-    private async Task CloneTemplate(DocumentTemplateApiDto t)
+    private void OpenCloneModal(DocumentTemplateApiDto t)
     {
+        _cloneTarget = t;
+        _cloneName = null;
+    }
+
+    private void CloseCloneModal() => _cloneTarget = null;
+
+    private async Task ConfirmClone()
+    {
+        if (_cloneTarget is null) return;
+        _cloning = true;
         try
         {
-            var clone = await HtxAdminApi.CloneTemplateAsync(t.Id, Guid.Parse(_selectedHtxId));
+            var clone = await HtxAdminApi.CloneTemplateAsync(
+                _cloneTarget.Id, Guid.Parse(_selectedTenantId), _cloneName);
             Alert(clone == null ? "Clone thất bại." : $"Đã clone: {clone.Name}", clone == null);
+            _cloneTarget = null;
             await LoadAll();
         }
         catch (Exception ex) { Alert($"Lỗi clone: {ex.Message}", true); }
+        finally { _cloning = false; }
     }
 
     private async Task Render()
@@ -205,29 +322,47 @@
         try
         {
             _rendered = await HtxAdminApi.RenderDocumentAsync(
-                _selectedTemplate.Id, Guid.Parse(_selectedHtxId),
+                _selectedTemplate.Id, Guid.Parse(_selectedTenantId),
                 new Dictionary<string, string>(_paramValues),
                 annexSector: _sector == 0 ? null : _sector);
             if (_rendered == null) Alert("Render thất bại — kiểm tra params bắt buộc.", true);
             else
             {
                 Alert($"Đã sinh văn bản — hash {_rendered.RenderedHash[..12]}…", false);
-                _generated = await HtxAdminApi.ListGeneratedDocumentsAsync(Guid.Parse(_selectedHtxId));
+                _generated = await HtxAdminApi.ListGeneratedDocumentsAsync(Guid.Parse(_selectedTenantId));
             }
         }
         catch (Exception ex) { Alert($"Lỗi render: {ex.Message}", true); }
         finally { _rendering = false; }
     }
 
-    private async Task DownloadDocx()
+    private async Task DownloadDocx(GeneratedDocumentApiDto doc)
     {
-        if (_rendered == null) return;
-        var bytes = DocxExportService.MarkdownToDocx(_rendered.RenderedMarkdown, _rendered.Title);
+        var bytes = DocxExportService.MarkdownToDocx(doc.RenderedMarkdown, doc.Title);
         var b64 = Convert.ToBase64String(bytes);
-        var safe = string.Concat(_rendered.Title.Split(Path.GetInvalidFileNameChars()));
+        var safe = string.Concat(doc.Title.Split(Path.GetInvalidFileNameChars()));
         await JS.InvokeVoidAsync("vanAn.downloadFile", b64,
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document", $"{safe}.docx");
     }
+
+    private static int ScopeForTenant(TenantApiDto t) => t.Type switch
+    {
+        TenantType.HTX => (int)LegalFormScope.Cooperative,
+        TenantType.HKD => (int)LegalFormScope.HouseholdBusiness,
+        _ when t.BusinessType == BusinessType.HouseholdBusiness => (int)LegalFormScope.HouseholdBusiness,
+        _ when t.BusinessType == BusinessType.Company => 15, // DN chưa biết subtype → TNHH1|TNHH2|JSC|PE
+        _ => 0
+    };
+
+    private static string TenantTypeLabel(TenantApiDto t) => t.Type switch
+    {
+        TenantType.HTX => "HTX",
+        TenantType.HKD => "HKD",
+        TenantType.Enterprise_SuperSmall => "DN siêu nhỏ",
+        TenantType.Enterprise_SME => "DN vừa nhỏ",
+        TenantType.Enterprise_Large => "DN lớn",
+        _ => t.BusinessType == BusinessType.HouseholdBusiness ? "HKD" : "DN"
+    };
 
     private static string KindName(DocumentKind kind) => kind switch
     {
@@ -253,7 +388,8 @@
             return doc.RootElement.EnumerateArray().Select(e => new ParamSpec(
                 e.GetProperty("key").GetString()!,
                 e.TryGetProperty("label", out var l) ? l.GetString() ?? "" : "",
-                e.TryGetProperty("required", out var r) && r.GetBoolean())).ToList();
+                e.TryGetProperty("required", out var r) && r.GetBoolean(),
+                e.TryGetProperty("source", out var s) ? s.GetString() : null)).ToList();
         }
         catch { return new(); }
     }

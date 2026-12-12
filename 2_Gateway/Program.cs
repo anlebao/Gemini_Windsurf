@@ -1407,6 +1407,7 @@ namespace VanAn.Gateway
 
             // B4 — document template subsystem (render + clone + generated snapshot)
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Documents.DocumentTemplateService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Documents.DocumentParamContextService>();
 
             // F3 fix 2026-07-26: DeviceRegistrationService — max 3 active devices per Customer enforcement
 

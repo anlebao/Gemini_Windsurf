@@ -16,9 +16,11 @@ public static class DocumentTemplateSeed
         "\n\n---\n\n*Mẫu tham khảo — Vạn An Cooperative OS. Đang chờ luật sư review; " +
         "không thay thế tư vấn pháp lý.*";
 
-    private static string Schema(params (string key, string label)[] ps) =>
+    private static string Schema(params (string key, string label, string? source)[] ps) =>
         System.Text.Json.JsonSerializer.Serialize(
-            ps.Select(p => new { key = p.key, label = p.label, required = true }).ToArray());
+            ps.Select(p => p.source is null
+                ? (object)new { key = p.key, label = p.label, required = true }
+                : new { key = p.key, label = p.label, required = true, source = p.source }).ToArray());
 
     public static IReadOnlyList<DocumentTemplate> Build() => new List<DocumentTemplate>
     {
@@ -67,15 +69,18 @@ public static class DocumentTemplateSeed
             - Tài sản xử lý khi giải thể: [P.17]
             """ + Footer,
             Schema(
-                ("P.1", "Tên HTX"), ("P.2", "Ngành nghề đăng ký"), ("P.3", "Địa chỉ"),
-                ("P.4", "Thời gian hoạt động"), ("P.5", "Điều kiện kết nạp"),
-                ("P.6", "Hình thức góp vốn"), ("P.7", "Vốn góp tối thiểu"),
-                ("P.8", "Vốn điều lệ"), ("P.9", "Nhiệm kỳ"), ("P.10", "Quỹ PT SXKD %"),
-                ("P.11", "Trích ngoại %"), ("P.12", "Quỹ khác"), ("P.13", "Pool patronage %"),
-                ("P.14", "UsageWeight"), ("P.15", "LaborWeight"), ("P.16", "Công khai quỹ"),
-                ("P.17", "Xử lý tài sản giải thể")),
+                ("P.1", "Tên HTX", "tenant.name"), ("P.2", "Ngành nghề đăng ký", null),
+                ("P.3", "Địa chỉ", "tenant.address"), ("P.4", "Thời gian hoạt động", null),
+                ("P.5", "Điều kiện kết nạp", null), ("P.6", "Hình thức góp vốn", null),
+                ("P.7", "Vốn góp tối thiểu", null), ("P.8", "Vốn điều lệ", "htx.charterCapital"),
+                ("P.9", "Nhiệm kỳ", "coop.activeTerm"), ("P.10", "Quỹ PT SXKD %", "resolution.fundAllocationPct"),
+                ("P.11", "Trích ngoại %", "distConfig.fundMinPctExternal"), ("P.12", "Quỹ khác", "resolution.otherFundPct"),
+                ("P.13", "Pool patronage %", "distConfig.patronagePoolMinPct"),
+                ("P.14", "UsageWeight", "distConfig.usageWeight"), ("P.15", "LaborWeight", "distConfig.laborWeight"),
+                ("P.16", "Công khai quỹ", "htx.publishFinancials"),
+                ("P.17", "Xử lý tài sản giải thể", null)),
 
-            true),
+            LegalFormScope.Cooperative, true),
 
         // ── Annex TM–DV–CN ──
         new(TenantId.Empty, "dieu-le-htx-tmdv", "Phụ lục Điều lệ — TM·DV·CN", DocumentKind.DieuLe,
@@ -86,7 +91,7 @@ public static class DocumentTemplateSeed
             - Patronage base: mức độ sử dụng dịch vụ nền tảng (doanh số bán qua HTX, phí dịch vụ đóng).
             - Vai trò nền tảng: nền tảng = sản phẩm/dịch vụ chính của HTX.
             """ + Footer,
-            "[]", true),
+            "[]", LegalFormScope.Cooperative, true),
 
         // ── Annex Nông nghiệp + CN ──
         new(TenantId.Empty, "dieu-le-htx-nn", "Phụ lục Điều lệ — Nông nghiệp", DocumentKind.DieuLe,
@@ -97,7 +102,7 @@ public static class DocumentTemplateSeed
             - Patronage base: nông sản giao + đầu vào sử dụng qua HTX.
             - Ưu đãi ngành: đất, tín dụng, VAT nông sản theo chính sách hiện hành.
             """ + Footer,
-            "[]", true),
+            "[]", LegalFormScope.Cooperative, true),
 
         // ── Annex TTCN sản xuất ──
         new(TenantId.Empty, "dieu-le-htx-ttcn", "Phụ lục Điều lệ — TTCN sản xuất", DocumentKind.DieuLe,
@@ -108,7 +113,7 @@ public static class DocumentTemplateSeed
             - Patronage base: sản phẩm giao + gia công qua HTX.
             - Ưu đãi làng nghề theo chính sách hiện hành.
             """ + Footer,
-            "[]", true),
+            "[]", LegalFormScope.Cooperative, true),
 
         // ── Nghị quyết phân phối (nối CE-3.2) ──
         new(TenantId.Empty, "nghi-quyet-phan-phoi", "Nghị quyết ĐHĐT phê duyệt phân phối", DocumentKind.NghiQuyet,
@@ -127,26 +132,40 @@ public static class DocumentTemplateSeed
             4. Chi trả sau quyết toán, duyệt 4-eyes, khấu trừ TNCN theo TT 111/2013.
             """ + Footer,
             Schema(
-                ("P.1", "Tên HTX"), ("P.2", "Kỳ phân phối"), ("P.3", "Ngày họp"),
-                ("P.4", "Địa điểm"), ("P.5", "Quorum %"), ("P.6", "Lãi ròng"),
-                ("P.10", "Quỹ PT SXKD %"), ("P.11", "Trích ngoại %"), ("P.12", "Quỹ khác %"),
-                ("P.13", "Pool patronage %"), ("P.14", "UsageWeight"), ("P.15", "LaborWeight")),
-            true),
+                ("P.1", "Tên HTX", "tenant.name"), ("P.2", "Kỳ phân phối", "resolution.period"),
+                ("P.3", "Ngày họp", null), ("P.4", "Địa điểm", "tenant.address"),
+                ("P.5", "Quorum %", "resolution.quorumPct"), ("P.6", "Lãi ròng", "resolution.totalDistributable"),
+                ("P.10", "Quỹ PT SXKD %", "resolution.fundAllocationPct"), ("P.11", "Trích ngoại %", "distConfig.fundMinPctExternal"),
+                ("P.12", "Quỹ khác %", "resolution.otherFundPct"),
+                ("P.13", "Pool patronage %", "distConfig.patronagePoolMinPct"),
+                ("P.14", "UsageWeight", "distConfig.usageWeight"), ("P.15", "LaborWeight", "distConfig.laborWeight")),
+            LegalFormScope.Cooperative, true),
     };
 
-    /// <summary>Idempotent: thiếu (Code,Version,TenantId.Empty) nào seed nấy.</summary>
+    /// <summary>Idempotent: thiếu (Code,Version,TenantId.Empty) nào seed nấy.
+    /// DOCLIB-D1: backfill Scope + ParamSchemaJson (source keys) cho row đã tồn tại.</summary>
     public static async Task<int> EnsureSeededAsync(IVanAnDbContext db, CancellationToken ct = default)
     {
+        var built = Build();
         var existing = await db.DocumentTemplates.IgnoreQueryFilters()
             .Where(t => t.IsPlatformDefault)
-            .Select(t => new { t.Code, t.Version })
             .ToListAsync(ct);
-        var missing = Build()
+        var missing = built
             .Where(t => !existing.Any(e => e.Code == t.Code && e.Version == t.Version))
             .ToList();
-        if (missing.Count == 0) return 0;
         db.DocumentTemplates.AddRange(missing);
+
+        var touched = missing.Count;
+        foreach (var tpl in existing)
+        {
+            var spec = built.FirstOrDefault(b => b.Code == tpl.Code && b.Version == tpl.Version);
+            if (spec is null) continue;
+            if (tpl.Scope != spec.Scope) { tpl.SetScope(spec.Scope); touched++; }
+            if (tpl.ParamSchemaJson != spec.ParamSchemaJson) { tpl.SetParamSchema(spec.ParamSchemaJson); touched++; }
+        }
+
+        if (touched == 0) return 0;
         await db.SaveChangesAsync(ct);
-        return missing.Count;
+        return touched;
     }
 }

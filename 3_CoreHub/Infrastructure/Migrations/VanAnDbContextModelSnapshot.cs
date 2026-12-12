@@ -3286,6 +3286,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<int>("Scope")
+                        .HasColumnType("integer");
+
                     b.Property<int>("Sector")
                         .HasColumnType("integer");
 
