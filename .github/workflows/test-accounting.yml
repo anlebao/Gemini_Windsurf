@@ -77,7 +77,8 @@ jobs:
   integration-tests:
     runs-on: ubuntu-latest
     needs: unit-tests
-    timeout-minutes: 15
+    # 2026-12-12: cùng bệnh timeout — full restore+build ~15-20min → luôn bị kill.
+    timeout-minutes: 40
     
     steps:
       - name: Checkout
