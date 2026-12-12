@@ -83,7 +83,7 @@ public class KhachLinkInstanceIconTests
     {
         var service = new Mock<IKhachLinkInstanceService>();
         string wwwroot = Path.Combine(Path.GetTempPath(), "kli-icons-test-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(wwwroot, "khachlink-icons"));
+        System.IO.Directory.CreateDirectory(Path.Combine(wwwroot, "khachlink-icons"));
         // Default icon theo profile
         File.WriteAllBytes(Path.Combine(wwwroot, "khachlink-icons", "directory.png"), new byte[] { 1, 2, 3 });
 

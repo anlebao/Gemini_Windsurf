@@ -60,9 +60,13 @@
             {
                 <div class="text-danger small mt-2">@_voiceError</div>
             }
-            <div class="mt-2">
+            <div class="mt-2 d-flex flex-wrap gap-2">
                 <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="GoToStoreFinder">
                     <i class="bi bi-geo-alt me-1"></i> Dùng vị trí của tôi
+                </VanAnButton>
+                @* DIR-QR: quét mã QR — dialog lazy-load scanner JS khi mở (perf: 0 byte khi không dùng) *@
+                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="OpenQrScan">
+                    <i class="bi bi-qr-code-scan me-1"></i> Quét mã QR
                 </VanAnButton>
             </div>
         </VanAnCard>
@@ -358,6 +362,9 @@
 @* I3: platform concierge — cross-tenant "find me X" trên Directory Home.
    ConciergeService (IAiChatClient) bỏ qua tenantId; store cards link cross-domain
    sang KhachLink storefront (StoreLinkBaseUrl = default commerce domain). *@
+@* DIR-QR: dialog quét QR — shared component, SearchText bubble về search box *@
+<QrScanDialog IsOpen="_qrOpen" OnClose="CloseQrScan" OnSearchKeyword="OnQrSearchKeyword" />
+
 <AiChatWidget TenantId="Guid.Empty"
               Channel="directory_concierge"
               SessionStorageKey="vanan_concierge_session"
@@ -713,6 +720,19 @@
     {
         // W2-3 (FR-U4): giữ traffic on-domain — StoreFinder nội bộ thay vì redirect khachvip.online
         Navigation.NavigateTo("/stores");
+    }
+
+    // DIR-QR: QR scan dialog state
+    private bool _qrOpen;
+    private void OpenQrScan() => _qrOpen = true;
+    private void CloseQrScan() => _qrOpen = false;
+
+    /// <summary>DIR-QR: QR chứa text thường → feed keyword vào search hiện có.</summary>
+    private async Task OnQrSearchKeyword(string keyword)
+    {
+        _searchMode = "store";
+        _searchKeyword = keyword;
+        await SearchStores();
     }
 
     private void ShowPendingMessage(string storeName)

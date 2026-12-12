@@ -1,0 +1,266 @@
+@* DIR-QR (task_dir_qr_scan.md §3.4): dialog quét QR trên Directory.
+   Perf contract: qr-loader.js + qr-scanner.js + lib decode CHỈ load khi user
+   bấm "Bật camera" lần đầu (ES module import on-demand) — trang không dùng
+   scanner = 0 byte thêm.
+   Fallback UX: ô nhập mã/dán link tay luôn hiển thị (camera bị từ chối,
+   browser không hỗ trợ, máy không có camera vẫn dùng được).
+   External URL → confirm card chống phishing; javascript:/data: → Invalid. *@
+@using VanAn.Directory.Services
+@inject IJSRuntime JS
+@inject DirectoryQrResolver Resolver
+@implements IAsyncDisposable
+
+<VanAnModal IsOpen="IsOpen"
+            Title="Quét mã QR"
+            Closable="true"
+            OnClose="HandleClose"
+            OnBackdropClick="HandleClose">
+    <ChildContent>
+        @if (_externalUrl is not null)
+        {
+            @* Confirm card — QR trỏ ra ngoài hệ VanAn: hiển thị rõ host trước khi mở *@
+            <div class="qr-external-confirm">
+                <VanAnAlert Variant="AlertVariant.Warning"
+                            Message="Mã QR dẫn tới trang ngoài hệ thống Vạn An. Kiểm tra kỹ địa chỉ trước khi mở." />
+                <div class="qr-external-url text-break small my-2">
+                    <i class="bi bi-link-45deg"></i> @_externalUrl
+                </div>
+                <div class="d-flex gap-2">
+                    <VanAnButton Variant="ButtonVariant.Primary" OnClick="OpenExternalAsync">
+                        <i class="bi bi-box-arrow-up-right me-1"></i> Mở liên kết
+                    </VanAnButton>
+                    <VanAnButton Variant="ButtonVariant.Outline" OnClick="CancelExternal">
+                        Hủy
+                    </VanAnButton>
+                </div>
+            </div>
+        }
+        else if (_scanning)
+        {
+            <div class="qr-reader-container" id="qr-reader"></div>
+            <div class="text-center mt-2">
+                <VanAnButton Variant="ButtonVariant.Error" OnClick="StopScanAsync">
+                    Dừng quét
+                </VanAnButton>
+            </div>
+        }
+        else
+        {
+            <div class="text-center py-2">
+                <i class="bi bi-qr-code-scan display-4 text-primary"></i>
+                <p class="text-muted small mt-2 mb-3">
+                    Quét mã QR trên menu, biển cửa hàng hoặc tờ rơi để mở trang cửa hàng / combo / đơn hàng.
+                </p>
+                <VanAnButton Variant="ButtonVariant.Primary" Icon="camera"
+                             OnClick="StartScanAsync" Disabled="@_starting">
+                    @(_starting ? "Đang khởi động..." : "Bật camera quét")
+                </VanAnButton>
+            </div>
+
+            @* Manual fallback — luôn có sẵn, không phụ thuộc camera *@
+            <div class="qr-manual mt-3">
+                <label class="form-label small text-muted mb-1" for="qr-manual-input">
+                    Hoặc nhập mã / dán link:
+                </label>
+                <div class="input-group input-group-sm">
+                    <input id="qr-manual-input" class="form-control"
+                           placeholder="VD: /store/tra-sua-a hoặc https://..."
+                           @bind="_manualText"
+                           @bind:event="oninput"
+                           @onkeydown="OnManualKeyDown" />
+                    <button class="btn btn-outline-primary" type="button"
+                            disabled="@(string.IsNullOrWhiteSpace(_manualText))"
+                            @onclick="SubmitManualAsync">
+                        Tra cứu
+                    </button>
+                </div>
+            </div>
+        }
+
+        @if (_error is not null)
+        {
+            <VanAnAlert Variant="AlertVariant.Error" Message="@_error" CssClass="mt-2" />
+        }
+    </ChildContent>
+</VanAnModal>
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>Kind=SearchText → keyword bắn về parent (feed vào search box hiện có).</summary>
+    [Parameter] public EventCallback<string> OnSearchKeyword { get; set; }
+
+    private IJSObjectReference? _qrModule;
+    private DotNetObjectReference<QrScanDialog>? _dotNetRef;
+    private bool _scanning;
+    private bool _starting;
+    private string? _error;
+    private string? _externalUrl;
+    private string _manualText = "";
+
+    /// <summary>Module import lười — chỉ khi user bấm quét lần đầu (perf contract §3.2).</summary>
+    private async Task EnsureModuleAsync()
+    {
+        if (_qrModule is null)
+        {
+            _qrModule = await JS.InvokeAsync<IJSObjectReference>("import", "./js/qr-loader.js");
+        }
+        await _qrModule.InvokeVoidAsync("ensure");
+    }
+
+    private async Task StartScanAsync()
+    {
+        _error = null;
+        _starting = true;
+        try
+        {
+            await EnsureModuleAsync();
+            // checkCameraPermission (qr-scanner.js) gọi getUserMedia — đồng thời
+            // trigger permission prompt; trả false khi bị từ chối/không có camera.
+            var granted = await JS.InvokeAsync<bool>("checkCameraPermission");
+            if (!granted)
+            {
+                _error = "Không truy cập được camera — hãy cấp quyền hoặc nhập mã bên dưới.";
+                StateHasChanged(); // EventCallback qua VanAnButton — render explicit cho chắc
+                return;
+            }
+            _scanning = true;
+            StateHasChanged(); // render #qr-reader trước khi JS gắn video vào
+            _dotNetRef ??= DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("startQRScanner", _dotNetRef);
+        }
+        catch (Exception ex)
+        {
+            _error = $"Không khởi động được camera: {ex.Message}";
+            _scanning = false;
+        }
+        finally
+        {
+            _starting = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task StopScanAsync()
+    {
+        _scanning = false;
+        try { await JS.InvokeVoidAsync("stopQRScanner"); } catch { /* JS teardown */ }
+    }
+
+    [JSInvokable]
+    public async Task OnQRDetected(string qrCodeText)
+    {
+        _scanning = false;
+        try { await JS.InvokeVoidAsync("stopQRScanner"); } catch { }
+        await HandleResolvedAsync(qrCodeText);
+        StateHasChanged(); // JSInvokable không auto-render
+    }
+
+    [JSInvokable]
+    public void OnQRError(string errorMessage)
+    {
+        _error = $"Lỗi quét mã QR: {errorMessage}";
+        _scanning = false;
+        StateHasChanged();
+    }
+
+    private async Task OnManualKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(_manualText))
+            await SubmitManualAsync();
+    }
+
+    private Task SubmitManualAsync() => HandleResolvedAsync(_manualText);
+
+    /// <summary>Classify → điều hướng. Internal → tab mới; external → confirm;
+    /// text → bubble keyword lên parent search; invalid → alert.</summary>
+    private async Task HandleResolvedAsync(string raw)
+    {
+        _error = null;
+        var result = Resolver.Resolve(raw);
+        switch (result.Kind)
+        {
+            case QrTargetKind.Invalid:
+                _error = "Mã QR không hợp lệ hoặc loại mã không được hỗ trợ.";
+                break;
+            case QrTargetKind.ExternalUrl:
+                _externalUrl = result.Url;
+                break;
+            case QrTargetKind.SearchText:
+                await HandleClose(); // IsOpen do parent giữ — phải invoke OnClose
+                if (OnSearchKeyword.HasDelegate && result.Keyword is not null)
+                    await OnSearchKeyword.InvokeAsync(result.Keyword);
+                break;
+            default: // Store/Combo/ComboBuy/Assistant/OrderTracking/Membership/VanAnOther
+                if (result.Url is not null)
+                {
+                    await JS.InvokeVoidAsync("open", result.Url, "_blank");
+                    await HandleClose();
+                }
+                break;
+        }
+    }
+
+    private async Task OpenExternalAsync()
+    {
+        var url = _externalUrl;
+        _externalUrl = null;
+        if (url is not null)
+            await JS.InvokeVoidAsync("open", url, "_blank");
+        await HandleClose();
+    }
+
+    private void CancelExternal() => _externalUrl = null;
+
+    private async Task HandleClose()
+    {
+        await CloseInternalAsync();
+        if (OnClose.HasDelegate)
+            await OnClose.InvokeAsync();
+    }
+
+    /// <summary>Dừng camera + reset state khi đóng dialog (kể cả backdrop close).</summary>
+    private async Task CloseInternalAsync()
+    {
+        if (_scanning)
+        {
+            _scanning = false;
+            try { await JS.InvokeVoidAsync("stopQRScanner"); } catch { }
+        }
+        _externalUrl = null;
+        _error = null;
+        _manualText = "";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_scanning)
+        {
+            try { await JS.InvokeVoidAsync("stopQRScanner"); } catch { }
+        }
+        if (_qrModule is not null)
+        {
+            try { await _qrModule.DisposeAsync(); } catch { }
+        }
+        _dotNetRef?.Dispose();
+    }
+}
+
+<style>
+    .qr-reader-container {
+        width: 100%;
+        height: 55vh;
+        min-height: 300px;
+        max-height: 70vh;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #000;
+    }
+
+    .qr-external-url {
+        background: var(--bs-gray-100, #f8f9fa);
+        border-radius: 6px;
+        padding: 0.5rem 0.75rem;
+        font-family: monospace;
+    }
+</style>

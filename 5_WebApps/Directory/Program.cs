@@ -83,6 +83,11 @@ builder.Services.AddHttpClient<OnboardingFlagsClient>(client =>
 // IMemoryCache — cache instance config + store data 5 phút
 builder.Services.AddMemoryCache();
 
+// DIR-QR: resolver classify decoded QR → route (pure C#, QrScan:ExtraHosts = tenant custom domains)
+builder.Services.AddScoped(sp => new DirectoryQrResolver(
+    builder.Configuration["KhachLink:DefaultDomain"] ?? "khachvip.online",
+    builder.Configuration.GetSection("QrScan:ExtraHosts").Get<string[]>() ?? Array.Empty<string>()));
+
 var app = builder.Build();
 
 app.UseStaticFiles();
