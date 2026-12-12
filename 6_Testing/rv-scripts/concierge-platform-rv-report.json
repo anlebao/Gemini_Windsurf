@@ -1,0 +1,66 @@
+{
+  "at": "2026-12-12T13:09:31.440Z",
+  "base": "https://api2.khachvip.online",
+  "results": [
+    {
+      "name": "L1 widget-config 200 + aiEnabled:true",
+      "pass": true,
+      "detail": "status=200 aiEnabled=true"
+    },
+    {
+      "name": "L1 widget-config greeting/aiName non-empty",
+      "pass": true,
+      "detail": "aiName=Trợ lý Vạn An"
+    },
+    {
+      "name": "L1 chat → 200",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "L1 chat answer non-empty (positive-data)",
+      "pass": true,
+      "detail": "answer=Xin lỗi, trợ lý AI đang tạm ngưng phục vụ — bạn thử lại sau giúp mình nhé."
+    },
+    {
+      "name": "L1 chat shape: degraded + intent + cards arrays",
+      "pass": true,
+      "detail": "degraded=false intent=order stores=5 offerings=0"
+    },
+    {
+      "name": "L1 replay cùng messageId → 200 (dedupe)",
+      "pass": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "L1 session resume → 200 + có user & assistant message",
+      "pass": true,
+      "detail": "status=200 messages=2 roles=user,assistant"
+    },
+    {
+      "name": "L2 text trống → 400",
+      "pass": true,
+      "detail": "got 400"
+    },
+    {
+      "name": "L2 thiếu sessionId → 400",
+      "pass": true,
+      "detail": "got 400"
+    },
+    {
+      "name": "L2 text >2000 → 400",
+      "pass": true,
+      "detail": "got 400"
+    },
+    {
+      "name": "L2 sessionId >64 → 400",
+      "pass": true,
+      "detail": "got 400"
+    },
+    {
+      "name": "L2 booking intent → 200 + intent=booking|ambiguous",
+      "pass": true,
+      "detail": "status=200 intent=booking offerings=0"
+    }
+  ]
+}

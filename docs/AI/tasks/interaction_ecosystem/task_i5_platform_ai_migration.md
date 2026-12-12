@@ -1,6 +1,20 @@
 # TASK CARD: I5 — Concierge → Platform Tenant AI (merge + runtime kill-switch)
 
-> Created: 2026-12-12 · Status: **DRAFT — chờ approve** · Master plan §3 row I3 (unification)
+> Created: 2026-12-12 · Status: **IMPLEMENTED — chờ deploy + prod RV** · Master plan §3 row I3 (unification)
+>
+> **Progress 2026-12-12:** P0–P5 xong trong 1 session. Guard-check PASSED;
+> Core.Tests 9/9 concierge+worker pass; vanan-ai 239/244 (5 fail = Testcontainers,
+> Docker off local — env limit). Ops pending: platform wallet grant
+> (`POST /v1/wallets/{platformTenantId}/grants`, caller sysadmin) +
+> `TenantAi:BootstrapIngestScope` chứa GUID platform trước khi bật flag.
+>
+> **RV prod 2026-12-12 (commit `49b45807`, CD deployed):** sweep
+> `6_Testing/rv-scripts/concierge-platform-rv-sweep.mjs` → **12/12 PASS**
+> (widget-config, chat 200 + cards + dedupe + session resume, validation
+> negatives, booking intent); Playwright L3: `.vanan-ai-widget` visible, 0
+> console errors. **NHƯNG answer = QuotaGate refusal** ("tạm ngưng phục vụ",
+> degraded:false) → pipeline live nhưng **BLOCKED chờ platform wallet grant**.
+> L3 kill-switch check skip (thiếu admin JWT — manual verify).
 > · Depends: I3 ✅ (`task_i3_concierge_handoff_bridge.md` — concierge shipped `1a143cdd`)
 > · Supersedes scope của `task_i5_concierge_runtime_toggle` draft (gộp vào đây).
 > Inputs bắt buộc đọc trước khi implement:
@@ -130,7 +144,7 @@ Widget (timlathay.com) → ConciergeController (Gateway)
 
 ## Verify
 
-- [ ] Build 0 errors; `guard-check.ps1` pass; tests mới + regression pass.
+- [x] Build 0 errors; `guard-check.ps1` pass; tests mới + regression pass.
 - [ ] P0: PUT `/api/admin/background-services/AiConcierge` off → widget-config
       `aiEnabled:false` ≤30s; on → lại hoạt động. Có mặt trên `/admin/background-services`.
 - [ ] P1: `TenantAiConfig`/`AiPolicy` rows tồn tại cho PlatformTenant; quota
