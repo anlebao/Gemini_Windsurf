@@ -1,6 +1,8 @@
 # TASK CARD: I5 — Concierge → Platform Tenant AI (merge + runtime kill-switch)
 
-> Created: 2026-12-12 · Status: **IMPLEMENTED — chờ deploy + prod RV** · Master plan §3 row I3 (unification)
+> Created: 2026-12-12 · Status: **DONE — prod RV 16/16 PASS (2026-12-13)** · Master plan §3 row I3 (unification)
+>
+> **Post-RV fix (commit 7a23103f):** "tìm quán trà sữa" bị refuse `ExternalKnowledge` → thêm find-keywords vào `MenuQuery` rules + platform-scoped `IntentRoutes` (Faq/BrandStory → ProductKnowledge; OrderHelp template cho directory surface). Ops: platform wallet 10k credits granted; `gateway-ingest` caller + `TenantAi__PlatformIngestCaller*` wired qua env + CD preserve-fallback; corpus sync 139 items live.
 >
 > **Progress 2026-12-12:** P0–P5 xong trong 1 session. Guard-check PASSED;
 > Core.Tests 9/9 concierge+worker pass; vanan-ai 239/244 (5 fail = Testcontainers,

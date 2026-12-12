@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-12T13:34:04.056Z",
+  "at": "2026-12-12T13:54:59.023Z",
   "base": "https://api2.khachvip.online",
   "results": [
     {
@@ -20,7 +20,7 @@
     {
       "name": "L1 chat answer non-empty (positive-data)",
       "pass": true,
-      "detail": "answer=Xin lỗi, câu hỏi này nằm ngoài phạm vi mình hỗ trợ — bạn hỏi mình về menu, món ăn hay quán nhé!"
+      "detail": "answer=Chào bạn! Mình tìm thấy Công Ty TNHH Trà Sữa 79 hiện vẫn đang bán nhé."
     },
     {
       "name": "L1 chat shape: degraded + intent + cards arrays",
@@ -64,8 +64,8 @@
     },
     {
       "name": "L3 AiConcierge có trong background-services list",
-      "pass": false,
-      "detail": "entry=false"
+      "pass": true,
+      "detail": "entry=true"
     },
     {
       "name": "L3 toggle OFF → widget-config aiEnabled:false ≤35s",
