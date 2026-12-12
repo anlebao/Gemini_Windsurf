@@ -1,6 +1,6 @@
 # TASK CARD SF-W3 — STOREFRONT UI CONSISTENCY (đồng nhất + chuyên nghiệp)
 
-> Status: ✅ CODE DONE (2026-12-12, local — chờ push/deploy; SF3-1..8 TDD green 11 ShopERP.Tests + 14 Core.Tests · 232 KhachLink tests PASS · E2E `storefront-consistency.spec.ts` viết xong, chạy sau deploy).
+> Status: ✅ DONE + DEPLOYED `1fe6c7ba` + spec-fix `02add9d8` (2026-12-12) — CI `48915722796` SUCCESS · CD `48915722822` SUCCESS · E2E spec PASS trên prod (firefox+webkit 12/12 sau fix wait; chromium/mobile cũng xanh).
 > Phạm vi: **KhachLink only** — `Pages/Store.razor`, `Components/{StoreComboSection,VibeShowcase,GoogleMaps,SocialHub}.razor` + scoped CSS. Không đụng Domain/Gateway/ShopERP.
 >
 > **TDD bắt buộc (như BC2):** viết test SF3-1..SF3-8 (§4) TRƯỚC, xem fail, mới implement markup. Thay đổi CSS-thuần (không render-test được) liệt kê §3 — không cần test.
