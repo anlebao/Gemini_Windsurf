@@ -91,7 +91,13 @@ public sealed class IntentRouter(ILlmChatClient llm, ILogger<IntentRouter> logge
             "not ruoi", "mun thit", "phuc hoi", "corticoid", "detox",
             "peel", "cham soc da", "facial", "massage", "dien di",
             "cap am", "sang da", "kiem nhon", "lieu trinh", "goi buoi",
-            "lam dep", "cham soc", "dich vu nao", "lam gi"
+            "lam dep", "cham soc", "dich vu nao", "lam gi",
+            // I5 platform concierge: find-a-shop/discovery vocabulary — without
+            // these the LLM fallback mislabels "tìm quán trà sữa" as
+            // ExternalKnowledge and the pipeline refuses (verified on prod).
+            "tim quan", "tim tiem", "tim cho", "tim cua hang",
+            "quan nao", "tiem nao", "cua hang nao", "co quan", "co tiem",
+            "cho nao ban", "goi y quan", "goi y tiem", "quan an", "quan nuoc"
         ]),
         (ChatIntents.ChitChat,
         [

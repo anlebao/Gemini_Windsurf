@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-12T13:09:31.440Z",
+  "at": "2026-12-12T13:34:04.056Z",
   "base": "https://api2.khachvip.online",
   "results": [
     {
@@ -20,7 +20,7 @@
     {
       "name": "L1 chat answer non-empty (positive-data)",
       "pass": true,
-      "detail": "answer=Xin lỗi, trợ lý AI đang tạm ngưng phục vụ — bạn thử lại sau giúp mình nhé."
+      "detail": "answer=Xin lỗi, câu hỏi này nằm ngoài phạm vi mình hỗ trợ — bạn hỏi mình về menu, món ăn hay quán nhé!"
     },
     {
       "name": "L1 chat shape: degraded + intent + cards arrays",
@@ -61,6 +61,26 @@
       "name": "L2 booking intent → 200 + intent=booking|ambiguous",
       "pass": true,
       "detail": "status=200 intent=booking offerings=0"
+    },
+    {
+      "name": "L3 AiConcierge có trong background-services list",
+      "pass": false,
+      "detail": "entry=false"
+    },
+    {
+      "name": "L3 toggle OFF → widget-config aiEnabled:false ≤35s",
+      "pass": true,
+      "detail": "aiEnabled=false"
+    },
+    {
+      "name": "L3 toggle OFF → chat aiEnabled:false",
+      "pass": true,
+      "detail": "aiEnabled=false"
+    },
+    {
+      "name": "L3 toggle ON restore → aiEnabled:true",
+      "pass": true,
+      "detail": "aiEnabled=true"
     }
   ]
 }

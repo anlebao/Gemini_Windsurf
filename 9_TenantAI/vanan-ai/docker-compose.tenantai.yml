@@ -13,6 +13,8 @@ services:
       TenantAi__Enabled: "true"
       TenantAi__BootstrapCaller: ${TENANTAI_BOOTSTRAP_CALLER:-}
       TenantAi__BootstrapIngest: ${TENANTAI_BOOTSTRAP_INGEST:-}
+      # I5-P2: gateway-ingest caller seed — "gateway-ingest:<key>", platform-tenant scope only.
+      TenantAi__BootstrapPlatformIngest: ${TENANTAI_BOOTSTRAP_PLATFORM_INGEST:-}
       TenantAi__CtxSigningSecret: ${TENANTAI_CTX_SIGNING_SECRET}
       TenantAiLlm__ApiKey: ${TENANTAI_LLM_APIKEY:-}
       TenantAiLlm__ChatModel: ${TENANTAI_LLM_CHAT_MODEL:-gemini-3.5-flash-lite}

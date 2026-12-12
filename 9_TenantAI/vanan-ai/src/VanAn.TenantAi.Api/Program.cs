@@ -125,6 +125,25 @@ var app = builder.Build();
         db.TenantAiConfigs.Add(platformCfg);
         db.SaveChanges();
     }
+
+    // I5: platform-scoped intent routes — store profiles + featured products live
+    // in ProductKnowledge, but system defaults let Faq/BrandStory read
+    // PublicDocuments only → "chưa có dữ liệu" cho mọi câu hỏi về quán. OrderHelp
+    // override vì system template nói "trên trang quán" (ngữ cảnh storefront).
+    var platformRoutes = new[]
+    {
+        IntentRoute.Create(platformTenant, VanAn.TenantAi.Ai.ChatIntents.Faq,
+            KnowledgeSourceFlags.PublicDocuments | KnowledgeSourceFlags.ProductKnowledge, requiresFacts: true),
+        IntentRoute.Create(platformTenant, VanAn.TenantAi.Ai.ChatIntents.BrandStory,
+            KnowledgeSourceFlags.PublicDocuments | KnowledgeSourceFlags.ProductKnowledge, requiresFacts: true),
+        IntentRoute.Create(platformTenant, VanAn.TenantAi.Ai.ChatIntents.OrderHelp,
+            KnowledgeSourceFlags.StaticTemplate, requiresFacts: false,
+            "Bạn có thể đặt hàng trên trang cửa hàng: mở cửa hàng từ kết quả tìm kiếm, chọn món rồi thanh toán.")
+    };
+    foreach (var route in platformRoutes)
+        if (!db.IntentRoutes.Any(r => r.TenantId == platformTenant && r.Intent == route.Intent))
+            db.IntentRoutes.Add(route);
+    db.SaveChanges();
 }
 
 static string? ParseGuidScope(string? csv)

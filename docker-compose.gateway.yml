@@ -118,6 +118,10 @@ services:
       - TenantAi__CallerId=${TENANTAI_CALLER_ID:-gateway}
       - TenantAi__GatewayCallerKey=${TENANTAI_CALLER_KEY:-}
       - TenantAi__CtxSigningSecret=${TENANTAI_CTX_SIGNING_SECRET:-}
+      # I5-P2: platform-corpus ingest caller — phải khớp TENANTAI_BOOTSTRAP_PLATFORM_INGEST
+      # trên vanan-ai (caller "gateway-ingest", scope platform tenant only).
+      - TenantAi__PlatformIngestCallerId=${TENANTAI_PLATFORM_INGEST_CALLER_ID:-}
+      - TenantAi__PlatformIngestCallerKey=${TENANTAI_PLATFORM_INGEST_CALLER_KEY:-}
       # UNIVERSAL AI ASSISTANT W1: public base cho AI Link/QR → {base}/store/{slug}?chat=ai.
       - AssistantLink__PublicBaseUrl=${ASSISTANTLINK_PUBLIC_BASE_URL:-https://shopai.timlathay.com}
       - Authentication__JwtSettings__SecretKey=${JWT_SECRET_KEY}

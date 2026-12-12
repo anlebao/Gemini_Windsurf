@@ -115,7 +115,8 @@ async function main() {
       return { status: r.status, json: await r.json().catch(() => null) };
     };
     const list = await adm('GET', '');
-    const entry = (list.json?.services ?? list.json ?? []).find?.(s => (s.name ?? s.Name) === 'AiConcierge');
+    const entry = (list.json?.services ?? list.json ?? []).find?.(
+      s => (s.serviceName ?? s.ServiceName ?? s.name ?? s.Name) === 'AiConcierge');
     check('L3 AiConcierge có trong background-services list', !!entry, `entry=${!!entry}`);
 
     await adm('PUT', 'AiConcierge', { isEnabled: false });
