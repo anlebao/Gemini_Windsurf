@@ -44,6 +44,7 @@ public class CombosController(
     [EnableRateLimiting("combo-public")]
     public async Task<IActionResult> RegisterPurchase([FromBody] PurchaseRequest req, CancellationToken ct = default)
     {
+        EnsureTenantScope();
         if (req.TemplateId == Guid.Empty || req.OrderId == Guid.Empty)
             return BadRequest(new { error = "templateId và orderId là bắt buộc." });
 
@@ -87,6 +88,7 @@ public class CombosController(
     [EnableRateLimiting("combo-public")]
     public async Task<IActionResult> ListPublicTemplates(CancellationToken ct = default)
     {
+        EnsureTenantScope();
         // ListTemplatesAsync chạy ExpirePending → lượt đơn bỏ dở tự giải phóng.
         var templates = await combos.ListTemplatesAsync(includeInactive: false, ct);
         var available = templates
@@ -100,6 +102,7 @@ public class CombosController(
     [EnableRateLimiting("combo-public")]
     public async Task<IActionResult> GetPublicTemplate(Guid id, CancellationToken ct = default)
     {
+        EnsureTenantScope();
         var t = await combos.GetTemplateAsync(id, ct);
         if (t == null || !t.IsActive)
             return NotFound(new { soldOut = false });
@@ -114,6 +117,7 @@ public class CombosController(
     [EnableRateLimiting("combo-public")]
     public async Task<IActionResult> GetPublicCombo(string accessCode, CancellationToken ct = default)
     {
+        EnsureTenantScope();
         var result = await combos.GetPublicStatusAsync(accessCode, recentTake: 5, ct);
         if (result == null)
             return NotFound(new { error = "Mã thẻ không hợp lệ." });
@@ -150,6 +154,7 @@ public class CombosController(
         var customerId = customerTokens.ValidateToken(token ?? "");
         if (!customerId.HasValue)
             return Unauthorized(new { error = "Token không hợp lệ hoặc đã hết hạn." });
+        EnsureTenantScope();
 
         var list = await combos.ListByCustomerAsync(customerId.Value, ct);
         return Ok(list.Select(c => new
@@ -168,6 +173,21 @@ public class CombosController(
     }
 
     // ==================== HELPERS ====================
+
+    private Guid? _instanceTenantId;
+
+    /// <summary>Anonymous public calls không có tenant_id claim → TenantId=Empty → mọi query
+    /// filter theo tenant trả rỗng (bug: /combo-buy luôn "Hết combo"). Fallback tenant của
+    /// instance (Seed:TenantId — model deploy 1 ShopERP/tenant). Authenticated calls giữ
+    /// nguyên tenant của user (POS owner gọi cùng endpoint).</summary>
+    private void EnsureTenantScope()
+    {
+        if (tenantProvider.HasTenant) return;
+        _instanceTenantId ??= Guid.TryParse(configuration["Seed:TenantId"], out var id)
+            ? id
+            : Guid.Parse("00000000-0000-0000-0000-000000000001");
+        tenantProvider.SetTenant(_instanceTenantId.Value);
+    }
 
     /// <summary>Find-or-create guest Customer theo phone (reuse pattern POS guest checkout).
     /// PhoneNumber là cột PII-encrypted (non-deterministic) → so khớp client-side sau decrypt

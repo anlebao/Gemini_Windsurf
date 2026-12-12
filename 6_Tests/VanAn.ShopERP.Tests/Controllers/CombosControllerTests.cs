@@ -64,7 +64,7 @@ public class CombosControllerTests : IDisposable
         public Guid Current = TenantA;
         public Guid TenantId => Current;
         public string? CurrentUser => "test";
-        public bool HasTenant => true;
+        public bool HasTenant => Current != Guid.Empty;
         public void SetTenant(Guid tenantId) => Current = tenantId;
     }
 
@@ -216,9 +216,11 @@ public class CombosControllerTests : IDisposable
                 template.Id, Guid.NewGuid(), "B", "0902"));
         });
         var results = await Task.WhenAll(t1, t2);
+        var dbg = string.Join(" | ", results.Select(r =>
+            r.GetType().Name + ":" + System.Text.Json.JsonSerializer.Serialize((r as ObjectResult)?.Value)));
 
         Assert.Single(results.OfType<OkObjectResult>());
-        Assert.Single(results.OfType<ConflictObjectResult>());
+        Assert.True(results.OfType<ConflictObjectResult>().Count() == 1, dbg);
         _ = NewService(out var db);
         Assert.Equal(1, await db.CustomerCombos.CountAsync());
     }
@@ -494,5 +496,29 @@ public class CombosControllerTests : IDisposable
         Assert.Null(await svc.FindByPurchaseOrderAsync(orderId));
         var combo = await svc.CreatePurchaseAsync(template.Id, Guid.NewGuid(), orderId);
         Assert.Equal(combo.Id, (await svc.FindByPurchaseOrderAsync(orderId))!.Id);
+    }
+
+    // ---------- Regression: anonymous tenant (bug /combo-buy "Hết combo" trên prod) ----------
+
+    [Fact(DisplayName = "T35: anonymous (no tenant claim) → public endpoints fallback Seed:TenantId")]
+    public async Task T35_Anonymous_FallsBackToInstanceTenant()
+    {
+        var template = await SeedTemplateAsync();
+        _tenant.Current = Guid.Empty; // anonymous request — không có tenant_id claim
+        var ctl = NewController(out _);
+
+        // Trước fix: TenantId=Empty → query trả rỗng → /combo-buy luôn "Hết combo".
+        var ok = Assert.IsType<OkObjectResult>(await ctl.GetPublicTemplate(template.Id));
+        Assert.Contains(template.Id.ToString(),
+            System.Text.Json.JsonSerializer.Serialize(ok.Value), StringComparison.OrdinalIgnoreCase);
+
+        var list = Assert.IsType<OkObjectResult>(await ctl.ListPublicTemplates());
+        Assert.Contains(template.Id.ToString(),
+            System.Text.Json.JsonSerializer.Serialize(list.Value), StringComparison.OrdinalIgnoreCase);
+
+        var purchase = ReadPurchase(await ctl.RegisterPurchase(
+            new CombosController.PurchaseRequest(template.Id, Guid.NewGuid(), "Khách", "0909")));
+        Assert.NotNull(purchase);
+        Assert.Equal(TenantA, _tenant.TenantId); // scope rơi về instance tenant (Seed:TenantId default)
     }
 }
