@@ -149,6 +149,7 @@ Every entity inheriting `BaseEntity` MUST use a **single identity**: `BaseEntity
 - **Detailed pattern:** See Known Error Pattern #11 in this file
 
 ## SUBSYSTEM RULES
+- **Test & CI Discipline:** `.devin/rules/test-ci-discipline.md` — T1 test suite phải vào CI cùng commit · T2 `[Inject]` mới → mock ở ComponentTestBase cùng commit · T3 "flake" fail ≥2 CI = bug, cấm bình thường hóa · T4 RV phải positive-data assert (`200 []` ≠ PASS) · T5 format mới → checklist consumers trong task card. Mandatory read cho test-writing, CI/CD, RV, và task card authoring.
 - **Metering "Phí nền tảng" (vanan-metering):** `.devin/rules/metering.md` — architecture, API contract, wallet/topup semantics, SQLite pitfalls. Mandatory read for any metering-related task.
 - **CD/Deploy (cd-multivps.yml, GHCR, multi-VPS):** `.devin/rules/cd-deployment.md` — workflow YAML heredoc indent, GHCR package↔repo linking, `*_REMOTE_HOST` 3-chỗ wiring, VPS ops checklist. Mandatory read for any workflow/compose/deploy task.
 - **Public Search (anti-drift, W3-2d):** mọi search UI trên public surface (Directory/KhachLink/portal) PHẢI dùng `VanAn.UI.Platform.Components.Composite.VanAnPublicSearchBar` + `VanAnDidYouMeanChip`; mọi tenant/member search PHẢI đi qua `ITenantSearchService` (`2_Gateway/Services/TenantSearchService.cs`) hoặc endpoint `/api/tenants/search` — **CẤM** implement matcher/normalize/fuzzy riêng trong app hoặc controller. Pattern doc: `docs/design/mobile-search-ux-pattern.md`.
