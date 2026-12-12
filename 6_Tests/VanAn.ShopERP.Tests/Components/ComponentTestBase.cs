@@ -105,6 +105,9 @@ public class ComponentTestBase : TestContext
             new TestAuthenticationStateProvider(),
             NullLogger<NotificationApiClient>.Instance));
 
+        // UserHeader [Inject] IJwtTokenService (QR-code owner login, A3-C) — stub mock.
+        Services.AddSingleton(Mock.Of<IJwtTokenService>());
+
         // 2026-12-03: pre-existing bUnit gaps từ main (không do Guard Offline-First):
         // - ShopInboxApiClient: UserHeader [Inject] (AccountingLayout render)
         // - IOcrMenuKnowledgeService: TenantManagement/Wizard/signup [Inject]

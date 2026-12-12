@@ -350,6 +350,16 @@
                 return;
             }
 
+            // QR-URL-FIX (2026-12-12, user report): URL-type QR (combo-buy, combo
+            // status, store, order, live) encode domain tuyệt đối → strip origin,
+            // navigate path trên instance hiện tại (ở lại app). Whitelist chặn
+            // open-redirect tới domain lạ.
+            if (TryGetLocalRoute(qrCodeText) is { } localRoute)
+            {
+                Navigation.NavigateTo(localRoute);
+                return;
+            }
+
             var qrPayload = QRCodePayload.FromJson(qrCodeText);
 
             if (qrPayload == null)
@@ -366,6 +376,24 @@
             _errorMessage = $"Lỗi khi xử lý mã QR: {ex.Message}";
             StateHasChanged();
         }
+    }
+
+    /// <summary>Route prefix được phép route nội bộ từ URL QR — whitelist chặn
+    /// open-redirect. Thêm prefix mới ở đây khi có loại QR URL khác.</summary>
+    private static readonly string[] LocalRoutePrefixes =
+        ["/combo-buy/", "/combo/", "/store/", "/order/", "/live/"];
+
+    /// <summary>QR text là http(s) URL có path thuộc route KhachLink → trả path+query+fragment
+    /// (origin strip → navigate nội bộ instance hiện tại). Không match → null.</summary>
+    private static string? TryGetLocalRoute(string qrText)
+    {
+        if (!Uri.TryCreate(qrText, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return null;
+        var path = uri.AbsolutePath;
+        return LocalRoutePrefixes.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase))
+            ? path + uri.Query + uri.Fragment
+            : null;
     }
 
     private async Task ProcessQrPayload(QRCodePayload qrPayload)

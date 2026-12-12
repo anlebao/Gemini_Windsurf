@@ -36,6 +36,8 @@ public class DeliveryEvidenceGalleryTests : ComponentTestBase
         wf.Setup(w => w.GetOrderAsync(_orderId)).ReturnsAsync(order);
         Services.AddSingleton(wf.Object);
         Services.AddSingleton(new Mock<VanAn.CoreHub.Services.IOrderService>().Object);
+        // BC2: Orders/Detail.razor inject IComboService (manual-confirm hook) — stub.
+        Services.AddSingleton(new Mock<IComboService>().Object);
 
         var flow = new Mock<IOrderFlowService>();
         flow.Setup(f => f.ResolveFlowAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))

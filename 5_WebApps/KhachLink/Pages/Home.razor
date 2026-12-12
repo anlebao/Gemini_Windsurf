@@ -87,6 +87,17 @@
             {
                 <div class="text-danger small mt-2 text-center">@_homeVoiceError</div>
             }
+            @* QR-FIX-2 (2026-12-12, user report): entry Quét QR luôn hiện — trước đây
+               chỉ new-user hero có nút này → returning user không tìm được scanner
+               (chỉ tồn tại trong menu Tiện ích). Gated NavFlags.ShowScan. *@
+            @if (_navFlags.ShowScan)
+            {
+                <div class="home-scan-row text-center mt-2">
+                    <a class="btn btn-sm btn-outline-primary" href="/scan" data-testid="home-scan-cta">
+                        <i class="bi bi-qr-code-scan"></i> Quét QR cửa hàng
+                    </a>
+                </div>
+            }
         </div>
     </VanAnCard>
 
@@ -584,6 +595,11 @@
     private StoreInfoDto? _store;
     private bool _storeLoading = true;
     private Guid? _lastTenantId;
+
+    /// <summary>Instance NavFlags cascade từ KhachLinkLayout — gate entry Quét QR
+    /// (QR-FIX-2: ShowScan=false → ẩn chip trong search card).</summary>
+    [CascadingParameter(Name = "NavFlags")]
+    private KhachLinkNavFlagsDto _navFlags { get; set; } = new();
     private VanAn.KhachLink.Services.LastStoreVisit? _lastStoreVisit;
     // W2-2: true khi instance Profile=Hoptacxa → render portal landing thay commerce home
     private bool _isHoptacxa;

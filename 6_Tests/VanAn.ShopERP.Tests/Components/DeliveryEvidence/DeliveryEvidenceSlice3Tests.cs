@@ -56,6 +56,8 @@ public class DeliveryEvidenceSlice3Tests
             Services.AddSingleton<IHttpClientFactory>(new FakeFactory(_handler));
             Services.AddSingleton(new Mock<ITenantService>().Object);
             Services.AddSingleton(new Mock<ILiveLocationClient>().Object);
+            // BC2: Orders/Detail.razor inject IComboService (manual-confirm hook) — stub.
+            Services.AddSingleton(new Mock<VanAn.ShopERP.Services.IComboService>().Object);
 
             Services.AddSingleton(sp => new CommunityHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<CommunityHttpService>>()));
             Services.AddSingleton(sp => new LocationTrackingService(sp.GetRequiredService<IJSRuntime>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<LocationTrackingService>>()));
@@ -237,6 +239,8 @@ public class DeliveryEvidenceSlice3Tests
             Services.AddSingleton(featureSettings.Object);
 
             Services.AddSingleton<IJSRuntime>(JSInterop.JSRuntime);
+            // BC2: Orders/Detail.razor inject IComboService (manual-confirm hook) — stub.
+            Services.AddSingleton(new Mock<VanAn.ShopERP.Services.IComboService>().Object);
 
             var jwt = new Mock<IJwtTokenService>();
             jwt.Setup(j => j.GenerateToken(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
