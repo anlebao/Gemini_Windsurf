@@ -68,10 +68,11 @@ public class RealtimeChatPanelKnowledgeSuggestTests : TestContext
         cut.WaitForAssertion(() =>
             cut.FindAll("button[aria-label='Đề xuất vào tri thức AI']").Should().HaveCount(1));
         var btn = cut.Find("button[aria-label='Đề xuất vào tri thức AI']");
-        System.IO.File.WriteAllText(@"C:\VibeCoding\Gemini_Windsurf\.tmp-rv\suggest-btn.html", btn.OuterHtml);
         btn.Click();
 
-        got.Should().NotBeNull();
+        // SuggestKnowledgeAsync is async — callback fires on a continuation;
+        // WaitForAssertion instead of immediate assert (flaked on CI runner).
+        cut.WaitForAssertion(() => got.Should().NotBeNull(), TimeSpan.FromSeconds(5));
         got!.Question.Should().Be("câu hỏi của khách");
         got.Answer.Should().Be("câu trả lời của chủ quán");
         got.MessageId.Should().Be(RealtimeChatPanelKnowledgeSuggestFixture.OwnerMessageId);
