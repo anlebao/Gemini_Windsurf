@@ -69,6 +69,13 @@
         #components-reconnect-modal.components-reconnect-rejected .reconnect-toast-content {
             background: white; border-radius: 12px; padding: 2rem; text-align: center;
             max-width: 400px; box-shadow: 0 4px 24px rgba(0,0,0,0.2);
+            flex-direction: column; gap: 1rem;
+        }
+        /* Missing rules (2026-12-13 fix): rejected state hiện spinner mãi vì
+           status span giữ display:none + icon cứ quay — đúng bug "treo" user báo. */
+        #components-reconnect-modal.components-reconnect-rejected .reconnect-icon { display: none; }
+        #components-reconnect-modal.components-reconnect-rejected .reconnect-status.components-reconnect-rejected {
+            display: block; font-size: 1rem; color: #1f2937;
         }
     </style>
 </body>

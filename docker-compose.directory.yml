@@ -17,6 +17,9 @@ services:
       - Metering__CallerId=directory
       - Metering__CallerKey=${METERING_KEY_DIRECTORY}
       - Metering__PlatformTenantId=${METERING_PLATFORM_TENANT}
+      - DataProtection__KeyDirectory=/app/keys
+    volumes:
+      - directory_keys:/app/keys
     networks:
       - vanan-network
     ports:
@@ -37,6 +40,9 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+volumes:
+  directory_keys:
 
 networks:
   vanan-network:

@@ -1,4 +1,5 @@
-﻿using VanAn.Directory.Components;
+﻿using Microsoft.AspNetCore.DataProtection;
+using VanAn.Directory.Components;
 using VanAn.Directory.Services;
 using VanAn.UI.Platform.Core.Interfaces;
 using VanAn.UI.Platform.Adapters;
@@ -82,6 +83,17 @@ builder.Services.AddHttpClient<OnboardingFlagsClient>(client =>
 
 // IMemoryCache — cache instance config + store data 5 phút
 builder.Services.AddMemoryCache();
+
+// 2026-12-13 FIX (deploy hang): Persistent Data Protection key ring — pattern
+// copy từ Gateway/ShopERP. Trước đây ephemeral key → sau mỗi container restart,
+// antiforgery/cookie token cũ không decrypt được ("key not found in key ring")
+// + circuit died → user kẹt ở spinner. Volume /app/keys giữ ring ổn định.
+string dataProtectionKeyDir = builder.Configuration.GetSection("DataProtection")["KeyDirectory"]
+    ?? Path.Combine(AppContext.BaseDirectory, "keys");
+_ = Directory.CreateDirectory(dataProtectionKeyDir);
+_ = builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeyDir))
+    .SetApplicationName(builder.Configuration.GetSection("DataProtection")["ApplicationName"] ?? "VanAnShopERP");
 
 // DIR-QR: resolver classify decoded QR → route (pure C#, QrScan:ExtraHosts = tenant custom domains)
 builder.Services.AddScoped(sp => new DirectoryQrResolver(

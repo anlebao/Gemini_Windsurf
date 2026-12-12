@@ -89,6 +89,10 @@ services:
       - Metering__CallerId=directory
       - Metering__CallerKey=${METERING_KEY_DIRECTORY}
       - Metering__PlatformTenantId=${METERING_PLATFORM_TENANT}
+      # DataProtection key ring persist — antiforgery/token sống qua container restart.
+      - DataProtection__KeyDirectory=/app/keys
+    volumes:
+      - directory_keys:/app/keys
     networks:
       - vanan-network
     ports:
@@ -114,6 +118,7 @@ volumes:
   seq_data:
   certbot_www:
   certbot_conf:
+  directory_keys:
 
 networks:
   vanan-network:
