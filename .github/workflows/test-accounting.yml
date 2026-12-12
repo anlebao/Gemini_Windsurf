@@ -27,7 +27,9 @@ jobs:
   # Job 1: Unit Tests - Accounting
   unit-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 2026-12-12: 10min quá ngắn — restore+build full VanAn.sln ~15-20min
+    # → job cancelled 15/15 push gần nhất chưa từng xanh.
+    timeout-minutes: 40
     
     steps:
       - name: Checkout
