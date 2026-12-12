@@ -231,7 +231,9 @@ public sealed class ChatOrchestrator(
             // Corpus coverage (2026-11-26): a NoData answer means the tenant's knowledge
             // is thin/missing — the widget should offer the handoff chip (chat/call the
             // shop directly) instead of leaving the customer at a dead end.
-            var offerHandoff = finalAnswer.StartsWith(ChatTemplates.NoData, StringComparison.Ordinal);
+            // I5: platform concierge không có human staff → never offer handoff.
+            var offerHandoff = finalAnswer.StartsWith(ChatTemplates.NoData, StringComparison.Ordinal)
+                && tenantId != VanAn.TenantAi.Contracts.PlatformIds.PlatformTenant;
             return new ChatResult(finalAnswer, products, sources, conf, refused, refuseReason,
                 staleData, degraded, finalIntent, dropped, suggestion, offerHandoff);
         }

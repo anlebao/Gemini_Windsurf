@@ -142,6 +142,17 @@ public sealed class ChatApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Chat_PlatformTenant_NoData_NoHandoff()
+    {
+        // I5: platform concierge không có human staff — NoData vẫn không offer handoff
+        // (khác tenant thật, OfferHandoff=true trên cùng scenario).
+        var body = await Chat(await _client.SendAsync(ChatReq("Giá phở bao nhiêu?",
+            tenant: PlatformIds.PlatformTenant)));
+        body.Answer.Should().Contain("chưa có dữ liệu");
+        body.OfferHandoff.Should().BeFalse("platform tenant không có staff để handoff");
+    }
+
+    [Fact]
     public async Task Chat_NoData_OfferHandoff_FalseOnNormalAnswer()
     {
         await SeedProductAsync(TenantA, "Cơm gà", 45_000m);

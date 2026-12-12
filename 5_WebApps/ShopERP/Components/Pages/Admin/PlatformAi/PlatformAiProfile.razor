@@ -1,0 +1,13 @@
+@page "/admin/platform-ai/profile"
+@rendermode InteractiveServer
+@layout AdminLayout
+@attribute [Authorize(Policy = "SystemAdmin")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.Shared.Domain.Common
+@using VanAn.ShopERP.Components.Pages.Admin.TenantAi
+
+@* task_i5_platform_ai_migration P3 — Platform AI: reuse trang tenant-ai với context
+   cố định PlatformIds.PlatformTenant (pseudo-tenant sàn). SystemAdmin only. *@
+<PageTitle>Hồ sơ AI sàn</PageTitle>
+
+<TenantAiProfile TenantIdOverride="PlatformIds.PlatformTenant" AiBaseUrl="/admin/platform-ai" />

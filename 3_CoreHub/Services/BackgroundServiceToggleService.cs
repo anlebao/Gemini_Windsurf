@@ -30,6 +30,10 @@ namespace VanAn.CoreHub.Services
             // VALCN v2.0 Phase 3 — Loyalty budget reset jobs (Gateway, PG is source of truth)
             ("LoyaltyBudgetDailyResetJob", "Loyalty Budget Daily Reset", "Daily 00:00 UTC — resets PointsIssuedToday to 0 for all tenants", "Gateway"),
             ("LoyaltyBudgetMonthlyResetJob", "Loyalty Budget Monthly Reset", "1st of month 00:00 UTC — resets PointsIssuedThisMonth to 0 for all tenants", "Gateway"),
+            // I5 (2026-12-12): pseudo-entry — không phải background job, là runtime
+            // kill-switch cho platform concierge trên Directory Home (timlathay.com).
+            // ConciergeController gate Chat + widget-config qua key này. Default ON.
+            ("AiConcierge", "AI Concierge (Directory)", "Platform concierge chatbot on timlathay.com — runtime kill-switch, default ON", "Gateway"),
         ];
 
         public BackgroundServiceToggleService(IServiceScopeFactory scopeFactory, IMemoryCache cache)

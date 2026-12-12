@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using VanAn.CoreHub.Infrastructure;
+using VanAn.CoreHub.Services;
 using VanAn.CoreHub.Services.Booking;
 using VanAn.Gateway.Services;
 using VanAn.Shared.Domain;
@@ -45,6 +46,7 @@ public class ConciergeController(
     ILogger<ConciergeController> logger,
     VanAnDbContext dbContext,
     IQRAttributionService qrService,
+    IBackgroundServiceToggleService conciergeToggle,
     IMeteringClient? metering = null) : ControllerBase
 {
     /// <summary>I3/Q2: well-known platform pseudo-tenant — concierge sessions/messages/
@@ -55,8 +57,14 @@ public class ConciergeController(
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private bool ConciergeEnabled => configuration.GetValue("Concierge:Enabled", true);
+    /// <summary>Deploy-level hard-off (config). Default ON — giữ hành vi pre-I5.</summary>
+    private bool ConciergeConfigEnabled => configuration.GetValue("Concierge:Enabled", true);
     private int SessionCap => configuration.GetValue("Concierge:SessionCap", 20);
+
+    /// <summary>I5 kill-switch 2 tầng: config hard-off AND runtime toggle "AiConcierge"
+    /// (SystemSettings, ≤30s cache, missing row = ON). Tắt nhanh không restart.</summary>
+    private async Task<bool> IsConciergeEnabledAsync(CancellationToken ct)
+        => ConciergeConfigEnabled && await _conciergeToggle.IsEnabledAsync("AiConcierge", ct);
 
     /// <summary>Concierge chat — deterministic candidates → upstream LLM orchestration
     /// (or template fallback). Session cap mirrors the tenant-ai chat (default 20/h).</summary>
@@ -69,7 +77,7 @@ public class ConciergeController(
             || string.IsNullOrWhiteSpace(request.Text) || request.Text.Length > 2000)
             return BadRequest(new { aiEnabled = false, message = "Tin nhắn không hợp lệ." });
 
-        if (!ConciergeEnabled)
+        if (!await IsConciergeEnabledAsync(ct))
             return Ok(new { aiEnabled = false, message = "Trợ lý đang tạm nghỉ." });
 
         if (!TryAcquireSessionSlot(request.SessionId))
@@ -138,38 +146,22 @@ public class ConciergeController(
                 o.DurationMinutes, bookingLinks.GetValueOrDefault(o.TenantId)))
             .ToList();
 
-        var context = storeItems
-            .Select(s => new ConciergeContextWireItem("store", s.Name,
-                string.IsNullOrEmpty(s.Address) ? null : s.Address))
-            .Concat(products.Select(p =>
-            {
-                var ownerName = stores.FirstOrDefault(s => s.Id == p.TenantId.Value)?.Name;
-                var detail = $"{(p.DisplayPrice > 0 ? $"{p.DisplayPrice:N0}đ" : "")}"
-                    + (ownerName is { Length: > 0 } ? $" · {Sanitize(ownerName, 80)}" : "");
-                return new ConciergeContextWireItem("product", Sanitize(p.DisplayName, 120),
-                    detail.Trim().TrimStart('·').Trim());
-            }))
-            .Concat(offeringHits.Select(o =>
-            {
-                var detail = $"{(o.Price > 0 ? $"{o.Price:N0}đ" : "")}"
-                    + (o.DurationMinutes > 0 ? $" · {o.DurationMinutes}ph" : "")
-                    + $" · {Sanitize(o.TenantName, 80)}";
-                return new ConciergeContextWireItem("service", Sanitize(o.DisplayName, 120),
-                    detail.Trim().TrimStart('·').Trim());
-            }))
-            .ToList();
+        // I5-P4/P5: platform tenant chạy full ChatOrchestrator (/v1/chat — QuotaGate +
+        // RAG corpus + policy). Legacy /v1/concierge/chat deleted. Cards vẫn từ
+        // deterministic search ở trên (T-I8); factCount chỉ còn phục vụ fallback text.
+        var factCount = storeItems.Count + offeringItems.Count + products.Count;
 
         string answer;
         var degraded = false;
         if (_forwarder.IsEnabled)
         {
-            var result = await _forwarder.ConciergeChatAsync(
+            var result = await _forwarder.ChatAsync(
                 PlatformTenantId, request.SessionId.Trim(), request.MessageId.Trim(),
-                request.Text, context, ct);
+                request.Text, locale: null, NormalizeChannel(request.Channel), ct);
             if (result?.StatusCode is >= 200 and < 300 && result.Body is not null)
             {
                 var parsed = JsonSerializer.Deserialize<ConciergeUpstreamResponse>(result.Body, Json);
-                answer = !string.IsNullOrWhiteSpace(parsed?.Answer) ? parsed!.Answer! : FallbackAnswer(context.Count);
+                answer = !string.IsNullOrWhiteSpace(parsed?.Answer) ? parsed!.Answer! : FallbackAnswer(factCount);
                 degraded = parsed?.Degraded ?? true;
             }
             else
@@ -177,13 +169,13 @@ public class ConciergeController(
                 if (result != null)
                     logger.LogWarning("Concierge upstream {Status}", result.StatusCode);
                 degraded = true;
-                answer = FallbackAnswer(context.Count);
+                answer = FallbackAnswer(factCount);
             }
         }
         else
         {
             degraded = true;
-            answer = FallbackAnswer(context.Count);
+            answer = FallbackAnswer(factCount);
         }
 
         // KPI concierge.chat (i0_kpi_mapping) — MeterOnly, hashed sessionRef, platform tenant.
@@ -266,9 +258,9 @@ public class ConciergeController(
     /// (same contract as the tenant surface: feature off ≠ error).</summary>
     [HttpGet("widget-config")]
     [AllowAnonymous]
-    public IActionResult GetWidgetConfig()
+    public async Task<IActionResult> GetWidgetConfig(CancellationToken ct = default)
     {
-        if (!ConciergeEnabled)
+        if (!await IsConciergeEnabledAsync(ct))
             return Ok(new { aiEnabled = false });
         return Ok(new
         {
@@ -350,6 +342,7 @@ public class ConciergeController(
     private readonly IFeaturedProductSearchService _productSearch = productSearch;
     private readonly TenantAiForwarder _forwarder = forwarder;
     private readonly VanAnDbContext _dbContext = dbContext;
+    private readonly IBackgroundServiceToggleService _conciergeToggle = conciergeToggle;
 
     private sealed record ConciergeUpstreamResponse(string? Answer, bool Degraded);
     private sealed record ConciergeStoreItem(Guid TenantId, string Name, string? Slug,

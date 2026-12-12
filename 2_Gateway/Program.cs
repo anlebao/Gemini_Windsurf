@@ -2054,6 +2054,9 @@ namespace VanAn.Gateway
 
             _ = builder.Services.AddHostedService<DynamicCorsCacheHostedService>();
 
+            // I5-P2: platform corpus sync → vanan-ai ProductKnowledge (PlatformTenant).
+            _ = builder.Services.AddHostedService<VanAn.Gateway.Services.PlatformCorpusSyncWorker>();
+
 
 
             // Capture IServiceProvider — set after builder.Build() (line below).

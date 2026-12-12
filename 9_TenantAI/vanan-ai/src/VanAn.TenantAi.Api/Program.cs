@@ -35,8 +35,8 @@ builder.Services.AddSingleton<VanAn.TenantAi.Ai.PromptBuilder>();
 builder.Services.AddSingleton<VanAn.TenantAi.Ai.AnswerValidator>();
 builder.Services.AddScoped<VanAn.TenantAi.Api.Services.KnowledgeRetriever>();
 builder.Services.AddScoped<VanAn.TenantAi.Api.Services.ChatOrchestrator>();
-// I3 — platform concierge pipeline (cross-tenant, context-only facts).
-builder.Services.AddScoped<VanAn.TenantAi.Api.Services.ConciergeService>();
+// I5-P5 — legacy concierge pipeline deleted (platform tenant now runs full
+// ChatOrchestrator via /v1/chat — task_i5_platform_ai_migration).
 
 // task_ai_p5 — metering quota gate [G7] + post-response usage ingest (PO-2).
 // Named client → singleton MeteringClient so the 5-fail/60s circuit persists.
@@ -95,6 +95,11 @@ var app = builder.Build();
     var ingestScope = ParseGuidScope(app.Configuration["TenantAi:BootstrapIngestScope"]);
     SeedCaller(db, app.Configuration["TenantAi:BootstrapIngest"],
         scopesJson: "[\"ingest\",\"admin\"]", tenantScopeJson: ingestScope);
+    // I5-P2: gateway-ingest caller — ingest-only scope, allowlist = platform tenant ONLY
+    // (corpus sync job; KHÔNG cho phép ghi corpus của tenant thật).
+    SeedCaller(db, app.Configuration["TenantAi:BootstrapPlatformIngest"],
+        scopesJson: "[\"ingest\"]",
+        tenantScopeJson: ParseGuidScope(VanAn.TenantAi.Contracts.PlatformIds.PlatformTenant.ToString()));
 
     // task_ai_p3 — policy-as-data system defaults (FR-3 matrix + [G15] matrix).
     // Runtime seed (not migration) so defaults can evolve without schema churn.
@@ -107,6 +112,19 @@ var app = builder.Build();
         if (!sysPerms.Any(p => p.Intent == perm.Intent && p.Classification == perm.Classification && p.Channel == perm.Channel))
             db.KnowledgeUsagePermissions.Add(perm);
     db.SaveChanges();
+
+    // I5-P1: platform concierge persona — Published TenantAiConfig cho PlatformTenant
+    // (runtime idempotent seed — giống DefaultPolicySeed, không cần ops SQL).
+    // Greeting/suggestions mirror concierge widget-config hiện tại trên Gateway.
+    var platformTenant = VanAn.TenantAi.Contracts.PlatformIds.PlatformTenant;
+    if (!db.TenantAiConfigs.Any(c => c.TenantId == platformTenant && c.Status == TenantAiConfigStatus.Published))
+    {
+        var platformCfg = TenantAiConfig.CreateDraft(platformTenant, 1, "Trợ lý Vạn An",
+            personaJson: """{"greeting":"Chào bạn! Mình có thể giúp tìm cửa hàng, món ăn hay dịch vụ phù hợp — bạn đang cần gì?","suggestions":["Tìm quán cà phê gần đây","Cửa hàng nào đang mở cửa?","Tìm món ăn vặt"]}""");
+        platformCfg.MarkPublished("platform-seed-i5");
+        db.TenantAiConfigs.Add(platformCfg);
+        db.SaveChanges();
+    }
 }
 
 static string? ParseGuidScope(string? csv)
@@ -243,25 +261,8 @@ app.MapGet("/v1/chat/sessions/{sid}/messages", async (
     .RequireScope(ScopeNames.PublicChat)
     .RequireTenantContext();
 
-// Interaction Ecosystem I3 — platform concierge (cross-tenant "find me X").
-// ctx tenant = platform pseudo-tenant signed by the gateway (bootstrap scope "*").
-// The Context items are the ONLY facts — this pipeline never touches tenant
-// knowledge, product tables, or free queries (T-I1); no QuotaGate either (platform
-// tenant carries no wallet — Gateway concierge-public rate limit caps cost, T-I7).
-app.MapPost("/v1/concierge/chat", async (
-        HttpContext ctx, VanAn.TenantAi.Api.Services.ConciergeService svc,
-        VanAn.TenantAi.Contracts.ConciergeChatRequest body, CancellationToken ct) =>
-    {
-        if (body is null) return BadChatRequest();
-        if (!ValidChatBody(new VanAn.TenantAi.Contracts.ChatRequest(
-                body.SessionId, body.MessageId, body.Text))) return BadChatRequest();
-        if (body.Context is { Count: > 20 }) return BadChatRequest();
-        var result = await svc.ChatAsync(TenantOf(ctx), body.SessionId.Trim(), body.MessageId.Trim(),
-            body.Text, body.Context, ct);
-        return Results.Ok(result);
-    })
-    .RequireScope(ScopeNames.PublicChat)
-    .RequireTenantContext();
+// I5-P5 — /v1/concierge/chat removed: platform tenant chạy full ChatOrchestrator
+// qua /v1/chat (QuotaGate + RAG + policy). Legacy request → 404 → Gateway degrade.
 
 static List<Guid> TryGuidList(string? json)
 {

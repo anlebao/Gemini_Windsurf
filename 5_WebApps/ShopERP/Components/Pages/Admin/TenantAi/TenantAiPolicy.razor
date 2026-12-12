@@ -20,7 +20,7 @@
 <div class="tenant-ai-policy" data-testid="tenant-ai-policy">
     <header class="page-header">
         <h1>
-            <a href="/admin/tenant-ai" class="text-decoration-none text-muted me-2"><i class="bi bi-arrow-left"></i></a>
+            <a href="@(AiBaseUrl)" class="text-decoration-none text-muted me-2"><i class="bi bi-arrow-left"></i></a>
             Chính sách trợ lý AI
         </h1>
     </header>
@@ -48,7 +48,7 @@
                     <i class="bi bi-shield-exclamation" style="font-size: 2.5rem; color: #6c757d;"></i>
                     <p class="mt-2">
                         Chính sách gắn với phiên bản cấu hình — quán chưa có hồ sơ trợ lý.
-                        Tạo Draft trước tại <a href="/admin/tenant-ai/profile">Hồ sơ &amp; Persona</a>.
+                        Tạo Draft trước tại <a href="@(AiBaseUrl)/profile">Hồ sơ &amp; Persona</a>.
                     </p>
                 </div>
             </VanACard>
@@ -138,7 +138,7 @@
             <p class="text-muted small">
                 Hằng đêm AI gom các câu hỏi khách mà trợ lý chưa trả lời được (xuất hiện ≥ 3 lần/7 ngày)
                 → soạn bản nháp FAQ → đưa vào hàng chờ duyệt. <strong>Không tự đăng</strong> —
-                bạn duyệt ở <a href="/admin/tenant-ai/knowledge">Tri thức</a> trước khi AI được dùng.
+                bạn duyệt ở <a href="@(AiBaseUrl)/knowledge">Tri thức</a> trước khi AI được dùng.
                 Mặc định TẮT.
             </p>
             <div class="form-check form-switch" data-testid="toggle-learning-suggest">
@@ -162,6 +162,10 @@
 </div>
 
 @code {
+    [Parameter] public Guid? TenantIdOverride { get; set; }
+    [Parameter] public string AiBaseUrl { get; set; } = "/admin/tenant-ai";
+    private Guid EffTenantId => TenantIdOverride ?? TenantProvider.TenantId;
+
     private static readonly (string Key, string Label)[] IntentLabels =
     [
         ("MenuQuery", "hỏi thực đơn / dịch vụ"),
@@ -197,8 +201,8 @@
     {
         try
         {
-            _flagOn = TenantProvider.HasTenant
-                && await FeatureSettings.IsEnabledAsync(TenantProvider.TenantId, TenantAiKnowledgeSyncService.FlagName);
+            _flagOn = TenantIdOverride.HasValue || (TenantProvider.HasTenant
+                && await FeatureSettings.IsEnabledAsync(EffTenantId, TenantAiKnowledgeSyncService.FlagName));
         }
         catch (Exception ex)
         {
@@ -209,7 +213,7 @@
         if (_flagOn)
         {
             await LoadAsync();
-            _learning = await AiClient.GetLearningSettingAsync(TenantProvider.TenantId);
+            _learning = await AiClient.GetLearningSettingAsync(EffTenantId);
         }
         else _loading = false;
     }
@@ -221,7 +225,7 @@
         _learningSaving = true;
         try
         {
-            var ok = await AiClient.PutLearningSettingAsync(TenantProvider.TenantId, enabled);
+            var ok = await AiClient.PutLearningSettingAsync(EffTenantId, enabled);
             if (ok)
             {
                 _learning = new TenantAiLearningSetting(enabled, DateTime.UtcNow, null);
@@ -247,7 +251,7 @@
         _loading = true;
         try
         {
-            _policy = await AiClient.GetPolicyAsync(TenantProvider.TenantId);
+            _policy = await AiClient.GetPolicyAsync(EffTenantId);
             _noConfig = _policy is { ConfigVersion: null };
             _refusedTopics.Clear();
             _disabledIntents.Clear();
@@ -316,7 +320,7 @@
                 ? "{}"
                 : JsonSerializer.Serialize(_disabledIntents.ToDictionary(k => k, _ => false));
             var topics = JsonSerializer.Serialize(_refusedTopics);
-            var result = await AiClient.PutPolicyAsync(TenantProvider.TenantId, scopes, "[]", topics);
+            var result = await AiClient.PutPolicyAsync(EffTenantId, scopes, "[]", topics);
             if (result == null)
             {
                 _alert = "Lưu chính sách thất bại — cần có cấu hình Draft/published hoặc dịch vụ AI tạm nghỉ.";

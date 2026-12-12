@@ -20,7 +20,7 @@
 <div class="tenant-ai-profile" data-testid="tenant-ai-profile">
     <header class="page-header">
         <h1>
-            <a href="/admin/tenant-ai" class="text-decoration-none text-muted me-2"><i class="bi bi-arrow-left"></i></a>
+            <a href="@(AiBaseUrl)" class="text-decoration-none text-muted me-2"><i class="bi bi-arrow-left"></i></a>
             Hồ sơ &amp; Persona trợ lý AI
         </h1>
         <div class="header-actions">
@@ -262,6 +262,10 @@
 </div>
 
 @code {
+    [Parameter] public Guid? TenantIdOverride { get; set; }
+    [Parameter] public string AiBaseUrl { get; set; } = "/admin/tenant-ai";
+    private Guid EffTenantId => TenantIdOverride ?? TenantProvider.TenantId;
+
     private bool _flagChecked;
     private bool _flagOn;
     private bool _loading;
@@ -298,8 +302,8 @@
     {
         try
         {
-            _flagOn = TenantProvider.HasTenant
-                && await FeatureSettings.IsEnabledAsync(TenantProvider.TenantId, TenantAiKnowledgeSyncService.FlagName);
+            _flagOn = TenantIdOverride.HasValue || (TenantProvider.HasTenant
+                && await FeatureSettings.IsEnabledAsync(EffTenantId, TenantAiKnowledgeSyncService.FlagName));
         }
         catch (Exception ex)
         {
@@ -315,7 +319,7 @@
         _loading = true;
         try
         {
-            _profile = await AiClient.GetProfileAsync(TenantProvider.TenantId);
+            _profile = await AiClient.GetProfileAsync(EffTenantId);
             if (_profile == null)
             {
                 _alert = "Không kết nối được dịch vụ AI — thử Làm mới.";
@@ -363,7 +367,7 @@
                 _pronoun, _style, _greeting, TenantAiProfileJson.ParseSuggestions(_suggestionsText));
             var businessJson = TenantAiProfileJson.SerializeBusiness(_businessExtra,
                 _bizAbout, _bizAddress, _bizPhone, _bizHours);
-            var result = await AiClient.PutProfileAsync(TenantProvider.TenantId,
+            var result = await AiClient.PutProfileAsync(EffTenantId,
                 _aiName.Trim(), personaJson, businessJson);
             if (result == null)
             {
@@ -373,7 +377,7 @@
             }
             _alert = $"Đã lưu Draft v{result.Version}. Thử trò chuyện bên phải rồi Publish khi hài lòng.";
             _alertVariant = "success";
-            _profile = await AiClient.GetProfileAsync(TenantProvider.TenantId);
+            _profile = await AiClient.GetProfileAsync(EffTenantId);
         }
         finally
         {
@@ -387,12 +391,12 @@
         _publishing = true;
         try
         {
-            var result = await AiClient.PublishConfigAsync(TenantProvider.TenantId);
+            var result = await AiClient.PublishConfigAsync(EffTenantId);
             _alert = result == null
                 ? "Publish thất bại — cần có Draft hoặc dịch vụ AI đang tạm nghỉ."
                 : $"Đã publish v{result.Version} — khách đã thấy cấu hình mới.";
             _alertVariant = result == null ? "error" : "success";
-            _profile = await AiClient.GetProfileAsync(TenantProvider.TenantId);
+            _profile = await AiClient.GetProfileAsync(EffTenantId);
             if (_profile != null) Prefill(_profile.Draft ?? _profile.Published);
         }
         finally
@@ -407,13 +411,13 @@
         _publishing = true;
         try
         {
-            var result = await AiClient.RollbackConfigAsync(TenantProvider.TenantId, _rollbackVersion);
+            var result = await AiClient.RollbackConfigAsync(EffTenantId, _rollbackVersion);
             _alert = result == null
                 ? $"Rollback v{_rollbackVersion} thất bại — phiên bản không tồn tại hoặc dịch vụ AI tạm nghỉ."
                 : $"Đã rollback về nội dung cũ — publish v{result.Version}.";
             _alertVariant = result == null ? "error" : "success";
             _rollbackVersion = 0;
-            _profile = await AiClient.GetProfileAsync(TenantProvider.TenantId);
+            _profile = await AiClient.GetProfileAsync(EffTenantId);
             if (_profile != null) Prefill(_profile.Draft ?? _profile.Published);
         }
         finally
@@ -430,7 +434,7 @@
         _previewLoading = true;
         try
         {
-            var result = await AiClient.PreviewChatAsync(TenantProvider.TenantId,
+            var result = await AiClient.PreviewChatAsync(EffTenantId,
                 _previewSessionId, Guid.NewGuid().ToString("N"), text);
             _previewTurns.Add(result == null
                 ? new PreviewTurn(text, "— không kết nối được dịch vụ AI —", 0, false, true)

@@ -19,7 +19,7 @@
 <div class="tenant-ai-conversations" data-testid="tenant-ai-conversations">
     <header class="page-header">
         <h1>
-            <a href="/admin/tenant-ai" class="text-decoration-none text-muted me-2"><i class="bi bi-arrow-left"></i></a>
+            <a href="@(AiBaseUrl)" class="text-decoration-none text-muted me-2"><i class="bi bi-arrow-left"></i></a>
             Hội thoại trợ lý AI
         </h1>
         <div class="header-actions">
@@ -41,11 +41,15 @@
             không export, không dùng để huấn luyện. Trả lời khách trực tiếp qua
             <a href="/community/messages">Hộp thư tin nhắn</a>.
         </p>
-        <AiConversationReviewPanel />
+        <AiConversationReviewPanel TenantIdOverride="@TenantIdOverride" />
     }
 </div>
 
 @code {
+    [Parameter] public Guid? TenantIdOverride { get; set; }
+    [Parameter] public string AiBaseUrl { get; set; } = "/admin/tenant-ai";
+    private Guid EffTenantId => TenantIdOverride ?? TenantProvider.TenantId;
+
     private bool _flagChecked;
     private bool _flagOn;
 
@@ -53,8 +57,8 @@
     {
         try
         {
-            _flagOn = TenantProvider.HasTenant
-                && await FeatureSettings.IsEnabledAsync(TenantProvider.TenantId, TenantAiKnowledgeSyncService.FlagName);
+            _flagOn = TenantIdOverride.HasValue || (TenantProvider.HasTenant
+                && await FeatureSettings.IsEnabledAsync(EffTenantId, TenantAiKnowledgeSyncService.FlagName));
         }
         catch (Exception ex)
         {

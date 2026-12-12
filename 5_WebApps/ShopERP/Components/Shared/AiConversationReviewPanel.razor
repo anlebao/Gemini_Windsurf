@@ -143,6 +143,9 @@
 </div>
 
 @code {
+    [Parameter] public Guid? TenantIdOverride { get; set; }
+    private Guid EffTenantId => TenantIdOverride ?? TenantProvider.TenantId;
+
     private bool _aiLoading;
     private string? _aiError;
     private readonly List<TenantAiConversationSummary> _aiSessions = new();
@@ -173,7 +176,7 @@
         _aiError = null;
         try
         {
-            var list = await AiClient.GetAiConversationsAsync(TenantProvider.TenantId, _aiPage, AiPageSize);
+            var list = await AiClient.GetAiConversationsAsync(EffTenantId, _aiPage, AiPageSize);
             if (list is null)
             {
                 _aiError = "Không tải được hội thoại AI — dịch vụ AI có thể đang tạm nghỉ.";
@@ -201,7 +204,7 @@
         _aiSelectedSessionId = sessionId;
         _aiDetailLoading = true;
         _aiDetail = null;
-        _aiDetail = await AiClient.GetAiConversationMessagesAsync(TenantProvider.TenantId, sessionId);
+        _aiDetail = await AiClient.GetAiConversationMessagesAsync(EffTenantId, sessionId);
         _aiDetailLoading = false;
     }
 }

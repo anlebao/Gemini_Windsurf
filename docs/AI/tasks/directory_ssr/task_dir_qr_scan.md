@@ -1,6 +1,6 @@
 # TASK CARD DIR-QR — QUÉT MÃ QR TRÊN DIRECTORY (timlathay.com)
 
-> Status: 🗓 READY-TO-IMPLEMENT (2026-12-12) · Mode: IMPLEMENT sau khi user duyệt card
+> Status: ✅ IMPLEMENTED (2026-12-12) — resolver 8/8 + dialog 8/8 bUnit PASS, guard-check ALL PASSED · còn lại: deploy + RV prod + chạy E2E spec `directory-qr-scan.spec.ts`
 > Phạm vi: `5_WebApps/Directory` (Blazor SSR InteractiveServer) — entry "Quét mã QR" trên StoreFinder + resolver điều hướng về storefront/combo/assistant/order-tracking.
 > Liên quan: reuse tài sản QR của KhachLink (`5_WebApps/KhachLink/Components/QRScanner.razor`, `wwwroot/js/qr-scanner.js`, `wwwroot/js/lib/qr/*`).
 >
