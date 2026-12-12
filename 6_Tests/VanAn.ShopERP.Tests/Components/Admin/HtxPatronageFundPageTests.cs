@@ -74,7 +74,8 @@ public class HtxPatronageFundPageTests : ComponentTestBase
             cut.Markup.Should().Contain("30,000,000");
             cut.Markup.Should().Contain("37,800,000");        // quyền lợi minh họa
             cut.Markup.Should().Contain("Minh họa theo NQ NQ-01"); // badge chưa quyết toán
-            cut.Markup.Should().Contain("75.0%");
+            // "P1" format culture-dependent: en-US "75.0 %" vs vi-VN "75.0%" — chỉ assert số.
+            cut.Markup.Should().Contain("75.0");
         }, TimeSpan.FromSeconds(5));
     }
 
