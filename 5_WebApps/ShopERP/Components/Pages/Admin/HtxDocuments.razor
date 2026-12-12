@@ -7,6 +7,7 @@
 @using VanAn.UI.Platform.Components
 @using VanAn.UI.Platform.Components.Composite
 @using VanAn.Shared.Services
+@using VanAn.Shared.Domain.Aggregates.DocumentAggregate
 @using VanAn.ShopERP.Services
 @inject HtxAdminApiClient HtxAdminApi
 @inject MembershipAdminApiClient MembershipAdminApi
@@ -228,9 +229,20 @@
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document", $"{safe}.docx");
     }
 
-    private static string KindName(int kind) => kind switch
+    private static string KindName(DocumentKind kind) => kind switch
     {
-        1 => "Điều lệ", 2 => "Nghị quyết", 3 => "Quyết định", 4 => "Biên bản", 5 => "Hợp đồng", _ => "?"
+        DocumentKind.DieuLe => "Điều lệ",
+        DocumentKind.NghiQuyet => "Nghị quyết",
+        DocumentKind.QuyetDinh => "Quyết định",
+        DocumentKind.BienBan => "Biên bản",
+        DocumentKind.HopDong => "Hợp đồng",
+        DocumentKind.GiayDeNghiDangKy => "Giấy đề nghị ĐK",
+        DocumentKind.DanhSachChuThe => "DS chủ thể",
+        DocumentKind.ThongBaoThayDoi => "TB thay đổi",
+        DocumentKind.GiayUyQuyen => "Giấy ủy quyền",
+        DocumentKind.ChuongTrinhHoatDong => "CT hoạt động",
+        DocumentKind.HuongDanNop => "Hướng dẫn nộp",
+        _ => "?"
     };
 
     private static List<ParamSpec> ParseSchema(string json)

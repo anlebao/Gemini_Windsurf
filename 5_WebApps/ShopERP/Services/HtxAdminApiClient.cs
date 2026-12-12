@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Components.Authorization;
 using VanAn.CoreHub.Services;
+using VanAn.Shared.Domain.Aggregates.DocumentAggregate;
 
 namespace VanAn.ShopERP.Services;
 
@@ -597,8 +598,8 @@ public sealed record DistributionRunApiDto(
 public sealed record PayoutVoucherApiDto(Guid JournalEntryId, string? VoucherNumber, int LineCount);
 
 public sealed record DocumentTemplateApiDto(
-    Guid Id, string Code, string Name, int Kind, int Version,
-    DateTime EffectiveFrom, int Sector, string? ParentCode,
+    Guid Id, string Code, string Name, DocumentKind Kind, int Version,
+    DateTime EffectiveFrom, HtxSector Sector, string? ParentCode,
     string BodyMarkdown, string ParamSchemaJson,
     bool IsPlatformDefault, bool IsActive);
 

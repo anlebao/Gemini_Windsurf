@@ -48,7 +48,7 @@ public class HtxDocumentsPageTests : ComponentTestBase
         if (path.Contains("document-templates") && req.Method == HttpMethod.Get)
             return Json($$"""
                 {"platform":[{"id":"{{TemplateId}}","code":"dieu-le-htx","name":"Điều lệ HTX (khung chung)",
-                 "kind":1,"version":1,"effectiveFrom":"2026-01-01T00:00:00Z","sector":0,"parentCode":null,
+                 "kind":"DieuLe","version":1,"effectiveFrom":"2026-01-01T00:00:00Z","sector":"Common","parentCode":null,
                  "bodyMarkdown":"Tên: [P.1]","paramSchemaJson":"[{\"key\":\"P.1\",\"label\":\"Tên HTX\",\"required\":true}]",
                  "isPlatformDefault":true,"isActive":true}],"clones":[]}
                 """);
