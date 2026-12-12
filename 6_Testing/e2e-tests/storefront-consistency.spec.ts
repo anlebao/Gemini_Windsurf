@@ -16,6 +16,14 @@ const SLUG = process.env.STORE_SLUG || 'take-away';
 
 test.describe.configure({ mode: isTierEnabled('e2e') ? 'serial' : 'skip' });
 
+/** WASM boot + store load: footer/sections chỉ render khi _store != null —
+   phải đợi .store-hero trước khi assert section (firefox/webkit boot chậm). */
+async function openStore(page: import('@playwright/test').Page) {
+  await page.goto(`${KHACHLINK}/store/${SLUG}`);
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('.store-hero')).toBeVisible({ timeout: 30000 });
+}
+
 test.describe('Storefront UI Consistency SF-W3 (Gate 4)', () => {
   test.beforeAll(async () => {
     if (!isTierEnabled('e2e')) {
@@ -26,16 +34,13 @@ test.describe('Storefront UI Consistency SF-W3 (Gate 4)', () => {
   });
 
   test('M1: không logo → không render hero-logo-placeholder', async ({ page }) => {
-    await page.goto(`${KHACHLINK}/store/${SLUG}`);
-    await page.waitForLoadState('networkidle');
-    await expect(page.locator('.store-hero')).toBeVisible({ timeout: 20000 });
+    await openStore(page);
     // Tenant Vạn An Cafe hiện không có LogoUrl → placeholder phải vắng mặt.
     await expect(page.locator('.hero-logo-placeholder')).toHaveCount(0);
   });
 
   test('M2: section #campaigns nếu render thì phải có card (không header rỗng)', async ({ page }) => {
-    await page.goto(`${KHACHLINK}/store/${SLUG}`);
-    await page.waitForLoadState('networkidle');
+    await openStore(page);
     const section = page.locator('#campaigns');
     if (await section.count() === 0) {
       test.info().annotations.push({ type: 'info', description: 'campaign section ẩn — đúng khi rỗng' });
@@ -46,8 +51,7 @@ test.describe('Storefront UI Consistency SF-W3 (Gate 4)', () => {
   });
 
   test('M3: section #social nếu render thì phải có social-card (không header rỗng)', async ({ page }) => {
-    await page.goto(`${KHACHLINK}/store/${SLUG}`);
-    await page.waitForLoadState('networkidle');
+    await openStore(page);
     const section = page.locator('#social');
     if (await section.count() === 0) {
       test.info().annotations.push({ type: 'info', description: 'social section ẩn — đúng khi không link' });
@@ -57,8 +61,7 @@ test.describe('Storefront UI Consistency SF-W3 (Gate 4)', () => {
   });
 
   test('C1: combo section styled theo design tokens (không còn raw link xanh)', async ({ page }) => {
-    await page.goto(`${KHACHLINK}/store/${SLUG}`);
-    await page.waitForLoadState('networkidle');
+    await openStore(page);
     const card = page.locator('.combo-card').first();
     if (await card.count() === 0) {
       test.info().annotations.push({ type: 'info', description: 'tenant không có combo — skip style check' });
@@ -71,8 +74,7 @@ test.describe('Storefront UI Consistency SF-W3 (Gate 4)', () => {
   });
 
   test('M4: footer tiếng Việt — không còn All rights reserved', async ({ page }) => {
-    await page.goto(`${KHACHLINK}/store/${SLUG}`);
-    await page.waitForLoadState('networkidle');
+    await openStore(page);
     const footer = page.locator('.store-footer');
     await expect(footer).toContainText('Đã đăng ký bản quyền');
     await expect(footer).not.toContainText('All rights reserved');
@@ -80,8 +82,7 @@ test.describe('Storefront UI Consistency SF-W3 (Gate 4)', () => {
 
   test('C5: mobile viewport — call fabs icon-only (ẩn label)', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
-    await page.goto(`${KHACHLINK}/store/${SLUG}`);
-    await page.waitForLoadState('networkidle');
+    await openStore(page);
     const label = page.locator('.store-call-fab span').first();
     if (await label.count() === 0) {
       test.info().annotations.push({ type: 'info', description: 'fabs tắt (Voice_Call_Enabled=false) — skip' });
