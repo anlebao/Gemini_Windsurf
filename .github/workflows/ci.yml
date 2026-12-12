@@ -52,6 +52,11 @@ jobs:
 
       - name: Unit Tests - Core
         run: dotnet test 6_Tests/VanAn.Core.Tests/ --no-build --configuration Release --verbosity normal --logger trx --filter "Category!=Flaky"
+
+      # 2026-12-12: ShopERP.Tests (bUnit component tests) — trước đây CI không chạy
+      # suite này → DI gaps lọt main (IComboService/IJwtTokenService). Gate ngang Core.
+      - name: Unit Tests - ShopERP (bUnit)
+        run: dotnet test 6_Tests/VanAn.ShopERP.Tests/ --no-build --configuration Release --verbosity normal --logger trx --filter "Category!=Flaky"
         
       - name: Upload Test Results
         uses: actions/upload-artifact@v4
