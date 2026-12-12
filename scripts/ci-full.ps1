@@ -115,13 +115,12 @@ Add-Result "Build" $true $sw.Elapsed
 # ============================================================
 # STEP 2: UNIT TESTS
 # ============================================================
-Write-Step 2 $totalSteps "UNIT TESTS (Core.Tests + Unit.Tests)"
+Write-Step 2 $totalSteps "UNIT TESTS (Core.Tests)"
 $sw = [System.Diagnostics.Stopwatch]::StartNew()
 $unitOk = $true
 
 $unitProjects = @(
-    "6_Tests\VanAn.Core.Tests\VanAn.Core.Tests.csproj",
-    "6_Tests\VanAn.Unit.Tests\VanAn.Unit.Tests.csproj"
+    "6_Tests\VanAn.Core.Tests\VanAn.Core.Tests.csproj"
 )
 
 foreach ($proj in $unitProjects) {

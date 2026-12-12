@@ -1,6 +1,6 @@
 #!/usr/bin/env pwsh
 # ci-local.ps1 - VanAn Local CI Pipeline
-# Updated 2026-05-05: explicit per-project tests; OrderFlow excluded (requires live PostgreSQL)
+# Updated 2026-12-13: explicit per-project tests; dead suites removed (Unit/OrderFlow/Shared/Omnichannel)
 
 Write-Host "== LOCAL CI START ==" -ForegroundColor Cyan
 
@@ -20,15 +20,10 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "Core.Tests FAILED" -ForegroundColor Red
     exit 1
 }
-dotnet test 6_Tests\VanAn.Unit.Tests\VanAn.Unit.Tests.csproj --verbosity quiet --no-build --filter "Category!=Performance&Category!=Integration&Category!=E2E"
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "Unit.Tests FAILED" -ForegroundColor Red
-    exit 1
-}
 Write-Host "Unit Tests: OK" -ForegroundColor Green
 
 # 3. Integration + Architecture Tests (~15s)
-# NOTE: OrderFlow.Tests excluded - requires live PostgreSQL (marked Skip) and has missing TestInfrastructure ref
+# NOTE: OrderFlow.Tests removed 2026-12-13 — required live PostgreSQL, never ran in CI
 Write-Host "[3/4] INTEGRATION + ARCHITECTURE TESTS" -ForegroundColor Yellow
 dotnet test 6_Tests\VanAn.Integration.Tests\VanAn.Integration.Tests.csproj --verbosity quiet --no-build --filter "Category!=Performance&Category!=Integration&Category!=E2E"
 if ($LASTEXITCODE -ne 0) {

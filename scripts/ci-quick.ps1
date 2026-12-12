@@ -92,8 +92,7 @@ if ($SkipTests -or $r.classification -eq "NO_DEPLOY") {
 } else {
     Write-Host "`n=== [2/3] Targeted unit tests ===" -ForegroundColor Cyan
     $testProjects = @(
-        "6_Tests\VanAn.Core.Tests\VanAn.Core.Tests.csproj",
-        "6_Tests\VanAn.Unit.Tests\VanAn.Unit.Tests.csproj"
+        "6_Tests\VanAn.Core.Tests\VanAn.Core.Tests.csproj"
     )
     if ($r.deploy_set -contains "shoperp") {
         $testProjects += "6_Tests\VanAn.ShopERP.Tests\VanAn.ShopERP.Tests.csproj"
