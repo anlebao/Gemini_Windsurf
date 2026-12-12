@@ -1,7 +1,7 @@
 <# : batch + powershell polyglot — double-click để cài bookmarklet "VanAn Portal Fill"
 @echo off
 title Cai dat bookmarklet VanAn Portal Fill
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~f0"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -LiteralPath '%~f0' -Raw | Invoke-Expression"
 pause
 exit /b
 #>
