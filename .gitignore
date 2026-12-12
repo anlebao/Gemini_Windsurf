@@ -532,3 +532,9 @@ docs/AI/tasks/federated_htx_scale/
 10_Voice/**/publish/
 10_Voice/**/bin/
 10_Voice/**/obj/
+
+# Test artifacts (gaps closed 2026-12-13)
+**/test-results/
+*.trx
+*.last-run.json
+*.cs.bak
