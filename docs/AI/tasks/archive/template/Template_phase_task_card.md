@@ -82,6 +82,11 @@
   - Nếu không có: ghi `none — no new payload/format/endpoint`.
   - Evidence T5: combo-buy QR URL → `/scan` parser không hiểu → manual test fail (2026-12-13).
 
+- **Existing implementation found (BẮT BUỘC — anti-duplication):** [EXISTING_IMPL]
+  - Trước khi viết service/component/util mới: tra `docs/capability-map.md` + search codebase, ghi implementation đã có gần nhất + lý do KHÔNG tái sử dụng (hoặc xác nhận sẽ tái sử dụng).
+  - Nếu không có gì tương đương: ghi `none — verified via capability-map + grep "<pattern>"`.
+  - Mục tiêu: không viết lại tính năng đã có → duplicated code (vd matcher/search phải qua `ITenantSearchService`).
+
 ## 9. TDD & E2E TESTING STRATEGY
 - **[TEST_STRATEGY_1_TITLE]:**
   - [TEST_STRATEGY_1_DETAIL_1]

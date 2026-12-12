@@ -39,4 +39,5 @@ The complete VanAn governance (Domain rules, workflow modes, UI Platform, hard s
 
 ## SUBSYSTEM RULES (lazy-load on demand)
 - **Test & CI Discipline:** `.devin/rules/test-ci-discipline.md` — read BEFORE writing tests, touching CI workflows, running RV, or authoring task cards. T1 suite→CI same commit · T2 `[Inject]`→base-class mock · T3 flake≥2=bug · T4 RV positive-data assert · T5 format→consumers checklist.
+- **Capability Map (anti-duplication):** `docs/capability-map.md` — "feature → owner file" index. Tra trước khi viết service/component/search/matcher mới trong ANALYZE; thêm 1 dòng khi feature mới được merge. Enforced thêm bởi `AntiDuplicationTests` (Architecture.Tests).
 - **Metering "Phí nền tảng":** `.devin/rules/metering.md` — read BEFORE any task touching `8_Metering/`, `MeteringApiClient`, `IMeteringClient`, `/v1/wallets`, `/v1/topups`, rate-cards, deny gate, wallet banner, or VietQR top-up. Contains API contract, append-only semantics, SQLite decimal pitfalls, caller secrets handling.
