@@ -552,3 +552,5 @@ Server A (Edge):              Server B (Central):
 - 4 task cards `tt133_tt58_compliance/` đã đóng. Chi tiết implementation + bài học → archive.
 
 - 2026-11-28 `374acb16` — **My Stores Profile shipped**: Gateway pure-read endpoint (deviceId union Orders∪Silo∪Alliance, cancelled excluded, alliance-wins, cap 50) + `MyStoresSection` Profile/guest · 12 unit tests · guard ALL PASSED.
+
+* **2026-12-13 (AI-P12 — TenantAiKnowledge 4-tab + file upload, RV PROD 8/8).** `KnowledgeFileTextExtractor` (.txt/.md/.csv/.docx, 4MB+20k caps, fail-open; binary không rời ShopERP) + tabs `Thêm nhanh|Trích xuất AI|Chờ duyệt|Tài liệu` + `.doc` picker accept + sitemap `link-admin-platform-ai` (Quản Trị Hệ Thống card, SystemAdmin). Commits `af85d3a4`/`92f7b53e` (+user `f1ad318e` dirqr Linux fix) — CD `49070067015` SUCCESS. RV spec `platform-ai-knowledge-rv.spec.ts` 8/8: upload→textarea+auto-title positive-data, RBAC negative (impersonated → link hidden + page denied). RV ops: `rv-sysadmin` temp `$2a$` hash window mở/đóng đúng procedure (login 401 verified). Lesson: Playwright `setInputFiles` races Blazor InputFile wiring sau tab render → retry loop.

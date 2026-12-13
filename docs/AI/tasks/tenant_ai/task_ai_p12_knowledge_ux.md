@@ -1,6 +1,6 @@
 # Task AI-P12 — Knowledge admin UX: 4 tabs nghiệp vụ + file upload (.txt/.md/.csv/.docx)
 
-> Created: 2026-12-13 · Status: **IMPLEMENTED — TDD 20/20 + regression 651/651 + guard PASSED (2026-12-13), chờ deploy+RV** · Decisions: user chốt 2026-12-13
+> Created: 2026-12-13 · Status: **DONE — deployed `f1ad318e` (CD 49070067015) + RV PROD 8/8 (2026-12-13)** · Decisions: user chốt 2026-12-13
 > Related: `task_ai_p10_admin_ui.md` · `task_ai_p11_chat_to_knowledge.md` · file chính `5_WebApps/ShopERP/Components/Pages/Admin/TenantAi/TenantAiKnowledge.razor` (939 dòng)
 
 ## 1. Mục tiêu
@@ -107,3 +107,14 @@
 - **File lớn/garbage**: cap 4MB stream + 20k chars output — file nhị phân đổi ext sang `.txt` vẫn đọc được mojibake → owner thấy trong textarea, không crash.
 - **bUnit `InputFile`**: cần `UploadFiles` test helper — có precedent trong suite (tìm `InputFile` tests hiện có).
 - Regression tab: `SwitchTab("docs")` đổi thành lazy-load khi vào docs — giữ hành vi load-on-first-visit.
+
+
+## 8. Verify evidence (2026-12-13)
+
+- **Deploy**: commits `af85d3a4` (impl) + `92f7b53e` (.doc accept + sitemap link) + `f1ad318e` (user dirqr fix) — CD `49070067015` SUCCESS.
+- **RV PROD 8/8** (`6_Testing/e2e-tests/platform-ai-knowledge-rv.spec.ts` + `playwright-rv-platformai.config.ts`):
+  - sitemap `link-admin-platform-ai` visible (SystemAdmin) · hub `/admin/platform-ai` renders · knowledge page 4 tabs (add/extract/pending/docs), default=pending · **file upload .txt → textarea filled + auto-title** (positive-data) · extract card intact · docs lazy-loads.
+  - Tenant surface: `/admin/tenant-ai/knowledge` 4 tabs under impersonated Owner · **RBAC negative: platform-ai link absent from sitemap + page denied while impersonating** ✓.
+- **RV auth**: `rv-sysadmin@vanan.vn` disposable account + temp `$2a$` bcrypt on `vanan_shoperp.db` (vanan-shop-a) per RV-ops precedent (BR-9). Window closed: hash re-randomized → login 401 verified, temp files removed both VPS + local. Auth script `6_Testing/rv-platformai-auth.cjs` (gitignored states).
+- **Flake lesson**: `setInputFiles` can fire while Blazor wires the InputFile change handler after a tab render — change event dropped silently (same dead-click class as DIR-C1 island gap). Spec retries upload up to 4×.
+- **Unrelated**: upload probe console warning "TTS: no vi-VN voice" — cosmetic, headless env only.
