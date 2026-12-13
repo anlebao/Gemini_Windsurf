@@ -73,6 +73,20 @@ window.directoryMap = (function () {
         });
     }
 
+    // DIR-C1: SSR — map data nhúng trong <script type="application/json"> cạnh
+    // #elementId (stores + userLat/Lng). Trước đây render qua JS interop → circuit
+    // bắt buộc; giờ trang tĩnh tự vẽ map không cần Blazor.
+    function renderFromScriptTag(elementId, scriptTagId) {
+        const el = document.getElementById(scriptTagId);
+        if (!el) return;
+        try {
+            const d = JSON.parse(el.textContent);
+            render(elementId, d.stores || [], d.lat, d.lng);
+        } catch (e) {
+            console.warn('directoryMap: map payload parse failed', e);
+        }
+    }
+
     function getUserLocation() {
         return new Promise((resolve, reject) => {
             if (!navigator.geolocation) { reject('No geolocation'); return; }
@@ -84,5 +98,5 @@ window.directoryMap = (function () {
         });
     }
 
-    return { render: render, getUserLocation: getUserLocation };
+    return { render: render, renderFromScriptTag: renderFromScriptTag, getUserLocation: getUserLocation };
 })();

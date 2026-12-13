@@ -32,6 +32,16 @@ public sealed class DirectoryQrResolver
 
         var text = raw.Trim();
 
+        // Relative path "/store/x" → ghép default domain.
+        // Check TRƯỚC Uri.TryCreate: trên Linux "/x" parse thành file:///x (absolute)
+        // → scheme "file" → Invalid. Windows trả false nên bug chỉ lộ trên CI Linux.
+        if (text.StartsWith('/') && RelPath.IsMatch(text))
+        {
+            var path = text.Split('?', '#')[0];
+            var url = $"https://{_defaultDomain}{text}";
+            return new QrScanResult(ClassifyPath(path), url, null);
+        }
+
         // Absolute URI
         if (Uri.TryCreate(text, UriKind.Absolute, out var uri))
         {
@@ -41,14 +51,6 @@ public sealed class DirectoryQrResolver
             return IsVanAnHost(uri.Host)
                 ? new QrScanResult(ClassifyPath(uri.AbsolutePath), text, null)
                 : new QrScanResult(QrTargetKind.ExternalUrl, text, null);
-        }
-
-        // Relative path "/store/x" → ghép default domain
-        if (text.StartsWith('/') && RelPath.IsMatch(text))
-        {
-            var path = text.Split('?', '#')[0];
-            var url = $"https://{_defaultDomain}{text}";
-            return new QrScanResult(ClassifyPath(path), url, null);
         }
 
         // Text thường → keyword search

@@ -17,6 +17,7 @@
 @inject IBookingTenantApiClient BookingApi
 @inject IMenuOcrService MenuOcr
 @inject IWebContentExtractor WebExtractor
+@inject IKnowledgeFileTextExtractor FileTextExtractor
 @inject IShopFeatureSettingsService FeatureSettings
 @inject ITenantProvider TenantProvider
 @inject ILogger<TenantAiKnowledge> Logger
@@ -50,7 +51,22 @@
             <VanAAlert Variant="@_alertVariant" Message="@_alert" Dismissible="true" OnDismiss="() => _alert = null" />
         }
 
+        @* AI-P12: 4 tabs theo nghiệp vụ — Thêm nhanh (form tay + file) /
+           Trích xuất AI / Chờ duyệt / Tài liệu. Trước đây 3 card nhồi vào
+           1 tab "Tài liệu" → rối. *@
         <ul class="nav nav-tabs mb-3">
+            <li class="nav-item">
+                <button type="button" class="nav-link @(_tab == "add" ? "active" : "")"
+                        @onclick='() => SwitchTab("add")' data-testid="tab-add">
+                    <i class="bi bi-plus-circle"></i> Thêm nhanh
+                </button>
+            </li>
+            <li class="nav-item">
+                <button type="button" class="nav-link @(_tab == "extract" ? "active" : "")"
+                        @onclick='() => SwitchTab("extract")' data-testid="tab-extract">
+                    <i class="bi bi-magic"></i> Trích xuất AI
+                </button>
+            </li>
             <li class="nav-item">
                 <button type="button" class="nav-link @(_tab == "pending" ? "active" : "")"
                         @onclick='() => SwitchTab("pending")' data-testid="tab-pending">
@@ -142,7 +158,7 @@
                 }
             </VanACard>
         }
-        else
+        else if (_tab == "extract")
         {
             @* W3a Auto-Builder: dán text thô (menu/bảng giá/FAQ copy từ Zalo/web)
                → AI trích xuất candidates → owner xem/sửa → đẩy vào hàng chờ duyệt.
@@ -316,7 +332,9 @@
                     </div>
                 }
             </VanACard>
-
+        }
+        else if (_tab == "add")
+        {
             <VanACard Header="Upload tài liệu" data-testid="card-upload">
                 <div class="row g-3">
                     <div class="col-md-3">
@@ -342,6 +360,19 @@
                         </select>
                     </div>
                     <div class="col-12">
+                        @* AI-P12: file → text phía ShopERP → đổ vào ô Nội dung để
+                           owner kiểm tra trước khi gửi (binary không rời ShopERP). *@
+                        <label class="form-label">Hoặc tải file tài liệu (tuỳ chọn)</label>
+                        <InputFile OnChange="OnDocFileSelected" accept=".txt,.md,.csv,.docx,.doc"
+                                  class="form-control" style="max-width: 420px;"
+                                  data-testid="input-doc-file" />
+                        @if (_fileReading)
+                        {
+                            <span class="text-muted small ms-2">⏳ Đang đọc file…</span>
+                        }
+                        <div><small class="text-muted">Hỗ trợ .txt, .md, .csv, .docx — tối đa 4MB, nội dung đổ vào ô bên dưới. File .doc cũ: lưu lại thành .docx trước.</small></div>
+                    </div>
+                    <div class="col-12">
                         <label class="form-label" for="doc-content">Nội dung <span class="text-danger">*</span></label>
                         <textarea id="doc-content" class="form-control" rows="5" @bind="_uploadContent"
                                   placeholder="Nội dung AI sẽ học — viết rõ ràng, mỗi ý 1 dòng."
@@ -357,7 +388,9 @@
                     <small class="text-muted ms-2">Tài liệu mới vào tab "Chờ duyệt" — AI chỉ dùng sau khi duyệt.</small>
                 </div>
             </VanACard>
-
+        }
+        else
+        {
             <VanACard Header="Danh sách tài liệu" CssClass="mt-3" data-testid="card-docs">
                 <div class="d-flex gap-2 align-items-center mb-3 flex-wrap">
                     <select class="form-select" style="max-width: 220px;" @bind="_filterStatus"
@@ -487,6 +520,7 @@
     private string _uploadTitle = string.Empty;
     private string _uploadContent = string.Empty;
     private string _uploadClassification = "public";
+    private bool _fileReading;
 
     // W3a Auto-Builder state
     private string _extractInput = string.Empty;
@@ -847,6 +881,37 @@
             }
         }
         return (products, offerings);
+    }
+
+    /// <summary>AI-P12 — file (.txt/.md/.csv/.docx) → text đổ vào _uploadContent
+    /// để owner kiểm tra trước khi gửi. Title trống → điền filename (bỏ ext).</summary>
+    private async Task OnDocFileSelected(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file is null || file.Size == 0) return;
+
+        _fileReading = true;
+        try
+        {
+            var result = await FileTextExtractor.ExtractTextAsync(file);
+            if (result.Text is null)
+            {
+                SetAlert(result.Error ?? "Không đọc được file — thử định dạng khác.", "warning");
+                return;
+            }
+            _uploadContent = string.IsNullOrWhiteSpace(_uploadContent)
+                ? result.Text
+                : _uploadContent.TrimEnd() + "\n\n" + result.Text;
+            if (string.IsNullOrWhiteSpace(_uploadTitle))
+                _uploadTitle = Path.GetFileNameWithoutExtension(file.Name);
+            SetAlert($"Đã đọc {result.Text.Length:N0} ký tự từ {file.Name}"
+                + (result.Truncated ? " — cắt còn 20.000 ký tự" : string.Empty)
+                + " — kiểm tra rồi bấm Gửi.", "success");
+        }
+        finally
+        {
+            _fileReading = false;
+        }
     }
 
     private async Task UploadAsync()

@@ -13,7 +13,17 @@
 {
     <VanAnAlert Variant="AlertVariant.Info" CssClass="@($"mb-3 {CssClass}".Trim())">
         <i class="bi bi-search me-1"></i> @Prompt
-        <button type="button" class="btn btn-sm btn-primary ms-1" @onclick="ApplyAsync">@Suggestion</button> ?
+        @* DIR-C1: Href != null → anchor (SSR — JS đọc data-learn-* để record
+           correction trước khi navigate). Null → button + OnApply như cũ. *@
+        @if (!string.IsNullOrEmpty(Href))
+        {
+            <a class="btn btn-sm btn-primary ms-1" href="@Href"
+               data-learn-from="@LearnFrom" data-learn-scope="@LearnScope" data-learn-to="@Suggestion">@Suggestion</a><text> ?</text>
+        }
+        else
+        {
+            <button type="button" class="btn btn-sm btn-primary ms-1" @onclick="ApplyAsync">@Suggestion</button><text> ?</text>
+        }
     </VanAnAlert>
 }
 
@@ -24,6 +34,14 @@
     [Parameter] public string Prompt { get; set; } = "Ý bạn là:";
     /// <summary>1-tap → parent re-search với Suggestion làm keyword.</summary>
     [Parameter] public EventCallback<string> OnApply { get; set; }
+
+    /// <summary>DIR-C1 SSR mode: non-null → render anchor thay button. Trỏ tới
+    /// URL search với suggestion (vd "/?q=...").</summary>
+    [Parameter] public string? Href { get; set; }
+    /// <summary>Câu gốc user nhập — data-learn-from để JS record correction khi click.</summary>
+    [Parameter] public string? LearnFrom { get; set; }
+    /// <summary>Scope correction (tenant|product) — data-learn-scope.</summary>
+    [Parameter] public string? LearnScope { get; set; }
 
     private Task ApplyAsync()
         => Suggestion is null ? Task.CompletedTask : OnApply.InvokeAsync(Suggestion);

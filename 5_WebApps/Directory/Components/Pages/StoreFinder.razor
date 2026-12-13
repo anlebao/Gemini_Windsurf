@@ -4,14 +4,11 @@
 @using VanAn.UI.Platform.Components.Atomic
 @using VanAn.UI.Platform.Services
 @inject CatalogService CatalogService
-@inject NavigationManager Navigation
-@inject IJSRuntime JSRuntime
 @inject IConfiguration Configuration
-@inject SearchCorrectionStore Corrections
 
 @* W2-3 (FR-U4, 2026-11-14): on-domain store finder — thay redirect sang khachvip.online.
-   Port tối thiểu: keyword search + nearby theo vị trí + Leaflet map (directory-map.js)
-   + danh sách cửa hàng. Voice search là nợ kỹ thuật (Home đã có — có thể port sau). *@
+   DIR-C1: SSR thuần — ?q= keyword search, ?lat=&lng=&r= nearby (geo qua
+   directory-ssr.js), map từ embedded JSON. Chỉ QrScanLauncher là island. *@
 
 <PageTitle>Tìm cửa hàng — Shop AI</PageTitle>
 
@@ -23,64 +20,59 @@
     </div>
 
     <VanAnCard CssClass="mb-4 py-4">
-        @* W3-2d: VanAnPublicSearchBar (UI.Platform) — mic voice + clear + enterkeyhint=search *@
-        <VanAnPublicSearchBar @bind-Value="_keyword"
+        @* W3-2d: VanAnPublicSearchBar — DIR-C1 GET-form mode *@
+        <VanAnPublicSearchBar Value="@_keyword"
                               Pill="true"
-                              Placeholder="@(_listening ? "Đang nghe..." : "Tên cửa hàng, sản phẩm, dịch vụ...")"
+                              FormAction="/stores"
+                              QueryParam="q"
+                              LearnedScope="tenant"
+                              Placeholder="Tên cửa hàng, sản phẩm, dịch vụ..."
                               AriaLabel="Tìm cửa hàng"
                               SearchText="Tìm kiếm"
-                              Loading="_loading"
-                              ShowVoiceButton="_speechSupported"
-                              IsListening="_listening"
-                              OnVoiceToggle="ToggleVoiceAsync"
-                              OnSearch="SearchAsync"
-                              OnCleared="ClearSearch" />
-        @if (_listening)
-        {
-            <div class="text-danger small mt-2">
-                <span class="spinner-grow spinner-grow-sm" role="status" aria-hidden="true"></span>
-                Đang nghe... nói tên cửa hàng hoặc sản phẩm
-            </div>
-        }
-        @if (_voiceError is not null)
-        {
-            <div class="text-danger small mt-2">@_voiceError</div>
-        }
-        <VanAnDidYouMeanChip Suggestion="@_didYouMean" OnApply="SearchWithKeyword" />
-        @* Personalized DidYouMean W2 (tenant scope): auto-resolve — báo rõ + Hoàn tác *@
-        @if (_resolvedFrom is not null)
+                              ShowVoiceButton="true" />
+        <div data-voice-status hidden class="text-danger small mt-2">
+            <span class="spinner-grow spinner-grow-sm" role="status" aria-hidden="true"></span>
+            Đang nghe... nói tên cửa hàng hoặc sản phẩm
+        </div>
+        <VanAnDidYouMeanChip Suggestion="@_didYouMean"
+                           Href="@DidYouMeanHref"
+                           LearnFrom="@_keyword"
+                           LearnScope="tenant" />
+        @* Personalized DidYouMean W2 (tenant scope): JS rewrite ?q= khi submit — báo rõ + Hoàn tác *@
+        @if (!string.IsNullOrEmpty(From))
         {
             <VanAnAlert Variant="AlertVariant.Info" CssClass="mb-3 search-learned-note">
                 <i class="bi bi-lightbulb me-1"></i>
-                Đang tìm "<b>@_resolvedName</b>" — đã học từ cách bạn nhập "<i>@_resolvedFrom</i>"
-                <button type="button" class="btn btn-sm btn-outline-secondary ms-2 search-learned-undo" @onclick="UndoResolvedAsync">Hoàn tác</button>
+                Đang tìm "<b>@_keyword</b>" — đã học từ cách bạn nhập "<i>@From</i>"
+                <a class="btn btn-sm btn-outline-secondary ms-2 search-learned-undo"
+                   href="/stores?q=@Uri.EscapeDataString(From)"
+                   data-forget-scope="tenant" data-forget-from="@From">Hoàn tác</a>
             </VanAnAlert>
         }
 
         <div class="d-flex flex-wrap gap-2 mt-3 align-items-center">
-            <VanAnButton Variant="ButtonVariant.Outline" OnClick="UseMyLocationAsync" Disabled="@_loading">
+            @* DIR-C1: geo → directory-ssr.js getUserLocation → ?lat=&lng=&r= *@
+            <button type="button" class="btn btn-outline-primary"
+                    data-geo-template="/stores?r=@(_radiusKm)&lat={lat}&lng={lng}">
                 <i class="bi bi-geo-alt me-1"></i> Dùng vị trí của tôi
-            </VanAnButton>
-            @* DIR-QR: quét mã QR — dialog lazy-load scanner JS khi mở (perf: 0 byte khi không dùng) *@
-            <VanAnButton Variant="ButtonVariant.Outline" OnClick="OpenQrScan" Disabled="@_loading">
-                <i class="bi bi-qr-code-scan me-1"></i> Quét mã QR
-            </VanAnButton>
-            @* Bán kính tìm kiếm — user chọn rõ 5/10/20km quanh vị trí *@
+            </button>
+            @* DIR-QR island — nút + dialog cùng trong InteractiveServer *@
+            <QrScanLauncher @rendermode="InteractiveServer" KeywordHref="/stores" />
+            @* Bán kính tìm kiếm — anchors giữ vị trí, chọn rõ 5/10/20km *@
             <div class="btn-group btn-group-sm" role="group" aria-label="Bán kính tìm kiếm">
                 @foreach (var r in new[] { 5, 10, 20 })
                 {
-                    <button type="button"
-                            class="btn @(_radiusKm == r ? "btn-primary" : "btn-outline-primary")"
-                            @onclick="() => SetRadiusAsync(r)">
+                    <a class="btn @(_radiusKm == r ? "btn-primary" : "btn-outline-primary")"
+                       href="@RadiusHref(r)">
                         @r km
-                    </button>
+                    </a>
                 }
             </div>
             @if (!string.IsNullOrEmpty(_keyword))
             {
-                <VanAnButton Variant="ButtonVariant.Secondary" OnClick="ClearSearch">
+                <a class="btn btn-secondary" href="/stores">
                     <i class="bi bi-x-circle me-1"></i> Xóa
-                </VanAnButton>
+                </a>
             }
         </div>
         @if (_searchedByLocation)
@@ -89,25 +81,15 @@
                 <i class="bi bi-signpost"></i> Hiển thị cửa hàng trong bán kính <strong>@_radiusKm km</strong> quanh vị trí của bạn — gần nhất trước
             </p>
         }
-        @if (_geoError is not null)
-        {
-            <div class="text-danger small mt-2">@_geoError</div>
-        }
+        <div data-geo-error hidden class="text-danger small mt-2"></div>
     </VanAnCard>
 
-    @if (_loading)
-    {
-        <div class="text-center py-4">
-            <div class="spinner-border text-primary" role="status"></div>
-            <p class="mt-2">Đang tải...</p>
-        </div>
-    }
-    else if (_searched && _stores.Count == 0)
+    @if (_searched && _stores.Count == 0)
     {
         <div class="text-center py-4 text-muted">
             <i class="bi bi-inbox" style="font-size: 2rem;"></i>
             <p class="mt-2">Không tìm thấy cửa hàng nào.</p>
-            <VanAnButton Variant="ButtonVariant.Outline" OnClick="ClearSearch">Tìm kiếm lại</VanAnButton>
+            <a class="btn btn-outline-primary" href="/stores">Tìm kiếm lại</a>
         </div>
     }
     else if (_stores.Count > 0)
@@ -117,8 +99,9 @@
             <p class="text-muted small mb-2">@_stores.Count cửa hàng phù hợp với "@_keyword"</p>
         }
 
-        <!-- Map (Leaflet qua directory-map.js — đã load trong App.razor) -->
+        <!-- Map (Leaflet — directory-ssr.js init từ embedded JSON, không cần circuit) -->
         <div id="store-finder-map" class="store-map mb-3"></div>
+        <script type="application/json" id="store-finder-map-data">@((MarkupString)_mapJson)</script>
 
         <div class="row g-3">
             @foreach (var store in _stores)
@@ -156,20 +139,20 @@
                                     }
                                     @if (!string.IsNullOrEmpty(store.Slug))
                                     {
-                                        <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Primary" OnClick="@(() => NavigateToStore(store))">
+                                        <a class="btn btn-primary btn-sm" href="@StoreHref(store)" target="_blank" rel="noopener">
                                             <i class="bi bi-shop me-1"></i> Xem trang cửa hàng
-                                        </VanAnButton>
+                                        </a>
                                     }
                                     @* W3-1 (FR-V10) + I2: contextual entries cross-domain — "Chat AI" primary,
                                        "Nhắn shop" (?chat=open). Skip Gọi (call nút nằm trong human panel). *@
                                     @if (!string.IsNullOrEmpty(store.Slug) && store.AiChatEnabled)
                                     {
-                                        <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Primary" OnClick="@(() => NavigateToStore(store, "ai"))">
+                                        <a class="btn btn-primary btn-sm" href="@StoreHref(store, "ai")" target="_blank" rel="noopener">
                                             <i class="bi bi-robot me-1"></i> Chat AI
-                                        </VanAnButton>
-                                        <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Outline" OnClick="@(() => NavigateToStore(store, "open"))">
+                                        </a>
+                                        <a class="btn btn-outline-primary btn-sm" href="@StoreHref(store, "open")" target="_blank" rel="noopener">
                                             <i class="bi bi-chat-dots me-1"></i> Nhắn shop
-                                        </VanAnButton>
+                                        </a>
                                     }
                                 }
                             </div>
@@ -188,9 +171,6 @@
     }
 </div>
 
-@* DIR-QR: dialog quét QR — SearchText bubble về search box *@
-<QrScanDialog IsOpen="_qrOpen" OnClose="CloseQrScan" OnSearchKeyword="OnQrSearchKeyword" />
-
 <style>
 .store-logo-sm { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; flex-shrink: 0; }
 .store-card { transition: transform 0.2s; }
@@ -198,165 +178,76 @@
 .store-map { height: 320px; border-radius: 12px; overflow: hidden; }
 </style>
 
-@implements IAsyncDisposable
-
 @code {
-    /// <summary>W3-2 (FR-U6): footer category links → /stores?q={category} prefill + auto-search.</summary>
-    [Parameter, SupplyParameterFromQuery(Name = "q")]
-    public string? Q { get; set; }
+    // DIR-C1 query params — ?q= keyword · ?lat=&lng=&r= nearby · ?from= learned note
+    [Parameter, SupplyParameterFromQuery(Name = "q")] public string? Q { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "lat")] public double? Lat { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "lng")] public double? Lng { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "r")] public int? R { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
 
     private string _keyword = "";
-    private bool _qrOpen;   // DIR-QR: QR scan dialog
-    private bool _queryApplied;
     private List<TenantStoreDto> _stores = new();
-    private bool _loading;
     private bool _searched;
     private bool _searchedByLocation;
-    private string? _geoError;
     private double? _userLat;
     private double? _userLng;
-    private bool _mapRendered;
     private int _radiusKm = 10;
     private string? _didYouMean;
-    private string? _resolvedFrom;      // câu gốc user nhập khi auto-resolve active
-    private string? _resolvedName;      // tên đã học (display) — render note
-    private string? _didYouMeanRaw;     // câu gốc tại thời điểm search (record khi accept)
-    private bool _lastInputWasVoice;    // OnVoiceFinal → tag source cho record
-    private bool _lastSearchWasVoice;
+    private string _mapJson = "{}";
 
-    // Voice input state (vananVoiceInput — script loaded via App.razor, giống Home.razor)
-    private bool _speechSupported;
-    private bool _listening;
-    private string? _voiceError;
-    private DotNetObjectReference<StoreFinder>? _voiceRef;
+    private string? DidYouMeanHref =>
+        string.IsNullOrEmpty(_didYouMean) ? null : $"/stores?q={Uri.EscapeDataString(_didYouMean)}";
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    private string RadiusHref(int radiusKm) =>
+        _userLat is not null && _userLng is not null
+            ? $"/stores?lat={_userLat}&lng={_userLng}&r={radiusKm}"
+            : $"/stores?r={radiusKm}";
+
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender) return;
-        // SF-W3: voice mic — platform page (no tenant flag); browser-gated only.
-        try
-        {
-            _speechSupported = await JSRuntime.InvokeAsync<bool>("vananVoiceInput.isSupported");
-            if (_speechSupported) StateHasChanged();
-        }
-        catch
-        {
-            _speechSupported = false; // script not loaded — mic hidden
-        }
+        _keyword = Q?.Trim() ?? "";
+        _radiusKm = R is > 0 ? R.Value : 10;
+        _userLat = Lat;
+        _userLng = Lng;
 
-        // W3-2 (FR-U6): áp dụng ?q= một lần sau first render (InteractiveServer —
-        // SupplyParameterFromQuery set trong OnInitialized, search cần sau render).
-        if (!_queryApplied && !string.IsNullOrWhiteSpace(Q))
+        if (_userLat is not null && _userLng is not null)
         {
-            _queryApplied = true;
-            _keyword = Q;
+            await LoadNearbyAsync();
+        }
+        else if (_keyword.Length > 0)
+        {
             await SearchAsync();
         }
+        BuildMapJson();
     }
 
     private async Task SearchAsync()
     {
-        _loading = true;
         _searched = true;
         _searchedByLocation = false;
-        // Personalized DidYouMean W2 (tenant scope): Level 0 — correction đã học
-        // rewrite query trước khi gọi API (localStorage, backend không đổi).
-        var keyword = _keyword?.Trim() ?? "";
-        _didYouMeanRaw = keyword;
-        _lastSearchWasVoice = _lastInputWasVoice;
-        _lastInputWasVoice = false;
-        if (keyword.Length > 0)
-        {
-            try
-            {
-                var learned = await Corrections.ResolveAsync(SearchCorrectionStore.ScopeTenant, keyword);
-                if (!string.IsNullOrWhiteSpace(learned)
-                    && !string.Equals(learned, keyword, StringComparison.OrdinalIgnoreCase))
-                {
-                    _resolvedFrom = keyword;
-                    _resolvedName = learned.Trim();
-                    keyword = _resolvedName;
-                    _keyword = keyword;
-                }
-                else
-                {
-                    _resolvedFrom = null;
-                    _resolvedName = null;
-                }
-            }
-            catch { _resolvedFrom = null; _resolvedName = null; }
-        }
-        // Fail-closed về _loading — API throw trước đây kẹt spinner vĩnh viễn
-        // (voice invoke reject bị JS nuốt → "fill được nhưng search không chạy").
         try
         {
-            var result = await CatalogService.SearchStoresAsync(keyword);
+            var result = await CatalogService.SearchStoresAsync(_keyword);
             _stores = result.Results;
             _didYouMean = result.DidYouMean;
         }
         catch
         {
             _stores = new();
-            _voiceError = "Không tìm được kết quả lúc này — thử lại nhé.";
-        }
-        finally
-        {
-            _loading = false;
-        }
-        await RenderMapAsync();
-    }
-
-    /// <summary>Issue #166 comment: search với gợi ý "Ý bạn là: X?".
-    /// W2: học cặp (câu gốc → suggestion) trước khi re-search — fail-open.</summary>
-    private async Task SearchWithKeyword(string keyword)
-    {
-        try
-        {
-            await Corrections.RecordAsync(SearchCorrectionStore.ScopeTenant,
-                _didYouMeanRaw ?? _keyword, keyword, _lastSearchWasVoice ? "voice" : "typed");
-        }
-        catch { /* storage lỗi → vẫn re-search bình thường */ }
-        _keyword = keyword;
-        await SearchAsync();
-    }
-
-    /// <summary>Undo auto-resolve: xóa correction đã học + re-search câu gốc.</summary>
-    private async Task UndoResolvedAsync()
-    {
-        var raw = _resolvedFrom;
-        _resolvedFrom = null;
-        _resolvedName = null;
-        try { await Corrections.ForgetAsync(SearchCorrectionStore.ScopeTenant, raw); }
-        catch { /* fail-open */ }
-        _keyword = raw ?? _keyword;
-        await SearchAsync();
-    }
-
-    // DIR-QR: QR scan dialog state
-    private void OpenQrScan() => _qrOpen = true;
-    private void CloseQrScan() => _qrOpen = false;
-
-    /// <summary>DIR-QR: QR chứa text thường → feed keyword vào search hiện có.</summary>
-    private async Task OnQrSearchKeyword(string keyword)
-    {
-        _keyword = keyword;
-        await SearchAsync();
-    }
-
-    private async Task SetRadiusAsync(int radiusKm)
-    {
-        _radiusKm = radiusKm;
-        // Đã có vị trí user → refetch ngay với bán kính mới.
-        if (_searchedByLocation && _userLat.HasValue && _userLng.HasValue)
-        {
-            await LoadNearbyAsync();
-            await RenderMapAsync();
         }
     }
 
     private async Task LoadNearbyAsync()
     {
-        _stores = await CatalogService.GetNearbyStoresAsync(_userLat!.Value, _userLng!.Value, _radiusKm);
+        try
+        {
+            _stores = await CatalogService.GetNearbyStoresAsync(_userLat!.Value, _userLng!.Value, _radiusKm);
+        }
+        catch
+        {
+            _stores = new();
+        }
         // Sort client-side theo khoảng cách — gần nhất trước.
         _stores = _stores.OrderBy(s => s.DistanceKm ?? double.MaxValue).ToList();
         _searched = true;
@@ -364,143 +255,28 @@
         _didYouMean = null;
     }
 
-    private async Task UseMyLocationAsync()
-    {
-        _geoError = null;
-        _loading = true;
-        try
-        {
-            var pos = await JSRuntime.InvokeAsync<GeoPositionResult>("directoryMap.getUserLocation");
-            _userLat = pos.Lat;
-            _userLng = pos.Lng;
-            await LoadNearbyAsync();
-        }
-        catch (Exception ex)
-        {
-            _geoError = "Không lấy được vị trí. Hãy cấp quyền vị trí cho trình duyệt rồi thử lại.";
-            System.Console.WriteLine($"[StoreFinder] geolocation failed: {ex.Message}");
-        }
-        finally
-        {
-            _loading = false;
-            await RenderMapAsync();
-        }
-    }
-
-    private void ClearSearch()
-    {
-        _keyword = "";
-        _searched = false;
-        _searchedByLocation = false;
-        _stores = new();
-        _mapRendered = false;
-        _didYouMean = null;
-        _resolvedFrom = null;
-        _resolvedName = null;
-    }
-
-    // ── Voice input (port từ Home.razor — vananVoiceInput vi-VN) ──────────────
-
-    private async Task ToggleVoiceAsync()
-    {
-        _voiceError = null;
-        try
-        {
-            if (_listening)
-            {
-                _listening = false; // JS onend → OnVoiceEnd re-confirms
-                await JSRuntime.InvokeVoidAsync("vananVoiceInput.stop");
-            }
-            else
-            {
-                _voiceRef ??= DotNetObjectReference.Create(this);
-                // V2b: targetId → interim fill DOM trực tiếp — mỗi interim qua
-                // SignalR + full render trước đây gây backlog "treo" trên SSR
-                _listening = await JSRuntime.InvokeAsync<bool>(
-                    "vananVoiceInput.start", _voiceRef, "vanan-public-search-input");
-            }
-        }
-        catch
-        {
-            _listening = false;
-        }
-    }
-
-    /// <summary>Live transcript while speaking — fills the input in real time.</summary>
-    [JSInvokable]
-    public void OnVoiceInterim(string text)
-    {
-        _keyword = text;
-        StateHasChanged();
-    }
-
-    /// <summary>Silence/manual stop → final transcript → auto-submit the search.</summary>
-    [JSInvokable]
-    public async Task OnVoiceFinal(string text)
-    {
-        _keyword = text;
-        _lastInputWasVoice = true;
-        _listening = false;
-        await SearchAsync();
-        StateHasChanged(); // JSInvokable không auto-render — xem Dir Home.OnVoiceFinal
-    }
-
-    [JSInvokable]
-    public void OnVoiceError(string message)
-    {
-        _listening = false;
-        _voiceError = message;
-        StateHasChanged();
-    }
-
-    [JSInvokable]
-    public void OnVoiceEnd()
-    {
-        _listening = false;
-        StateHasChanged();
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        try
-        {
-            if (_listening) await JSRuntime.InvokeVoidAsync("vananVoiceInput.stop");
-        }
-        catch { /* JS gone during teardown */ }
-        _voiceRef?.Dispose();
-    }
-
-    /// <summary>Render Leaflet map sau khi có kết quả (chỉ 1 lần / kết quả mới).</summary>
-    private async Task RenderMapAsync()
+    /// <summary>DIR-C1: embed payload cho directoryMap.renderFromScriptTag —
+    /// System.Text.Json default encoder escape &lt;/script&gt; an toàn.</summary>
+    private void BuildMapJson()
     {
         if (_stores.Count == 0) return;
-        try
+        _mapJson = System.Text.Json.JsonSerializer.Serialize(new
         {
-            await JSRuntime.InvokeVoidAsync("directoryMap.render", "store-finder-map", _stores, _userLat, _userLng);
-            _mapRendered = true;
-        }
-        catch (Exception ex)
-        {
-            // Map là enhancement — list vẫn dùng được nếu Leaflet/JS lỗi.
-            System.Console.WriteLine($"[StoreFinder] map render failed: {ex.Message}");
-        }
+            stores = _stores.Select(s => new { s.Name, s.Address, s.Latitude, s.Longitude }),
+            lat = _userLat,
+            lng = _userLng
+        });
     }
 
-    private async Task NavigateToStore(TenantStoreDto store, string? chatMode = null)
+    /// <summary>DIR-C1: link qua /go — ghi directory.redirect metering + 302 (allowlist host).</summary>
+    private string StoreHref(TenantStoreDto store, string? chatMode = null)
     {
-        if (string.IsNullOrEmpty(store.Slug)) return;
         var domain = !string.IsNullOrEmpty(store.KhachLinkDomain)
             ? store.KhachLinkDomain
             : (Configuration["KhachLink:DefaultDomain"] ?? "khachvip.online");
         // W3-1: contextual deep-link — ?chat=ai|human mở chat panel trên storefront.
         var chatQuery = string.IsNullOrEmpty(chatMode) ? string.Empty : $"?chat={chatMode}";
-        // New tab — directory giữ nguyên, storefront mở song song (window.open).
-        await JSRuntime.InvokeVoidAsync("open", $"https://{domain}/store/{store.Slug}{chatQuery}", "_blank");
-    }
-
-    private sealed class GeoPositionResult
-    {
-        public double Lat { get; set; }
-        public double Lng { get; set; }
+        var target = $"https://{domain}/store/{store.Slug}{chatQuery}";
+        return $"/go?to={Uri.EscapeDataString(target)}&t={store.Id}";
     }
 }

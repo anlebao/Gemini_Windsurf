@@ -7,7 +7,6 @@
 @using VanAn.UI.Platform.Tokens
 @inject OnboardingFlagsClient FlagsClient
 @inject IConfiguration Configuration
-@inject NavigationManager Navigation
 
 @if (_show)
 {
@@ -21,9 +20,10 @@
                     hoặc chưa có đều được. Xác minh trong 1-2 ngày làm việc.
                 </p>
             </div>
-            <VanAnButton Variant="ButtonVariant.Primary" OnClick="GoOnboard">
+            @* DIR-C1: anchor thay NavigateTo — SSR không có circuit *@
+            <a href="@_onboardUrl" class="btn btn-primary">
                 <i class="bi bi-rocket-takeoff me-1"></i> Đăng ký ngay
-            </VanAnButton>
+            </a>
         </div>
     </VanAnCard>
 }
@@ -33,15 +33,17 @@
     [Parameter] public string Src { get; set; } = "directory";
 
     private bool _show;
+    private string _onboardUrl = "#";
 
     protected override async Task OnInitializedAsync()
     {
         var flags = await FlagsClient.GetFlagsAsync();
         // Fail-safe: endpoint lỗi → ẩn CTA. directoryCta chỉ có nghĩa khi master ON.
         _show = flags is not null && flags.SelfServeEnabled && flags.DirectoryCta;
+        if (_show) _onboardUrl = BuildUrl();
     }
 
-    private void GoOnboard()
+    private string BuildUrl()
     {
         // Issue #166-pattern fix (2026-11-09): apex khachvip.online không host KhachLink
         // (/onboard → unreachable). Onboarding:OnboardUrl = override full-URL;
@@ -60,6 +62,6 @@
             url = $"https://{host}/onboard";
         }
         var src = Src is "directory" or "audit" or "qr" or "zalo" or "other" or "direct" ? Src : "directory";
-        Navigation.NavigateTo($"{url}?src={src}", forceLoad: true);
+        return $"{url}?src={src}";
     }
 }
