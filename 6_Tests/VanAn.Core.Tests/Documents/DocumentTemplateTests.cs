@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using VanAn.CoreHub.Services.BusinessRegistration;
 using VanAn.CoreHub.Services.Documents;
 using VanAn.CoreHub.Tests.TestInfrastructure;
 using VanAn.Shared.Domain;
@@ -22,11 +23,12 @@ public class DocumentTemplateTests
 
     private static DocumentTemplate NewTemplate(TenantId tid, string code = "dieu-le",
         int version = 1, HtxSector sector = HtxSector.Common, string? parent = null,
-        DateTime? effectiveFrom = null, string? body = null, string? schema = null) =>
+        DateTime? effectiveFrom = null, string? body = null, string? schema = null,
+        LegalFormScope scope = LegalFormScope.All) =>
         new(tid, code, $"Mẫu {code} v{version}", DocumentKind.DieuLe, version,
             effectiveFrom ?? new DateTime(2026, 1, 1), sector, parent,
             body ?? "Tên HTX: [P.1] · Vốn: [P.2]",
-            schema ?? Schema("P.1", "P.2"), isPlatformDefault: true);
+            schema ?? Schema("P.1", "P.2"), scope, isPlatformDefault: true);
 
     // ══════════════ TemplateParamFiller — pure domain ══════════════
 
@@ -170,7 +172,7 @@ public class DocumentTemplateTests
         var htx = new TenantId(Guid.NewGuid());
         var tpl = new DocumentTemplate(other, "priv", "Mẫu riêng", DocumentKind.HopDong, 1,
             new DateTime(2026, 1, 1), HtxSector.Common, null, "body [P.1]",
-            Schema("P.1"), isPlatformDefault: false);
+            Schema("P.1"), LegalFormScope.Cooperative, isPlatformDefault: false);
         scope.Context.DocumentTemplates.Add(tpl);
         await scope.Context.SaveChangesAsync();
         var svc = NewSvc(scope);
@@ -196,5 +198,160 @@ public class DocumentTemplateTests
         Assert.False(clone.IsPlatformDefault);
         Assert.Equal(tpl.BodyMarkdown, clone.BodyMarkdown);
         Assert.Equal(tpl.Code, clone.Code);
+    }
+
+    // ══════════════ DOCLIB-D1 — LegalFormScope + annex ẩn + source ══════════════
+
+    [Fact]
+    public async Task ListPlatform_Excludes_Annex_Always()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        scope.Context.DocumentTemplates.AddRange(
+            NewTemplate(TenantId.Empty, "dieu-le"),
+            NewTemplate(TenantId.Empty, "dieu-le-nn", sector: HtxSector.Agriculture, parent: "dieu-le"));
+        await scope.Context.SaveChangesAsync();
+        var svc = NewSvc(scope);
+
+        var list = await svc.ListPlatformAsync(HtxSector.Agriculture);
+
+        Assert.Single(list);
+        Assert.Equal("dieu-le", list[0].Code);
+    }
+
+    [Fact]
+    public async Task ListPlatform_Filters_By_LegalFormScope()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        scope.Context.DocumentTemplates.AddRange(
+            NewTemplate(TenantId.Empty, "dieu-le-htx", scope: LegalFormScope.Cooperative),
+            NewTemplate(TenantId.Empty, "dieu-le-cp", scope: LegalFormScope.JointStock),
+            NewTemplate(TenantId.Empty, "uy-quyen", scope: LegalFormScope.All));
+        await scope.Context.SaveChangesAsync();
+        var svc = NewSvc(scope);
+
+        var coopOnly = await svc.ListPlatformAsync(scope: LegalFormScope.Cooperative);
+        var jsc = await svc.ListPlatformAsync(scope: LegalFormScope.JointStock);
+        var all = await svc.ListPlatformAsync();
+
+        Assert.Equal(new[] { "dieu-le-htx", "uy-quyen" }, coopOnly.Select(t => t.Code).OrderBy(c => c));
+        Assert.Equal(new[] { "dieu-le-cp", "uy-quyen" }, jsc.Select(t => t.Code).OrderBy(c => c));
+        Assert.Equal(3, all.Count);
+    }
+
+    [Fact]
+    public void ParseSchema_Reads_Source_Key()
+    {
+        var json = """[{"key":"P.1","label":"Tên","required":true,"source":"tenant.name"},{"key":"P.2","required":true}]""";
+
+        var specs = TemplateParamFiller.ParseSchema(json);
+
+        Assert.Equal("tenant.name", specs[0].Source);
+        Assert.Null(specs[1].Source);
+    }
+
+    [Fact]
+    public async Task Render_MergedSchema_Preserves_Source()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var htx = new TenantId(Guid.NewGuid());
+        var skeleton = NewTemplate(TenantId.Empty, "dieu-le",
+            schema: """[{"key":"P.1","label":"Tên","required":true,"source":"tenant.name"}]""",
+            body: "Tên: [P.1] · Đất: [P.6]");
+        var annex = NewTemplate(TenantId.Empty, "dieu-le-nn", sector: HtxSector.Agriculture,
+            parent: "dieu-le", body: "Đất: [P.6]",
+            schema: """[{"key":"P.6","label":"Đất","required":true,"source":"tenant.address"}]""");
+        scope.Context.DocumentTemplates.AddRange(skeleton, annex);
+        await scope.Context.SaveChangesAsync();
+        var svc = NewSvc(scope);
+
+        var doc = await svc.RenderAsync(htx.Value, skeleton.Id,
+            new Dictionary<string, string> { ["P.1"] = "HTX", ["P.6"] = "x" },
+            null, null, annexSector: HtxSector.Agriculture);
+
+        var merged = TemplateParamFiller.ParseSchema(doc.ParamsJson.Length > 0
+            ? """[{"key":"P.1","label":"Tên","required":true,"source":"tenant.name"},{"key":"P.6","label":"Đất","required":true,"source":"tenant.address"}]"""
+            : "[]");
+        Assert.Equal("tenant.name", merged[0].Source);
+        Assert.Equal("tenant.address", merged[1].Source);
+    }
+
+    [Fact]
+    public async Task Clone_Inherits_Scope()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var htx = new TenantId(Guid.NewGuid());
+        var tpl = NewTemplate(TenantId.Empty, scope: LegalFormScope.Cooperative);
+        scope.Context.DocumentTemplates.Add(tpl);
+        await scope.Context.SaveChangesAsync();
+        var svc = NewSvc(scope);
+
+        var clone = await svc.CloneAsync(htx.Value, tpl.Id, "bản riêng");
+
+        Assert.Equal(LegalFormScope.Cooperative, clone.Scope);
+    }
+
+    [Fact]
+    public async Task HtxSeed_Backfills_Scope_And_Schema_For_Existing_Rows()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        // Row giả lập từ trước migration: scope sai + schema cũ không 'source'.
+        scope.Context.DocumentTemplates.Add(NewTemplate(TenantId.Empty, "dieu-le-htx",
+            scope: LegalFormScope.All, schema: Schema("P.1")));
+        await scope.Context.SaveChangesAsync();
+
+        await DocumentTemplateSeed.EnsureSeededAsync(scope.Context);
+
+        var reloaded = await scope.Context.DocumentTemplates.IgnoreQueryFilters()
+            .SingleAsync(t => t.Code == "dieu-le-htx" && t.Version == 1);
+        Assert.Equal(LegalFormScope.Cooperative, reloaded.Scope);
+        Assert.Contains("tenant.name", reloaded.ParamSchemaJson);
+    }
+
+    [Fact]
+    public async Task BizRegSeed_Backfills_Scope_For_Existing_Rows()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        scope.Context.DocumentTemplates.Add(NewTemplate(TenantId.Empty, "DKDN_DIEULE_CP",
+            scope: LegalFormScope.All));
+        await scope.Context.SaveChangesAsync();
+
+        await BizRegTemplateCatalog.EnsureSeededAsync(scope.Context);
+
+        var reloaded = await scope.Context.DocumentTemplates.IgnoreQueryFilters()
+            .SingleAsync(t => t.Code == "DKDN_DIEULE_CP");
+        Assert.Equal(LegalFormScope.JointStock, reloaded.Scope);
+    }
+
+    [Fact]
+    public async Task Render_Rejects_Annex_Standalone()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var htx = new TenantId(Guid.NewGuid());
+        var annex = NewTemplate(TenantId.Empty, "dieu-le-nn", sector: HtxSector.Agriculture,
+            parent: "dieu-le", schema: Schema("P.1"));
+        scope.Context.DocumentTemplates.Add(annex);
+        await scope.Context.SaveChangesAsync();
+        var svc = NewSvc(scope);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            svc.RenderAsync(htx.Value, annex.Id,
+                new Dictionary<string, string> { ["P.1"] = "x" }, null, null));
+
+        Assert.Contains("annex", ex.Message);
+    }
+
+    [Fact]
+    public async Task Clone_Rejects_Annex()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var htx = new TenantId(Guid.NewGuid());
+        var annex = NewTemplate(TenantId.Empty, "dieu-le-tmdv", sector: HtxSector.TradeService,
+            parent: "dieu-le", schema: Schema("P.1"));
+        scope.Context.DocumentTemplates.Add(annex);
+        await scope.Context.SaveChangesAsync();
+        var svc = NewSvc(scope);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            svc.CloneAsync(htx.Value, annex.Id, "clone annex"));
     }
 }

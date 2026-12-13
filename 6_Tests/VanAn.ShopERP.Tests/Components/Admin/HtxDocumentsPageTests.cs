@@ -14,8 +14,8 @@ using Xunit;
 namespace VanAn.ShopERP.Tests.Components.Admin;
 
 /// <summary>
-/// B4 (2026-12-08): bUnit cho HtxDocuments.razor — thư viện mẫu + điền params
-/// + render → preview + bảng văn bản đã sinh.
+/// DOCLIB-D1: bUnit cho HtxDocuments.razor — kho văn bản đa loại hình:
+/// filter loại hình auto-derive, param auto-fill từ param-context, render → preview + tải docx.
 /// </summary>
 [Trait("Category", "AdminUI")]
 public class HtxDocumentsPageTests : ComponentTestBase
@@ -31,9 +31,9 @@ public class HtxDocumentsPageTests : ComponentTestBase
         Services.AddSingleton(new HtxAdminApiClient(
             httpFactory.Object, new ConfigurationBuilder().Build(), Mock.Of<IJwtTokenService>(),
             new TestAuthenticationStateProvider(), NullLogger<HtxAdminApiClient>.Instance));
-        Services.AddSingleton(new MembershipAdminApiClient(
+        Services.AddSingleton(new TenantApiClient(
             httpFactory.Object, new ConfigurationBuilder().Build(), Mock.Of<IJwtTokenService>(),
-            new TestAuthenticationStateProvider(), NullLogger<MembershipAdminApiClient>.Instance));
+            new TestAuthenticationStateProvider(), NullLogger<TenantApiClient>.Instance));
         Services.AddSingleton(Mock.Of<IJSRuntime>());
     }
 
@@ -43,14 +43,25 @@ public class HtxDocumentsPageTests : ComponentTestBase
     private static HttpResponseMessage Responder(HttpRequestMessage req)
     {
         var path = req.RequestUri!.AbsolutePath;
-        if (path.Contains("htx-profiles"))
-            return Json($$"""[{"htxTenantId":"{{TenantId}}","tenantName":"HTX Đức Nghĩa","status":0}]""");
+        if (path.Contains("tenants/paged"))
+            return Json($$"""
+                {"items":[{"id":"{{TenantId}}","name":"HTX Đức Nghĩa","businessType":"Company","type":"HTX","status":"Active"}],
+                 "total":1,"page":1,"pageSize":200}
+                """);
+        if (path.Contains("param-context"))
+            return Json("""{"tenant.name":"HTX Đức Nghĩa","htx.charterCapital":"5,000,000,000"}""");
         if (path.Contains("document-templates") && req.Method == HttpMethod.Get)
             return Json($$"""
-                {"platform":[{"id":"{{TemplateId}}","code":"dieu-le-htx","name":"Điều lệ HTX (khung chung)",
-                 "kind":"DieuLe","version":1,"effectiveFrom":"2026-01-01T00:00:00Z","sector":"Common","parentCode":null,
-                 "bodyMarkdown":"Tên: [P.1]","paramSchemaJson":"[{\"key\":\"P.1\",\"label\":\"Tên HTX\",\"required\":true}]",
-                 "isPlatformDefault":true,"isActive":true}],"clones":[]}
+                {"platform":[
+                 {"id":"{{TemplateId}}","code":"dieu-le-htx","name":"Điều lệ HTX (khung chung)",
+                  "kind":"DieuLe","version":1,"effectiveFrom":"2026-01-01T00:00:00Z","sector":"Common","parentCode":null,
+                  "bodyMarkdown":"Tên: [P.1]","paramSchemaJson":"[{\"key\":\"P.1\",\"label\":\"Tên HTX\",\"required\":true,\"source\":\"tenant.name\"}]",
+                  "scope":"Cooperative","isPlatformDefault":true,"isActive":true},
+                 {"id":"{{Guid.NewGuid()}}","code":"dkdn-dieule-cp","name":"Điều lệ Công ty Cổ phần",
+                  "kind":"DieuLe","version":1,"effectiveFrom":"2026-01-01T00:00:00Z","sector":"Common","parentCode":null,
+                  "bodyMarkdown":"Tên: [P.1]","paramSchemaJson":"[]",
+                  "scope":"JointStock","isPlatformDefault":true,"isActive":true}],
+                 "clones":[]}
                 """);
         if (path.Contains("/render") && req.Method == HttpMethod.Post)
             return Json($$"""
@@ -64,30 +75,48 @@ public class HtxDocumentsPageTests : ComponentTestBase
         return new HttpResponseMessage(HttpStatusCode.NotFound);
     }
 
-    [Fact(DisplayName = "B4-BU1: Thư viện mẫu hiển thị + chọn mẫu → form params")]
+    [Fact(DisplayName = "DOCLIB-BU1: Chọn tenant HTX → auto-filter Cooperative + params tự điền")]
     public void Page_Renders_Templates_And_ParamForm()
     {
         RegisterClients(Responder);
         var cut = RenderComponent<ShopERP.Components.Pages.Admin.HtxDocuments>();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("HTX Đức Nghĩa"), TimeSpan.FromSeconds(5));
-        cut.Find("select.vanan-select[data-testid='htx-picker']").Change(TenantId.ToString());
+        cut.Find("select.vanan-select[data-testid='tenant-picker']").Change(TenantId.ToString());
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Điều lệ HTX (khung chung)"), TimeSpan.FromSeconds(5));
         cut.Find("[data-testid='pick-template']").Click();
 
         cut.Markup.Should().Contain("P.1 — Tên HTX");
-        cut.Find("[data-testid='param-P.1']").Should().NotBeNull();
+        cut.Find("[data-testid='param-P.1']").GetAttribute("value").Should().Be("HTX Đức Nghĩa");
+        cut.Markup.Should().Contain("tự điền");
     }
 
-    [Fact(DisplayName = "B4-BU2: Render → preview markdown + nút tải docx")]
+    [Fact(DisplayName = "DOCLIB-BU2: Tenant HTX → mẫu JointStock bị filter khỏi bảng")]
+    public void LegalFormFilter_Hides_JointStock_Templates()
+    {
+        RegisterClients(Responder);
+        var cut = RenderComponent<ShopERP.Components.Pages.Admin.HtxDocuments>();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("HTX Đức Nghĩa"), TimeSpan.FromSeconds(5));
+        cut.Find("select.vanan-select[data-testid='tenant-picker']").Change(TenantId.ToString());
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Điều lệ HTX"), TimeSpan.FromSeconds(5));
+        cut.Markup.Should().NotContain("Điều lệ Công ty Cổ phần");
+
+        // Mở rộng sang "Mọi loại hình" → mẫu CTCP xuất hiện.
+        cut.Find("select.vanan-select[data-testid='legalform-picker']").Change("0");
+        cut.Markup.Should().Contain("Điều lệ Công ty Cổ phần");
+    }
+
+    [Fact(DisplayName = "DOCLIB-BU3: Render → preview markdown + nút tải docx")]
     public void Render_Shows_Preview_And_Download()
     {
         RegisterClients(Responder);
         var cut = RenderComponent<ShopERP.Components.Pages.Admin.HtxDocuments>();
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("HTX Đức Nghĩa"), TimeSpan.FromSeconds(5));
-        cut.Find("select.vanan-select[data-testid='htx-picker']").Change(TenantId.ToString());
+        cut.Find("select.vanan-select[data-testid='tenant-picker']").Change(TenantId.ToString());
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Điều lệ HTX"), TimeSpan.FromSeconds(5));
         cut.Find("[data-testid='pick-template']").Click();
         cut.Find("[data-testid='render-btn']").Click();

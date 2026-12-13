@@ -167,7 +167,7 @@ ShopERP → menu trái nhóm **Hợp tác xã** và khu **Admin**.
 - `/admin/membership/htx-profile` hồ sơ HTX ✅
 - `/admin/htx/governance` nhiệm kỳ & chức danh (CoopGovernanceTerm/Position) — chuyển kỳ, bổ nhiệm 🧪
 - `/admin/htx/resolutions` nghị quyết (DistributionResolution) — công khai phương án phân phối 🧪
-- `/admin/htx/documents` văn kiện HTX 🧪
+- `/admin/documents` **Kho văn bản mẫu** (menu "Hệ thống") 🧪 — kho đa loại hình: HKD/TNHH 1TV/TNHH 2TV+/Cổ phần/DNTN/HTX. Chọn tenant → auto-filter mẫu đúng loại hình → params tự điền từ dữ liệu hệ thống (tên, trụ sở, MST, vốn điều lệ, nhiệm kỳ, phương án phân phối…) → render + tải .docx. Phụ lục ngành (annex) không hiển thị riêng — tự merge vào điều lệ theo sector. Route cũ `/admin/htx/documents` vẫn hoạt động (alias).
 
 **Sổ kinh tế:**
 - `/admin/htx/capital` sổ vốn góp (CoopCapitalEntry) 🧪
@@ -176,7 +176,7 @@ ShopERP → menu trái nhóm **Hợp tác xã** và khu **Admin**.
 - `/admin/htx/fund` quỹ chung (HtxCommonFund) 🧪
 - `/admin/patronage` hồi huống 🧪
 
-> ⚠️ **Pilot SystemAdmin:** các trang `/admin/htx/*` và `/admin/patronage` hiện chỉ **SystemAdmin** truy cập được (ghi sổ hộ HTX) — Chủ nhiệm HTX chưa có quyền/menu tự thao tác. Menu Owner của tenant HTX hiện chỉ có `/admin/membership` + `/admin/membership/htx-profile`. (🗓️ Cấp quyền Chủ nhiệm HTX tự vận hành là roadmap — cần quyết định phân quyền.)
+> ⚠️ **Pilot SystemAdmin:** các trang `/admin/htx/*`, `/admin/documents` và `/admin/patronage` hiện chỉ **SystemAdmin** truy cập được (ghi sổ hộ HTX) — Chủ nhiệm HTX chưa có quyền/menu tự thao tác. Menu Owner của tenant HTX hiện chỉ có `/admin/membership` + `/admin/membership/htx-profile`. (🗓️ Cấp quyền Chủ nhiệm HTX tự vận hành là roadmap — cần quyết định phân quyền.)
 
 **Cộng đồng & cộng tác viên:**
 - `/admin/community-fund` quỹ cộng đồng 🧪
@@ -195,7 +195,7 @@ ShopERP → menu trái nhóm **Hợp tác xã** và khu **Admin**.
 | Hồ sơ HTX | `/admin/membership/htx-profile` |
 | Quản trị | `/admin/htx/governance` |
 | Nghị quyết | `/admin/htx/resolutions` |
-| Văn kiện | `/admin/htx/documents` |
+| Kho văn bản mẫu | `/admin/documents` (alias `/admin/htx/documents`) |
 | Vốn góp | `/admin/htx/capital` |
 | Phân loại nghiệp vụ | `/admin/htx/classification` |
 | Phân phối | `/admin/htx/distributions` |

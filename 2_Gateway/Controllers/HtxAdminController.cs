@@ -616,20 +616,40 @@ namespace VanAn.Gateway.Controllers
 
         // ── B4: document templates + generated docs ────────────────────────
 
-        /// <summary>Mẫu platform (kèm annex theo sector) + clone riêng của HTX. Seed idempotent khi chưa có.</summary>
+        /// <summary>Mẫu platform (kèm annex theo sector) + clone riêng của HTX. Seed idempotent khi chưa có.
+        /// DOCLIB-D1 (G5): alias generic /api/admin/document-templates — tenantId ↔ htxTenantId tương đương.</summary>
         [HttpGet("document-templates")]
-        public async Task<IActionResult> ListDocumentTemplates([FromQuery] Guid htxTenantId, [FromQuery] int? sector = null)
+        [HttpGet("~/api/admin/document-templates")]
+        public async Task<IActionResult> ListDocumentTemplates(
+            [FromQuery] Guid htxTenantId, [FromQuery] Guid? tenantId = null,
+            [FromQuery] int? sector = null, [FromQuery] int? legalForm = null)
         {
-            if (htxTenantId == Guid.Empty)
+            var effectiveTenantId = htxTenantId != Guid.Empty ? htxTenantId : (tenantId ?? Guid.Empty);
+            if (effectiveTenantId == Guid.Empty)
                 return BadRequest(new { error = "htxTenantId is required." });
             await VanAn.CoreHub.Services.Documents.DocumentTemplateSeed.EnsureSeededAsync(
                 HttpContext.RequestServices.GetRequiredService<VanAn.CoreHub.Infrastructure.IVanAnDbContext>(),
                 HttpContext.RequestAborted);
             var platform = await documentService.ListPlatformAsync(
                 sector is int s ? (VanAn.Shared.Domain.Aggregates.DocumentAggregate.HtxSector)s : null,
+                legalForm is int lf ? (VanAn.Shared.Domain.Aggregates.DocumentAggregate.LegalFormScope)lf : null,
                 HttpContext.RequestAborted);
-            var clones = await documentService.ListTenantClonesAsync(htxTenantId, HttpContext.RequestAborted);
+            var clones = await documentService.ListTenantClonesAsync(effectiveTenantId, HttpContext.RequestAborted);
             return Ok(new { platform, clones });
+        }
+
+        /// <summary>DOCLIB-D1: param-context cho auto-fill form — dict source-key → value từ dữ liệu hệ thống.
+        /// (G5): alias generic /api/admin/document-templates/param-context + tham số tenantId tương đương.</summary>
+        [HttpGet("document-templates/param-context")]
+        [HttpGet("~/api/admin/document-templates/param-context")]
+        public async Task<IActionResult> GetParamContext(
+            [FromQuery] Guid htxTenantId, [FromQuery] Guid? tenantId,
+            [FromServices] VanAn.CoreHub.Services.Documents.DocumentParamContextService paramContext)
+        {
+            var effectiveTenantId = htxTenantId != Guid.Empty ? htxTenantId : (tenantId ?? Guid.Empty);
+            if (effectiveTenantId == Guid.Empty)
+                return BadRequest(new { error = "htxTenantId is required." });
+            return Ok(await paramContext.BuildAsync(effectiveTenantId, HttpContext.RequestAborted));
         }
 
         /// <summary>Clone mẫu platform thành bản riêng của HTX.</summary>

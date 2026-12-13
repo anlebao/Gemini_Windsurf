@@ -23,6 +23,7 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.ParentCode).HasMaxLength(64);
             _ = builder.Property(e => e.BodyMarkdown).IsRequired();
             _ = builder.Property(e => e.ParamSchemaJson).IsRequired();
+            _ = builder.Property(e => e.Scope).HasConversion<int>().IsRequired();
             _ = builder.HasIndex(e => new { e.Code, e.Version, e.TenantId }).IsUnique();
         }
     }
