@@ -138,7 +138,9 @@ window.vananDirectory = (function () {
                 const raw = input && input.value.trim();
                 if (!raw || !input) return;
                 const learned = resolveCorr(scope, raw);
-                if (learned && norm(learned) !== norm(raw)) {
+                // C# semantic: string.Equals(learned, keyword, OrdinalIgnoreCase) —
+                // display khác (dấu/chữ) → rewrite + note, norm giống vẫn rewrite.
+                if (learned && learned.trim().toLowerCase() !== raw.toLowerCase()) {
                     input.value = learned;
                     const from = document.createElement('input');
                     from.type = 'hidden';
