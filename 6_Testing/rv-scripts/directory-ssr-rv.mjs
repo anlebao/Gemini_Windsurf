@@ -14,7 +14,7 @@ const browser = await chromium.launch();
 const page = await browser.newPage();
 const errors = [];
 page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
-page.on('console', m => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
+page.on('console', m => { if (m.type() === 'error') errors.push(`console[${page.url()}]: ${m.text()}`); });
 
 console.log(`RV — ${BASE} (DIR-C1 SSR islands)`);
 
@@ -35,13 +35,24 @@ check('SSR results in HTML', cards >= 1, `cards=${cards}`);
 const storeHref = await page.locator('.store-card a[href^="/go?to="]').first().getAttribute('href');
 check('store card → /go metered link', storeHref !== null && storeHref.includes('&t='), storeHref);
 
-// 3. Island: chat widget bubble (AiChatWidget — InteractiveServer, config-driven)
+// 3. Island: chat widget (AiChatWidget — InteractiveServer). SSR prerender đã
+//    có .vanan-ai-widget markup → phải click bubble để chứng minh circuit sống
+//    (ToggleOpen là Blazor handler). Cold-start sau deploy có thể chậm → 60s.
+const t0 = Date.now();
+let islandLive = false;
 try {
-    await page.waitForSelector('.vanan-ai-widget', { timeout: 30000 });
-    check('AiChatWidget island interactive', true);
-} catch {
-    check('AiChatWidget island interactive', false, 'không thấy bubble sau 30s — island circuit chết?');
-}
+    await page.waitForSelector('.vanan-ai-bubble-btn', { timeout: 60000 });
+    // Click trong gap prerender→circuit-upgrade là dead click (Blazor không
+    // queue) — retry như user thật: click lại cho tới khi panel mở.
+    for (let i = 0; i < 8 && !islandLive; i++) {
+        await page.click('.vanan-ai-bubble-btn').catch(() => {});
+        islandLive = await page.waitForSelector('.vanan-ai-header', { timeout: 3000 })
+            .then(() => true).catch(() => false);
+    }
+} catch { /* no bubble */ }
+check('AiChatWidget island interactive', islandLive,
+    `bubble không mở panel sau ${((Date.now() - t0) / 1000).toFixed(0)}s — island circuit chết?`);
+if (islandLive) console.log(`       (circuit live sau ${((Date.now() - t0) / 1000).toFixed(1)}s)`);
 
 // 4. Island: QR launcher button — markup có ngay, interactive sau circuit
 try {
@@ -94,21 +105,25 @@ check('recent searches rendered', recentCount === 2, `count=${recentCount}`);
 
 // 8. StoreFinder — geo button + radius links + map data (không có geo → fallback keyword)
 await page.goto(`${BASE}/stores?q=c%C3%A0%20ph%C3%AA`, { waitUntil: 'domcontentloaded' });
-await page.waitForSelector('#store-finder-map-data', { timeout: 15000 });
+await page.waitForSelector('#store-finder-map-data', { state: 'attached', timeout: 15000 });
 const mapData = await page.locator('#store-finder-map-data').textContent();
 check('map JSON embedded', JSON.parse(mapData).stores?.length >= 1);
 const geoBtn = await page.locator('[data-geo-template]').count();
 check('geo button wired', geoBtn === 1);
-await page.waitForSelector('#store-finder-map .leaflet-container', { timeout: 15000 });
+await page.waitForSelector('#store-finder-map.leaflet-container', { timeout: 15000 });
 check('leaflet map initialized', true);
 
 // 9. /go allowlist — anchor trong card dùng /go (đã check #2); evil host → 400
 const goResp = await page.request.get(`${BASE}/go?to=${encodeURIComponent('https://evil.example/x')}`);
 check('/go open-redirect blocked', goResp.status() === 400, `status=${goResp.status()}`);
 
-// 10. No JS errors (ignore extension noise / SW)
+// 10. No JS errors — bỏ qua extension noise + SignalR negotiate abort khi
+// full-page navigate giữa chừng circuit connect (noise cố hữu của SSR+islands:
+// user click link khi island đang negotiate cũng log y hệt; island-connect
+// đã được check riêng ở #3/#4).
 const realErrors = errors.filter(e =>
-    !e.includes('Extension') && !e.includes('runtime.lastError') && !e.includes('message channel'));
+    !e.includes('Extension') && !e.includes('runtime.lastError') && !e.includes('message channel')
+    && !e.includes('Failed to complete negotiation') && !e.includes('Failed to start the connection'));
 check('no page errors', realErrors.length === 0, realErrors.slice(0, 3).join(' | '));
 
 await browser.close();
