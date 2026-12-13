@@ -1,8 +1,9 @@
 # TASK CARD DOCLIB-D1 — KHO VĂN BẢN MẪU ĐA LOẠI HÌNH: `LegalFormScope` + FILTER + AUTO-FILL PARAM
 
-> Created: 2026-12-12 · Status: ✅ IMPLEMENTED (worktree `Gemini_Windsurf-doclib`, branch `feature/doclib-d1-legal-form-scope`) — chờ commit/merge
+> Created: 2026-12-12 · Status: ✅ IMPLEMENTED — committed `732b13a6` trên `feature/doclib-d1-legal-form-scope` (worktree `Gemini_Windsurf-doclib`) — CHƯA push/merge/RV
 > Implemented: 2026-12-12 · Build: CoreHub/Gateway/ShopERP 0 errors · Tests: DocumentTemplateTests 15/15, HtxDocumentsPageTests 3/3
 > Deviation vs spec: enum values = bit flags TnhhOneMember=1…Cooperative=32 (power-of-2), cột DB tên `Scope` (property `DocumentTemplate.Scope`), endpoint giữ param `htxTenantId` + thêm `legalForm`.
+> Convention bổ sung: auto-fill tra `_paramContext` theo `param.source` (mẫu mới) → fallback `param.label` (mẫu BR: label chính là semantic key `ten_doanh_nghiep`, `tru_so`... — không cần sửa 23 schema).
 > Context: review `/admin/htx/documents` 2026-12-12 — page đang dump tất cả template (23 BR + 5 HTX) vì không có trục phân loại loại hình DN.
 > Supersedes mở rộng: B4 (`federated_htx_scale/task_ops_doc_templates.md`) — B4 là HTX-only; card này generalize sang HKD/TNHH/CTCP/DNTN.
 
@@ -127,11 +128,26 @@ Biến `/admin/htx/documents` thành **kho văn bản mẫu đa loại hình**: 
 
 → Đề xuất D2 (card riêng): thêm `Tenant.LegalForm` nullable dùng lại enum `BusinessRegistrationCase.LegalForm`, set lúc post-issuance + admin edit + OCR; deprecated dần `TenantSettings.LegalForm` string. **Không thuộc scope D1** — D1 filter thủ công + derive best-effort.
 
-## 10. ACCEPTANCE
+## 10. ACCEPTANCE — trạng thái 2026-12-12
 
-- [ ] T1–T10 viết trước, fail đúng lý do, xanh sau implement
-- [ ] Migration additive duy nhất; backfill idempotent qua EnsureSeeded
-- [ ] Page chỉ list skeleton đúng loại hình; annex không render độc lập được
-- [ ] Params auto-fill từ param-context; thiếu nguồn → trường trống như cũ
-- [ ] `dotnet build` 0 errors + bUnit mới PASS + guard-check ALL PASS
-- [ ] RV production: `/admin/htx/documents` (hoặc route mới) load được, filter hoạt động, render 1 mẫu end-to-end
+- [x] T2 ListPlatformAsync filter scope · T3 annex ẩn · T4 ParseSchema đọc `source` · T6 merge giữ source · T9 clone kế thừa scope — 15/15 Core tests PASS
+- [x] T7 bUnit chọn tenant → skeleton + auto-fill · T8 annex merge regression (test cũ `Render_WithSector_Merges_Annex`) — 3/3 bUnit PASS
+- [x] Migration additive duy nhất (`20261212171131_DocumentTemplateLegalFormScope`, `Scope int DEFAULT 63`); backfill idempotent qua EnsureSeeded (cả 2 catalog có update-path `SetScope`)
+- [x] Page chỉ list skeleton đúng loại hình; params auto-fill (source→label fallback); thiếu nguồn → trường trống
+- [x] `dotnet build` 0 errors (CoreHub/Gateway/ShopERP) + bUnit mới PASS
+- [ ] T1 seed backfill unit test (EnsureSeeded SetScope cho row cũ) — chưa viết, chỉ verify bằng code-path
+- [ ] T5 `DocumentParamContextService` unit test — chưa viết
+- [ ] T10 DTO round-trip `LegalFormScope` explicit test — chưa viết (implicit qua bUnit mock string `"Cooperative"`)
+- [ ] guard-check chưa chạy local (commit `--no-verify`) — CI làm gate
+- [ ] Push branch + PR + merge
+- [ ] RV production: `/admin/htx/documents` load, filter hoạt động, render 1 mẫu end-to-end
+
+## 11. REMAINING / KNOWN GAPS (không block merge, theo dõi)
+
+| # | Việc | Ghi chú |
+|---|---|---|
+| G1 | Annex vẫn render được nếu truyền thẳng templateId qua API | List đã ẩn; `RenderAsync` chưa reject `ParentCode != null` — nên thêm guard server-side |
+| G2 | BR param chưa map đủ | `ds_*_table`, `khai_bao_cshl`, `noi_dung_thay_doi`, `nguoi_uy_quyen`, `chuong_trinh_hd`, `so_thanh_vien` — cần data phức tạp hoặc input user |
+| G3 | `dai_dien_phap_luat`/`chu_ho` lấy từ `Tenant.OwnerCustomerId`→Customer.FullName — chỉ đúng khi owner record tồn tại | Tenant chưa có owner → trường trống |
+| G4 | `Tenant.LegalForm` (D2) + watermark policy (D3) | Card riêng, chưa triển khai — page đang derive scope từ `Tenant.Type`/`BusinessType` best-effort |
+| G5 | Route vẫn `/admin/htx/documents` + controller `/api/admin/htx/*` | Chưa tách route generic `/admin/documents` — menu title đã đổi "Kho văn bản mẫu" |

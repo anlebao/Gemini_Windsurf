@@ -279,7 +279,9 @@
         _autoFilled.Clear();
         foreach (var p in _paramSpecs)
         {
-            if (p.Source is not null && _paramContext.TryGetValue(p.Source, out var v) && !string.IsNullOrWhiteSpace(v))
+            // Mẫu mới khai "source" trong schema; mẫu BR cũ dùng semantic label
+            // (ten_doanh_nghiep, tru_so...) — param-context emit cùng key → fallback theo label.
+            if (_paramContext.TryGetValue(p.Source ?? p.Label, out var v) && !string.IsNullOrWhiteSpace(v))
             {
                 _paramValues[p.Key] = v;
                 _autoFilled.Add(p.Key);

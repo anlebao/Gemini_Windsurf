@@ -36,10 +36,33 @@ public sealed class DocumentParamContextService(
 
             // Semantic labels của BizRegTemplateCatalog (label chính là nguồn).
             ctx["ten_doanh_nghiep"] = tenant.Name;
+            ctx["ten_ho_kinh_doanh"] = tenant.Name;
+            ctx["ten_hop_tac_xa"] = tenant.Name;
             Put("tru_so", tenant.Settings.Address);
+            Put("dia_diem_kinh_doanh", tenant.Settings.Address);
+            Put("ma_so_doanh_nghiep", tenant.Settings.TaxCode);
             Put("sdt_lien_he", tenant.Settings.ContactPhone);
             Put("email_lien_he", tenant.Settings.ContactEmail);
+            Put("nganh_nghe_ds", tenant.Settings.BusinessField);
+            if (tenant.Settings.CharterCapital is { } settingsCapital)
+                ctx["von_dieu_le"] = settingsCapital.ToString("#,##0", CultureInfo.InvariantCulture);
+
+            // Người đại diện / chủ hộ: OwnerCustomer → Customer.FullName.
+            if (tenant.OwnerCustomerId is { } ownerId)
+            {
+                var ownerName = await db.Customers.IgnoreQueryFilters()
+                    .Where(c => c.Id == ownerId && !c.IsDeleted)
+                    .Select(c => c.FullName)
+                    .FirstOrDefaultAsync(ct);
+                if (!string.IsNullOrWhiteSpace(ownerName))
+                {
+                    ctx["dai_dien_phap_luat"] = ownerName;
+                    ctx["chu_ho"] = ownerName;
+                }
+            }
         }
+
+        ctx["ngay_thang"] = DateTime.Today.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
         var htx = await db.HtxProfiles.IgnoreQueryFilters()
             .FirstOrDefaultAsync(h => h.TenantId == tid, ct);
@@ -76,7 +99,6 @@ public sealed class DocumentParamContextService(
             if (approved.QuorumPct is { } quorum) ctx["resolution.quorumPct"] = Fmt(quorum);
         }
 
-        ctx["ngay_thang"] = DateTime.Today.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
         return ctx;
 
         void Put(string key, string? value)
