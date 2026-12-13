@@ -1,6 +1,6 @@
 # Task DIR-C1 — Directory SSR-first + interactive islands
 
-> Created: 2026-12-13 · Status: **IMPLEMENTED — đã verify local, chờ deploy + prod RV** · Incident gốc: timlathay.com treo sau deploy (2026-12-12)
+> Created: 2026-12-13 · Status: **DONE — deployed + RV PROD 17/17 PASS + restart-drill PASS (2026-12-13)** · Incident gốc: timlathay.com treo sau deploy (2026-12-12)
 > Related: `task_i5_platform_ai_migration.md` · `docs/design/mobile-search-ux-pattern.md`
 
 ## 1. Mục tiêu
@@ -102,3 +102,17 @@ riêng; circuit chết → component đó show reconnect state, **phần còn l�
 - `VanAnPublicSearchForm` divergence với `VanAnPublicSearchBar` style → tái dùng markup/CSS y hệt, chỉ đổi mechanism.
 - `?q=` XSS: render qua `@(...)` escaping mặc định của Razor — OK; verify không `MarkupString` unescaped từ q.
 - Voice no-ref mode: `vananVoiceInput` API thay signature → regression voice trên Home/StoreFinder + nơi khác dùng (check callers).
+
+## 8. Kết quả deploy + RV (2026-12-13)
+
+**Commits:** `60f7866b` (impl 14 files) · `cf6ba16e` (fix learned-rewrite compare + RV sweep) · `e9aa3d34` (RV sweep hardening) · CD runs `49053073071`+`49055503580` SUCCESS.
+
+**RV PROD `6_Testing/rv-scripts/directory-ssr-rv.mjs` — 17/17 PASS:** SSR `?q=` render kết quả thật trong HTML · GET form submit → URL · store card → `/go` metered 302 · `/go?to=evil` → 400 · AiChatWidget island circuit live (click bubble mở panel) · QrScanLauncher island · voice-btn khớp `isSupported()` · learned-correction rewrite `?from=` + note + undo forget · recent searches · map JSON embed + Leaflet init · zero page errors.
+
+**Restart-drill PASS (chính là incident gốc):** `docker restart vanan-directory-1` khi page mở → DOM SSR nguyên vẹn (store-card vẫn render, không blank), reconnect modal → `components-reconnect-rejected` + toast "Tải lại" (CSS rejected-state fix `957845c6` hoạt động). Container healthy lại sau ~18s.
+
+**Bug thật bắt được qua RV:** `resolveCorr` trả display nhưng code so sánh `norm(learned) != norm(raw)` → "ca phe"→"cà phê" bị skip (cùng norm) — fix so sánh display `OrdinalIgnoreCase` mirror C# (`cf6ba16e`).
+
+**Learned (RV infra):** `.leaflet-container` là class L.map() add lên chính container (không phải descendant) · `<script type="application/json">` luôn hidden → wait `state:'attached'` · SSR markup island prerender sẵn → presence check ≠ circuit live, phải click · click trong gap prerender→upgrade = dead click (Blazor không queue) · hard-navigate abort SignalR negotiate → console noise cố hữu.
+
+**Còn lại (ngoài C1):** C2 WASM island cho AiChatWidget (optional, card riêng) · CI `DirQr` 3 fails pre-existing (`c6728837`).
