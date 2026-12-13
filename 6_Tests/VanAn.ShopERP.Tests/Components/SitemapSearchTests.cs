@@ -52,4 +52,28 @@ public class SitemapSearchTests : ComponentTestBase
         Assert.Single(invocations[0].Arguments);
         Assert.Equal("phiếu", invocations[0].Arguments[0]);
     }
+
+    // NAV-UX fix (2026-12-13): SystemAdmin chưa impersonate KHÔNG thấy link tenant-level
+    // (Màn hình bếp, POS, đơn hàng, HDĐT, tài chính, BCTC...) — chỉ section SystemAdmin.
+    [Fact]
+    public void Sitemap_SystemAdmin_DoesNotSeeTenantLinks()
+    {
+        var cut = RenderSitemap("SystemAdmin");
+
+        Assert.Empty(cut.FindAll("[data-testid='link-kitchen-display']"));
+        Assert.Empty(cut.FindAll("[data-testid='link-pos']"));
+        Assert.Empty(cut.FindAll("[data-testid='link-orders-list']"));
+        Assert.Empty(cut.FindAll("[data-testid='link-einvoice-dashboard']"));
+        Assert.Empty(cut.FindAll("[data-testid='link-financial-dashboard']"));
+        // Platform section vẫn render
+        Assert.NotEmpty(cut.FindAll("[data-testid='card-admin']"));
+    }
+
+    [Fact]
+    public void Sitemap_Owner_SeesKitchenLink()
+    {
+        var cut = RenderSitemap("Owner");
+
+        Assert.NotEmpty(cut.FindAll("[data-testid='link-kitchen-display']"));
+    }
 }

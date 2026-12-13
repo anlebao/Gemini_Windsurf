@@ -1,6 +1,8 @@
 # TASK CARD — NAV-UX: Menu + Sitemap nâng cấp theo luồng nghiệp vụ
 
 > Created: 2026-12-13 · Status: ĐỢT 1 DONE + RV PROD VERIFIED (2026-12-13) — build 0 errors, 19/19 targeted tests PASS, CD deploy SUCCESS, RV sweep `nav-ux-d1-rv-sweep.mjs` **33/33 PASS** (report json + screenshots cùng thư mục). Đợt 2/3 chưa làm.
+>
+> Hotfix (2026-12-13, PO bug report): SystemAdmin chưa impersonate không được thấy/truy xuất link tenant-level. Bỏ `SystemAdmin` khỏi 11 tenant gates trong `Sitemap.razor` + `KitchenAccess` policy (`Program.cs`); `sitemap-filter.js` giờ chỉ search link đang hiển thị (marker `data-sf-hidden`). Lưu ý: menu `ShopErpMenuService` vẫn cho SystemAdmin thấy nhóm HĐĐT/Tài chính/Cấu hình (directive 2026-10-09/19 — cố tình, chưa đụng); các tenant policy khác (StaffOrAbove/OwnerOnly/...) vẫn còn SystemAdmin — cần PO quyết nếu muốn siết toàn bộ.
 > Nguồn: review Nav Menu + Sitemap 2026-12-13 (user request "tìm đúng tính năng theo luồng nghiệp vụ và nhanh chóng")
 > Files chính: `5_WebApps/ShopERP/Services/ShopErpMenuService.cs` (menu SSOT) · `5_WebApps/ShopERP/Components/Pages/Sitemap.razor` · `UI.Platform/Models/NavigationItem.cs` · `UI.Platform/Components/VanANavigation.razor`
 

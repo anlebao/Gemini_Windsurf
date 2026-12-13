@@ -1182,8 +1182,10 @@ namespace VanAn.ShopERP
                 .AddPolicy("StoreManagement", policy => policy.RequireRole(UserRole.Owner.ToString(), UserRole.StoreKeeper.ToString(), "SystemAdmin"))
                 .AddPolicy("GuardOnly", policy => policy.RequireRole(UserRole.Guard.ToString()))
                 .AddPolicy("StaffOrAbove", policy => policy.RequireRole(UserRole.Staff.ToString(), UserRole.StoreKeeper.ToString(), UserRole.Owner.ToString(), "SystemAdmin"))
-                // KitchenAccess: StaffOrAbove + Masterchef (kitchen-only role)
-                .AddPolicy("KitchenAccess", policy => policy.RequireRole(UserRole.Staff.ToString(), UserRole.StoreKeeper.ToString(), UserRole.Owner.ToString(), UserRole.Masterchef.ToString(), "SystemAdmin"))
+                // KitchenAccess: StaffOrAbove + Masterchef (kitchen-only role).
+                // NAV-UX fix (2026-12-13): SystemAdmin KHÔNG vào thẳng /kitchen — phải impersonate tenant trước
+                // (impersonate xóa role SystemAdmin + gắn Owner — Issue #103, Impersonate.cshtml.cs).
+                .AddPolicy("KitchenAccess", policy => policy.RequireRole(UserRole.Staff.ToString(), UserRole.StoreKeeper.ToString(), UserRole.Owner.ToString(), UserRole.Masterchef.ToString()))
                 // 2026-10-09 (user directive — 2 role kế toán): phân quyền theo nhóm chức năng.
                 // Kiểm kê: Owner + StoreKeeper + Kế toán trưởng (KHÔNG gồm Kế toán công nợ).
                 .AddPolicy("InventoryAccess", policy => policy.RequireRole(UserRole.Owner.ToString(), UserRole.StoreKeeper.ToString(), UserRole.ChiefAccountant.ToString(), "SystemAdmin"))

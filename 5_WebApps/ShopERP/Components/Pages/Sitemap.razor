@@ -49,7 +49,7 @@
     <div class="sitemap-grid" data-testid="sitemap-grid">
 
         @* ── Luồng 1: Quản lý Đơn Hàng (ẨN với Kế toán trưởng/Kế toán công nợ — user directive 2026-10-09) ── *@
-        <AuthorizeView Roles="Staff,StoreKeeper,Owner,Masterchef,Guard,SystemAdmin">
+        <AuthorizeView Roles="Staff,StoreKeeper,Owner,Masterchef,Guard">
             <Authorized>
                 <VanACard Header="📦 Quản lý Đơn Hàng" Hoverable="true" data-testid="card-orders">
                     <div class="sitemap-links">
@@ -57,7 +57,7 @@
                             <span class="sitemap-link-icon">🏠</span>
                             <span>Dashboard</span>
                         </a>
-                        <AuthorizeView Roles="Staff,StoreKeeper,Owner,SystemAdmin" Context="innerAuth">
+                        <AuthorizeView Roles="Staff,StoreKeeper,Owner" Context="innerAuth">
                             <Authorized>
                                 <a href="/orders" class="sitemap-link" data-testid="link-orders-list">
                                     <span class="sitemap-link-icon">📋</span>
@@ -73,7 +73,7 @@
                                 </a>
                             </Authorized>
                         </AuthorizeView>
-                        <AuthorizeView Roles="Staff,StoreKeeper,Owner,Masterchef,SystemAdmin" Context="innerAuth">
+                        <AuthorizeView Roles="Staff,StoreKeeper,Owner,Masterchef" Context="innerAuth">
                             <Authorized>
                                 <a href="/kitchen" class="sitemap-link" data-testid="link-kitchen-display">
                                     <span class="sitemap-link-icon">🍳</span>
@@ -251,7 +251,7 @@
                             <span class="sitemap-link-icon">📈</span>
                             <span>Nhập Doanh Thu</span>
                         </a>
-                        <AuthorizeView Roles="Owner,ChiefAccountant,SystemAdmin" Context="innerAuth">
+                        <AuthorizeView Roles="Owner,ChiefAccountant" Context="innerAuth">
                         <a href="/accounting/journal-voucher" class="sitemap-link" data-testid="link-accounting-journal-voucher">
                             <span class="sitemap-link-icon">🧾</span>
                             <span>Phiếu Hạch Toán (CTGS)</span>
@@ -273,7 +273,7 @@
                             <span class="sitemap-link-icon">🚩</span>
                             <span>Số Dư Đầu Kỳ</span>
                         </a>
-                        <AuthorizeView Roles="Owner,ChiefAccountant,SystemAdmin" Context="innerAuth">
+                        <AuthorizeView Roles="Owner,ChiefAccountant" Context="innerAuth">
                         <a href="/accounting/import" class="sitemap-link" data-testid="link-accounting-import">
                             <span class="sitemap-link-icon">📥</span>
                             <span>Import Excel</span>
@@ -283,7 +283,7 @@
                             <span class="sitemap-link-icon">💰</span>
                             <span>Số Dư Tài Khoản</span>
                         </a>
-                        <AuthorizeView Roles="Owner,ChiefAccountant,SystemAdmin" Context="innerAuth">
+                        <AuthorizeView Roles="Owner,ChiefAccountant" Context="innerAuth">
                         <a href="/accounting/journal" class="sitemap-link" data-testid="link-accounting-journal">
                             <span class="sitemap-link-icon">📔</span>
                             <span>Sổ Nhật Ký Chung</span>
@@ -341,7 +341,7 @@
                             <span>Rà Soát Tiền Mặt ≥ 20tr</span>
                         </a>
                         </AuthorizeView>
-                        <AuthorizeView Roles="Owner,ChiefAccountant,SystemAdmin" Context="innerAuth">
+                        <AuthorizeView Roles="Owner,ChiefAccountant" Context="innerAuth">
                         <a href="/accounting/period-closing" class="sitemap-link" data-testid="link-period-closing">
                             <span class="sitemap-link-icon">📅</span>
                             <span>Đóng Kỳ Kế Toán</span>
@@ -364,7 +364,7 @@
         </AuthorizeView>
 
         @* ── Luồng 2b: Phân tích tài chính (Financial Intelligence MVP-2) ── *@
-        <AuthorizeView Roles="Owner,ChiefAccountant,SystemAdmin">
+        <AuthorizeView Roles="Owner,ChiefAccountant">
             <Authorized>
                 <VanACard Header="📊 Phân tích tài chính" Hoverable="true" data-testid="card-financial-intelligence">
                     <div class="sitemap-links">
@@ -390,7 +390,7 @@
         </AuthorizeView>
 
         @* ── Luồng 2b: BCTC VAS (non-HKD tenants — HTX/DN dùng BCTC; HKD dùng TT 152 HKD books) ── *@
-        <AuthorizeView Roles="Owner,ChiefAccountant,SystemAdmin">
+        <AuthorizeView Roles="Owner,ChiefAccountant">
             <Authorized>
                 @if (_canAccessVasReports)
                 {
@@ -503,8 +503,8 @@
             </Authorized>
         </AuthorizeView>
 
-        @* ── Luồng 3: Hóa Đơn Điện Tử (Owner + StoreKeeper + SystemAdmin) ── *@
-        <AuthorizeView Roles="Owner,StoreKeeper,SystemAdmin">
+        @* ── Luồng 3: Hóa Đơn Điện Tử (Owner + StoreKeeper) ── *@
+        <AuthorizeView Roles="Owner,StoreKeeper">
             <Authorized Context="einvoiceAuth">
                 <VanACard Header="🧾 Hóa Đơn Điện Tử" Hoverable="true" data-testid="card-einvoice">
                     <div class="sitemap-links">
@@ -524,7 +524,7 @@
                             <span class="sitemap-link-icon">❤️</span>
                             <span>Health Monitoring</span>
                         </a>
-                        <AuthorizeView Roles="Owner,SystemAdmin">
+                        <AuthorizeView Roles="Owner">
                             <Authorized>
                                 <a href="/einvoice/providers" class="sitemap-link" data-testid="link-einvoice-providers">
                                     <span class="sitemap-link-icon">⚙️</span>

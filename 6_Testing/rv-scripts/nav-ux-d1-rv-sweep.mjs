@@ -121,6 +121,25 @@ async function sweepUi(browser) {
     check('B9 clear → all links visible', restored.visible === restored.total, JSON.stringify(restored));
     check('B9b no-results hidden again', !(await page.locator('[data-testid="sitemap-no-results"]').isVisible()));
 
+    // B11. SystemAdmin chưa impersonate: link tenant-level KHÔNG render trong DOM
+    // (không phải chỉ "ẩn" — AuthorizeView đã bỏ SystemAdmin khỏi tenant gates)
+    const tenantLeak = await page.evaluate(() => {
+        const ids = ['link-kitchen-display', 'link-pos', 'link-orders-list',
+            'link-einvoice-dashboard', 'link-financial-dashboard'];
+        return ids.filter(id => document.querySelector(`[data-testid="${id}"]`) !== null);
+    });
+    check('B11 sysadmin sitemap: 0 tenant links trong DOM', tenantLeak.length === 0,
+        `leaked=${tenantLeak.join(',') || 'none'}`);
+
+    // B12. GET /kitchen trực tiếp → bị chặn (KitchenAccess không còn SystemAdmin)
+    await page.goto(`${SHOPERP}/kitchen`, { waitUntil: 'networkidle', timeout: 60000 });
+    await page.waitForTimeout(2500);
+    const kitchenBlocked = page.url().includes('access-denied')
+        || (await page.locator('[data-testid="kitchen-display"], .kitchen-display').count()) === 0;
+    check('B12 sysadmin /kitchen → access-denied', kitchenBlocked, `url=${page.url()}`);
+
+    await page.goto(`${SHOPERP}/sitemap`, { waitUntil: 'networkidle', timeout: 60000 });
+    await page.waitForTimeout(1500);
     await page.screenshot({ path: path.join(__dir, 'nav-ux-d1-sitemap.png'), fullPage: true });
 
     // B10. zero console errors
