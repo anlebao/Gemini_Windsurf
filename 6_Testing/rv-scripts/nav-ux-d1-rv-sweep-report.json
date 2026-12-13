@@ -1,7 +1,7 @@
 {
-  "pass": 33,
+  "pass": 35,
   "fail": 0,
-  "total": 33,
+  "total": 35,
   "results": [
     {
       "name": "A1 sitemap-filter.js → 200",
@@ -11,7 +11,7 @@
     {
       "name": "A2 contains vanAn.filterSitemap",
       "ok": true,
-      "detail": "len=1386"
+      "detail": "len=2698"
     },
     {
       "name": "A3 contains NFD normalize (bỏ dấu)",
@@ -46,27 +46,27 @@
     {
       "name": "B6 baseline links > 0",
       "ok": true,
-      "detail": "total=81"
+      "detail": "total=66"
     },
     {
-      "name": "B7 filter \"pos\" hides non-matching",
+      "name": "B7 filter \"tenant\" hides non-matching",
       "ok": true,
-      "detail": "{\"total\":81,\"visible\":1,\"hidden\":80}"
+      "detail": "{\"total\":66,\"visible\":4,\"hidden\":62}"
     },
     {
-      "name": "B7b every visible link matches \"pos\"",
+      "name": "B7b every visible link matches \"tenant\"",
       "ok": true,
       "detail": "mismatch=0"
     },
     {
       "name": "B8 nonsense → 0 links visible",
       "ok": true,
-      "detail": "{\"total\":81,\"visible\":0,\"hidden\":81}"
+      "detail": "{\"total\":66,\"visible\":0,\"hidden\":66}"
     },
     {
       "name": "B8b nonsense → all cards hidden",
       "ok": true,
-      "detail": "hidden=21/21"
+      "detail": "hidden=18/18"
     },
     {
       "name": "B8c no-results visible",
@@ -76,12 +76,22 @@
     {
       "name": "B9 clear → all links visible",
       "ok": true,
-      "detail": "{\"total\":81,\"visible\":81,\"hidden\":0}"
+      "detail": "{\"total\":66,\"visible\":66,\"hidden\":0}"
     },
     {
       "name": "B9b no-results hidden again",
       "ok": true,
       "detail": ""
+    },
+    {
+      "name": "B11 sysadmin sitemap: 0 tenant links trong DOM",
+      "ok": true,
+      "detail": "leaked=none"
+    },
+    {
+      "name": "B12 sysadmin /kitchen → access-denied",
+      "ok": true,
+      "detail": "url=https://app2.khachvip.online/access-denied?ReturnUrl=%2Fkitchen"
     },
     {
       "name": "B10 zero console errors",
