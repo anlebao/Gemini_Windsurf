@@ -662,6 +662,68 @@ public class AiChatWidgetTests : TestContext
         cut.WaitForAssertion(() => AutoSpeakIcon(cut).Should().Contain("bi-megaphone"));
     }
 
+    // === Clear-chat affordance — xóa session ẩn danh, mint session mới ===
+
+    [Fact]
+    public void ClearChat_RemovesMessages_AndResetsSession()
+    {
+        var client = new FakeAiChatClient
+        {
+            ChatResult = new AiChatResult("Câu trả lời.", [], [], 0.9, false, null, false, false)
+        };
+        Services.AddSingleton<IAiChatClient>(client);
+        var cut = RenderComponent<AiChatWidget>(p => p
+            .Add(w => w.TenantId, TenantId)
+            .Add(w => w.OnAddToCart, _ => { }));
+
+        OpenPanel(cut);
+        cut.Find(".vanan-ai-panel input").Input("câu hỏi");
+        cut.Find("button.vanan-ai-send").Click();
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Câu trả lời."));
+
+        cut.Find("[data-testid='btn-clear-chat']").Click();
+
+        // _messages xóa → reply biến mất; greeting welcome-state quay lại.
+        cut.WaitForAssertion(() => cut.Markup.Should().NotContain("Câu trả lời."));
+        cut.Markup.Should().Contain("vanan-ai-welcome");
+        // session key bị clear trong localStorage → lần chat sau mint session mới
+        JSInterop.Invocations.Should().Contain(i =>
+            i.Identifier == "localStorage.removeItem" &&
+            i.Arguments.Cast<object>().Any(a => a != null && a.ToString() == "vanan_ai_session"));
+        // setItem lại để lưu session id mới (khác session cũ)
+        var sets = JSInterop.Invocations
+            .Where(i => i.Identifier == "localStorage.setItem")
+            .Select(i => (string)i.Arguments[1]!).ToList();
+        sets.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void ClearChat_AfterClear_NewSendUsesNewSession()
+    {
+        var client = new FakeAiChatClient
+        {
+            ChatResult = new AiChatResult("OK", [], [], 0.9, false, null, false, false)
+        };
+        Services.AddSingleton<IAiChatClient>(client);
+        var cut = RenderComponent<AiChatWidget>(p => p
+            .Add(w => w.TenantId, TenantId)
+            .Add(w => w.OnAddToCart, _ => { }));
+
+        OpenPanel(cut);
+        cut.Find(".vanan-ai-panel input").Input("câu hỏi");
+        cut.Find("button.vanan-ai-send").Click();
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("OK"));
+        var oldSession = client.LastSessionId!;
+
+        cut.Find("[data-testid='btn-clear-chat']").Click();
+        cut.WaitForAssertion(() => cut.Markup.Should().NotContain(">OK<"));
+
+        // tin mới sau clear phải đi trên session id khác
+        cut.Find(".vanan-ai-panel input").Input("câu hỏi 2");
+        cut.Find("button.vanan-ai-send").Click();
+        cut.WaitForAssertion(() => client.LastSessionId.Should().NotBe(oldSession));
+    }
+
     // === SF-W3 — voice input (nói thay vì gõ) ===
 
     private IRenderedComponent<AiChatWidget> RenderVoice(

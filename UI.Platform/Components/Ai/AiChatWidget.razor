@@ -36,6 +36,16 @@
                         </div>
                     </div>
                     <div class="d-flex align-items-center gap-2">
+                        @* Clear-chat: xóa phiên chat ẩn danh phía client — mint
+                           session mới; server-side conversation log vẫn giữ. *@
+                        @if (_mode == WidgetMode.Ai)
+                        {
+                            <VanAnButton Variant="ButtonVariant.Outline" OnClick="ClearChatAsync"
+                                         aria-label="Xóa cuộc trò chuyện" title="Xóa cuộc trò chuyện"
+                                         data-testid="btn-clear-chat">
+                                <i class="bi bi-trash"></i>
+                            </VanAnButton>
+                        }
                         @* UX v2.0 polish: expand toggle — panel nổi phóng to gần
                            full màn hình không cần rời trang (ẩn ở workspace mode). *@
                         @if (!WorkspaceMode)
@@ -636,6 +646,29 @@
         catch { /* history best-effort — never break the chat circuit */ }
         finally { _loadingHistory = false; }
         _historyLoaded = true;
+    }
+
+    /// <summary>Clear-chat: user chủ động xóa phiên ẩn danh phía client — dọn
+    /// messages + sessionStorage/localStorage key + mint session id mới.
+    /// Server-side conversation log (TenantAiConversations) không bị ảnh hưởng.
+    /// Không cần confirm: tin nhắn anonymous, hành vi giống "cuộc trò chuyện mới".</summary>
+    private async Task ClearChatAsync()
+    {
+        await StopVoiceAsync();
+        await StopTtsAsync();
+        _messages.Clear();
+        _seenMessageIds.Clear();
+        _addedNotice = null;
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("localStorage.removeItem", SessionStorageKey);
+            _sessionId = Guid.NewGuid().ToString("N");
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", SessionStorageKey, _sessionId);
+        }
+        catch { /* JS gone — session id mới vẫn áp trong session hiện tại */ }
+        _historyLoaded = true; // session mới → không load history cũ
+        _speakingIndex = -1;
+        await InvokeAsync(StateHasChanged);
     }
 
     /// <summary>UX v2.0 polish: toggle panel expanded (floating mode only).</summary>
