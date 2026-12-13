@@ -99,10 +99,10 @@ public class ShopErpMenuServiceTests
         // Act
         var items = await service.BuildAsync(user);
 
-        // Assert
+        // Assert — NAV-UX Đợt 1: "Import Excel" lồng trong sub-group "Kỳ & Cấu hình"
         var keToan = items.SingleOrDefault(i => i.Title == "Kế Toán");
         keToan.Should().NotBeNull();
-        keToan!.Children.Should().Contain(c => c.Title == "Import Excel" && c.Url == "/accounting/import");
+        Flatten(keToan!.Children).Should().Contain(c => c.Title == "Import Excel" && c.Url == "/accounting/import");
     }
 
     // ── 2026-10-09 (user directive — 2 role kế toán): menu theo role ──
@@ -127,16 +127,20 @@ public class ShopErpMenuServiceTests
         var keToan = items.SingleOrDefault(i => i.Title == "Kế Toán");
         keToan.Should().NotBeNull();
         keToan!.Children.Should().Contain(c => c.Title == "Lịch Sử Giao Dịch" && c.Url == "/accounting/history");
-        keToan.Children.Should().Contain(c => c.Title == "Import Excel" && c.Url == "/accounting/import");
-        keToan.Children.Should().Contain(c => c.Title == "Đóng Kỳ Kế Toán" && c.Url == "/accounting/period-closing");
+        // NAV-UX Đợt 1: Import Excel + Đóng Kỳ lồng trong "Kỳ & Cấu hình"
+        var kyCauHinh = keToan.Children.SingleOrDefault(c => c.Title == "Kỳ & Cấu hình");
+        kyCauHinh.Should().NotBeNull();
+        kyCauHinh!.Children.Should().Contain(c => c.Title == "Import Excel" && c.Url == "/accounting/import");
+        kyCauHinh.Children.Should().Contain(c => c.Title == "Đóng Kỳ Kế Toán" && c.Url == "/accounting/period-closing");
         // 2026-10-17: Sổ HKD lồng trong nhóm con "Sổ HKD"; các sổ lồng trong "Sổ Sách"
         var soHkd = keToan.Children.SingleOrDefault(c => c.Title == "Sổ HKD");
         soHkd.Should().NotBeNull();
         soHkd!.Children.Should().Contain(c => c.Title == "Sổ HKD (TT 152)" && c.Url == "/accounting/hkd-books");
-        // KHÔNG thấy các nhóm khác (Vận hành/POS, Sản phẩm, Quản trị...)
+        // KHÔNG thấy các nhóm khác (Vận hành/POS, Sản phẩm, Người dùng & Phân quyền...)
         items.Should().NotContain(i => i.Title == "Vận hành");
         items.Should().NotContain(i => i.Title == "Sản phẩm");
         items.Should().NotContain(i => i.Title == "Quản trị");
+        items.Should().NotContain(i => i.Title == "Người dùng & Phân quyền");
     }
 
     [Fact]
@@ -154,12 +158,15 @@ public class ShopErpMenuServiceTests
         var keToan = items.SingleOrDefault(i => i.Title == "Kế Toán");
         keToan.Should().NotBeNull();
         // Có: Kế Toán index + Báo Cáo Quản Trị>Công Nợ + Số Dư Đầu Kỳ + Số Dư Tài Khoản
+        // (NAV-UX Đợt 1: 2 số dư lồng trong "Kỳ & Cấu hình")
         keToan!.Children.Should().Contain(c => c.Url == "/accounting");
         var bcQuanTri = keToan.Children.SingleOrDefault(c => c.Title == "Báo Cáo Quản Trị");
         bcQuanTri.Should().NotBeNull();
         bcQuanTri!.Children.Should().Contain(c => c.Title == "Công Nợ" && c.Url == "/accounting/cong-no");
-        keToan.Children.Should().Contain(c => c.Title == "Số Dư Đầu Kỳ" && c.Url == "/accounting/opening-balance");
-        keToan.Children.Should().Contain(c => c.Title == "Số Dư Tài Khoản" && c.Url == "/accounting/balance");
+        var kyCauHinh = keToan.Children.SingleOrDefault(c => c.Title == "Kỳ & Cấu hình");
+        kyCauHinh.Should().NotBeNull();
+        kyCauHinh!.Children.Should().Contain(c => c.Title == "Số Dư Đầu Kỳ" && c.Url == "/accounting/opening-balance");
+        kyCauHinh.Children.Should().Contain(c => c.Title == "Số Dư Tài Khoản" && c.Url == "/accounting/balance");
         // Ẩn (mọi cấp): Lịch sử giao dịch · Import Excel · Đóng kỳ · Sổ sách · Sổ HKD · BCTC
         var flat = Flatten(keToan.Children).ToList();
         flat.Should().NotContain(c => c.Url == "/accounting/history");
@@ -326,5 +333,102 @@ public class ShopErpMenuServiceTests
         bctc.Children.Should().Contain(c => c.Url == "/accounting/financial-reports");
         keToan.Children.Should().NotContain(c => c.Title == "Sổ HKD");
         Flatten(keToan.Children).Should().NotContain(c => c.Url == "/accounting/hkd-books");
+    }
+
+    // ── NAV-UX Đợt 1 P2 (2026-12-13): Kế Toán sub-groups "Phiếu chứng từ" + "Kỳ & Cấu hình" ──
+
+    [Fact]
+    public async Task BuildAsync_Owner_AccountingHasVoucherAndPeriodSubGroups()
+    {
+        var tenantProvider = new Mock<ITenantProvider>();
+        tenantProvider.Setup(t => t.HasTenant).Returns(true);
+        tenantProvider.Setup(t => t.TenantId).Returns(Guid.Parse("00000000-0000-0000-0000-000000000001"));
+        var featureFlag = new Mock<IVasFeatureFlagService>();
+        featureFlag.Setup(f => f.CanAccessVasReportsAsync(It.IsAny<TenantId>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(false);
+        var service = new ShopErpMenuService(tenantProvider.Object, featureFlag.Object);
+        var user = PrincipalWithRoles("Owner");
+
+        var items = await service.BuildAsync(user);
+        var keToan = items.Single(i => i.Title == "Kế Toán");
+
+        // Top-level giữ nguyên: Kế Toán index + Lịch Sử Giao Dịch
+        keToan.Children.Should().Contain(c => c.Title == "Kế Toán" && c.Url == "/accounting");
+        keToan.Children.Should().Contain(c => c.Title == "Lịch Sử Giao Dịch" && c.Url == "/accounting/history");
+
+        // Sub-group "Phiếu chứng từ" — đủ 12 phiếu (gồm CTGS vì Owner = fullAccounting)
+        var phieu = keToan.Children.Single(c => c.Title == "Phiếu chứng từ");
+        phieu.Children.Should().HaveCount(12);
+        phieu.Children.Select(c => c.Url).Should().ContainInOrder(
+            "/accounting/revenue", "/accounting/expenses", "/accounting/transfers",
+            "/vouchers/advance", "/vouchers/stock-issue", "/vouchers/asset-disposal",
+            "/vouchers/loan-in", "/vouchers/loan-repayment",
+            "/vouchers/depreciation", "/vouchers/deposit",
+            "/accounting/journal-voucher", "/accounting/purchase-receipts");
+
+        // Sub-group "Kỳ & Cấu hình" — fullAccounting: đủ 6 mục theo thứ tự
+        var ky = keToan.Children.Single(c => c.Title == "Kỳ & Cấu hình");
+        ky.Children.Select(c => c.Url).Should().ContainInOrder(
+            "/accounting/opening-balance", "/accounting/import",
+            "/accounting/cash-payment-review", "/accounting/balance",
+            "/accounting/period-closing", "/accounting/mapping-rules");
+
+        // Phiếu/số dư không còn nằm phẳng ở top-level
+        keToan.Children.Should().NotContain(c => c.Url == "/accounting/revenue");
+        keToan.Children.Should().NotContain(c => c.Url == "/accounting/import");
+    }
+
+    [Fact]
+    public async Task BuildAsync_DebtAccountant_SubGroupGating_FullAccountingItemsHidden()
+    {
+        var service = CreateService();
+        var user = PrincipalWithRoles("DebtAccountant");
+
+        var items = await service.BuildAsync(user);
+        var keToan = items.Single(i => i.Title == "Kế Toán");
+
+        // "Phiếu chứng từ" tồn tại nhưng KHÔNG có CTGS (fullAccounting-only)
+        var phieu = keToan.Children.Single(c => c.Title == "Phiếu chứng từ");
+        phieu.Children.Should().HaveCount(11);
+        phieu.Children.Should().NotContain(c => c.Url == "/accounting/journal-voucher");
+        phieu.Children.Should().Contain(c => c.Url == "/accounting/purchase-receipts");
+
+        // "Kỳ & Cấu hình" chỉ 2 số dư — ẩn Import/Rà soát/Đóng kỳ/Quy tắc
+        var ky = keToan.Children.Single(c => c.Title == "Kỳ & Cấu hình");
+        ky.Children.Select(c => c.Url).Should().BeEquivalentTo(
+            "/accounting/opening-balance", "/accounting/balance");
+
+        // Lịch Sử Giao Dịch top-level vẫn ẩn với DebtAccountant
+        keToan.Children.Should().NotContain(c => c.Title == "Lịch Sử Giao Dịch");
+    }
+
+    // ── NAV-UX Đợt 1 P5 (2026-12-13): naming cleanup ──
+
+    [Fact]
+    public async Task BuildAsync_Owner_SanPhamCollapsed_QuanTriRenamed()
+    {
+        var tenantProvider = new Mock<ITenantProvider>();
+        tenantProvider.Setup(t => t.HasTenant).Returns(true);
+        tenantProvider.Setup(t => t.TenantId).Returns(Guid.Parse("00000000-0000-0000-0000-000000000001"));
+        var featureFlag = new Mock<IVasFeatureFlagService>();
+        featureFlag.Setup(f => f.GetTenantTypeAsync(It.IsAny<TenantId>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(TenantType.HKD);
+        var service = new ShopErpMenuService(tenantProvider.Object, featureFlag.Object);
+        var user = PrincipalWithRoles("Owner");
+
+        var items = await service.BuildAsync(user);
+
+        // "Sản phẩm" = link đơn (không còn group 1 con)
+        var sanPham = items.SingleOrDefault(i => i.Title == "Sản phẩm");
+        sanPham.Should().NotBeNull();
+        sanPham!.Url.Should().Be("/products");
+        sanPham.Children.Should().BeNullOrEmpty();
+
+        // "Quản trị" → "Người dùng & Phân quyền" (giữ 2 con users + permission-groups)
+        items.Should().NotContain(i => i.Title == "Quản trị");
+        var nguoiDung = items.SingleOrDefault(i => i.Title == "Người dùng & Phân quyền");
+        nguoiDung.Should().NotBeNull();
+        nguoiDung!.Children.Should().Contain(c => c.Url == "/admin/users");
+        nguoiDung.Children.Should().Contain(c => c.Url == "/admin/permission-groups");
     }
 }

@@ -27,6 +27,31 @@
     margin-top: var(--vanan-spacing-sm);
 }
 
+.sitemap-search-wrap {
+    margin-bottom: var(--vanan-spacing-lg);
+}
+
+.sitemap-search {
+    width: 100%;
+    max-width: 480px;
+    padding: var(--vanan-spacing-sm) var(--vanan-spacing-md);
+    border: 1px solid var(--vanan-border);
+    border-radius: var(--vanan-border-radius);
+    background-color: var(--vanan-bg);
+    color: var(--vanan-text);
+    font-size: 1rem;
+}
+
+.sitemap-search:focus {
+    outline: none;
+    border-color: var(--vanan-primary);
+}
+
+.sitemap-no-results {
+    color: var(--vanan-text-muted);
+    margin-bottom: var(--vanan-spacing-md);
+}
+
 .sitemap-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));

@@ -9,7 +9,9 @@
 @using VanAn.Shared.Domain
 @using VanAn.Shared.Domain.Common
 @using Microsoft.EntityFrameworkCore
+@using Microsoft.JSInterop
 @inject IThemeProvider ThemeProvider
+@inject IJSRuntime JSRuntime
 @inject NavigationManager NavigationManager
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IConfiguration Configuration
@@ -32,6 +34,17 @@
             </VanAButton>
         </div>
     </header>
+
+    @* NAV-UX Đợt 1 P1 (2026-12-13): ô search lọc link + card realtime (JS DOM filter, không re-render) *@
+    <div class="sitemap-search-wrap">
+        <input type="search"
+               class="sitemap-search"
+               placeholder="Tìm nhanh chức năng…"
+               aria-label="Tìm chức năng trong sitemap"
+               data-testid="sitemap-search"
+               @oninput="OnSearchInput" />
+    </div>
+    <p class="sitemap-no-results" data-testid="sitemap-no-results" hidden>Không tìm thấy chức năng phù hợp.</p>
 
     <div class="sitemap-grid" data-testid="sitemap-grid">
 
@@ -971,6 +984,12 @@
                 _canAccessVasReports = true;
             }
         }
+    }
+
+    /// <summary>NAV-UX P1: gõ search → JS filter DOM trực tiếp (ẩn link/card không khớp).</summary>
+    private async Task OnSearchInput(ChangeEventArgs e)
+    {
+        await JSRuntime.InvokeVoidAsync("vanAn.filterSitemap", e.Value?.ToString() ?? string.Empty);
     }
 
     private void Logout()

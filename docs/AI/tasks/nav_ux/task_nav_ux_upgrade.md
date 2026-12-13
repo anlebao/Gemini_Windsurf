@@ -1,6 +1,6 @@
 # TASK CARD — NAV-UX: Menu + Sitemap nâng cấp theo luồng nghiệp vụ
 
-> Created: 2026-12-13 · Status: READY — đã duyệt hướng, chưa implement
+> Created: 2026-12-13 · Status: ĐỢT 1 DONE (2026-12-13) — build 0 errors, 19/19 targeted tests PASS (ShopErpMenuServiceTests 17 + SitemapSearchTests 2). Đợt 2/3 chưa làm.
 > Nguồn: review Nav Menu + Sitemap 2026-12-13 (user request "tìm đúng tính năng theo luồng nghiệp vụ và nhanh chóng")
 > Files chính: `5_WebApps/ShopERP/Services/ShopErpMenuService.cs` (menu SSOT) · `5_WebApps/ShopERP/Components/Pages/Sitemap.razor` · `UI.Platform/Models/NavigationItem.cs` · `UI.Platform/Components/VanANavigation.razor`
 
@@ -71,7 +71,10 @@
 
 ## 6. ACCEPTANCE
 
-- [ ] Đợt 1: sitemap có ô search lọc link+card realtime; Kế Toán ≤3 nhóm con rõ nghĩa; naming thống nhất
+- [x] Đợt 1: sitemap có ô search lọc link+card realtime; Kế Toán ≤3 nhóm con rõ nghĩa; naming thống nhất
+  - P1 `sitemap-filter.js` (`vanAn.filterSitemap`) + input `sitemap-search` + `sitemap-no-results` + CSS — JS DOM filter bỏ dấu TV, ẩn card rỗng
+  - P2 `ShopErpMenuService` Kế Toán: top-level giữ `Kế Toán` + `Lịch Sử Giao Dịch`; 12 phiếu → `Phiếu chứng từ` (CTGS gate fullAccounting); 6 mục → `Kỳ & Cấu hình`; Sổ Sách/BCQT/BCTC|Sổ HKD giữ nguyên
+  - P5 `Quản trị` → `Người dùng & Phân quyền`; `Sản phẩm` collapse thành link đơn `/products`
 - [ ] Đợt 2: Hệ thống tách 3 nhóm; sitemap có section headers theo luồng
 - [ ] Đợt 3: menu search/palette hoạt động; recents hiển thị
 - [ ] Mọi role-gate giữ nguyên — không ai thấy thêm/mất quyền truy cập

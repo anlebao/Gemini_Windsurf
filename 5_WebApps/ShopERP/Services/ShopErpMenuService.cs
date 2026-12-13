@@ -149,17 +149,10 @@ public sealed class ShopErpMenuService : IShopErpMenuService
             });
         }
 
-        // Sản phẩm: Owner
+        // Sản phẩm: Owner — NAV-UX Đợt 1 P5 (2026-12-13): collapse nhóm 1 con thành link đơn.
         if (isOwner)
         {
-            items.Add(new()
-            {
-                Title = "Sản phẩm", Icon = "box-seam",
-                Children = new()
-                {
-                    new() { Title = "Sản phẩm", Icon = "box-seam", Url = "/products" },
-                }
-            });
+            items.Add(new() { Title = "Sản phẩm", Icon = "box-seam", Url = "/products" });
         }
 
         // Kế Toán: Owner + Kế toán trưởng (đầy đủ) + Kế toán công nợ (subset — ẩn Lịch sử giao dịch,
@@ -170,6 +163,16 @@ public sealed class ShopErpMenuService : IShopErpMenuService
             var accountingChildren = new List<NavigationItem>
             {
                 new() { Title = "Kế Toán", Icon = "journal-text", Url = "/accounting" },
+            };
+            if (fullAccounting)
+            {
+                accountingChildren.Add(new() { Title = "Lịch Sử Giao Dịch", Icon = "clock-history", Url = "/accounting/history" });
+            }
+
+            // NAV-UX Đợt 1 P2 (2026-12-13): gom ~13 phiếu chứng từ phẳng vào sub-group
+            // "Phiếu chứng từ" — giữ nguyên thứ tự + gating fullAccounting y hệt.
+            var voucherChildren = new List<NavigationItem>
+            {
                 // 2026-11-01: link nhập liệu trực tiếp (trước chỉ qua Quick Action trên dashboard).
                 // AccountingAccess — cả Kế toán công nợ (phiếu thu/chi chứa loại công nợ).
                 new() { Title = "Nhập Doanh Thu", Icon = "plus-circle", Url = "/accounting/revenue" },
@@ -188,28 +191,34 @@ public sealed class ShopErpMenuService : IShopErpMenuService
             };
             if (fullAccounting)
             {
-                accountingChildren.Add(new() { Title = "Phiếu Hạch Toán (CTGS)", Icon = "receipt", Url = "/accounting/journal-voucher" });
-                accountingChildren.Add(new() { Title = "Lịch Sử Giao Dịch", Icon = "clock-history", Url = "/accounting/history" });
+                voucherChildren.Add(new() { Title = "Phiếu Hạch Toán (CTGS)", Icon = "receipt", Url = "/accounting/journal-voucher" });
             }
-            // NHẬP LIỆU & SỔ SÁCH P3 (2026-10-07): khai báo số dư đầu kỳ (dữ liệu cũ từ Excel)
             // SRS v1.2 W6 tiếp (GĐ1, 2026-10-31): phiếu nhập mua — lập/duyệt/ghi sổ/trả hàng
             // (kế toán công nợ cũng được xem + lập draft — duyệt/post gate AccountingFullAccess).
-            accountingChildren.Add(new() { Title = "Phiếu Nhập Mua", Icon = "basket", Url = "/accounting/purchase-receipts" });
-            accountingChildren.Add(new() { Title = "Số Dư Đầu Kỳ", Icon = "flag-fill", Url = "/accounting/opening-balance" });
+            voucherChildren.Add(new() { Title = "Phiếu Nhập Mua", Icon = "basket", Url = "/accounting/purchase-receipts" });
+            accountingChildren.Add(new() { Title = "Phiếu chứng từ", Icon = "journal-plus", Children = voucherChildren });
+
+            // NAV-UX Đợt 1 P2: sub-group "Kỳ & Cấu hình" — số dư/import/rà soát/đóng kỳ/mapping.
+            var periodChildren = new List<NavigationItem>
+            {
+                // NHẬP LIỆU & SỔ SÁCH P3 (2026-10-07): khai báo số dư đầu kỳ (dữ liệu cũ từ Excel)
+                new() { Title = "Số Dư Đầu Kỳ", Icon = "flag-fill", Url = "/accounting/opening-balance" },
+            };
             if (fullAccounting)
             {
                 // NHẬP LIỆU & SỔ SÁCH P4 (2026-10-08): import Excel hàng loạt (xlsx+csv — dry-run 0 lỗi mới lưu)
-                accountingChildren.Add(new() { Title = "Import Excel", Icon = "file-earmark-arrow-up", Url = "/accounting/import" });
+                periodChildren.Add(new() { Title = "Import Excel", Icon = "file-earmark-arrow-up", Url = "/accounting/import" });
                 // TUÂN THỦ PHÁP LÝ P0 (2026-10-16): Rà soát tiền mặt ≥ 20tr (P0.1)
-                accountingChildren.Add(new() { Title = "Rà Soát Tiền Mặt ≥ 20tr", Icon = "cash-stack", Url = "/accounting/cash-payment-review" });
+                periodChildren.Add(new() { Title = "Rà Soát Tiền Mặt ≥ 20tr", Icon = "cash-stack", Url = "/accounting/cash-payment-review" });
             }
-            accountingChildren.Add(new() { Title = "Số Dư Tài Khoản", Icon = "currency-exchange", Url = "/accounting/balance" });
+            periodChildren.Add(new() { Title = "Số Dư Tài Khoản", Icon = "currency-exchange", Url = "/accounting/balance" });
             if (fullAccounting)
             {
-                accountingChildren.Add(new() { Title = "Đóng Kỳ Kế Toán", Icon = "lock-fill", Url = "/accounting/period-closing" });
+                periodChildren.Add(new() { Title = "Đóng Kỳ Kế Toán", Icon = "lock-fill", Url = "/accounting/period-closing" });
                 // Quy tắc định khoản — đang được link từ preview trên form thu/chi, bổ sung menu.
-                accountingChildren.Add(new() { Title = "Quy Tắc Định Khoản", Icon = "diagram-2", Url = "/accounting/mapping-rules" });
+                periodChildren.Add(new() { Title = "Quy Tắc Định Khoản", Icon = "diagram-2", Url = "/accounting/mapping-rules" });
             }
+            accountingChildren.Add(new() { Title = "Kỳ & Cấu hình", Icon = "calendar2-gear", Children = periodChildren });
 
             // 2026-10-17 (user directive): nhóm menu con trong "Kế Toán" —
             // 1/ Sổ Sách · 2/ Báo Cáo Tài Chính · 3/ Báo Cáo Quản Trị · 4/ Sổ HKD (tenant HKD).
@@ -350,12 +359,13 @@ public sealed class ShopErpMenuService : IShopErpMenuService
             });
         }
 
-        // Quản trị (HR): Owner
+        // Người dùng & Phân quyền (HR): Owner — NAV-UX Đợt 1 P5 (2026-12-13):
+        // rename từ "Quản trị" (dễ nhầm "Hệ thống"/"Cấu hình & thiết lập").
         if (isOwner)
         {
             items.Add(new()
             {
-                Title = "Quản trị", Icon = "shield-lock",
+                Title = "Người dùng & Phân quyền", Icon = "shield-lock",
                 Children = new()
                 {
                     new() { Title = "Quản lý người dùng", Icon = "people-fill", Url = "/admin/users" },
