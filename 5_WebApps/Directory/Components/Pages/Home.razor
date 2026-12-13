@@ -5,12 +5,13 @@
 @using VanAn.UI.Platform.Components.Ai
 @using VanAn.UI.Platform.Tokens
 @inject CatalogService CatalogService
-@inject NavigationManager Navigation
-@inject IJSRuntime JSRuntime
 @inject IConfiguration Configuration
 @inject IMeteringClient Metering
-@inject VanAn.UI.Platform.Services.SearchCorrectionStore Corrections
-@implements IAsyncDisposable
+
+@* DIR-C1 (task_dir_c1_ssr_islands): Home = SSR thuần — search qua GET ?q=&mode=,
+   learned-corrections/recent/voice qua directory-ssr.js (không cần circuit).
+   Chỉ AiChatWidget + QrScanLauncher là InteractiveServer islands.
+   Metering directory.search giữ server-side; directory.redirect qua /go endpoint. *@
 
 <PageTitle>Danh bạ Vạn An — Tìm cửa hàng gần bạn</PageTitle>
 
@@ -24,50 +25,43 @@
 
         <!-- Search box -->
         <VanAnCard CssClass="mb-3 dir-search-card">
-            <!-- Tab toggle: Tìm cửa hàng | Tìm sản phẩm (open-closed: existing store search kept, product search added) -->
+            <!-- Tab toggle: Tìm cửa hàng | Tìm sản phẩm — anchors giữ keyword hiện tại -->
             <div class="mb-2">
                 <div class="btn-group btn-group-sm" role="group">
-                    <button type="button" class="btn @(_searchMode == "store" ? "btn-primary" : "btn-outline-primary")" @onclick="@(() => SetSearchMode("store"))">
+                    <a class="btn @(_searchMode == "store" ? "btn-primary" : "btn-outline-primary")"
+                       href="@TabHref("store")">
                         <i class="bi bi-shop"></i> Cửa hàng
-                    </button>
-                    <button type="button" class="btn @(_searchMode == "product" ? "btn-primary" : "btn-outline-primary")" @onclick="@(() => SetSearchMode("product"))">
+                    </a>
+                    <a class="btn @(_searchMode == "product" ? "btn-primary" : "btn-outline-primary")"
+                       href="@TabHref("product")">
                         <i class="bi bi-bag"></i> Sản phẩm
-                    </button>
+                    </a>
                 </div>
             </div>
-            @* W3-2d: VanAnPublicSearchBar (UI.Platform) — Pattern A mobile-first.
-               Nút search trong input-group, enterkeyhint=search, icon mic/clear. *@
-            <VanAnPublicSearchBar @bind-Value="_searchKeyword"
+            @* W3-2d: VanAnPublicSearchBar (UI.Platform) — DIR-C1 GET-form mode *@
+            <VanAnPublicSearchBar Value="@_searchKeyword"
                                   Pill="true"
-                                  Placeholder="@(_listening ? "Đang nghe..." : (_searchMode == "product" ? "Tên sản phẩm, dịch vụ..." : "Tên cửa hàng, sản phẩm..."))"
+                                  FormAction="/"
+                                  QueryParam="q"
+                                  HiddenFields="@SearchHiddenFields"
+                                  LearnedScope="@CorrScope"
+                                  Placeholder="@(_searchMode == "product" ? "Tên sản phẩm, dịch vụ..." : "Tên cửa hàng, sản phẩm...")"
                                   AriaLabel="@(_searchMode == "product" ? "Tìm sản phẩm" : "Tìm cửa hàng")"
                                   InputCssClass="dir-search-input"
                                   SearchText="Tìm kiếm"
-                                  Loading="_loading"
-                                  ShowVoiceButton="_speechSupported"
-                                  IsListening="_listening"
-                                  OnVoiceToggle="ToggleVoiceAsync"
-                                  OnSearch="SearchStores"
-                                  OnCleared="ClearSearch" />
-            @if (_listening)
-            {
-                <div class="text-danger small mt-2">
-                    <span class="spinner-grow spinner-grow-sm" role="status" aria-hidden="true"></span>
-                    Đang nghe... nói tên cửa hàng hoặc sản phẩm
-                </div>
-            }
-            @if (_voiceError is not null)
-            {
-                <div class="text-danger small mt-2">@_voiceError</div>
-            }
+                                  ShowVoiceButton="true" />
+            @* directory-ssr.js hiện khi đang nghe (voice → fill + submit form) *@
+            <div data-voice-status hidden class="text-danger small mt-2">
+                <span class="spinner-grow spinner-grow-sm" role="status" aria-hidden="true"></span>
+                Đang nghe... nói tên cửa hàng hoặc sản phẩm
+            </div>
             <div class="mt-2 d-flex flex-wrap gap-2">
-                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="GoToStoreFinder">
+                @* W2-3 (FR-U4): giữ traffic on-domain *@
+                <a class="btn btn-outline-primary btn-sm" href="/stores">
                     <i class="bi bi-geo-alt me-1"></i> Dùng vị trí của tôi
-                </VanAnButton>
-                @* DIR-QR: quét mã QR — dialog lazy-load scanner JS khi mở (perf: 0 byte khi không dùng) *@
-                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="OpenQrScan">
-                    <i class="bi bi-qr-code-scan me-1"></i> Quét mã QR
-                </VanAnButton>
+                </a>
+                @* DIR-QR island — nút + dialog cùng trong InteractiveServer *@
+                <QrScanLauncher @rendermode="InteractiveServer" KeywordHref="/" Size="ButtonSize.Small" />
             </div>
         </VanAnCard>
 
@@ -79,20 +73,25 @@
             <VanAnAlert Variant="AlertVariant.Warning" Message="@_pendingAlert" CssClass="mb-3" />
         }
 
-        @* W3-2d (Pattern B): fuzzy match → "Ý bạn là: X?" chip 1-tap (VanAnDidYouMeanChip) *@
-        <VanAnDidYouMeanChip Suggestion="@_didYouMean" OnApply="SearchWithKeyword" />
-        @* Personalized DidYouMean W2: auto-resolve — báo rõ + Hoàn tác (scope theo mode) *@
-        @if (_resolvedFrom is not null)
+        @* W3-2d (Pattern B): fuzzy match → "Ý bạn là: X?" chip — anchor + record qua JS *@
+        <VanAnDidYouMeanChip Suggestion="@_didYouMean"
+                           Href="@DidYouMeanHref"
+                           LearnFrom="@_searchKeyword"
+                           LearnScope="@CorrScope" />
+        @* Personalized DidYouMean W2: JS rewrite query khi submit (?from=) — báo rõ + Hoàn tác *@
+        @if (!string.IsNullOrEmpty(From))
         {
             <VanAnAlert Variant="AlertVariant.Info" CssClass="mb-3 search-learned-note">
                 <i class="bi bi-lightbulb me-1"></i>
-                Đang tìm "<b>@_resolvedName</b>" — đã học từ cách bạn nhập "<i>@_resolvedFrom</i>"
-                <button type="button" class="btn btn-sm btn-outline-secondary ms-2 search-learned-undo" @onclick="UndoResolvedAsync">Hoàn tác</button>
+                Đang tìm "<b>@_searchKeyword</b>" — đã học từ cách bạn nhập "<i>@From</i>"
+                <a class="btn btn-sm btn-outline-secondary ms-2 search-learned-undo"
+                   href="@UndoHref"
+                   data-forget-scope="@CorrScope" data-forget-from="@From">Hoàn tác</a>
             </VanAnAlert>
         }
 
         <!-- Issue #166 comment: Suggested keywords when no direct match -->
-        @if (_hasSearched && !_loading && _suggestedKeywords.Count > 0)
+        @if (_hasSearched && _suggestedKeywords.Count > 0)
         {
             <VanAnAlert Variant="AlertVariant.Info" CssClass="mb-3">
                 <div>
@@ -100,59 +99,37 @@
                     Không tìm thấy kết quả chính xác cho "@_searchKeyword". Có phải bạn muốn tìm:
                     @foreach (var kw in _suggestedKeywords)
                     {
-                        <button class="btn btn-sm btn-outline-primary ms-1 my-1" @onclick="@(() => SearchWithKeyword(kw))">
+                        <a class="btn btn-sm btn-outline-primary ms-1 my-1"
+                           href="@SearchHref(kw)"
+                           data-learn-from="@_searchKeyword" data-learn-scope="@CorrScope" data-learn-to="@kw">
                             @kw
-                        </button>
+                        </a>
                     }
                 </div>
             </VanAnAlert>
         }
 
         <!-- Results -->
-        @if (_loading)
+        @if (!_hasSearched)
         {
-            <div class="text-center py-4">
-                <div class="spinner-border text-primary" role="status"></div>
-                <p class="mt-2">Đang tải...</p>
-            </div>
-        }
-        else if (!_hasSearched)
-        {
-            @* W2-3 (FR-U1): below-fold retention — recent searches + category chips + featured stores *@
+            @* W2-3 (FR-U1): below-fold retention — recent searches (JS) + category chips + featured *@
             <div class="below-fold">
-                @if (_recentKeywords.Count > 0)
-                {
-                    <div class="mb-3">
-                        <div class="text-muted small mb-2"><i class="bi bi-clock-history me-1"></i>Tìm gần đây</div>
-                        <div class="d-flex flex-wrap gap-2">
-                            @foreach (var kw in _recentKeywords)
-                            {
-                                <button class="btn btn-sm btn-outline-secondary" @onclick="@(() => SearchWithKeyword(kw))">@kw</button>
-                            }
-                        </div>
-                    </div>
-                }
+                <div class="mb-3" data-recent-searches data-recent-prefix="/" data-recent-mode="@_searchMode" hidden>
+                    <div class="text-muted small mb-2"><i class="bi bi-clock-history me-1"></i>Tìm gần đây</div>
+                    <div class="d-flex flex-wrap gap-2" data-recent-list></div>
+                </div>
                 <div class="mb-3">
                     <div class="text-muted small mb-2"><i class="bi bi-grid me-1"></i>Duyệt theo ngành</div>
                     <div class="d-flex flex-wrap gap-2">
                         @foreach (var cat in _categoryChips)
                         {
-                            <button class="btn btn-sm btn-outline-primary" @onclick="@(() => SearchCategory(cat))">@cat</button>
+                            <a class="btn btn-sm btn-outline-primary" href="/?q=@Uri.EscapeDataString(cat)&mode=store">@cat</a>
                         }
                     </div>
                 </div>
                 <div>
                     <div class="text-muted small mb-2"><i class="bi bi-star me-1"></i>Cửa hàng nổi bật</div>
-                    @if (_featuredLoading)
-                    {
-                        <div class="row g-3">
-                            @for (var i = 0; i < 3; i++)
-                            {
-                                <div class="col-md-6 col-lg-4"><div class="vanan-skeleton" style="height:110px;border-radius:12px;"></div></div>
-                            }
-                        </div>
-                    }
-                    else if (_featuredStores.Count == 0)
+                    @if (_featuredStores.Count == 0)
                     {
                         <p class="text-muted small mb-0">Chưa có cửa hàng nổi bật — hãy là người đầu tiên khám phá!</p>
                     }
@@ -189,19 +166,19 @@
                                                 }
                                                 @if (!string.IsNullOrEmpty(store.Slug))
                                                 {
-                                                    <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Primary" OnClick="@(() => NavigateToStore(store.Slug, store.KhachLinkDomain, store.Id))">
+                                                    <a class="btn btn-primary btn-sm" href="@StoreHref(store)" target="_blank" rel="noopener">
                                                         <i class="bi bi-shop me-1"></i> Xem trang cửa hàng
-                                                    </VanAnButton>
+                                                    </a>
                                                 }
                                                 @* W3-1 (FR-V10) + I2: "Chat AI" + "Nhắn shop" (?chat=open). Skip Gọi cross-domain. *@
                                                 @if (!string.IsNullOrEmpty(store.Slug) && store.AiChatEnabled)
                                                 {
-                                                    <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Outline" OnClick="@(() => NavigateToStore(store.Slug, store.KhachLinkDomain, store.Id, "ai"))">
+                                                    <a class="btn btn-outline-primary btn-sm" href="@StoreHref(store, "ai")" target="_blank" rel="noopener">
                                                         <i class="bi bi-robot me-1"></i> Chat AI
-                                                    </VanAnButton>
-                                                    <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Outline" OnClick="@(() => NavigateToStore(store.Slug, store.KhachLinkDomain, store.Id, "open"))">
+                                                    </a>
+                                                    <a class="btn btn-outline-primary btn-sm" href="@StoreHref(store, "open")" target="_blank" rel="noopener">
                                                         <i class="bi bi-chat-dots me-1"></i> Nhắn shop
-                                                    </VanAnButton>
+                                                    </a>
                                                 }
                                             </div>
                                         </div>
@@ -307,9 +284,9 @@
                                             <i class="bi bi-hourglass-split"></i> Chờ xác minh
                                         </span>
                                         <p class="small text-muted mb-2">Thông tin doanh nghiệp đang chờ xác minh từ chủ sở hữu.</p>
-                                        <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Outline" OnClick="@(() => ShowPendingMessage(store.Name))">
+                                        <a class="btn btn-outline-primary btn-sm" href="@PendingHref(store.Name)">
                                             <i class="bi bi-info-circle me-1"></i> Xem thông tin
-                                        </VanAnButton>
+                                        </a>
                                     }
                                     else
                                     {
@@ -335,19 +312,19 @@
                                         }
                                         @if (!string.IsNullOrEmpty(store.Slug))
                                         {
-                                            <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Primary" OnClick="@(() => NavigateToStore(store.Slug, store.KhachLinkDomain, store.Id))">
+                                            <a class="btn btn-primary btn-sm" href="@StoreHref(store)" target="_blank" rel="noopener">
                                                 <i class="bi bi-shop me-1"></i> Xem trang cửa hàng
-                                            </VanAnButton>
+                                            </a>
                                         }
                                         @* W3-1 (FR-V10) + I2: "Chat AI" + "Nhắn shop" (?chat=open). Skip Gọi cross-domain. *@
                                         @if (!string.IsNullOrEmpty(store.Slug) && store.AiChatEnabled)
                                         {
-                                            <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Outline" OnClick="@(() => NavigateToStore(store.Slug, store.KhachLinkDomain, store.Id, "ai"))">
+                                            <a class="btn btn-outline-primary btn-sm" href="@StoreHref(store, "ai")" target="_blank" rel="noopener">
                                                 <i class="bi bi-robot me-1"></i> Chat AI
-                                            </VanAnButton>
-                                            <VanAnButton Size="ButtonSize.Small" Variant="ButtonVariant.Outline" OnClick="@(() => NavigateToStore(store.Slug, store.KhachLinkDomain, store.Id, "open"))">
+                                            </a>
+                                            <a class="btn btn-outline-primary btn-sm" href="@StoreHref(store, "open")" target="_blank" rel="noopener">
                                                 <i class="bi bi-chat-dots me-1"></i> Nhắn shop
-                                            </VanAnButton>
+                                            </a>
                                         }
                                     }
                                 </div>
@@ -359,16 +336,12 @@
         }
     </div>
 
-@* I3: platform concierge — cross-tenant "find me X" trên Directory Home.
-   ConciergeService (IAiChatClient) bỏ qua tenantId; store cards link cross-domain
-   sang KhachLink storefront (StoreLinkBaseUrl = default commerce domain). *@
-@* DIR-QR: dialog quét QR — shared component, SearchText bubble về search box *@
-<QrScanDialog IsOpen="_qrOpen" OnClose="CloseQrScan" OnSearchKeyword="OnQrSearchKeyword" />
-
+@* I3: platform concierge + DIR-QR — 2 islands duy nhất của trang *@
 <AiChatWidget TenantId="Guid.Empty"
               Channel="directory_concierge"
               SessionStorageKey="vanan_concierge_session"
-              StoreLinkBaseUrl="@_conciergeStoreBase" />
+              StoreLinkBaseUrl="@_conciergeStoreBase"
+              @rendermode="InteractiveServer" />
 
 <style>
 .store-logo-sm {
@@ -387,12 +360,13 @@
 </style>
 
 @code {
+    // DIR-C1 query params — URL là source of truth cho search state.
+    [Parameter, SupplyParameterFromQuery(Name = "q")] public string? Q { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "mode")] public string? Mode { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "pending")] public string? Pending { get; set; }
+
     private string _searchKeyword = "";
-    private string? _resolvedFrom;      // câu gốc user nhập khi auto-resolve active
-    private string? _resolvedName;      // tên đã học (display) — render note
-    private string? _didYouMeanRaw;     // câu gốc tại thời điểm search (record khi accept)
-    private bool _lastInputWasVoice;    // OnVoiceFinal → tag source cho record
-    private bool _lastSearchWasVoice;
     private string _searchMode = "store"; // "store" (default, existing) | "product" (new)
     private List<TenantStoreDto> _stores = new();
     private List<ProductSearchItem> _products = new();
@@ -400,28 +374,60 @@
     private string _matchStrategy = "all";
     // W3-2c (Pattern B): fuzzy "Ý bạn là: X?" — null khi không fuzzy/không gợi ý.
     private string? _didYouMean;
-    private bool _loading;
     private bool _hasSearched;
-
-    // SF-W3 (2026-11-08): voice input state (vananVoiceInput — script loaded via App.razor).
-    private bool _speechSupported;
-    private bool _listening;
-    private string? _voiceError;
-    private DotNetObjectReference<Home>? _voiceRef;
+    private string? _pendingAlert;
 
     // W2-3 (FR-U1): below-fold retention state
     private static readonly string[] _categoryChips =
         ["Quán ăn", "Cà phê", "Sửa xe", "Spa", "Tạp hoá", "Thời trang", "Tiệm nail", "Gym"];
-    private List<string> _recentKeywords = new();
     private List<TenantStoreDto> _featuredStores = new();
-    private bool _featuredLoading = true;
-    private const string RecentSearchesKey = "directory_recent_searches";
+
+    private string CorrScope => _searchMode == "product"
+        ? VanAn.UI.Platform.Services.SearchCorrectionStore.ScopeProduct
+        : VanAn.UI.Platform.Services.SearchCorrectionStore.ScopeTenant;
+
+    /// <summary>Giữ mode qua GET submit — product mode cần hidden field.</summary>
+    private IReadOnlyDictionary<string, string>? SearchHiddenFields =>
+        _searchMode == "product"
+            ? new Dictionary<string, string> { ["mode"] = "product" }
+            : null;
+
+    private string SearchHref(string kw)
+        => $"/?q={Uri.EscapeDataString(kw)}&mode={_searchMode}";
+
+    private string TabHref(string mode)
+        => $"/?mode={mode}{(string.IsNullOrEmpty(_searchKeyword) ? "" : $"&q={Uri.EscapeDataString(_searchKeyword)}")}";
+
+    private string? DidYouMeanHref =>
+        string.IsNullOrEmpty(_didYouMean) ? null : SearchHref(_didYouMean);
+
+    /// <summary>Hoàn tác learned-resolve: bỏ correction (JS forget) + search lại câu gốc.</summary>
+    private string UndoHref =>
+        $"/?q={Uri.EscapeDataString(From ?? _searchKeyword)}&mode={_searchMode}";
+
+    private string PendingHref(string storeName)
+        => $"/?pending={Uri.EscapeDataString(storeName)}&q={Uri.EscapeDataString(_searchKeyword)}&mode={_searchMode}";
 
     protected override async Task OnInitializedAsync()
     {
-        // Issue #157 point 2: don't load tenant list on page entry for SEARCH,
-        // nhưng W2-3: featured stores (top 6) load sẵn cho below-fold section.
-        await LoadFeaturedStoresAsync();
+        _searchMode = Mode == "product" ? "product" : "store";
+        _searchKeyword = Q?.Trim() ?? "";
+
+        if (!string.IsNullOrEmpty(Pending))
+            _pendingAlert = $"{Pending} đang chờ xác minh thông tin từ chủ doanh nghiệp. Vui lòng quay lại sau.";
+
+        if (_searchKeyword.Length > 0)
+        {
+            _hasSearched = true;
+            await SearchAsync();
+            RecordSearchMetering();
+        }
+        else
+        {
+            // Issue #157 point 2: don't load tenant list on page entry for SEARCH,
+            // nhưng W2-3: featured stores (top 6) load sẵn cho below-fold section.
+            await LoadFeaturedStoresAsync();
+        }
     }
 
     private async Task LoadFeaturedStoresAsync()
@@ -435,56 +441,19 @@
         {
             _featuredStores = new();
         }
-        finally
-        {
-            _featuredLoading = false;
-        }
     }
 
-    private async Task SearchStores()
+    /// <summary>Search core — API call fail-closed. Learned-resolve đã được
+    /// directory-ssr.js rewrite ?q= trước submit (?from= giữ câu gốc).</summary>
+    private async Task SearchAsync()
     {
-        _loading = true;
-        _hasSearched = true;
-        // Personalized DidYouMean W2: Level 0 — correction đã học rewrite query
-        // trước khi gọi API (localStorage, backend không đổi). Scope theo mode.
-        var keyword = _searchKeyword?.Trim() ?? "";
-        var scope = _searchMode == "product"
-            ? VanAn.UI.Platform.Services.SearchCorrectionStore.ScopeProduct
-            : VanAn.UI.Platform.Services.SearchCorrectionStore.ScopeTenant;
-        _didYouMeanRaw = keyword;
-        _lastSearchWasVoice = _lastInputWasVoice;
-        _lastInputWasVoice = false;
-        if (keyword.Length > 0)
-        {
-            try
-            {
-                var learned = await Corrections.ResolveAsync(scope, keyword);
-                if (!string.IsNullOrWhiteSpace(learned)
-                    && !string.Equals(learned, keyword, StringComparison.OrdinalIgnoreCase))
-                {
-                    _resolvedFrom = keyword;
-                    _resolvedName = learned.Trim();
-                    keyword = _resolvedName;
-                    _searchKeyword = keyword;
-                }
-                else
-                {
-                    _resolvedFrom = null;
-                    _resolvedName = null;
-                }
-            }
-            catch { _resolvedFrom = null; _resolvedName = null; }
-        }
-        // API call phải fail-closed về _loading — trước đây throw → spinner kẹt
-        // vĩnh viễn + invoke reject bị JS nuốt → user thấy "voice fill nhưng
-        // search không chạy".
         try
         {
             if (_searchMode == "product")
             {
                 // Product search — calls /api/catalog/search?q= (Search Unification v2:
                 // fuzzy + DidYouMean giống tenant search — chip consume bên dưới)
-                var result = await CatalogService.SearchProductsAsync(keyword);
+                var result = await CatalogService.SearchProductsAsync(_searchKeyword);
                 _products = result?.Products ?? new();
                 _stores = new();
                 _suggestedKeywords = new();
@@ -494,7 +463,7 @@
             else
             {
                 // Store search — existing behavior (unchanged)
-                var result = await CatalogService.SearchStoresAsync(keyword);
+                var result = await CatalogService.SearchStoresAsync(_searchKeyword);
                 _stores = result.Results;
                 _suggestedKeywords = result.SuggestedKeywords;
                 _matchStrategy = result.MatchStrategy;
@@ -506,21 +475,18 @@
         {
             _stores = new();
             _products = new();
-            _voiceError = "Không tìm được kết quả lúc này — thử lại nhé.";
         }
-        finally
-        {
-            _loading = false;
-        }
-        await SaveRecentKeywordAsync();
+    }
 
-        // Phí nền tảng P4 (hook c): directory.search — platform tenant, kw hashed (privacy),
-        // fire-and-forget (G9). Unique key per action — distinct searches each count.
+    /// <summary>Phí nền tảng P4 (hook c): directory.search — platform tenant, kw hashed
+    /// (privacy), fire-and-forget (G9). Unique key per action — distinct searches each count.</summary>
+    private void RecordSearchMetering()
+    {
         if (Guid.TryParse(Configuration["Metering:PlatformTenantId"], out var platformTenant))
         {
             var kwHash = Convert.ToHexString(
                 System.Security.Cryptography.SHA256.HashData(
-                    System.Text.Encoding.UTF8.GetBytes(_searchKeyword ?? "")))[..8];
+                    System.Text.Encoding.UTF8.GetBytes(_searchKeyword)))[..8];
             _ = Metering.RecordUsageAsync(new MeteringUsageEvent(
                 platformTenant, "directory.search", 1, "search", DateTime.UtcNow,
                 $"dir-search:{Guid.NewGuid()}",
@@ -528,217 +494,27 @@
         }
     }
 
-    /// <summary>Toggle search mode: "store" (default, existing) | "product" (new).
-    /// Open-closed: existing store search behavior unchanged when mode="store".</summary>
-    private void SetSearchMode(string mode)
+    /// <summary>W3-1: contextual deep-link — ?chat=ai|human mở chat panel trên storefront.
+    /// DIR-C1: link qua /go để ghi directory.redirect metering rồi 302 (endpoint allowlist host).</summary>
+    private string StoreHref(TenantStoreDto store, string? chatMode = null)
     {
-        _searchMode = mode == "product" ? "product" : "store";
-        // Clear results when switching mode — avoid showing stale results from other mode
-        _hasSearched = false;
-        _stores = new();
-        _products = new();
-        _suggestedKeywords = new();
-        _didYouMean = null;
-        _resolvedFrom = null;
-        _resolvedName = null;
-    }
-
-    /// <summary>Issue #166 comment: search with a suggested keyword (clicking "Did you mean...?").
-    /// W2: accept chip/suggestion → học cặp (câu gốc → keyword) theo scope của mode — fail-open.</summary>
-    private async Task SearchWithKeyword(string keyword)
-    {
-        try
+        var chatQuery = string.IsNullOrEmpty(chatMode) ? string.Empty : $"?chat={chatMode}";
+        string target;
+        if (!string.IsNullOrEmpty(store.KhachLinkDomain))
         {
-            var scope = _searchMode == "product"
-                ? VanAn.UI.Platform.Services.SearchCorrectionStore.ScopeProduct
-                : VanAn.UI.Platform.Services.SearchCorrectionStore.ScopeTenant;
-            await Corrections.RecordAsync(scope,
-                _didYouMeanRaw ?? _searchKeyword, keyword, _lastSearchWasVoice ? "voice" : "typed");
+            // Redirect to tenant's own KhachLink domain
+            target = $"https://{store.KhachLinkDomain}/store/{store.Slug}{chatQuery}";
         }
-        catch { /* storage lỗi → vẫn re-search bình thường */ }
-        _searchKeyword = keyword;
-        await SearchStores();
-    }
-
-    /// <summary>Undo auto-resolve: xóa correction đã học + re-search câu gốc.</summary>
-    private async Task UndoResolvedAsync()
-    {
-        var raw = _resolvedFrom;
-        var scope = _searchMode == "product"
-            ? VanAn.UI.Platform.Services.SearchCorrectionStore.ScopeProduct
-            : VanAn.UI.Platform.Services.SearchCorrectionStore.ScopeTenant;
-        _resolvedFrom = null;
-        _resolvedName = null;
-        try { await Corrections.ForgetAsync(scope, raw); }
-        catch { /* fail-open */ }
-        _searchKeyword = raw ?? _searchKeyword;
-        await SearchStores();
-    }
-
-    /// <summary>W2-3: category chip → store-mode search với keyword ngành.</summary>
-    private async Task SearchCategory(string category)
-    {
-        _searchMode = "store";
-        _searchKeyword = category;
-        await SearchStores();
-    }
-
-    /// <summary>W2-3: load last-5 search keywords từ localStorage (sau first render — JS interop).</summary>
-    private async Task LoadRecentKeywordsAsync()
-    {
-        try
+        else
         {
-            var json = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", RecentSearchesKey);
-            if (!string.IsNullOrEmpty(json))
-                _recentKeywords = System.Text.Json.JsonSerializer.Deserialize<List<string>>(json) ?? new();
+            // Issue #166: Fallback to configured default KhachLink commerce domain.
+            // Default domain hosts the /store/{slug} route for tenants without their own KhachLinkInstance.
+            var defaultDomain = Configuration["KhachLink:DefaultDomain"];
+            if (string.IsNullOrWhiteSpace(defaultDomain))
+                defaultDomain = "khachvip.online"; // ultimate fallback if config missing
+            target = $"https://{defaultDomain}/store/{store.Slug}{chatQuery}";
         }
-        catch { /* localStorage unavailable — recent chips ẩn */ }
-    }
-
-    /// <summary>W2-3: persist keyword vừa search (dedupe + max 5, mới nhất đầu).</summary>
-    private async Task SaveRecentKeywordAsync()
-    {
-        try
-        {
-            var kw = _searchKeyword?.Trim();
-            if (string.IsNullOrEmpty(kw)) return;
-            _recentKeywords.RemoveAll(k => string.Equals(k, kw, StringComparison.OrdinalIgnoreCase));
-            _recentKeywords.Insert(0, kw);
-            if (_recentKeywords.Count > 5) _recentKeywords.RemoveRange(5, _recentKeywords.Count - 5);
-            await JSRuntime.InvokeVoidAsync("localStorage.setItem", RecentSearchesKey,
-                System.Text.Json.JsonSerializer.Serialize(_recentKeywords));
-        }
-        catch { /* non-critical */ }
-    }
-
-    private void ClearSearch()
-    {
-        _searchKeyword = "";
-        _hasSearched = false;
-        _stores = new();
-        _suggestedKeywords = new();
-        _didYouMean = null;
-        _matchStrategy = "all";
-        _resolvedFrom = null;
-        _resolvedName = null;
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender)
-        {
-            // SF-W3: voice mic — platform page (no tenant flag); browser-gated only.
-            try
-            {
-                _speechSupported = await JSRuntime.InvokeAsync<bool>("vananVoiceInput.isSupported");
-                if (_speechSupported) StateHasChanged();
-            }
-            catch
-            {
-                _speechSupported = false; // script not loaded — mic hidden
-            }
-
-            // W2-3: recent searches cần JS interop → load sau first render
-            await LoadRecentKeywordsAsync();
-            StateHasChanged();
-        }
-    }
-
-    private async Task ToggleVoiceAsync()
-    {
-        _voiceError = null;
-        try
-        {
-            if (_listening)
-            {
-                _listening = false; // JS onend → OnVoiceEnd re-confirms
-                await JSRuntime.InvokeVoidAsync("vananVoiceInput.stop");
-            }
-            else
-            {
-                _voiceRef ??= DotNetObjectReference.Create(this);
-                // V2b: targetId → interim fill DOM trực tiếp — mỗi interim qua
-                // SignalR + full render trước đây gây backlog "treo" trên SSR
-                _listening = await JSRuntime.InvokeAsync<bool>(
-                    "vananVoiceInput.start", _voiceRef, "vanan-public-search-input");
-            }
-        }
-        catch
-        {
-            _listening = false;
-        }
-    }
-
-    /// <summary>SF-W3: live transcript while speaking — fills the input in real time.</summary>
-    [JSInvokable]
-    public void OnVoiceInterim(string text)
-    {
-        _searchKeyword = text;
-        StateHasChanged();
-    }
-
-    /// <summary>SF-W3: silence/manual stop → final transcript → auto-submit the search.</summary>
-    [JSInvokable]
-    public async Task OnVoiceFinal(string text)
-    {
-        _searchKeyword = text;
-        _lastInputWasVoice = true;
-        _listening = false;
-        await SearchStores();
-        // JSInvokable KHÔNG auto-render (khác EventCallback) — thiếu dòng này
-        // search chạy server-side xong nhưng UI không bao giờ update → triệu
-        // chứng "transcript fill được nhưng search không chạy" trên prod.
-        StateHasChanged();
-    }
-
-    [JSInvokable]
-    public void OnVoiceError(string message)
-    {
-        _listening = false;
-        _voiceError = message;
-        StateHasChanged();
-    }
-
-    [JSInvokable]
-    public void OnVoiceEnd()
-    {
-        _listening = false;
-        StateHasChanged();
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        try
-        {
-            if (_listening) await JSRuntime.InvokeVoidAsync("vananVoiceInput.stop");
-        }
-        catch { /* JS gone during teardown */ }
-        _voiceRef?.Dispose();
-    }
-
-    private void GoToStoreFinder()
-    {
-        // W2-3 (FR-U4): giữ traffic on-domain — StoreFinder nội bộ thay vì redirect khachvip.online
-        Navigation.NavigateTo("/stores");
-    }
-
-    // DIR-QR: QR scan dialog state
-    private bool _qrOpen;
-    private void OpenQrScan() => _qrOpen = true;
-    private void CloseQrScan() => _qrOpen = false;
-
-    /// <summary>DIR-QR: QR chứa text thường → feed keyword vào search hiện có.</summary>
-    private async Task OnQrSearchKeyword(string keyword)
-    {
-        _searchMode = "store";
-        _searchKeyword = keyword;
-        await SearchStores();
-    }
-
-    private void ShowPendingMessage(string storeName)
-    {
-        // Show alert instead of redirecting to tenant profile
-        _pendingAlert = $"{storeName} đang chờ xác minh thông tin từ chủ doanh nghiệp. Vui lòng quay lại sau.";
+        return $"/go?to={Uri.EscapeDataString(target)}&t={store.Id}";
     }
 
     /// <summary>W3-2 (FR-U6): JSON-LD LocalBusiness cho store card — name/address/telephone/url
@@ -769,43 +545,8 @@
         return json;
     }
 
-    private async Task NavigateToStore(string slug, string? khachLinkDomain, Guid tenantId, string? chatMode = null)
-    {
-        // Phí nền tảng P4 (hook c): directory.redirect — tenant-facing click-through,
-        // fire-and-forget before navigation (G9).
-        _ = Metering.RecordUsageAsync(new MeteringUsageEvent(
-            tenantId, "directory.redirect", 1, "redirect", DateTime.UtcNow,
-            $"dir-redirect:{tenantId}:{Guid.NewGuid()}",
-            MetadataJson: $"{{\"slug\":\"{slug}\"}}"));
-
-        // W3-1: contextual deep-link — ?chat=ai|human mở chat panel trên storefront.
-        var chatQuery = string.IsNullOrEmpty(chatMode) ? string.Empty : $"?chat={chatMode}";
-
-        string url;
-        if (!string.IsNullOrEmpty(khachLinkDomain))
-        {
-            // Redirect to tenant's own KhachLink domain
-            url = $"https://{khachLinkDomain}/store/{slug}{chatQuery}";
-        }
-        else
-        {
-            // Issue #166: Fallback to configured default KhachLink commerce domain.
-            // Previously hardcoded "khachvip.online" (Directory domain — no /store/ route → site unreachable).
-            // Default domain hosts the /store/{slug} route for tenants without their own KhachLinkInstance.
-            var defaultDomain = Configuration["KhachLink:DefaultDomain"];
-            if (string.IsNullOrWhiteSpace(defaultDomain))
-                defaultDomain = "khachvip.online"; // ultimate fallback if config missing
-            url = $"https://{defaultDomain}/store/{slug}{chatQuery}";
-        }
-
-        // New tab — directory giữ nguyên, storefront mở song song (window.open).
-        await JSRuntime.InvokeVoidAsync("open", url, "_blank");
-    }
-
-    private string? _pendingAlert;
-
     /// <summary>I3 concierge: cross-domain base for store-card links — default
-    /// KhachLink commerce domain (same resolution as NavigateToStore fallback).</summary>
+    /// KhachLink commerce domain (same resolution as StoreHref fallback).</summary>
     private string _conciergeStoreBase =>
         $"https://{Configuration["KhachLink:DefaultDomain"] ?? "khachvip.online"}";
 }

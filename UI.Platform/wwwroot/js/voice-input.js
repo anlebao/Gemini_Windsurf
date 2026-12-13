@@ -32,6 +32,9 @@ window.vananVoiceInput = (function () {
 
     let recognition = null;
     let dotNetRef = null;
+    let onFinalCb = null;   // DIR-C1: SSR callers truyền JS callbacks thay DotNetRef
+    let onErrorCb = null;
+    let onEndCb = null;
     let silenceTimer = null;
     let firstResultTimer = null;
     let maxSessionTimer = null;
@@ -113,6 +116,12 @@ window.vananVoiceInput = (function () {
         }
     }
 
+    // DIR-C1: invoke JS callback fail-safe (SSR mode — không có DotNetRef).
+    function safeCb(cb, arg) {
+        if (typeof cb !== 'function') return;
+        try { cb(arg); } catch (e) { vlog('cb-err', String(e).slice(0, 80)); }
+    }
+
     // Deliver the transcript to Blazor exactly once per session.
     function finalize() {
         if (finalSent) return;
@@ -121,6 +130,7 @@ window.vananVoiceInput = (function () {
         vlog('finalize', text);
         if (text) {
             safeInvoke('OnVoiceFinal', text);
+            safeCb(onFinalCb, text);
         }
     }
 
@@ -141,7 +151,10 @@ window.vananVoiceInput = (function () {
         }
     }
 
-    function start(ref, targetId) {
+    // DIR-C1: callbacks param (3rd) — function = onFinal, hoặc object
+    // { onFinal, onError, onEnd } cho SSR surfaces không có DotNetRef.
+    // dotNetRef=null + callbacks=null giữ nguyên hành vi cũ.
+    function start(ref, targetId, callbacks) {
         abortInternal(); // mic hand-off — at most one listener at a time
 
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -149,6 +162,10 @@ window.vananVoiceInput = (function () {
 
         dotNetRef = ref || null;
         targetElId = targetId || null;
+        onFinalCb = typeof callbacks === 'function' ? callbacks
+            : (callbacks && callbacks.onFinal) || null;
+        onErrorCb = (callbacks && callbacks.onError) || null;
+        onEndCb = (callbacks && callbacks.onEnd) || null;
         latestDisplay = '';
         prevDisplay = '';
         prevFinalsCount = 0;
@@ -270,6 +287,7 @@ window.vananVoiceInput = (function () {
             if (dotNetRef) {
                 safeInvoke('OnVoiceError', message);
             }
+            safeCb(onErrorCb, message);
         };
 
         recognition.onend = function () {
@@ -280,6 +298,7 @@ window.vananVoiceInput = (function () {
             if (dotNetRef) {
                 safeInvoke('OnVoiceEnd');
             }
+            safeCb(onEndCb);
         };
 
         try {

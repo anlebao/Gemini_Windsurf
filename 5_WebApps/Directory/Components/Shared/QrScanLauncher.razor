@@ -1,0 +1,26 @@
+@* DIR-C1 (task_dir_c1_ssr_islands): QR launcher = nút mở + QrScanDialog trong cùng
+   1 InteractiveServer island. SSR page không giữ được IsOpen state (@onclick dead),
+   nên cả nút lẫn dialog phải nằm chung island. SearchText → navigate
+   {KeywordHref}?q=keyword qua SSR reload (query params là state). *@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.UI.Platform.Tokens
+@inject NavigationManager Navigation
+
+<VanAnButton Variant="ButtonVariant.Outline" Size="@Size" OnClick="Open" Disabled="@Disabled">
+    <i class="bi bi-qr-code-scan me-1"></i> Quét mã QR
+</VanAnButton>
+<QrScanDialog IsOpen="_open" OnClose="Close" OnSearchKeyword="OnKeyword" />
+
+@code {
+    /// <summary>Trang nhận keyword khi QR chứa text thường — "{Href}?q=keyword".</summary>
+    [Parameter] public string KeywordHref { get; set; } = "/";
+    [Parameter] public ButtonSize Size { get; set; } = ButtonSize.Small;
+    [Parameter] public bool Disabled { get; set; }
+
+    private bool _open;
+    private void Open() => _open = true;
+    private void Close() => _open = false;
+
+    private void OnKeyword(string kw)
+        => Navigation.NavigateTo($"{KeywordHref}?q={Uri.EscapeDataString(kw)}", forceLoad: true);
+}

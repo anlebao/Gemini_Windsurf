@@ -3,7 +3,6 @@
 @using VanAn.UI.Platform.Components.Atomic
 @using VanAn.UI.Platform.Tokens
 @inject GrowthAuditService GrowthAuditService
-@inject NavigationManager Navigation
 @inject IConfiguration Configuration
 
 <PageTitle>Kiểm tra cửa hàng — Danh bạ Vạn An</PageTitle>
@@ -17,25 +16,28 @@
         <p class="text-muted mb-0">Kiểm tra miễn phí xem cửa hàng bạn đang hiện diện thế nào trên mạng lưới TimLaThay</p>
     </div>
 
-    @* Search form — no results loaded on page entry (pattern #157) *@
+    @* Search form — no results loaded on page entry (pattern #157).
+       DIR-C1: GET form ?q= — SSR render result, không cần circuit. *@
     <VanAnCard CssClass="mb-4 py-4">
-        <div class="input-group input-group-lg">
-            <span class="input-group-text bg-white border-end-0">
-                <i class="bi bi-search text-primary"></i>
-            </span>
-            <input type="text" class="form-control border-start-0 border-end-0"
-                   id="audit-input"
-                   @bind="_query"
-                   @bind:event="oninput"
-                   @onkeyup="OnKeyUp"
-                   placeholder="Nhập tên cửa hàng hoặc mã số thuế..."
-                   aria-label="Kiểm tra cửa hàng" />
-        </div>
-        <div class="d-flex gap-2 mt-3">
-            <VanAnButton Variant="ButtonVariant.Primary" OnClick="RunAudit">
-                <i class="bi bi-clipboard-check me-1"></i> Kiểm tra miễn phí
-            </VanAnButton>
-        </div>
+        <form method="get" action="/kiem-tra-cua-hang" class="mb-0">
+            <div class="input-group input-group-lg">
+                <span class="input-group-text bg-white border-end-0">
+                    <i class="bi bi-search text-primary"></i>
+                </span>
+                <input type="text" class="form-control border-start-0 border-end-0"
+                       id="audit-input"
+                       name="q"
+                       value="@_query"
+                       enterkeyhint="search"
+                       placeholder="Nhập tên cửa hàng hoặc mã số thuế..."
+                       aria-label="Kiểm tra cửa hàng" />
+            </div>
+            <div class="d-flex gap-2 mt-3">
+                <button type="submit" class="btn btn-primary">
+                    <i class="bi bi-clipboard-check me-1"></i> Kiểm tra miễn phí
+                </button>
+            </div>
+        </form>
         <p class="text-muted small mt-2 mb-0">
             <i class="bi bi-shield-check"></i> Miễn phí · Không cần đăng ký · Xem kết quả ngay
         </p>
@@ -50,14 +52,7 @@
         <VanAnAlert Variant="AlertVariant.Error" Message="Không kiểm tra được lúc này. Vui lòng thử lại." CssClass="mb-3" />
     }
 
-    @if (_loading)
-    {
-        <div class="text-center py-4">
-            <div class="spinner-border text-primary" role="status"></div>
-            <p class="mt-2">Đang phân tích...</p>
-        </div>
-    }
-    else if (_hasSearched && _audit is not null)
+    @if (_hasSearched && _audit is not null)
     {
         @if (!_audit.Found)
         {
@@ -75,9 +70,9 @@
             @if (!string.IsNullOrEmpty(_audit.RegisterUrl))
             {
                 <div class="text-center">
-                    <VanAnButton Variant="ButtonVariant.Primary" OnClick="GoRegister">
+                    <a href="@_audit.RegisterUrl" class="btn btn-primary">
                         <i class="bi bi-cloud-upload me-1"></i> Đưa cửa hàng lên TimLaThay — miễn phí
-                    </VanAnButton>
+                    </a>
                 </div>
             }
         }
@@ -158,9 +153,9 @@
             @if (t.IsPending && !string.IsNullOrEmpty(_audit.ClaimUrl))
             {
                 <div class="text-center">
-                    <VanAnButton Variant="ButtonVariant.Primary" OnClick="GoClaim">
+                    <a href="@ClaimUrl" class="btn btn-primary">
                         <i class="bi bi-badge-check me-1"></i> Đây là cửa hàng của bạn? Nhận sở hữu ngay
-                    </VanAnButton>
+                    </a>
                     <p class="text-muted small mt-2 mb-0">Miễn phí · Xác minh bằng giấy phép kinh doanh</p>
                 </div>
             }
@@ -168,70 +163,48 @@
     }
 
     @* Self-Serve Onboarding P2 (FR-20): CTA mạnh sau kết quả audit — tự ẩn theo flags *@
-    @if (_hasSearched && !_loading)
+    @if (_hasSearched)
     {
         <OnboardCta Src="audit" />
     }
 </div>
 
 @code {
+    /// <summary>DIR-C1: GET form ?q= — SSR chạy audit trong prerender.</summary>
+    [Parameter, SupplyParameterFromQuery(Name = "q")]
+    public string? Q { get; set; }
+
     private string _query = "";
-    private bool _loading;
     private bool _hasSearched;
     private MerchantAuditDto? _audit;
     private bool _rateLimited;
     private bool _failed;
 
-    // Issue #157 pattern: no data loaded on page entry — user must explicitly search.
-
-    private async Task RunAudit()
-    {
-        if (string.IsNullOrWhiteSpace(_query))
-            return;
-
-        _loading = true;
-        _hasSearched = true;
-        _rateLimited = false;
-        _failed = false;
-        _audit = null;
-
-        var result = await GrowthAuditService.AuditAsync(_query.Trim());
-
-        if (result.RateLimited)
-        {
-            _rateLimited = true;
-        }
-        else if (result.Failed)
-        {
-            _failed = true;
-        }
-        else
-        {
-            _audit = result.Audit;
-        }
-
-        _loading = false;
-    }
-
-    private async Task OnKeyUp(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter")
-            await RunAudit();
-    }
-
     /// <summary>Pending claim flow lives on KhachLink (browser → Gateway: correct client-IP rate limit).</summary>
-    private void GoClaim()
+    private string ClaimUrl
     {
-        var defaultDomain = Configuration["KhachLink:DefaultDomain"];
-        if (string.IsNullOrWhiteSpace(defaultDomain))
-            defaultDomain = "khachvip.online"; // ultimate fallback (Home.razor pattern)
-        if (_audit?.ClaimUrl is not null)
-            Navigation.NavigateTo($"https://{defaultDomain}{_audit.ClaimUrl}", forceLoad: true);
+        get
+        {
+            var defaultDomain = Configuration["KhachLink:DefaultDomain"];
+            if (string.IsNullOrWhiteSpace(defaultDomain))
+                defaultDomain = "khachvip.online"; // ultimate fallback (Home.razor pattern)
+            return $"https://{defaultDomain}{_audit?.ClaimUrl}";
+        }
     }
 
-    private void GoRegister()
+    protected override async Task OnInitializedAsync()
     {
-        if (_audit?.RegisterUrl is not null)
-            Navigation.NavigateTo(_audit.RegisterUrl, forceLoad: true);
+        // Issue #157 pattern: no data loaded on page entry — chỉ chạy khi có ?q=
+        _query = Q?.Trim() ?? "";
+        if (_query.Length == 0) return;
+
+        _hasSearched = true;
+        var result = await GrowthAuditService.AuditAsync(_query);
+        if (result.RateLimited)
+            _rateLimited = true;
+        else if (result.Failed)
+            _failed = true;
+        else
+            _audit = result.Audit;
     }
 }

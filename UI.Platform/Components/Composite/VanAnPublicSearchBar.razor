@@ -11,40 +11,77 @@
    (không bị bàn phím ảo che), enterkeyhint=search, icon actions mic/clear.
    Business logic KHÔNG nằm đây — parent truyền OnSearch. *@
 
-<div class="input-group @(Pill ? "vanan-search-pill" : null) @GroupCssClass">
-    <span class="input-group-text bg-white border-end-0">
-        <i class="bi bi-search text-primary"></i>
-    </span>
-    <input type="text" class="form-control border-start-0 border-end-0 @InputCssClass"
-           id="@InputId"
-           value="@Value"
-           @oninput="OnInput"
-           @onkeyup="OnKeyUp"
-           enterkeyhint="@EnterKeyHint"
-           maxlength="@InputMaxLength"
-           placeholder="@Placeholder"
-           aria-label="@AriaLabel"
-           disabled="@(Disabled || Loading)" />
-    @if (ShowVoiceButton)
-    {
-        <button type="button" class="btn btn-outline-primary @(IsListening ? "text-danger listening" : "") @VoiceButtonCssClass"
-                @onclick="OnVoiceToggle" disabled="@(Disabled || Loading)"
-                title="@(IsListening ? "Dừng nói" : "Nói để tìm kiếm")"
-                aria-label="Tìm kiếm bằng giọng nói">
-            <i class="bi @(IsListening ? "bi-mic-fill" : "bi-mic")"></i>
-        </button>
-    }
-    @if (ShowClearButton && !string.IsNullOrWhiteSpace(Value))
-    {
-        <button class="btn btn-outline-secondary" type="button" @onclick="ClearAsync" aria-label="Xóa từ khóa">
-            <i class="bi bi-x-circle"></i>
-        </button>
-    }
-    <VanAnButton Variant="ButtonVariant.Primary" OnClick="SearchAsync" Disabled="@(Disabled || Loading)"
-                 Loading="@Loading" CssClass="@SearchButtonCssClass">
-        <i class="bi bi-search"></i><span class="d-none d-sm-inline ms-1">@SearchText</span>
-    </VanAnButton>
-</div>
+@* DIR-C1: FormAction != null → SSR GET-form mode — input name=QueryParam, nút
+   submit type="submit" native (Enter cũng submit), clear → anchor về FormAction,
+   voice → data-voice-input (directory-ssr.js wire vananVoiceInput không cần
+   circuit). @oninput/@onkeyup/@onclick giữ nguyên — render không sinh attribute
+   và caller SSR không truyền callback nên không ảnh hưởng. *@
+@if (FormAction is not null)
+{
+    <form method="get" action="@FormAction" data-learned-scope="@LearnedScope" class="mb-0">
+        @if (HiddenFields is not null)
+        {
+            foreach (var f in HiddenFields)
+            {
+                <input type="hidden" name="@f.Key" value="@f.Value" />
+            }
+        }
+        @SearchGroup
+    </form>
+}
+else
+{
+    @SearchGroup
+}
+
+@code {
+    private RenderFragment SearchGroup => @<div class="input-group @(Pill ? "vanan-search-pill" : null) @GroupCssClass">
+            <span class="input-group-text bg-white border-end-0">
+                <i class="bi bi-search text-primary"></i>
+            </span>
+            <input type="text" class="form-control border-start-0 border-end-0 @InputCssClass"
+                   id="@InputId"
+                   name="@(FormAction is not null ? QueryParam : null)"
+                   value="@Value"
+                   @oninput="OnInput"
+                   @onkeyup="OnKeyUp"
+                   enterkeyhint="@EnterKeyHint"
+                   maxlength="@InputMaxLength"
+                   placeholder="@Placeholder"
+                   aria-label="@AriaLabel"
+                   disabled="@(Disabled || Loading)" />
+            @if (ShowVoiceButton)
+            {
+                <button type="button" class="btn btn-outline-primary @(IsListening ? "text-danger listening" : "") @VoiceButtonCssClass"
+                        @onclick="OnVoiceToggle" disabled="@(Disabled || Loading)"
+                        data-voice-input="@(FormAction is not null ? InputId : null)"
+                        title="@(IsListening ? "Dừng nói" : "Nói để tìm kiếm")"
+                        aria-label="Tìm kiếm bằng giọng nói">
+                    <i class="bi @(IsListening ? "bi-mic-fill" : "bi-mic")"></i>
+                </button>
+            }
+            @if (ShowClearButton && !string.IsNullOrWhiteSpace(Value))
+            {
+                @if (FormAction is not null)
+                {
+                    <a href="@FormAction" class="btn btn-outline-secondary" aria-label="Xóa từ khóa">
+                        <i class="bi bi-x-circle"></i>
+                    </a>
+                }
+                else
+                {
+                    <button class="btn btn-outline-secondary" type="button" @onclick="ClearAsync" aria-label="Xóa từ khóa">
+                        <i class="bi bi-x-circle"></i>
+                    </button>
+                }
+            }
+            <VanAnButton Variant="ButtonVariant.Primary" OnClick="SearchAsync" Disabled="@(Disabled || Loading)"
+                         Loading="@Loading" CssClass="@SearchButtonCssClass"
+                         type="@(FormAction is not null ? "submit" : "button")">
+                <i class="bi bi-search"></i><span class="d-none d-sm-inline ms-1">@SearchText</span>
+            </VanAnButton>
+        </div>;
+}
 
 @code {
     /// <summary>Two-way bound keyword.</summary>
@@ -80,6 +117,17 @@
 
     /// <summary>Enter key hoặc click nút → parent thực thi search.</summary>
     [Parameter] public EventCallback OnSearch { get; set; }
+
+    /// <summary>DIR-C1 SSR mode: non-null → bọc input-group trong GET form về action này
+    /// (không cần circuit: submit native + Enter). Input nhận name=QueryParam.</summary>
+    [Parameter] public string? FormAction { get; set; }
+    /// <summary>Tên query param cho keyword trong SSR mode (default "q").</summary>
+    [Parameter] public string QueryParam { get; set; } = "q";
+    /// <summary>Hidden inputs giữ param qua submit (vd mode=product trên Home).</summary>
+    [Parameter] public IReadOnlyDictionary<string, string>? HiddenFields { get; set; }
+    /// <summary>Scope marker cho learned-corrections JS (data-learned-scope trên form —
+    /// directory-ssr.js port SearchCorrectionStore). Null → attribute omitted.</summary>
+    [Parameter] public string? LearnedScope { get; set; }
 
     /// <summary>Voice input slot — hiện khi surface hỗ trợ speech recognition.</summary>
     [Parameter] public bool ShowVoiceButton { get; set; }

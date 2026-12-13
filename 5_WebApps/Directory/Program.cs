@@ -111,4 +111,30 @@ app.MapRazorComponents<App>()
 // Health check endpoint cho Docker + nginx
 app.MapGet("/health", () => Results.Ok(new { status = "Healthy", service = "VanAn Directory SSR" }));
 
+// DIR-C1: SSR store-card links → /go: ghi directory.redirect metering (trước đây
+// trong NavigateToStore circuit handler) rồi 302. Allowlist host = KhachLink
+// DefaultDomain hoặc instance đã đăng ký (InstanceConfigService) — chặn open-redirect.
+app.MapGet("/go", async (HttpContext ctx, InstanceConfigService instances,
+    VanAn.Shared.Domain.Common.IMeteringClient metering, IConfiguration cfg) =>
+{
+    var to = ctx.Request.Query["to"].ToString();
+    if (!Uri.TryCreate(to, UriKind.Absolute, out var uri) || uri.Scheme != "https")
+        return Results.BadRequest();
+
+    var defaultDomain = cfg["KhachLink:DefaultDomain"] ?? "khachvip.online";
+    var allowed = uri.Host.Equals(defaultDomain, StringComparison.OrdinalIgnoreCase)
+        || await instances.GetByDomainAsync(uri.Host) is not null;
+    if (!allowed)
+        return Results.BadRequest();
+
+    if (Guid.TryParse(ctx.Request.Query["t"], out var tenantId) && tenantId != Guid.Empty)
+    {
+        _ = metering.RecordUsageAsync(new VanAn.Shared.Domain.Common.MeteringUsageEvent(
+            tenantId, "directory.redirect", 1, "redirect", DateTime.UtcNow,
+            $"dir-redirect:{tenantId}:{Guid.NewGuid()}",
+            MetadataJson: $"{{\"host\":\"{uri.Host}\"}}"));
+    }
+    return Results.Redirect(uri.ToString());
+});
+
 app.Run();
