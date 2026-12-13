@@ -1,6 +1,6 @@
 # Task AI-P12 — Knowledge admin UX: 4 tabs nghiệp vụ + file upload (.txt/.md/.csv/.docx)
 
-> Created: 2026-12-13 · Status: **APPROVED decisions — sẵn sàng implement** · Decisions: user chốt 2026-12-13
+> Created: 2026-12-13 · Status: **IMPLEMENTED — TDD 20/20 + regression 651/651 + guard PASSED (2026-12-13), chờ deploy+RV** · Decisions: user chốt 2026-12-13
 > Related: `task_ai_p10_admin_ui.md` · `task_ai_p11_chat_to_knowledge.md` · file chính `5_WebApps/ShopERP/Components/Pages/Admin/TenantAi/TenantAiKnowledge.razor` (939 dòng)
 
 ## 1. Mục tiêu

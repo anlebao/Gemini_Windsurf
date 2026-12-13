@@ -363,14 +363,14 @@
                         @* AI-P12: file → text phía ShopERP → đổ vào ô Nội dung để
                            owner kiểm tra trước khi gửi (binary không rời ShopERP). *@
                         <label class="form-label">Hoặc tải file tài liệu (tuỳ chọn)</label>
-                        <InputFile OnChange="OnDocFileSelected" accept=".txt,.md,.csv,.docx"
+                        <InputFile OnChange="OnDocFileSelected" accept=".txt,.md,.csv,.docx,.doc"
                                   class="form-control" style="max-width: 420px;"
                                   data-testid="input-doc-file" />
                         @if (_fileReading)
                         {
                             <span class="text-muted small ms-2">⏳ Đang đọc file…</span>
                         }
-                        <div><small class="text-muted">Hỗ trợ .txt, .md, .csv, .docx — tối đa 4MB, nội dung đổ vào ô bên dưới.</small></div>
+                        <div><small class="text-muted">Hỗ trợ .txt, .md, .csv, .docx — tối đa 4MB, nội dung đổ vào ô bên dưới. File .doc cũ: lưu lại thành .docx trước.</small></div>
                     </div>
                     <div class="col-12">
                         <label class="form-label" for="doc-content">Nội dung <span class="text-danger">*</span></label>
