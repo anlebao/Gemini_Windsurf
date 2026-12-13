@@ -662,13 +662,15 @@
         _messages.Clear();
         _seenMessageIds.Clear();
         _addedNotice = null;
+        // Rotate TRƯỚC try: JS interop throw giữa circuit-gap không được giữ
+        // session cũ — sessionAtStart guard trong EnsureHistoryLoadedAsync dựa
+        // vào việc này để drop stale history.
+        _sessionId = Guid.NewGuid().ToString("N");
         try
         {
-            await JSRuntime.InvokeVoidAsync("localStorage.removeItem", SessionStorageKey);
-            _sessionId = Guid.NewGuid().ToString("N");
             await JSRuntime.InvokeVoidAsync("localStorage.setItem", SessionStorageKey, _sessionId);
         }
-        catch { /* JS gone — session id mới vẫn áp trong session hiện tại */ }
+        catch { /* JS gone — session id mới vẫn áp trong circuit hiện tại */ }
         _historyLoaded = true; // session mới → không load history cũ
         _speakingIndex = -1;
         await InvokeAsync(StateHasChanged);

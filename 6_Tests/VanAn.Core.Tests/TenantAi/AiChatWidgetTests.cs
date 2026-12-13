@@ -686,13 +686,11 @@ public class AiChatWidgetTests : TestContext
         // _messages xóa → reply biến mất; greeting welcome-state quay lại.
         cut.WaitForAssertion(() => cut.Markup.Should().NotContain("Câu trả lời."));
         cut.Markup.Should().Contain("vanan-ai-welcome");
-        // session key bị clear trong localStorage → lần chat sau mint session mới
-        JSInterop.Invocations.Should().Contain(i =>
-            i.Identifier == "localStorage.removeItem" &&
-            i.Arguments.Cast<object>().Any(a => a != null && a.ToString() == "vanan_ai_session"));
-        // setItem lại để lưu session id mới (khác session cũ)
+        // session key bị overwrite bằng setItem (rotation trước try — removeItem
+        // redundant vì setItem cùng key đã ghi đè). Tin sau mint session mới.
         var sets = JSInterop.Invocations
-            .Where(i => i.Identifier == "localStorage.setItem")
+            .Where(i => i.Identifier == "localStorage.setItem" &&
+                        i.Arguments.Cast<object>().Any(a => a != null && a.ToString() == "vanan_ai_session"))
             .Select(i => (string)i.Arguments[1]!).ToList();
         sets.Should().NotBeEmpty();
     }
