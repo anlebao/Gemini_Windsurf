@@ -88,19 +88,20 @@ async function sweepUi(browser) {
     const base = await countLinks();
     check('B6 baseline links > 0', base.total > 0, `total=${base.total}`);
 
-    // B7. filter "pos" — subset visible, rest hidden, every visible matches
-    await page.locator('[data-testid="sitemap-search"]').fill('pos');
+    // B7. filter "tenant" (platform-level link sysadmin vẫn thấy — POS giờ đã gate
+    // khỏi sysadmin nên không dùng "pos" làm query nữa) — subset visible, rest hidden
+    await page.locator('[data-testid="sitemap-search"]').fill('tenant');
     await page.waitForTimeout(800);
     const afterPos = await countLinks();
-    check('B7 filter "pos" hides non-matching', afterPos.visible > 0 && afterPos.hidden > 0,
+    check('B7 filter "tenant" hides non-matching', afterPos.visible > 0 && afterPos.hidden > 0,
         JSON.stringify(afterPos));
     const posMismatch = await page.evaluate(() => {
         const norm = s => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd');
         return [...document.querySelectorAll('.sitemap-link')]
             .filter(l => l.style.display !== 'none')
-            .filter(l => !norm(l.textContent).includes('pos')).length;
+            .filter(l => !norm(l.textContent).includes('tenant')).length;
     });
-    check('B7b every visible link matches "pos"', posMismatch === 0, `mismatch=${posMismatch}`);
+    check('B7b every visible link matches "tenant"', posMismatch === 0, `mismatch=${posMismatch}`);
 
     // B8. nonsense query → all links + all cards hidden, no-results shown
     await page.locator('[data-testid="sitemap-search"]').fill('zzzzxxx999');
@@ -132,10 +133,11 @@ async function sweepUi(browser) {
         `leaked=${tenantLeak.join(',') || 'none'}`);
 
     // B12. GET /kitchen trực tiếp → bị chặn (KitchenAccess không còn SystemAdmin)
+    // → server 302 về /access-denied (AccessDeniedPath — trang Blazor 403 thật)
     await page.goto(`${SHOPERP}/kitchen`, { waitUntil: 'networkidle', timeout: 60000 });
     await page.waitForTimeout(2500);
-    const kitchenBlocked = page.url().includes('access-denied')
-        || (await page.locator('[data-testid="kitchen-display"], .kitchen-display').count()) === 0;
+    const kitchenBlocked = page.url().toLowerCase().includes('access-denied')
+        && (await page.locator('[data-testid="kitchen-display"], .kitchen-display').count()) === 0;
     check('B12 sysadmin /kitchen → access-denied', kitchenBlocked, `url=${page.url()}`);
 
     await page.goto(`${SHOPERP}/sitemap`, { waitUntil: 'networkidle', timeout: 60000 });

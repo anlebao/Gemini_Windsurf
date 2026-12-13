@@ -1120,6 +1120,9 @@ namespace VanAn.ShopERP
                 options.ExpireTimeSpan = TimeSpan.FromHours(8);
                 options.SlidingExpiration = true;
                 options.LoginPath = "/Login";
+                // NAV-UX fix (2026-12-13): trỏ về trang 403 Blazor thật — default /Account/AccessDenied
+                // không tồn tại trong app → denied redirect rơi vào 404.
+                options.AccessDeniedPath = "/access-denied";
                 // Bug 3 fix: Forward to JWT Bearer when Authorization header is present.
                 options.ForwardDefaultSelector = context =>
                 {
