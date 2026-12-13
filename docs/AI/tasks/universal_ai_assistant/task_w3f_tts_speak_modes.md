@@ -1,7 +1,8 @@
 # TASK W3f: TTS SPEAK MODES — Tắt / Tóm tắt / Đầy đủ + persist + dễ dừng
 
 > Wave: W3d-follow-up · Mode: IMPLEMENT (TDD) · Created: 2026-12-13
-> Status: **PENDING REVIEW** · Decisions: user chốt 2026-12-13
+> Status: **DONE + RV PROD 6/6** · Decisions: user chốt 2026-12-13
+> Deploy: commit `1559df2a` → CD run `49095026362` SUCCESS (2026-12-13).
 > Context: auto-speak (W3d) đọc TOÀN BỘ câu trả lời → gây phiền; user muốn
 > nghe ý chính hoặc tắt dễ dàng. Widget + JS shared trong UI.Platform →
 > 1 thay đổi áp cho mọi surface (Directory concierge island, KhachLink
@@ -104,14 +105,32 @@ Không đổi: contract, backend, flag `VoiceEnabled` (vẫn là master gate —
 - `getMode` default 'summary' khi storage rỗng; `setMode` round-trip.
 - `speak('x','off')` → false, không gọi speechSynthesis.
 
-## 7. RV plan (prod)
+## 7. RV plan (prod) — **EXECUTED 2026-12-13, 6/6 PASS**
 
-Surface cần `Voice_Note_Enabled` ON (verify tenant nào đang bật — concierge timlathay.com hoặc An Tâm):
-1. Hỏi AI → nghe **chỉ ~1 câu + ý chính** (positive-data: log `speechSynthesis` utterance text ≤220 chars qua CDP/JS hook).
-2. Cycle → Đầy đủ → hỏi lại → nghe full.
-3. Cycle → Tắt → reload page → vẫn tắt (persist).
-4. Đang đọc → bấm "Dừng" → im ngay.
-5. Negative: `VoiceEnabled` flag off tenant → không nút TTS.
+Spec `6_Testing/e2e-tests/tts-speak-modes-rv.spec.ts` + config
+`playwright-rv-tts-modes.config.ts`. Surface: hosted assistant page
+`https://shopai.timlathay.com/a/rvAntamAi01x` (An Tâm e2d91cdf —
+`Voice_Note_Enabled=t`, `AIChat_Enabled=t` verified qua PG).
+Instrumented `speechSynthesis.speak/cancel` → `__ttsCalls` (positive-data).
+
+| # | Check | Kết quả |
+|---|---|---|
+| 1 | `getMode()` default `'summary'` khi storage rỗng; icon `bi-megaphone` | PASS |
+| 2 | Auto-speak summary → utterance ≤220 chars (113 vs reply 113 — reply ngắn) | PASS |
+| 3 | Cycle→full → `localStorage='full'`; utterance full-length | PASS |
+| 4 | Cycle→off → reload → `getMode()='off'`, icon mute, **0 utterance** | PASS |
+| 5 | Đang đọc → icon `bi-stop-circle-fill` → click → `cancel()` fired, về summary icon | PASS |
+| 6 | Manual speaker ở mode off → utterance **310 chars > 220** = full read (D-W3f-5) | PASS |
+
+**Lessons (reusable):**
+- `/a/{slug}` nhận **AssistantLink slug** (bảng `AssistantLinks`), không phải
+  tenant `Settings_Slug` — `/a/an-tam` trả 200 nhưng không có widget.
+- Hosted page render **panel inline** (OpenPanel consume-once, WorkspaceMode)
+  — không có `.vanan-ai-bubble-btn`; chờ `.vanan-ai-widget .vanan-ai-panel`.
+- KhachLink = WASM → `voice-tts.js` load async sau `domcontentloaded`; poll
+  `vananVoiceTts` trước khi assert.
+- Negative `VoiceEnabled=off` tenant: bỏ qua trong sweep (assert đã cover bởi
+  bUnit `btn-tts-autospeak` chỉ render khi `VoiceEnabled && _ttsSupported`).
 
 ## 8. Rủi ro
 
