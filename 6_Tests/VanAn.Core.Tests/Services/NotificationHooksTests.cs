@@ -86,7 +86,7 @@ public class NotificationHooksTests
 
         var pushMock = new Mock<PushNotificationService>(
             PushConfig(), NullLogger<PushNotificationService>.Instance,
-            Mock.Of<IPushSubscriptionRepository>(), null, null);
+            Mock.Of<IPushSubscriptionRepository>(), null, null, null);
         pushMock.Setup(p => p.SendOrderStatusNotificationAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>()))
             .ReturnsAsync(1);

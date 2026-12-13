@@ -43,7 +43,7 @@ public class LiveNotifyServiceTests
         var repo = new Mock<IPushSubscriptionRepository>();
         var sender = new Mock<PushNotificationService>(
             config, NullLogger<PushNotificationService>.Instance, repo.Object,
-            (INatsEventPublisher?)null, (IVanAnDbContext?)null);
+            (INatsEventPublisher?)null, (IVanAnDbContext?)null, (INotificationCenterService?)null);
 
         var ids = new List<IReadOnlyList<Guid>>();
         var urls = new List<string?>();

@@ -28,12 +28,25 @@
         }
         else if (!_isLoggedIn)
         {
+            @if (_sessionError)
+            {
+                @* Duy trì đăng nhập: lỗi mạng/5xx tạm thời — GIỮ session, cho retry *@
+                <VanAnCard Shadow="true" CssClass="text-center p-5">
+                    <i class="bi bi-wifi-off text-muted" style="font-size:4rem;"></i>
+                    <h5 class="mt-3">Không kết nối được máy chủ</h5>
+                    <p class="text-muted">Phiên đăng nhập của bạn vẫn được giữ. Vui lòng thử lại.</p>
+                    <VanAnButton Variant="ButtonVariant.Primary" OnClick="RetryLoad">Thử lại</VanAnButton>
+                </VanAnCard>
+            }
+            else
+            {
             <VanAnCard Shadow="true" CssClass="text-center p-5">
                 <i class="bi bi-person-circle text-muted" style="font-size:4rem;"></i>
                 <h5 class="mt-3">Chưa đăng nhập</h5>
                 <p class="text-muted">Đăng nhập để xem điểm thưởng và lịch sử đơn hàng.</p>
                 <VanAnButton Variant="ButtonVariant.Primary" OnClick="GoToLogin">Đăng nhập ngay</VanAnButton>
             </VanAnCard>
+            }
             @* Guest mode: "Tiếp tục mua tại {last store}" — chip tự ẩn khi không có visit *@
             <BackToStoreChip CssClass="mb-3" />
             <MyConversationsSection />
@@ -488,6 +501,9 @@
 @code {
     private bool _loading = true;
     private bool _isLoggedIn = false;
+    // Duy trì đăng nhập (2026-12-13): lỗi tạm thời (mạng/5xx/HTML fallback) KHÔNG
+    // được xoá customer_token — chỉ 401/403 mới xoá. _sessionError → UI retry.
+    private bool _sessionError = false;
     private string? _customerName;
     private string? _phoneNumber;
     private string _tier = "Bronze";
@@ -606,8 +622,17 @@
         }
     }
 
+    private async Task RetryLoad()
+    {
+        _loading = true;
+        StateHasChanged();
+        await LoadProfile();
+        StateHasChanged();
+    }
+
     private async Task LoadProfile()
     {
+        _sessionError = false;
         try
         {
             var token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
@@ -668,16 +693,22 @@
                 }
                 else
                 {
-                    // Non-JSON response (e.g., HTML fallback) — token likely invalid
-                    await JSRuntime.InvokeVoidAsync("localStorage.removeItem", "customer_token");
-                    _isLoggedIn = false;
+                    // Non-JSON response (HTML fallback — nginx error page / deploy window).
+                    // Duy trì đăng nhập: KHÔNG xoá token — đây là lỗi tạm thời, retry sau.
+                    _sessionError = true;
                 }
+            }
+            else if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                  || resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            {
+                // 401/403 = token thật sự hết hạn/không hợp lệ → xoá session.
+                await JSRuntime.InvokeVoidAsync("localStorage.removeItem", "customer_token");
+                _isLoggedIn = false;
             }
             else
             {
-                // Token expired or invalid
-                await JSRuntime.InvokeVoidAsync("localStorage.removeItem", "customer_token");
-                _isLoggedIn = false;
+                // 5xx / gateway down / network blip → giữ session, hiện thông báo thử lại.
+                _sessionError = true;
             }
         }
         finally { _loading = false; }

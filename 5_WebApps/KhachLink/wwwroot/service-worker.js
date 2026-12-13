@@ -1,5 +1,11 @@
 ﻿// ============================================================================
-// VanAn KhachLink PWA Service Worker — Phase 3 + SRI Hotfix + Silent Update (v33-js-swr)
+// VanAn KhachLink PWA Service Worker — Phase 3 + SRI Hotfix + Silent Update (v34-app-badge)
+//
+// v34-app-badge (2026-12-13):
+//   - BADGE-01: push handler now calls navigator.setAppBadge(unreadCount) so
+//     the installed PWA icon shows the unread count (Zalo-style badge).
+//     Backend payloads carry unreadCount (top-level + data.unreadCount).
+//   - Cache bump v33 → v34 so every client re-fetches this SW.
 //
 // v33-js-swr (2026-11-08):
 //   - Static JS/CSS: cache-first → stale-while-revalidate. Fixes recurring
@@ -192,10 +198,10 @@
 // hashes + URLs for all _framework/* assets). Used in install event to precache.
 importScripts('/service-worker-assets.js');
 
-const CACHE_NAME = 'vanan-khachlink-v33-js-swr';
-const STATIC_CACHE = 'vanan-static-v33-js-swr';
-const DYNAMIC_CACHE = 'vanan-dynamic-v33-js-swr';
-const WASM_CACHE = 'vanan-wasm-v33-js-swr';
+const CACHE_NAME = 'vanan-khachlink-v34-app-badge';
+const STATIC_CACHE = 'vanan-static-v34-app-badge';
+const DYNAMIC_CACHE = 'vanan-dynamic-v34-app-badge';
+const WASM_CACHE = 'vanan-wasm-v34-app-badge';
 
 // Core static assets to cache (must all return 200 — addAll fails on any 404)
 const staticUrlsToCache = [
@@ -771,6 +777,19 @@ self.addEventListener('push', event => {
     } catch (e) {
       notificationData.body = event.data.text();
     }
+  }
+
+  // BADGE-01: PWA Badging API — đếm số thông báo chưa đọc trên icon app.
+  // Backend gửi unreadCount (top-level + data.unreadCount) trong mọi push payload.
+  // Hỗ trợ: Chrome/Edge Android+Desktop installed PWA, iOS ≥16.4 installed PWA.
+  const badgeCount = typeof notificationData.unreadCount === 'number'
+    ? notificationData.unreadCount
+    : notificationData.data?.unreadCount;
+  if ('setAppBadge' in navigator && typeof badgeCount === 'number') {
+    event.waitUntil(
+      (badgeCount > 0 ? navigator.setAppBadge(badgeCount) : navigator.clearAppBadge())
+        .catch(err => console.warn('[SW] setAppBadge failed:', err))
+    );
   }
 
   // Phase 5 Session 10: apply prefs-driven vibrate + silent, then foreground bell.

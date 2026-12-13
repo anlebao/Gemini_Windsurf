@@ -5,6 +5,7 @@
 @inject KhachLinkHomeSettingsHttpService HomeSettingsService
 @inject VanAn.KhachLink.Services.InstanceContextService InstanceContext
 @inject NotificationHttpService NotificationHttp
+@inject CustomerAuthHttpService CustomerAuth
 @inject ITenantService TenantService
 @inject ShopConfigHttpService ShopConfigService
 @inject IJSRuntime JSRuntime
@@ -280,8 +281,30 @@ else
             _customerToken = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
             if (!string.IsNullOrEmpty(_customerToken))
             {
-                await RefreshUnreadAsync();
-                _notifTimer = new System.Threading.Timer(async _ => await RefreshUnreadAsync(), null, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
+                // Duy trì đăng nhập: sliding renewal mỗi app start — token 30d được
+                // gia hạn liên tục nên user hoạt động không bao giờ hết phiên.
+                // CHỈ xoá session khi server trả 401; lỗi mạng/503 giữ token cũ.
+                try
+                {
+                    var refresh = await CustomerAuth.RefreshTokenAsync(_customerToken);
+                    if (refresh.Success)
+                    {
+                        _customerToken = refresh.CustomerToken;
+                        await JSRuntime.InvokeVoidAsync("localStorage.setItem", "customer_token", refresh.CustomerToken);
+                    }
+                    else if (refresh.TokenInvalid)
+                    {
+                        await JSRuntime.InvokeVoidAsync("localStorage.removeItem", "customer_token");
+                        _customerToken = null;
+                    }
+                }
+                catch { /* refresh fail → giữ token cũ, retry lần sau */ }
+
+                if (!string.IsNullOrEmpty(_customerToken))
+                {
+                    await RefreshUnreadAsync();
+                    _notifTimer = new System.Threading.Timer(async _ => await RefreshUnreadAsync(), null, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
+                }
             }
         }
         catch
@@ -300,6 +323,8 @@ else
             {
                 _unreadCount = count;
                 await InvokeAsync(StateHasChanged);
+                // BADGE-01: đồng bộ số chưa đọc lên icon PWA (no-op nếu browser không hỗ trợ).
+                try { await JSRuntime.InvokeAsync<bool>("vananBadge.set", count); } catch { }
             }
         }
         catch

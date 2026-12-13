@@ -280,6 +280,23 @@ namespace VanAn.ShopERP.Controllers
         }
 
         /// <summary>
+        /// Duy trì đăng nhập (sliding renewal, 2026-12-13): valid X-Customer-Token →
+        /// cấp token 30 ngày MỚI. KhachLink gọi 1 lần/app start nên user hoạt động
+        /// không bao giờ chạm hạn 30 ngày. Token hết hạn/không hợp lệ → 401 (client
+        /// chỉ xoá session khi nhận 401 — lỗi tạm thời KHÔNG được logout user).
+        /// </summary>
+        [HttpPost("token/refresh")]
+        public IActionResult RefreshToken([FromHeader(Name = "X-Customer-Token")] string? token)
+        {
+            var customerId = _customerTokenService.ValidateToken(token);
+            if (!customerId.HasValue)
+                return Unauthorized(new { error = "Token hết hạn hoặc không hợp lệ." });
+
+            var newToken = _customerTokenService.CreateToken(customerId.Value);
+            return Ok(new { customerToken = newToken, expiresInDays = 30 });
+        }
+
+        /// <summary>
         /// Tiered Auth Phase 2: Send OTP to the authenticated customer's registered phone number
         /// for identity upgrade (Social → Verified). Unlike the anonymous /otp/send flow, this endpoint:
         /// - Requires a valid X-Customer-Token (customer must already be logged in via social login)

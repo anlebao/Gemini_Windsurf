@@ -111,6 +111,7 @@
         {
             var result = await NotificationHttp.GetListAsync(_customerToken!);
             _items = result.Success ? result.Items : new();
+            await SyncAppBadge();
         }
         catch (Exception ex)
         {
@@ -128,6 +129,7 @@
         {
             await NotificationHttp.MarkReadAsync(_customerToken!, item.NotificationId);
             item.IsRead = true;
+            await SyncAppBadge();
         }
         if (!string.IsNullOrWhiteSpace(item.ActionUrl))
             NavigationManager.NavigateTo(item.ActionUrl);
@@ -150,6 +152,20 @@
         finally
         {
             _isSaving = false;
+        }
+    }
+
+    /// <summary>BADGE-01: đồng bộ số chưa đọc lên icon PWA (Badging API). No-op nếu browser không hỗ trợ.</summary>
+    private async Task SyncAppBadge()
+    {
+        try
+        {
+            var unread = _items.Count(i => !i.IsRead);
+            await JSRuntime.InvokeAsync<bool>("vananBadge.set", unread);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Notifications: badge sync skipped");
         }
     }
 

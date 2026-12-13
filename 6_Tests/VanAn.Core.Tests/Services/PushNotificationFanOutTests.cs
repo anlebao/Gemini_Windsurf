@@ -37,7 +37,7 @@ namespace VanAn.Core.Tests.Services
 
             var pushMock = new Mock<PushNotificationService>(
                 pushConfig, NullLogger<PushNotificationService>.Instance,
-                Mock.Of<IPushSubscriptionRepository>(), null, null);
+                Mock.Of<IPushSubscriptionRepository>(), null, null, null);
             pushMock.Setup(p => p.SendOrderStatusNotificationAsync(
                     It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>()))
                 .ReturnsAsync(1);
@@ -256,6 +256,70 @@ namespace VanAn.Core.Tests.Services
         public void Deserialize_InvalidJson_ReturnsNull()
         {
             Assert.Null(PushNotificationService.DeserializePushSubscription("not-json"));
+        }
+
+        // ---------- BADGE-01: unreadCount in push payloads (app icon badge) ----------
+
+        private static int TopUnread(string payload) =>
+            JsonDocument.Parse(payload).RootElement.GetProperty("unreadCount").GetInt32();
+
+        private static int DataUnread(string payload) =>
+            JsonDocument.Parse(payload).RootElement.GetProperty("data").GetProperty("unreadCount").GetInt32();
+
+        [Fact(DisplayName = "BADGE-01 T1: order status payload carries unreadCount top-level + data")]
+        public void OrderPayload_WithUnreadCount_IncludesBadge()
+        {
+            var payload = PushNotificationService.CreateOrderStatusPayload(
+                Guid.NewGuid(), OrderId, "confirmed", "An", 5);
+
+            Assert.Equal(5, TopUnread(payload));
+            Assert.Equal(5, DataUnread(payload));
+        }
+
+        [Fact(DisplayName = "BADGE-01 T2: loyalty payload carries unreadCount")]
+        public void LoyaltyPayload_WithUnreadCount_IncludesBadge()
+        {
+            var payload = PushNotificationService.CreateLoyaltyPointsPayload(
+                Guid.NewGuid(), 10, 120, null, 3);
+
+            Assert.Equal(3, TopUnread(payload));
+            Assert.Equal(3, DataUnread(payload));
+        }
+
+        [Fact(DisplayName = "BADGE-01 T3: campaign payload carries unreadCount")]
+        public void CampaignPayload_WithUnreadCount_IncludesBadge()
+        {
+            var payload = PushNotificationService.CreateCampaignPayload(
+                Guid.NewGuid(), "Sale", "Giam 50%", "/promo", 7);
+
+            Assert.Equal(7, TopUnread(payload));
+            Assert.Equal(7, DataUnread(payload));
+        }
+
+        [Fact(DisplayName = "BADGE-01 T4: null unreadCount serializes null — SW skips badge")]
+        public void Payload_NullUnreadCount_SerializesNull()
+        {
+            var payload = PushNotificationService.CreateCampaignPayload(
+                Guid.NewGuid(), "Sale", "Giam 50%", "/promo", null);
+
+            using var doc = JsonDocument.Parse(payload);
+            Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("unreadCount").ValueKind);
+            Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("data").GetProperty("unreadCount").ValueKind);
+        }
+
+        [Fact(DisplayName = "BADGE-01 T5: secondary payload builders carry unreadCount")]
+        public void SecondaryPayloads_WithUnreadCount_IncludeBadge()
+        {
+            Assert.Equal(2, TopUnread(PushNotificationService.CreateBirthdayPayload(
+                Guid.NewGuid(), "An", 100, 2)));
+            Assert.Equal(2, TopUnread(PushNotificationService.CreateVoucherExpiryPayload(
+                Guid.NewGuid(), "VC1", "Cafe", DateTime.UtcNow.AddDays(3), 3, 2)));
+            Assert.Equal(2, TopUnread(PushNotificationService.CreateRedemptionFulfilledPayload(
+                Guid.NewGuid(), "VC1", "Cafe", 2)));
+            Assert.Equal(2, TopUnread(PushNotificationService.CreateRedemptionCancelledPayload(
+                Guid.NewGuid(), "VC1", 50, 2)));
+            Assert.Equal(2, TopUnread(PushNotificationService.CreatePromoPayload(
+                Guid.NewGuid(), "Sale", "Msg", "/promo", 2)));
         }
     }
 }

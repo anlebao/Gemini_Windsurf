@@ -859,6 +859,30 @@ window.vananPWA = {
     },
 };
 
+// ============================================================================
+// BADGE-01: PWA Badging API — số thông báo chưa đọc trên icon app (kiểu Zalo).
+// Called from Blazor (Notifications.razor / MainLayout) để đồng bộ badge với
+// unread count thật sau khi user đọc / đánh dấu đã đọc.
+// Support: Chrome/Edge installed PWA (Android + desktop), iOS ≥16.4 home-screen.
+// No-op trên browser không hỗ trợ — guard 'setAppBadge' in navigator.
+// ============================================================================
+window.vananBadge = {
+    // Đặt badge = n (0 → clear). Trả Promise — Blazor await được.
+    set(n) {
+        if (!('setAppBadge' in navigator)) return Promise.resolve(false);
+        const count = Math.max(0, Math.floor(Number(n) || 0));
+        const p = count > 0 ? navigator.setAppBadge(count) : navigator.clearAppBadge();
+        return p.then(() => true).catch(err => {
+            console.warn('[PWA] setAppBadge failed:', err);
+            return false;
+        });
+    },
+    clear() {
+        if (!('clearAppBadge' in navigator)) return Promise.resolve(false);
+        return navigator.clearAppBadge().then(() => true).catch(() => false);
+    }
+};
+
 // Utility functions called from Blazor components
 window.updatePageTitle = (title) => { document.title = title; };
 window.applyThemeClass = (themeClass) => {

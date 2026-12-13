@@ -73,6 +73,39 @@ public class CustomerAuthHttpService(IHttpClientFactory httpClientFactory, ILogg
         }
     }
 
+    /// <summary>
+    /// Duy trì đăng nhập (sliding renewal): POST /api/customer-identity/token/refresh —
+    /// token hợp lệ → token 30 ngày mới. Gọi 1 lần/app start (MainLayout).
+    /// Trả null khi lỗi mạng/503 (giữ token cũ, retry lần sau) hoặc 401 (token thật sự hết hạn).
+    /// </summary>
+    public async Task<CustomerTokenRefreshResult> RefreshTokenAsync(string token, CancellationToken ct = default)
+    {
+        try
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, "/api/customer-identity/token/refresh");
+            req.Headers.Add("X-Customer-Token", token);
+            var resp = await _httpClient.SendAsync(req, ct);
+
+            if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                || resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                return new CustomerTokenRefreshResult { Success = false, TokenInvalid = true };
+
+            if (!resp.IsSuccessStatusCode)
+                return new CustomerTokenRefreshResult { Success = false };
+
+            var data = await resp.Content.ReadFromJsonAsync<TokenRefreshResponseDto>(ct);
+            if (string.IsNullOrEmpty(data?.CustomerToken))
+                return new CustomerTokenRefreshResult { Success = false };
+
+            return new CustomerTokenRefreshResult { Success = true, CustomerToken = data.CustomerToken };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "CustomerAuthHttpService.RefreshTokenAsync failed — giữ session cũ");
+            return new CustomerTokenRefreshResult { Success = false };
+        }
+    }
+
     private static string ExtractErrorMessage(string body)
     {
         try
@@ -98,6 +131,20 @@ public class CustomerAuthHttpService(IHttpClientFactory httpClientFactory, ILogg
         public string? FullName { get; set; }
         public string? CustomerToken { get; set; }
     }
+
+    private class TokenRefreshResponseDto
+    {
+        public string? CustomerToken { get; set; }
+        public int ExpiresInDays { get; set; }
+    }
+}
+
+public class CustomerTokenRefreshResult
+{
+    public bool Success { get; set; }
+    /// <summary>401/403 — token hết hạn/không hợp lệ. CHỈ khi true mới xoá session.</summary>
+    public bool TokenInvalid { get; set; }
+    public string CustomerToken { get; set; } = "";
 }
 
 public class CustomerOtpSendResult

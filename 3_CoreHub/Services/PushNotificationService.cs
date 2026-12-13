@@ -25,18 +25,21 @@ namespace VanAn.CoreHub.Services
         private readonly IPushSubscriptionRepository _subscriptionRepository;
         private readonly INatsEventPublisher? _natsPublisher; // Nullable for graceful degradation
         private readonly IVanAnDbContext? _dbContext; // Phase 5: for PushNotificationDelivery records
+        private readonly INotificationCenterService? _notificationCenter; // BADGE-01: unread count for app icon badge
 
         public PushNotificationService(
             IConfiguration configuration,
             ILogger<PushNotificationService> logger,
             IPushSubscriptionRepository subscriptionRepository,
             INatsEventPublisher? natsPublisher = null,
-            IVanAnDbContext? dbContext = null)
+            IVanAnDbContext? dbContext = null,
+            INotificationCenterService? notificationCenter = null)
         {
             _logger = logger;
             _subscriptionRepository = subscriptionRepository;
             _natsPublisher = natsPublisher;
             _dbContext = dbContext;
+            _notificationCenter = notificationCenter;
             
             // VAPID private key from environment variable (security requirement).
             // Dev fallback: read from configuration "PushNotifications:VapidPrivateKey" for local development.
@@ -93,7 +96,6 @@ namespace VanAn.CoreHub.Services
                     {
                         // Phase 5: Generate unique notificationId per push for click tracking
                         var notificationId = Guid.NewGuid();
-                        var payload = CreateOrderStatusPayload(notificationId, orderId, newStatus, customerName);
 
                         var pushSubscription = DeserializePushSubscription(subscription.SubscriptionJson);
                         if (pushSubscription == null)
@@ -102,12 +104,15 @@ namespace VanAn.CoreHub.Services
                             continue;
                         }
 
-                        await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
-
                         // Phase 5: Create PushNotificationDelivery record for click tracking
                         // Notification Hub (2026-10-15): ghi nội dung inbox in-app của khách.
+                        // BADGE-01: record trước khi build payload để unreadCount gồm cả thông báo này.
                         await CreateDeliveryRecordAsync(customerId, notificationId, null, $"/order-tracking/{orderId}",
                             NotificationCategory.OrderStatus, "Cập nhật đơn hàng", GetStatusMessage(newStatus), "Order", orderId);
+                        var unreadCount = await GetUnreadBadgeAsync(customerId);
+                        var payload = CreateOrderStatusPayload(notificationId, orderId, newStatus, customerName, unreadCount);
+
+                        await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
 
                         subscription.Renew();
                         await _subscriptionRepository.UpdateAsync(subscription);
@@ -167,7 +172,6 @@ namespace VanAn.CoreHub.Services
                     {
                         // Phase 5: Generate unique notificationId per push for click tracking
                         var notificationId = Guid.NewGuid();
-                        var payload = CreateLoyaltyPointsPayload(notificationId, pointsChange, newBalance, reason);
 
                         var pushSubscription = DeserializePushSubscription(subscription.SubscriptionJson);
                         if (pushSubscription == null)
@@ -176,14 +180,17 @@ namespace VanAn.CoreHub.Services
                             continue;
                         }
 
-                        await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
-
                         // Phase 5: Create PushNotificationDelivery record for click tracking
                         // Notification Hub (2026-10-15): ghi nội dung inbox in-app của khách.
+                        // BADGE-01: record trước khi build payload để unreadCount gồm cả thông báo này.
                         string directionStr = pointsChange > 0 ? "+" : "";
                         string loyaltyBody = $"{directionStr}{pointsChange} điểm. Số dư: {newBalance} điểm";
                         await CreateDeliveryRecordAsync(customerId, notificationId, null, "/my-loyalty",
                             NotificationCategory.Loyalty, "Điểm thưởng", loyaltyBody, "Loyalty", null);
+                        var unreadCount = await GetUnreadBadgeAsync(customerId);
+                        var payload = CreateLoyaltyPointsPayload(notificationId, pointsChange, newBalance, reason, unreadCount);
+
+                        await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
 
                         subscription.Renew();
                         await _subscriptionRepository.UpdateAsync(subscription);
@@ -211,7 +218,7 @@ namespace VanAn.CoreHub.Services
         /// Phase 5: Create loyalty points change notification payload.
         /// Includes notificationId in data for click tracking.
         /// </summary>
-        private string CreateLoyaltyPointsPayload(Guid notificationId, int pointsChange, int newBalance, string? reason)
+        internal static string CreateLoyaltyPointsPayload(Guid notificationId, int pointsChange, int newBalance, string? reason, int? unreadCount = null)
         {
             string direction = pointsChange > 0 ? "+" : "";
             var notification = new
@@ -224,7 +231,8 @@ namespace VanAn.CoreHub.Services
                 reason = reason ?? "Cập nhật điểm thưởng",
                 timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                 actionUrl = "/my-loyalty",
-                data = new { notificationId = notificationId, actionUrl = "/my-loyalty" }
+                unreadCount = unreadCount,
+                data = new { notificationId = notificationId, actionUrl = "/my-loyalty", unreadCount = unreadCount }
             };
 
             return JsonSerializer.Serialize(notification);
@@ -284,13 +292,15 @@ namespace VanAn.CoreHub.Services
 
                             // Phase 5: Generate unique notificationId per push for click tracking
                             var notificationId = Guid.NewGuid();
-                            var payload = CreateCampaignPayload(notificationId, title, body, actionUrl);
-                            await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
 
                             // Phase 5: Create PushNotificationDelivery record for click tracking
                             // Notification Hub (2026-10-15): ghi nội dung inbox in-app của khách.
+                            // BADGE-01: record trước khi build payload để unreadCount gồm cả thông báo này.
                             await CreateDeliveryRecordAsync(customerId, notificationId, campaignPushJobId, actionUrl,
                                 category ?? NotificationCategory.Promotion, title, body, referenceType, referenceId);
+                            var unreadCount = await GetUnreadBadgeAsync(customerId);
+                            var payload = CreateCampaignPayload(notificationId, title, body, actionUrl, unreadCount);
+                            await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
 
                             subscription.Renew();
                             await _subscriptionRepository.UpdateAsync(subscription);
@@ -333,8 +343,29 @@ namespace VanAn.CoreHub.Services
         }
 
         /// <summary>
+        /// BADGE-01: unread count cho app icon badge (PWA Badging API).
+        /// Gọi SAU CreateDeliveryRecordAsync để count gồm cả thông báo vừa tạo.
+        /// Best-effort: null khi NotificationCenter không được inject hoặc query lỗi — push vẫn gửi bình thường.
+        /// </summary>
+        private async Task<int?> GetUnreadBadgeAsync(Guid customerId)
+        {
+            if (_notificationCenter == null) return null;
+            try
+            {
+                return await _notificationCenter.UnreadCountForCustomerAsync(customerId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to get unread badge count for CustomerId={CustomerId}", customerId);
+                return null;
+            }
+        }
+
+        /// <summary>
         /// Phase 5: Create PushNotificationDelivery record for click tracking.
-        /// Called after each successful push send. Best-effort — failures logged but don't block push.
+        /// BADGE-01: called BEFORE the push send — the record doubles as the in-app inbox entry
+        /// (Notification Hub), so it must exist even if the web push itself fails.
+        /// Best-effort — failures logged but don't block push.
         /// </summary>
         private async Task CreateDeliveryRecordAsync(Guid customerId, Guid notificationId, Guid? campaignPushJobId, string? actionUrl,
             NotificationCategory? category = null, string? title = null, string? body = null,
@@ -372,7 +403,7 @@ namespace VanAn.CoreHub.Services
         /// Phase 5: Create campaign notification payload.
         /// Includes notificationId in data for click tracking.
         /// </summary>
-        private string CreateCampaignPayload(Guid notificationId, string title, string body, string? actionUrl)
+        internal static string CreateCampaignPayload(Guid notificationId, string title, string body, string? actionUrl, int? unreadCount = null)
         {
             var notification = new
             {
@@ -381,7 +412,8 @@ namespace VanAn.CoreHub.Services
                 body = body,
                 actionUrl = actionUrl ?? "/",
                 timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
-                data = new { notificationId = notificationId, actionUrl = actionUrl ?? "/" }
+                unreadCount = unreadCount,
+                data = new { notificationId = notificationId, actionUrl = actionUrl ?? "/", unreadCount = unreadCount }
             };
 
             return JsonSerializer.Serialize(notification);
@@ -391,7 +423,7 @@ namespace VanAn.CoreHub.Services
         /// Create order status notification payload.
         /// Includes notificationId in data for click tracking (Phase 5).
         /// </summary>
-        private string CreateOrderStatusPayload(Guid notificationId, Guid orderId, string newStatus, string? customerName)
+        internal static string CreateOrderStatusPayload(Guid notificationId, Guid orderId, string newStatus, string? customerName, int? unreadCount = null)
         {
             var notification = new
             {
@@ -404,7 +436,8 @@ namespace VanAn.CoreHub.Services
                 timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                 message = GetStatusMessage(newStatus),
                 actionUrl = $"/order-tracking/{orderId}",
-                data = new { notificationId = notificationId, actionUrl = $"/order-tracking/{orderId}" }
+                unreadCount = unreadCount,
+                data = new { notificationId = notificationId, actionUrl = $"/order-tracking/{orderId}", unreadCount = unreadCount }
             };
 
             return JsonSerializer.Serialize(notification);
@@ -413,7 +446,7 @@ namespace VanAn.CoreHub.Services
         /// <summary>
         /// Get user-friendly status message in Vietnamese.
         /// </summary>
-        private string GetStatusMessage(string status) => status switch
+        private static string GetStatusMessage(string status) => status switch
         {
             "pending" => "Đơn hàng của bạn đang chờ xác nhận",
             "confirmed" => "Đơn hàng của bạn đã được xác nhận",
@@ -498,12 +531,15 @@ namespace VanAn.CoreHub.Services
                     try
                     {
                         var notificationId = Guid.NewGuid();
-                        var payload = CreateBirthdayPayload(notificationId, customerName, pointsAwarded);
                         var pushSubscription = DeserializePushSubscription(subscription.SubscriptionJson);
                         if (pushSubscription == null) continue;
 
-                        await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
+                        // BADGE-01: record trước khi build payload để unreadCount gồm cả thông báo này.
                         await CreateDeliveryRecordAsync(customerId, notificationId, null, "/my-loyalty");
+                        var unreadCount = await GetUnreadBadgeAsync(customerId);
+                        var payload = CreateBirthdayPayload(notificationId, customerName, pointsAwarded, unreadCount);
+
+                        await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
                         subscription.Renew();
                         await _subscriptionRepository.UpdateAsync(subscription);
                         successCount++;
@@ -560,12 +596,15 @@ namespace VanAn.CoreHub.Services
                     try
                     {
                         var notificationId = Guid.NewGuid();
-                        var payload = CreateVoucherExpiryPayload(notificationId, voucherCode, productName, expiresAt, daysRemaining);
                         var pushSubscription = DeserializePushSubscription(subscription.SubscriptionJson);
                         if (pushSubscription == null) continue;
 
-                        await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
+                        // BADGE-01: record trước khi build payload để unreadCount gồm cả thông báo này.
                         await CreateDeliveryRecordAsync(customerId, notificationId, null, "/rewards");
+                        var unreadCount = await GetUnreadBadgeAsync(customerId);
+                        var payload = CreateVoucherExpiryPayload(notificationId, voucherCode, productName, expiresAt, daysRemaining, unreadCount);
+
+                        await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
                         subscription.Renew();
                         await _subscriptionRepository.UpdateAsync(subscription);
                         successCount++;
@@ -611,12 +650,15 @@ namespace VanAn.CoreHub.Services
                     try
                     {
                         var notificationId = Guid.NewGuid();
-                        var payload = CreateRedemptionFulfilledPayload(notificationId, voucherCode, productName);
                         var pushSubscription = DeserializePushSubscription(subscription.SubscriptionJson);
                         if (pushSubscription == null) continue;
 
-                        await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
+                        // BADGE-01: record trước khi build payload để unreadCount gồm cả thông báo này.
                         await CreateDeliveryRecordAsync(customerId, notificationId, null, "/rewards");
+                        var unreadCount = await GetUnreadBadgeAsync(customerId);
+                        var payload = CreateRedemptionFulfilledPayload(notificationId, voucherCode, productName, unreadCount);
+
+                        await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
                         subscription.Renew();
                         await _subscriptionRepository.UpdateAsync(subscription);
                         successCount++;
@@ -662,12 +704,15 @@ namespace VanAn.CoreHub.Services
                     try
                     {
                         var notificationId = Guid.NewGuid();
-                        var payload = CreateRedemptionCancelledPayload(notificationId, voucherCode, pointsRefunded);
                         var pushSubscription = DeserializePushSubscription(subscription.SubscriptionJson);
                         if (pushSubscription == null) continue;
 
-                        await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
+                        // BADGE-01: record trước khi build payload để unreadCount gồm cả thông báo này.
                         await CreateDeliveryRecordAsync(customerId, notificationId, null, "/my-loyalty");
+                        var unreadCount = await GetUnreadBadgeAsync(customerId);
+                        var payload = CreateRedemptionCancelledPayload(notificationId, voucherCode, pointsRefunded, unreadCount);
+
+                        await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
                         subscription.Renew();
                         await _subscriptionRepository.UpdateAsync(subscription);
                         successCount++;
@@ -713,12 +758,15 @@ namespace VanAn.CoreHub.Services
                     try
                     {
                         var notificationId = Guid.NewGuid();
-                        var payload = CreatePromoPayload(notificationId, title, message, url);
                         var pushSubscription = DeserializePushSubscription(subscription.SubscriptionJson);
                         if (pushSubscription == null) continue;
 
-                        await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
+                        // BADGE-01: record trước khi build payload để unreadCount gồm cả thông báo này.
                         await CreateDeliveryRecordAsync(customerId, notificationId, null, url ?? "/");
+                        var unreadCount = await GetUnreadBadgeAsync(customerId);
+                        var payload = CreatePromoPayload(notificationId, title, message, url, unreadCount);
+
+                        await webPushClient.SendNotificationAsync(pushSubscription, payload, vapidDetails);
                         subscription.Renew();
                         await _subscriptionRepository.UpdateAsync(subscription);
                         successCount++;
@@ -741,7 +789,7 @@ namespace VanAn.CoreHub.Services
         }
 
         /// <summary>Loyalty-C WS-C: Create redemption fulfilled notification payload.</summary>
-        private static string CreateRedemptionFulfilledPayload(Guid notificationId, string voucherCode, string? productName)
+        internal static string CreateRedemptionFulfilledPayload(Guid notificationId, string voucherCode, string? productName, int? unreadCount = null)
         {
             string product = string.IsNullOrWhiteSpace(productName) ? "voucher" : productName;
             string body = $"Voucher {product} ({voucherCode}) đã được xác nhận. Đến quán để nhận hàng.";
@@ -754,13 +802,14 @@ namespace VanAn.CoreHub.Services
                 productName = product,
                 timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                 actionUrl = "/rewards",
-                data = new { notificationId = notificationId, actionUrl = "/rewards" }
+                unreadCount = unreadCount,
+                data = new { notificationId = notificationId, actionUrl = "/rewards", unreadCount = unreadCount }
             };
             return JsonSerializer.Serialize(notification);
         }
 
         /// <summary>Loyalty-C WS-C: Create redemption cancelled notification payload.</summary>
-        private static string CreateRedemptionCancelledPayload(Guid notificationId, string voucherCode, int pointsRefunded)
+        internal static string CreateRedemptionCancelledPayload(Guid notificationId, string voucherCode, int pointsRefunded, int? unreadCount = null)
         {
             string body = $"Đổi điểm đã hủy — hoàn {pointsRefunded} điểm. Voucher {voucherCode} đã hết hiệu lực.";
             var notification = new
@@ -772,13 +821,14 @@ namespace VanAn.CoreHub.Services
                 pointsRefunded = pointsRefunded,
                 timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                 actionUrl = "/my-loyalty",
-                data = new { notificationId = notificationId, actionUrl = "/my-loyalty" }
+                unreadCount = unreadCount,
+                data = new { notificationId = notificationId, actionUrl = "/my-loyalty", unreadCount = unreadCount }
             };
             return JsonSerializer.Serialize(notification);
         }
 
         /// <summary>WS-2: Create promo campaign notification payload.</summary>
-        private static string CreatePromoPayload(Guid notificationId, string title, string message, string? url)
+        internal static string CreatePromoPayload(Guid notificationId, string title, string message, string? url, int? unreadCount = null)
         {
             var notification = new
             {
@@ -787,13 +837,14 @@ namespace VanAn.CoreHub.Services
                 body = message,
                 timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                 actionUrl = url ?? "/",
-                data = new { notificationId = notificationId, actionUrl = url ?? "/" }
+                unreadCount = unreadCount,
+                data = new { notificationId = notificationId, actionUrl = url ?? "/", unreadCount = unreadCount }
             };
             return JsonSerializer.Serialize(notification);
         }
 
         /// <summary>Loyalty-C WS-C: Create birthday notification payload.</summary>
-        private string CreateBirthdayPayload(Guid notificationId, string? customerName, int pointsAwarded)
+        internal static string CreateBirthdayPayload(Guid notificationId, string? customerName, int pointsAwarded, int? unreadCount = null)
         {
             string name = string.IsNullOrWhiteSpace(customerName) ? "Bạn" : customerName;
             string body = pointsAwarded > 0
@@ -807,13 +858,14 @@ namespace VanAn.CoreHub.Services
                 pointsAwarded = pointsAwarded,
                 timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                 actionUrl = "/my-loyalty",
-                data = new { notificationId = notificationId, actionUrl = "/my-loyalty" }
+                unreadCount = unreadCount,
+                data = new { notificationId = notificationId, actionUrl = "/my-loyalty", unreadCount = unreadCount }
             };
             return JsonSerializer.Serialize(notification);
         }
 
         /// <summary>Loyalty-C WS-C: Create voucher expiry reminder payload.</summary>
-        private string CreateVoucherExpiryPayload(Guid notificationId, string voucherCode, string? productName, DateTime expiresAt, int daysRemaining)
+        internal static string CreateVoucherExpiryPayload(Guid notificationId, string voucherCode, string? productName, DateTime expiresAt, int daysRemaining, int? unreadCount = null)
         {
             string product = string.IsNullOrWhiteSpace(productName) ? "voucher" : productName;
             string body = daysRemaining <= 1
@@ -830,7 +882,8 @@ namespace VanAn.CoreHub.Services
                 daysRemaining = daysRemaining,
                 timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                 actionUrl = "/rewards",
-                data = new { notificationId = notificationId, actionUrl = "/rewards" }
+                unreadCount = unreadCount,
+                data = new { notificationId = notificationId, actionUrl = "/rewards", unreadCount = unreadCount }
             };
             return JsonSerializer.Serialize(notification);
         }

@@ -132,6 +132,43 @@ namespace VanAn.Gateway.Controllers
         }
 
         /// <summary>
+        /// Duy trì đăng nhập: forward POST /api/customer-identity/token/refresh to ShopERP.
+        /// Sliding renewal — token hợp lệ → token 30 ngày mới. ShopERP lỗi tạm thời → 503
+        /// retryable (client KHÔNG xoá session, khác 401 = token thật sự hết hạn).
+        /// </summary>
+        [HttpPost("token/refresh")]
+        public async Task<IActionResult> RefreshToken()
+        {
+            try
+            {
+                var client = _httpClientFactory.CreateClient("shoperp");
+                var reqMsg = new HttpRequestMessage(HttpMethod.Post, "/api/customer-identity/token/refresh");
+                if (Request.Headers.TryGetValue("X-Customer-Token", out var token))
+                    reqMsg.Headers.Add("X-Customer-Token", token.ToString());
+
+                var response = await client.SendAsync(reqMsg);
+                var content = await response.Content.ReadAsStringAsync();
+                var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/json";
+                return new ContentResult
+                {
+                    StatusCode = (int)response.StatusCode,
+                    Content = content,
+                    ContentType = contentType
+                };
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                _logger.LogWarning(ex, "ShopERP unreachable while forwarding RefreshToken");
+                return StatusCode(503, new { error = "Dịch vụ đang bảo trì, vui lòng thử lại sau." });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error forwarding RefreshToken to ShopERP");
+                return StatusCode(500, new { error = "Internal server error" });
+            }
+        }
+
+        /// <summary>
         /// Forward POST /api/customer-identity/upgrade/send-otp to ShopERP.
         /// Passes X-Customer-Token header through.
         /// </summary>

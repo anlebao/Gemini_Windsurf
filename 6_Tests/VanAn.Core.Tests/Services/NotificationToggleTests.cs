@@ -52,7 +52,7 @@ namespace VanAn.Core.Tests.Services
                 .Build();
 
             var subRepo = new Mock<IPushSubscriptionRepository>();
-            return new Mock<PushNotificationService>(config, NullLogger<PushNotificationService>.Instance, subRepo.Object, null, null);
+            return new Mock<PushNotificationService>(config, NullLogger<PushNotificationService>.Instance, subRepo.Object, null, null, null);
         }
 
         private static ShopFeatureSettingsDto DtoWith(
