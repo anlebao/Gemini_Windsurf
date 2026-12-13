@@ -514,6 +514,154 @@ public class AiChatWidgetTests : TestContext
         cut.WaitForAssertion(() => calls.Should().Be(1));
     }
 
+    // === Task W3f — TTS speak modes: off | summary | full + persist + stop affordance ===
+
+    private IRenderedComponent<AiChatWidget> RenderTts(
+        FakeAiChatClient client, string? storedMode = null, bool speakOk = true)
+    {
+        JSInterop.Setup<bool>("vananVoiceInput.isSupported").SetResult(false);
+        JSInterop.Setup<bool>("vananVoiceTts.isSupported").SetResult(true);
+        if (storedMode is not null)
+            JSInterop.Setup<string>("vananVoiceTts.getMode").SetResult(storedMode);
+        JSInterop.Setup<bool>("vananVoiceTts.speak", _ => true).SetResult(speakOk);
+        Services.AddSingleton<IAiChatClient>(client);
+        return RenderComponent<AiChatWidget>(p => p
+            .Add(w => w.TenantId, TenantId)
+            .Add(w => w.VoiceEnabled, true)
+            .Add(w => w.OnAddToCart, _ => { }));
+    }
+
+    private static void OpenPanel(IRenderedComponent<AiChatWidget> cut)
+    {
+        cut.WaitForAssertion(() => cut.Find("button.vanan-ai-bubble-btn").Click());
+        cut.WaitForAssertion(() => cut.Find(".vanan-ai-panel"));
+    }
+
+    private static void SendAndWaitForReply(IRenderedComponent<AiChatWidget> cut, string reply)
+    {
+        OpenPanel(cut);
+        cut.Find(".vanan-ai-panel input").Input("câu hỏi");
+        cut.Find("button.vanan-ai-send").Click();
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain(reply));
+    }
+
+    private static string AutoSpeakIcon(IRenderedComponent<AiChatWidget> cut)
+        => cut.Find("[data-testid='btn-tts-autospeak'] i").GetAttribute("class") ?? string.Empty;
+
+    [Fact]
+    public void TtsMode_DefaultSummary_WhenStorageEmpty()
+    {
+        var cut = RenderTts(new FakeAiChatClient()); // getMode Loose → null
+        OpenPanel(cut);
+        cut.WaitForAssertion(() =>
+        {
+            var icon = AutoSpeakIcon(cut);
+            icon.Should().Contain("bi-megaphone");
+            icon.Should().NotContain("bi-megaphone-fill");
+            icon.Should().NotContain("bi-volume-mute");
+        });
+        JSInterop.Invocations.Should().Contain(i => i.Identifier == "vananVoiceTts.getMode");
+    }
+
+    [Fact]
+    public void TtsMode_LoadedFromStorage()
+    {
+        var cut = RenderTts(new FakeAiChatClient(), storedMode: "full");
+        OpenPanel(cut);
+        cut.WaitForAssertion(() => AutoSpeakIcon(cut).Should().Contain("bi-megaphone-fill"));
+    }
+
+    [Fact]
+    public void TtsMode_Cycle_WritesSetModeInOrder()
+    {
+        var cut = RenderTts(new FakeAiChatClient(), storedMode: "summary");
+        OpenPanel(cut);
+        cut.WaitForAssertion(() => cut.Find("[data-testid='btn-tts-autospeak']").Should().NotBeNull());
+        cut.Find("[data-testid='btn-tts-autospeak']").Click(); // summary→full
+        cut.Find("[data-testid='btn-tts-autospeak']").Click(); // full→off
+        cut.Find("[data-testid='btn-tts-autospeak']").Click(); // off→summary
+
+        var sets = JSInterop.Invocations
+            .Where(i => i.Identifier == "vananVoiceTts.setMode")
+            .Select(i => (string)i.Arguments[0]!).ToList();
+        sets.Should().Equal("full", "off", "summary"); // summary→full→off→summary
+    }
+
+    [Fact]
+    public void SpeakAuto_OffMode_NeverSpeaks()
+    {
+        var client = new FakeAiChatClient
+        {
+            ChatResult = new AiChatResult("Câu trả lời.", [], [], 0.9, false, null, false, false)
+        };
+        var cut = RenderTts(client, storedMode: "off");
+        SendAndWaitForReply(cut, "Câu trả lời.");
+        JSInterop.Invocations.Should().NotContain(i => i.Identifier == "vananVoiceTts.speak");
+    }
+
+    [Fact]
+    public void SpeakAuto_Summary_PassesModeSummary()
+    {
+        var client = new FakeAiChatClient
+        {
+            ChatResult = new AiChatResult("Câu trả lời dài. Chi tiết phụ.", [], [], 0.9, false, null, false, false)
+        };
+        var cut = RenderTts(client, storedMode: "summary");
+        SendAndWaitForReply(cut, "Câu trả lời dài");
+        var speak = JSInterop.Invocations.Last(i => i.Identifier == "vananVoiceTts.speak");
+        speak.Arguments[1].Should().Be("summary");
+    }
+
+    [Fact]
+    public void Speaking_ShowsStopButton_ClickStops()
+    {
+        var client = new FakeAiChatClient
+        {
+            ChatResult = new AiChatResult("Câu trả lời.", [], [], 0.9, false, null, false, false)
+        };
+        var cut = RenderTts(client, speakOk: true);
+        SendAndWaitForReply(cut, "Câu trả lời.");
+
+        cut.WaitForAssertion(() => AutoSpeakIcon(cut).Should().Contain("bi-stop-circle-fill"));
+        cut.Find("[data-testid='btn-tts-autospeak']").Click();
+        JSInterop.Invocations.Should().Contain(i => i.Identifier == "vananVoiceTts.stop");
+        cut.WaitForAssertion(() => AutoSpeakIcon(cut).Should().Contain("bi-megaphone"));
+    }
+
+    [Fact]
+    public void ManualSpeaker_AlwaysSpeaksFull()
+    {
+        var client = new FakeAiChatClient
+        {
+            ChatResult = new AiChatResult("Nội dung đầy đủ.", [], [], 0.9, false, null, false, false)
+        };
+        var cut = RenderTts(client, storedMode: "off"); // mode off — manual vẫn đọc full
+        SendAndWaitForReply(cut, "Nội dung đầy đủ.");
+
+        cut.Find("[data-testid='btn-tts-1']").Click(); // msg 0 = user, msg 1 = reply
+        cut.WaitForAssertion(() =>
+        {
+            var speak = JSInterop.Invocations.Last(i => i.Identifier == "vananVoiceTts.speak");
+            speak.Arguments[0].Should().Be("Nội dung đầy đủ.");
+            speak.Arguments[1].Should().Be("full");
+        });
+    }
+
+    [Fact]
+    public void OnTtsEnded_ClearsSpeakingState()
+    {
+        var client = new FakeAiChatClient
+        {
+            ChatResult = new AiChatResult("Câu trả lời.", [], [], 0.9, false, null, false, false)
+        };
+        var cut = RenderTts(client);
+        SendAndWaitForReply(cut, "Câu trả lời.");
+        cut.WaitForAssertion(() => AutoSpeakIcon(cut).Should().Contain("bi-stop-circle-fill"));
+
+        cut.InvokeAsync(() => cut.Instance.OnTtsEnded());
+        cut.WaitForAssertion(() => AutoSpeakIcon(cut).Should().Contain("bi-megaphone"));
+    }
+
     // === SF-W3 — voice input (nói thay vì gõ) ===
 
     private IRenderedComponent<AiChatWidget> RenderVoice(

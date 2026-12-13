@@ -104,8 +104,64 @@ window.vananVoiceTts = (function () {
         return t;
     }
 
-    function speak(text) {
+    // ── W3f: speak modes + summary + persisted preference ─────────────────
+
+    var MODE_KEY = 'vanan_ai_tts_mode';
+    var MODES = { OFF: 'off', SUMMARY: 'summary', FULL: 'full' };
+    var DEFAULT_MODE = MODES.SUMMARY; // D-W3f-1: device chưa có pref → tóm tắt
+    var SUMMARY_SENT_CHARS = 160;
+    var SUMMARY_TOTAL_CHARS = 220;
+    var SUMMARY_MAX_LABELS = 4;
+    var SUMMARY_LABEL_CHARS = 40;
+
+    function getMode() {
+        try {
+            var m = window.localStorage.getItem(MODE_KEY);
+            return (m === MODES.OFF || m === MODES.SUMMARY || m === MODES.FULL) ? m : DEFAULT_MODE;
+        } catch (e) { return DEFAULT_MODE; }
+    }
+
+    function setMode(mode) {
+        try { window.localStorage.setItem(MODE_KEY, mode); } catch (e) { /* private mode */ }
+    }
+
+    function isSpeaking() {
+        if (!isSupported()) return false;
+        try { return !!(window.speechSynthesis.speaking || window.speechSynthesis.pending); }
+        catch (e) { return false; }
+    }
+
+    // Heuristic tóm tắt (D-W3f-2 — client-side, không LLM): câu đầu + label các
+    // bullet "**X**:" / "- X:". Đọc trên text ĐÃ sanitize để giữ currency→words.
+    function summarize(text) {
         var clean = sanitize(text);
+        if (!clean) return '';
+        if (clean.length <= SUMMARY_SENT_CHARS) return clean;
+
+        // Câu đầu: tới '.', '!', '?' đầu tiên theo sau bởi space/end.
+        var m = clean.match(/^[^.!?]{1,}[.!?]/);
+        var head = m ? m[0].replace(/[.!?]+$/, '').trim() : clean.slice(0, SUMMARY_SENT_CHARS).trim();
+
+        // Bullet labels từ text GỐC (sanitize đã xoá '-'/'**' nên mất marker).
+        var labels = [];
+        var re = /(?:^|\n)\s*[-*•]\s*\**([^:\n*]{1,60}?)\**\s*:/g;
+        var lm;
+        var raw = String(text || '');
+        while ((lm = re.exec(raw)) !== null && labels.length < SUMMARY_MAX_LABELS) {
+            var label = lm[1].trim().slice(0, SUMMARY_LABEL_CHARS);
+            if (label) labels.push(sanitize(label).replace(/[.!?]+$/, ''));
+        }
+
+        var out = head;
+        if (labels.length > 0) out += '. ' + labels.join(', ');
+        if (out.length > SUMMARY_TOTAL_CHARS) out = out.slice(0, SUMMARY_TOTAL_CHARS).trimEnd();
+        if (out.length < clean.length) out += '…';
+        return out;
+    }
+
+    function speak(text, mode, dotnetRef) {
+        if (mode === MODES.OFF) return false;
+        var clean = (mode === MODES.SUMMARY) ? summarize(text) : sanitize(text);
         if (!clean || !isSupported()) return false;
         try {
             window.speechSynthesis.cancel(); // never overlap utterances
@@ -116,6 +172,11 @@ window.vananVoiceTts = (function () {
             u.volume = 1.0;
             if (!viVoice) loadVoices(); // Chrome first-call: voices may load late
             if (viVoice) u.voice = viVoice;
+            if (dotnetRef) {
+                u.onend = u.onerror = function () {
+                    try { dotnetRef.invokeMethodAsync('OnTtsEnded'); } catch (e) { /* circuit gone */ }
+                };
+            }
             window.speechSynthesis.speak(u);
             return true;
         } catch (e) {
@@ -129,7 +190,10 @@ window.vananVoiceTts = (function () {
         }
     }
 
-    return { isSupported: isSupported, speak: speak, stop: stop, sanitize: sanitize };
+    return {
+        isSupported: isSupported, speak: speak, stop: stop, sanitize: sanitize,
+        getMode: getMode, setMode: setMode, isSpeaking: isSpeaking, summarize: summarize
+    };
 })();
 
 // Chrome loads voices async — refresh the vi-VN pick when they arrive.

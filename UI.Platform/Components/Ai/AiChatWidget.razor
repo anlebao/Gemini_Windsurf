@@ -285,17 +285,17 @@
                         <VanAInput AdditionalClasses="vanan-ai-input"
                                    Placeholder="@(_listening ? "Đang nghe..." : "Hỏi trợ lý về cửa hàng...")"
                                    @bind-Value="_input" OnKeyPress="OnKeyPress" maxlength="2000" Disabled="_sending" />
-                        @* W3d: auto-speak toggle — tự đọc câu trả lời AI mới (mặc định ON
-                           khi voice flag bật; user tắt nếu muốn chỉ đọc khi bấm loa). *@
+                        @* W3f: TTS mode cycle — Tắt / Tóm tắt / Đầy đủ (persist localStorage);
+                           đang đọc → nút Dừng. *@
                         @if (VoiceEnabled && _ttsSupported)
                         {
-                            <VanAnButton Variant="ButtonVariant.Outline" OnClick="ToggleAutoSpeak"
+                            <VanAnButton Variant="ButtonVariant.Outline" OnClick="OnTtsButtonClick"
                                          Disabled="_sending"
                                          CssClass="vanan-ai-tts-toggle"
-                                         aria-label="@(_autoSpeak ? "Tắt tự động đọc" : "Bật tự động đọc")"
-                                         title="@(_autoSpeak ? "Đang tự đọc câu trả lời" : "Tự đọc câu trả lời")"
+                                         aria-label="@TtsButtonLabel"
+                                         title="@TtsButtonLabel"
                                          data-testid="btn-tts-autospeak">
-                                <i class="bi @(_autoSpeak ? "bi-megaphone-fill" : "bi-megaphone")"></i>
+                                <i class="bi @TtsButtonIcon"></i>
                             </VanAnButton>
                         }
                         @* SF-W3: voice input — nói thay vì gõ (flag-gated + browser-gated). *@
@@ -450,10 +450,12 @@
     private string? _voiceError;
     private DotNetObjectReference<AiChatWidget>? _voiceRef;
 
-    // ── W3d: TTS read-aloud + auto-speak ──
+    // ── W3d/W3f: TTS read-aloud + speak modes (off|summary|full, persisted) ──
     private bool _ttsSupported;
-    private bool _autoSpeak = true;
+    private string _ttsMode = "summary"; // D-W3f-1: device chưa có pref → tóm tắt
+    private bool _speaking;
     private int _speakingIndex = -1;
+    private DotNetObjectReference<AiChatWidget>? _ttsRef;
 
     /// <summary>Human handoff needs both the host opt-in and a mounted fragment.</summary>
     private bool HumanHandoffAvailable => HumanChatAvailable && HumanContent is not null;
@@ -542,6 +544,17 @@
             catch
             {
                 _ttsSupported = false; // script not loaded / prerender — speaker stays hidden
+            }
+            // W3f: persisted speak-mode preference — device chưa có pref → JS trả default.
+            if (_ttsSupported)
+            {
+                _ttsRef ??= DotNetObjectReference.Create(this); // onend → OnTtsEnded
+                try
+                {
+                    var mode = await JSRuntime.InvokeAsync<string?>("vananVoiceTts.getMode");
+                    if (!string.IsNullOrWhiteSpace(mode)) _ttsMode = mode;
+                }
+                catch { /* giữ default summary */ }
             }
             if (_speechSupported || _ttsSupported) StateHasChanged();
         }
@@ -792,7 +805,8 @@
 
     // ── W3d: TTS read-aloud + auto-speak ─────────────────────────────────
 
-    /// <summary>Per-message speaker — click nghe / click lại dừng (toggle).</summary>
+    /// <summary>Per-message speaker — click nghe / click lại dừng (toggle).
+    /// W3f: manual = chủ đích nghe hết → luôn mode 'full'.</summary>
     private async Task SpeakMessageAsync(int index)
     {
         if (index < 0 || index >= _messages.Count || !_ttsSupported) return;
@@ -802,31 +816,74 @@
             return;
         }
         _speakingIndex = index;
+        _speaking = true;
         try
         {
-            var ok = await JSRuntime.InvokeAsync<bool>("vananVoiceTts.speak", _messages[index].Content);
-            if (!ok) _speakingIndex = -1;
+            var ok = await JSRuntime.InvokeAsync<bool>(
+                "vananVoiceTts.speak", _messages[index].Content, "full", _ttsRef);
+            if (!ok) { _speakingIndex = -1; _speaking = false; }
         }
         catch
         {
             _speakingIndex = -1;
+            _speaking = false;
         }
     }
 
-    private void ToggleAutoSpeak() => _autoSpeak = !_autoSpeak;
+    // ── W3f: mode cycle + stop affordance ─────────────────────────────────
 
-    /// <summary>Auto-speak câu trả lời mới — chỉ khi flag + support + toggle ON.
-    /// JS speak() tự cancel utterance cũ → không đọc chồng.</summary>
+    private static readonly string[] TtsModes = ["off", "summary", "full"];
+
+    private string TtsButtonIcon => _speaking ? "bi-stop-circle-fill"
+        : _ttsMode == "off" ? "bi-volume-mute"
+        : _ttsMode == "full" ? "bi-megaphone-fill" : "bi-megaphone";
+
+    private string TtsButtonLabel => _speaking ? "Dừng đọc"
+        : _ttsMode == "off" ? "Đọc: tắt — bấm để đọc tóm tắt"
+        : _ttsMode == "full" ? "Đọc đầy đủ — bấm để tắt" : "Đọc tóm tắt — bấm để đọc đầy đủ";
+
+    /// <summary>Đang đọc → dừng; không đọc → cycle mode off→summary→full→off.</summary>
+    private async Task OnTtsButtonClick()
+    {
+        if (_speaking)
+        {
+            await StopTtsAsync();
+            return;
+        }
+        var i = Array.IndexOf(TtsModes, _ttsMode);
+        _ttsMode = TtsModes[(i + 1) % TtsModes.Length];
+        try { await JSRuntime.InvokeVoidAsync("vananVoiceTts.setMode", _ttsMode); }
+        catch { /* persist fail — mode vẫn áp trong session */ }
+    }
+
+    /// <summary>Auto-speak câu trả lời mới — theo persisted mode. 'summary' đọc
+    /// câu đầu + bullet labels (heuristic JS); 'off' bỏ qua. JS speak() tự
+    /// cancel utterance cũ → không đọc chồng.</summary>
     private async Task SpeakAutoAsync(string text)
     {
-        if (!VoiceEnabled || !_ttsSupported || !_autoSpeak) return;
-        try { await JSRuntime.InvokeAsync<bool>("vananVoiceTts.speak", text); }
+        if (!VoiceEnabled || !_ttsSupported || _ttsMode == "off") return;
+        try
+        {
+            _ttsRef ??= DotNetObjectReference.Create(this);
+            var ok = await JSRuntime.InvokeAsync<bool>("vananVoiceTts.speak", text, _ttsMode, _ttsRef);
+            _speaking = ok;
+        }
         catch { /* JS gone — text vẫn hiển thị bình thường */ }
+    }
+
+    /// <summary>Utterance kết thúc (hoặc lỗi) → dọn speaking state.</summary>
+    [JSInvokable]
+    public void OnTtsEnded()
+    {
+        _speaking = false;
+        _speakingIndex = -1;
+        StateHasChanged();
     }
 
     private async Task StopTtsAsync()
     {
-        if (_speakingIndex < 0 && !_ttsSupported) return;
+        if (!_speaking && _speakingIndex < 0 && !_ttsSupported) return;
+        _speaking = false;
         _speakingIndex = -1;
         try { await JSRuntime.InvokeVoidAsync("vananVoiceTts.stop"); }
         catch { /* JS gone / unsupported — nothing to stop */ }
@@ -850,6 +907,7 @@
             catch { /* circuit gone */ }
         }
         _voiceRef?.Dispose();
+        _ttsRef?.Dispose();
     }
 
     /// <summary>P0 unify (2026-11-21): oldest-first layout — "latest" lives at the
