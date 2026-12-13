@@ -1007,6 +1007,7 @@ namespace VanAn.ShopERP
             });
             _ = builder.Services.AddScoped<Services.ITenantAiKnowledgeSync, Services.TenantAiKnowledgeSyncService>();
             _ = builder.Services.AddScoped<Services.IMenuOcrService, Services.MenuOcrService>();
+            _ = builder.Services.AddScoped<Services.IKnowledgeFileTextExtractor, Services.KnowledgeFileTextExtractor>();
             _ = builder.Services.AddScoped<Services.IOcrMenuKnowledgeService, Services.OcrMenuKnowledgeService>();
             _ = builder.Services.AddScoped<Services.IWebContentExtractor, Services.WebContentExtractorService>();
             _ = builder.Services.AddHostedService<Services.TenantAiKnowledgeReconcileService>();
