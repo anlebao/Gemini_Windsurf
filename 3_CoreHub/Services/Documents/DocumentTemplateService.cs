@@ -60,6 +60,9 @@ public sealed class DocumentTemplateService
             ?? throw new InvalidOperationException($"Template {templateId} not found.");
         if (!src.IsPlatformDefault)
             throw new InvalidOperationException("Only platform-default templates can be cloned.");
+        if (src.ParentCode is not null)
+            throw new InvalidOperationException(
+                $"Template {src.Code} is a sector annex — clone skeleton, không clone annex.");
 
         var clone = new DocumentTemplate(new TenantId(tenantId), src.Code,
             string.IsNullOrWhiteSpace(newName) ? $"{src.Name} (bản {tenantId:N[..8]})" : newName,
@@ -88,6 +91,9 @@ public sealed class DocumentTemplateService
         var tid = new TenantId(tenantId);
         if (!tpl.IsPlatformDefault && tpl.TenantId != tid)
             throw new InvalidOperationException($"Template {templateId} is private to another tenant.");
+        if (tpl.ParentCode is not null)
+            throw new InvalidOperationException(
+                $"Template {tpl.Code} is a sector annex — chỉ merge vào skeleton qua annexSector, không render độc lập.");
 
         var body = tpl.BodyMarkdown;
         var schema = tpl.ParamSchemaJson;

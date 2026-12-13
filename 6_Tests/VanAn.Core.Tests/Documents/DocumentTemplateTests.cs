@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using VanAn.CoreHub.Services.BusinessRegistration;
 using VanAn.CoreHub.Services.Documents;
 using VanAn.CoreHub.Tests.TestInfrastructure;
 using VanAn.Shared.Domain;
@@ -287,5 +288,70 @@ public class DocumentTemplateTests
         var clone = await svc.CloneAsync(htx.Value, tpl.Id, "bản riêng");
 
         Assert.Equal(LegalFormScope.Cooperative, clone.Scope);
+    }
+
+    [Fact]
+    public async Task HtxSeed_Backfills_Scope_And_Schema_For_Existing_Rows()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        // Row giả lập từ trước migration: scope sai + schema cũ không 'source'.
+        scope.Context.DocumentTemplates.Add(NewTemplate(TenantId.Empty, "dieu-le-htx",
+            scope: LegalFormScope.All, schema: Schema("P.1")));
+        await scope.Context.SaveChangesAsync();
+
+        await DocumentTemplateSeed.EnsureSeededAsync(scope.Context);
+
+        var reloaded = await scope.Context.DocumentTemplates.IgnoreQueryFilters()
+            .SingleAsync(t => t.Code == "dieu-le-htx" && t.Version == 1);
+        Assert.Equal(LegalFormScope.Cooperative, reloaded.Scope);
+        Assert.Contains("tenant.name", reloaded.ParamSchemaJson);
+    }
+
+    [Fact]
+    public async Task BizRegSeed_Backfills_Scope_For_Existing_Rows()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        scope.Context.DocumentTemplates.Add(NewTemplate(TenantId.Empty, "DKDN_DIEULE_CP",
+            scope: LegalFormScope.All));
+        await scope.Context.SaveChangesAsync();
+
+        await BizRegTemplateCatalog.EnsureSeededAsync(scope.Context);
+
+        var reloaded = await scope.Context.DocumentTemplates.IgnoreQueryFilters()
+            .SingleAsync(t => t.Code == "DKDN_DIEULE_CP");
+        Assert.Equal(LegalFormScope.JointStock, reloaded.Scope);
+    }
+
+    [Fact]
+    public async Task Render_Rejects_Annex_Standalone()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var htx = new TenantId(Guid.NewGuid());
+        var annex = NewTemplate(TenantId.Empty, "dieu-le-nn", sector: HtxSector.Agriculture,
+            parent: "dieu-le", schema: Schema("P.1"));
+        scope.Context.DocumentTemplates.Add(annex);
+        await scope.Context.SaveChangesAsync();
+        var svc = NewSvc(scope);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            svc.RenderAsync(htx.Value, annex.Id,
+                new Dictionary<string, string> { ["P.1"] = "x" }, null, null));
+
+        Assert.Contains("annex", ex.Message);
+    }
+
+    [Fact]
+    public async Task Clone_Rejects_Annex()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var htx = new TenantId(Guid.NewGuid());
+        var annex = NewTemplate(TenantId.Empty, "dieu-le-tmdv", sector: HtxSector.TradeService,
+            parent: "dieu-le", schema: Schema("P.1"));
+        scope.Context.DocumentTemplates.Add(annex);
+        await scope.Context.SaveChangesAsync();
+        var svc = NewSvc(scope);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            svc.CloneAsync(htx.Value, annex.Id, "clone annex"));
     }
 }

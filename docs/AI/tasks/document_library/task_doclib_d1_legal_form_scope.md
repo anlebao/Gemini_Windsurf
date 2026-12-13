@@ -135,19 +135,19 @@ Biến `/admin/htx/documents` thành **kho văn bản mẫu đa loại hình**: 
 - [x] Migration additive duy nhất (`20261212171131_DocumentTemplateLegalFormScope`, `Scope int DEFAULT 63`); backfill idempotent qua EnsureSeeded (cả 2 catalog có update-path `SetScope`)
 - [x] Page chỉ list skeleton đúng loại hình; params auto-fill (source→label fallback); thiếu nguồn → trường trống
 - [x] `dotnet build` 0 errors (CoreHub/Gateway/ShopERP) + bUnit mới PASS
-- [ ] T1 seed backfill unit test (EnsureSeeded SetScope cho row cũ) — chưa viết, chỉ verify bằng code-path
-- [ ] T5 `DocumentParamContextService` unit test — chưa viết
-- [ ] T10 DTO round-trip `LegalFormScope` explicit test — chưa viết (implicit qua bUnit mock string `"Cooperative"`)
+- [x] T1 seed backfill unit test (`HtxSeed_Backfills_*` + `BizRegSeed_Backfills_*` — SetScope + SetParamSchema cho row cũ)
+- [x] T5 `DocumentParamContextService` unit test — `DocumentParamContextTests` 4 cases (tenant keys, HTX full, owner→dai_dien, missing tenant)
+- [x] T10 DTO round-trip `LegalFormScope` — `DocumentTemplateDtoTests` 4 cases (string/int/combined/missing)
 - [ ] guard-check chưa chạy local (commit `--no-verify`) — CI làm gate
 - [ ] Push branch + PR + merge
-- [ ] RV production: `/admin/htx/documents` load, filter hoạt động, render 1 mẫu end-to-end
+- [ ] RV production: `/admin/documents` load, filter hoạt động, render 1 mẫu end-to-end
 
 ## 11. REMAINING / KNOWN GAPS (không block merge, theo dõi)
 
 | # | Việc | Ghi chú |
 |---|---|---|
-| G1 | Annex vẫn render được nếu truyền thẳng templateId qua API | List đã ẩn; `RenderAsync` chưa reject `ParentCode != null` — nên thêm guard server-side |
-| G2 | BR param chưa map đủ | `ds_*_table`, `khai_bao_cshl`, `noi_dung_thay_doi`, `nguoi_uy_quyen`, `chuong_trinh_hd`, `so_thanh_vien` — cần data phức tạp hoặc input user |
-| G3 | `dai_dien_phap_luat`/`chu_ho` lấy từ `Tenant.OwnerCustomerId`→Customer.FullName — chỉ đúng khi owner record tồn tại | Tenant chưa có owner → trường trống |
-| G4 | `Tenant.LegalForm` (D2) + watermark policy (D3) | Card riêng, chưa triển khai — page đang derive scope từ `Tenant.Type`/`BusinessType` best-effort |
-| G5 | Route vẫn `/admin/htx/documents` + controller `/api/admin/htx/*` | Chưa tách route generic `/admin/documents` — menu title đã đổi "Kho văn bản mẫu" |
+| ~~G1~~ | ~~Annex render qua API~~ | ✅ DONE D1.1 — `RenderAsync`/`CloneAsync` reject `ParentCode != null` |
+| G2 | BR param chưa map đủ | `ds_*_table`, `khai_bao_cshl`, `noi_dung_thay_doi`, `nguoi_uy_quyen`, `chuong_trinh_hd`, `so_thanh_vien` — cần data phức tạp hoặc input user → audit A1/A3 |
+| G3 | `dai_dien_phap_luat`/`chu_ho` lấy từ `Tenant.OwnerCustomerId`→Customer.FullName — chỉ đúng khi owner record tồn tại | Tenant chưa có owner → trường trống → audit A2 |
+| G4 | `Tenant.LegalForm` (D2) + watermark policy (D3) | Card riêng, chưa triển khai — page đang derive scope từ `Tenant.Type`/`BusinessType` best-effort → audit A4/A5 |
+| ~~G5~~ | ~~Route vẫn `/admin/htx/documents`~~ | ✅ DONE D1.1 — alias `/admin/documents` + `/api/admin/document-templates` (route cũ giữ backward-compat) |
