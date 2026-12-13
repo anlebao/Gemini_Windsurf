@@ -1,0 +1,172 @@
+{
+  "pass": 33,
+  "fail": 0,
+  "total": 33,
+  "results": [
+    {
+      "name": "A1 sitemap-filter.js → 200",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "A2 contains vanAn.filterSitemap",
+      "ok": true,
+      "detail": "len=1386"
+    },
+    {
+      "name": "A3 contains NFD normalize (bỏ dấu)",
+      "ok": true,
+      "detail": "missing normalize"
+    },
+    {
+      "name": "B1 login sysadmin → 2xx",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "B2 /sitemap → 200",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "B3 sitemap-search input",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4 sitemap-no-results hidden default",
+      "ok": true,
+      "detail": "count=1 visible=false"
+    },
+    {
+      "name": "B5 window.vanAn.filterSitemap loaded",
+      "ok": true,
+      "detail": "typeof=function"
+    },
+    {
+      "name": "B6 baseline links > 0",
+      "ok": true,
+      "detail": "total=81"
+    },
+    {
+      "name": "B7 filter \"pos\" hides non-matching",
+      "ok": true,
+      "detail": "{\"total\":81,\"visible\":1,\"hidden\":80}"
+    },
+    {
+      "name": "B7b every visible link matches \"pos\"",
+      "ok": true,
+      "detail": "mismatch=0"
+    },
+    {
+      "name": "B8 nonsense → 0 links visible",
+      "ok": true,
+      "detail": "{\"total\":81,\"visible\":0,\"hidden\":81}"
+    },
+    {
+      "name": "B8b nonsense → all cards hidden",
+      "ok": true,
+      "detail": "hidden=21/21"
+    },
+    {
+      "name": "B8c no-results visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B9 clear → all links visible",
+      "ok": true,
+      "detail": "{\"total\":81,\"visible\":81,\"hidden\":0}"
+    },
+    {
+      "name": "B9b no-results hidden again",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B10 zero console errors",
+      "ok": true,
+      "detail": "none"
+    },
+    {
+      "name": "C1 login sysadmin → 2xx",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "C2 tenant GUID found on /admin/tenants",
+      "ok": true,
+      "detail": "id=e2d91cdf-d3c4-4399-b96e-e772a7a41630"
+    },
+    {
+      "name": "C3 impersonate → 2xx",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "C4 sidebar nav renders",
+      "ok": true,
+      "detail": "navs=1"
+    },
+    {
+      "name": "C5 sub-group \"Phiếu chứng từ\"",
+      "ok": true,
+      "detail": "summaries=Vận hành | Kiểm kê | Đặt lịch hẹn | Kế Toán | Phiếu chứng từ | Kỳ & Cấu hình | Sổ Sách | Báo Cáo Quản Trị | Sổ HKD | Hóa Đơn Điện Tử | CRM & Loyalty | Người dùng & Phân quyền | Tài chính | Cấu hình & thiết lập"
+    },
+    {
+      "name": "C5b sub-group \"Kỳ & Cấu hình\"",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "C5c nested = subitem--group (không phẳng)",
+      "ok": true,
+      "detail": "nestedGroups=5"
+    },
+    {
+      "name": "C6 voucher group có /accounting/revenue",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "C6b voucher group có /accounting/purchase-receipts",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "C6c period group có /accounting/import",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "C6d period group có /accounting/period-closing",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "C7 \"Người dùng & Phân quyền\" present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "C7b old title \"Quản trị\" gone",
+      "ok": true,
+      "detail": "summaries=Vận hành | Kiểm kê | Đặt lịch hẹn | Kế Toán | Phiếu chứng từ | Kỳ & Cấu hình | Sổ Sách | Báo Cáo Quản Trị | Sổ HKD | Hóa Đơn Điện Tử | CRM & Loyalty | Người dùng & Phân quyền | Tài chính | Cấu hình & thiết lập"
+    },
+    {
+      "name": "C8 \"Sản phẩm\" direct top-level link /products",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "C9 exit-impersonation → 2xx",
+      "ok": true,
+      "detail": "got 200"
+    },
+    {
+      "name": "C10 zero pageerrors",
+      "ok": true,
+      "detail": "none"
+    }
+  ]
+}
