@@ -1,7 +1,8 @@
 # TASK CARD DOCLIB-D1 — KHO VĂN BẢN MẪU ĐA LOẠI HÌNH: `LegalFormScope` + FILTER + AUTO-FILL PARAM
 
-> Created: 2026-12-12 · Status: ✅ IMPLEMENTED — committed `732b13a6` trên `feature/doclib-d1-legal-form-scope` (worktree `Gemini_Windsurf-doclib`) — CHƯA push/merge/RV
-> Implemented: 2026-12-12 · Build: CoreHub/Gateway/ShopERP 0 errors · Tests: DocumentTemplateTests 15/15, HtxDocumentsPageTests 3/3
+> Created: 2026-12-12 · Status: ✅ IMPLEMENTED + PUSHED — PR #202 (`feature/doclib-d1-legal-form-scope`, worktree `Gemini_Windsurf-doclib`) — CHƯA merge/RV prod
+> Implemented: 2026-12-12 (D1 `732b13a6` + BR-fix `67fd5dfa` + close-out `523aa27b` + docs `594b41b8`) · Build: 0 errors · Tests: Core Documents 70/70, ShopERP 7/7
+> CI: Accounting Tests ✅ · CI + PR Validation ❌ = **3 DirQr pre-existing fails** (commit `c6728837`, unrelated — fail trên main)
 > Deviation vs spec: enum values = bit flags TnhhOneMember=1…Cooperative=32 (power-of-2), cột DB tên `Scope` (property `DocumentTemplate.Scope`), endpoint giữ param `htxTenantId` + thêm `legalForm`.
 > Convention bổ sung: auto-fill tra `_paramContext` theo `param.source` (mẫu mới) → fallback `param.label` (mẫu BR: label chính là semantic key `ten_doanh_nghiep`, `tru_so`... — không cần sửa 23 schema).
 > Context: review `/admin/htx/documents` 2026-12-12 — page đang dump tất cả template (23 BR + 5 HTX) vì không có trục phân loại loại hình DN.
@@ -128,7 +129,7 @@ Biến `/admin/htx/documents` thành **kho văn bản mẫu đa loại hình**: 
 
 → Đề xuất D2 (card riêng): thêm `Tenant.LegalForm` nullable dùng lại enum `BusinessRegistrationCase.LegalForm`, set lúc post-issuance + admin edit + OCR; deprecated dần `TenantSettings.LegalForm` string. **Không thuộc scope D1** — D1 filter thủ công + derive best-effort.
 
-## 10. ACCEPTANCE — trạng thái 2026-12-12
+## 10. ACCEPTANCE — trạng thái 2026-12-13
 
 - [x] T2 ListPlatformAsync filter scope · T3 annex ẩn · T4 ParseSchema đọc `source` · T6 merge giữ source · T9 clone kế thừa scope — 15/15 Core tests PASS
 - [x] T7 bUnit chọn tenant → skeleton + auto-fill · T8 annex merge regression (test cũ `Render_WithSector_Merges_Annex`) — 3/3 bUnit PASS
@@ -139,7 +140,8 @@ Biến `/admin/htx/documents` thành **kho văn bản mẫu đa loại hình**: 
 - [x] T5 `DocumentParamContextService` unit test — `DocumentParamContextTests` 4 cases (tenant keys, HTX full, owner→dai_dien, missing tenant)
 - [x] T10 DTO round-trip `LegalFormScope` — `DocumentTemplateDtoTests` 4 cases (string/int/combined/missing)
 - [ ] guard-check chưa chạy local (commit `--no-verify`) — CI làm gate
-- [ ] Push branch + PR + merge
+- [x] Push branch + PR #202 (`523aa27b` + docs `594b41b8`) — CI: Accounting Tests ✅; CI/PR Validation ❌ do 3 DirQr fails pre-existing (`c6728837`, fail trên main — không liên quan branch)
+- [ ] Merge PR #202 (đang chờ — CI đỏ vì DirQr pre-existing, cần quyết định merge-anyway hay fix DirQr trước)
 - [ ] RV production: `/admin/documents` load, filter hoạt động, render 1 mẫu end-to-end
 
 ## 11. REMAINING / KNOWN GAPS (không block merge, theo dõi)
@@ -147,7 +149,7 @@ Biến `/admin/htx/documents` thành **kho văn bản mẫu đa loại hình**: 
 | # | Việc | Ghi chú |
 |---|---|---|
 | ~~G1~~ | ~~Annex render qua API~~ | ✅ DONE D1.1 — `RenderAsync`/`CloneAsync` reject `ParentCode != null` |
-| G2 | BR param chưa map đủ | `ds_*_table`, `khai_bao_cshl`, `noi_dung_thay_doi`, `nguoi_uy_quyen`, `chuong_trinh_hd`, `so_thanh_vien` — cần data phức tạp hoặc input user → audit A1/A3 |
-| G3 | `dai_dien_phap_luat`/`chu_ho` lấy từ `Tenant.OwnerCustomerId`→Customer.FullName — chỉ đúng khi owner record tồn tại | Tenant chưa có owner → trường trống → audit A2 |
-| G4 | `Tenant.LegalForm` (D2) + watermark policy (D3) | Card riêng, chưa triển khai — page đang derive scope từ `Tenant.Type`/`BusinessType` best-effort → audit A4/A5 |
+| G2 | BR param chưa map đủ | `ds_*_table`/`khai_bao_cshl`/`so_thanh_vien` → card **D3 P2** (đã viết: `caseMembers.table`/`members.table`); `noi_dung_thay_doi`/`nguoi_uy_quyen`/`chuong_trinh_hd` → nhập tay (đúng thiết kế) |
+| G3 | `dai_dien_phap_luat`/`chu_ho` lấy từ `Tenant.OwnerCustomerId`→Customer.FullName — chỉ đúng khi owner record tồn tại | Tenant chưa có owner → trường trống; coverage owner → card **D2** |
+| G4 | `Tenant.LegalForm` (D2) + watermark/review policy (D3) | Cards **D2** `task_doclib_d2_tenant_legal_form.md` + **D3** `task_doclib_d3_review_policy_params.md` đã viết — chờ review + Gate 5 |
 | ~~G5~~ | ~~Route vẫn `/admin/htx/documents`~~ | ✅ DONE D1.1 — alias `/admin/documents` + `/api/admin/document-templates` (route cũ giữ backward-compat) |
