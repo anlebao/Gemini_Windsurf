@@ -634,10 +634,13 @@
     {
         if (_historyLoaded || _loadingHistory || _sessionId is null) return;
         _loadingHistory = true;
+        var sessionAtStart = _sessionId;
         try
         {
             var history = await Client.GetSessionMessagesAsync(TenantId, _sessionId);
-            if (history is not null)
+            // Clear-chat race: user xóa khi load đang in-flight → session đổi,
+            // history của session CŨ không được add lại.
+            if (history is not null && _sessionId == sessionAtStart)
             {
                 _messages.AddRange(history);
                 foreach (var m in history) _seenMessageIds.Add(m.CreatedAtUtc.ToString("o"));
