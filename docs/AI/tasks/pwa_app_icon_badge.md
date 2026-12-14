@@ -90,3 +90,9 @@ if ('setAppBadge' in navigator) {
   - `MainLayout.razor`: refresh token mỗi app start → user hoạt động không bao giờ chạm hạn 30d.
   - `Profile.razor`: chỉ xoá `customer_token` khi 401/403; 5xx/network/HTML fallback → `_sessionError` + nút "Thử lại" (fix logout oan trong deploy window).
   - Build KhachLink + ShopERP + Gateway: pass.
+- 2026-12-14: **DEPLOYED + RV — CLOSED**:
+  - Push `f91bb8e6` → CD Multi-VPS success. CI đỏ chỉ vì `AM-S24 impersonation` — flake pre-existing (fail y hệt commit trước), unrelated.
+  - RV server-side (`diemthuong2.khachvip.online` + VPS vanan-shop-a): SW `v34-app-badge` live ✓; `token/refresh` → 401 đúng ✓; ShopERP+Gateway chạy image `f91bb8e6` ✓; push thật 00:09 → delivery rows `IsRead=0` tạo đúng trong SQLite ShopERP ✓.
+  - **Finding prod:** push `0/1 sent` — subscription `95ffe337` hết hạn (`WebPushException: unsubscribed or expired` 410). Device phải re-subscribe (Profile → tắt/bật lại push) → sau đó badge hiện đúng (user xác nhận).
+  - **Platform limitation (accepted):** Android Chrome chỉ hiện **chấm đỏ**, KHÔNG hiện số — launcher quyết định, Badging API không override được. Số thật chỉ có trên Windows/macOS installed PWA + iOS ≥16.4. Không khắc phục được ở tầng web; cần native wrapper (Capacitor/TWA + ShortcutBadger) nếu muốn số trên Android.
+  - **Tech debt phát hiện (OUT of scope, ghi nhận):** single-send paths (order/loyalty/promo) không soft-delete subscription 410/404 — chỉ bulk path có. Sub chết sẽ fail lặp mỗi push + `push/status` vẫn báo `enabled:true`.
