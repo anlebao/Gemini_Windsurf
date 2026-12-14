@@ -63,11 +63,9 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
                 .WithMany()
                 .HasForeignKey(e => e.TenantId)
                 .OnDelete(DeleteBehavior.Restrict);
-            // Cá nhân (nullable)
-            builder.HasOne<Customer>()
-                .WithMany()
-                .HasForeignKey(e => e.MemberCustomerId)
-                .OnDelete(DeleteBehavior.Restrict);
+            // Cá nhân (nullable) — KHÔNG FK: external identity reference (2026-12-14).
+            // Customer master ở ShopERP SQLite per-tenant (multi-VPS); FK cứng gây 500 khi approve
+            // hồ sơ của customer chưa sync PG (cùng incident FK ConsentRecords/MembershipApplications).
             // HKD/DN (nullable)
             builder.HasOne<Tenant>()
                 .WithMany()
@@ -81,6 +79,9 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
                 .IsUnique().HasDatabaseName("UX_Members_HtxCustomer");
             _ = builder.HasIndex(e => new { e.TenantId, e.MemberTenantId })
                 .IsUnique().HasDatabaseName("UX_Members_HtxTenant");
+            // Cross-tenant "HTX của tôi" (GET members/my) — query theo MemberCustomerId không kèm tenant.
+            _ = builder.HasIndex(e => e.MemberCustomerId)
+                .HasDatabaseName("IX_Members_MemberCustomerId");
         }
     }
 }

@@ -13,9 +13,12 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
     /// Maps to "MembershipApplications" table trong PostgreSQL (CoreHub — Gateway source of truth, A3).
     /// NOT mirrored to ShopERP SQLite.
     ///
-    /// Data Integrity Contract (master_plan mục 6):
+    /// Data Integrity Contract (master_plan mục 6, sửa 2026-12-14):
     /// - BaseEntity.TenantId = htx_id (FK Tenants — Restrict).
-    /// - ApplicantCustomerId = FK Customers.Id (Restrict) — Vạn An Network ID.
+    /// - ApplicantCustomerId = EXTERNAL identity reference (plain Guid, KHÔNG FK) — Vạn An Network ID.
+    ///   Customer master data nằm ở ShopERP SQLite per-tenant (multi-VPS); danh tính xác thực qua
+    ///   X-Customer-Token validation, không qua DB FK. FK cứng gây 500 khi customer chưa sync PG
+    ///   (prod incident 2026-12-14 — FK_ConsentRecords/MembershipApplications_Customers violation).
     /// - BusinessTenantId? = FK Tenants.Id (Restrict) — tư cách HKD/DN (self-membership guard ở domain).
     /// - Single-Identity Pattern: mọi FK là Guid/Guid? — KHÔNG business key VO.
     ///
@@ -69,11 +72,7 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
                 .WithMany()
                 .HasForeignKey(e => e.TenantId)
                 .OnDelete(DeleteBehavior.Restrict);
-            // Vạn An Network ID
-            builder.HasOne<Customer>()
-                .WithMany()
-                .HasForeignKey(e => e.ApplicantCustomerId)
-                .OnDelete(DeleteBehavior.Restrict);
+            // Vạn An Network ID — KHÔNG FK (external identity, xem header comment 2026-12-14).
             // Tư cách HKD/DN (nullable)
             builder.HasOne<Tenant>()
                 .WithMany()
@@ -85,6 +84,9 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.HasIndex(e => e.Status).HasDatabaseName("IX_MembershipApplications_Status");
             _ = builder.HasIndex(e => new { e.TenantId, e.ApplicantCustomerId })
                 .HasDatabaseName("IX_MembershipApplications_HtxApplicant");
+            // Cross-tenant "hồ sơ của tôi" (GET /my) — query theo ApplicantCustomerId không kèm tenant.
+            _ = builder.HasIndex(e => e.ApplicantCustomerId)
+                .HasDatabaseName("IX_MembershipApplications_ApplicantCustomerId");
         }
     }
 }

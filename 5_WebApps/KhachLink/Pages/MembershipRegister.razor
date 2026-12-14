@@ -166,6 +166,26 @@
                     <ValidationMessage For="@(() => _form.MembershipType)" class="text-danger small" />
                 </div>
 
+                @* SRS §14: applicant phải XEM Điều lệ trước khi consent — link mở bản đọc online *@
+                <div class="mb-2" data-testid="charter-view-block">
+                    @if (!string.IsNullOrWhiteSpace(_profile.CharterUrl))
+                    {
+                        <a href="@_profile.CharterUrl" target="_blank" rel="noopener noreferrer"
+                           class="btn btn-outline-primary btn-sm" data-testid="view-charter-link">
+                            <i class="bi bi-file-text me-1"></i> Xem Điều lệ v@(_profile.CharterVersion)
+                            <i class="bi bi-box-arrow-up-right ms-1 small"></i>
+                        </a>
+                    }
+                    else
+                    {
+                        <div class="alert alert-secondary small py-2 mb-0" data-testid="charter-unavailable-note">
+                            <i class="bi bi-info-circle me-1"></i>
+                            HTX chưa cung cấp bản đọc online của Điều lệ v@(_profile.CharterVersion) —
+                            vui lòng liên hệ HTX để xem bản giấy trước khi đồng ý.
+                        </div>
+                    }
+                </div>
+
                 <div class="form-check mb-3">
                     <InputCheckbox @bind-Value="_form.AcceptedCharter" class="form-check-input" id="accepted-charter" />
                     <label class="form-check-label" for="accepted-charter">
@@ -274,6 +294,10 @@
                     StateHasChanged();
                     return;
                 }
+
+                // 2026-12-14: prefill họ tên/SĐT từ tài khoản đã đăng nhập — user không phải
+                // nhập lại thông tin hệ thống đã có. Chỉ fill khi field đang trống, vẫn cho sửa.
+                _ = PrefillFromAccountAsync(token);
             }
             catch { /* non-blocking — submit vẫn check lại */ }
         }
@@ -299,6 +323,33 @@
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "Signature pad init failed (non-blocking)");
+        }
+    }
+
+    /// <summary>Prefill họ tên/SĐT từ tài khoản Vạn An Network (fail-open — lỗi thì user nhập tay).</summary>
+    private async Task PrefillFromAccountAsync(string customerToken)
+    {
+        try
+        {
+            var identity = await MembershipService.GetMyIdentityAsync(customerToken);
+            if (identity is null) return;
+
+            var changed = false;
+            if (string.IsNullOrWhiteSpace(_form.FullName) && !string.IsNullOrWhiteSpace(identity.FullName))
+            {
+                _form.FullName = identity.FullName;
+                changed = true;
+            }
+            if (string.IsNullOrWhiteSpace(_form.PhoneNumber) && !string.IsNullOrWhiteSpace(identity.PhoneNumber))
+            {
+                _form.PhoneNumber = identity.PhoneNumber;
+                changed = true;
+            }
+            if (changed) await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Prefill from account failed (non-blocking)");
         }
     }
 

@@ -124,6 +124,27 @@ public class MembershipHttpService(IHttpClientFactory httpClientFactory, ILogger
         }
     }
 
+    /// <summary>
+    /// GET /api/customer-identity/me (forward sang ShopERP) — lấy FullName/PhoneNumber
+    /// của user đang đăng nhập để prefill form đăng ký (2026-12-14). Fail-open: null khi lỗi.
+    /// </summary>
+    public async Task<MyIdentityDto?> GetMyIdentityAsync(string customerToken, CancellationToken ct = default)
+    {
+        try
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, "api/customer-identity/me");
+            request.Headers.Add("X-Customer-Token", customerToken);
+            var resp = await _httpClient.SendAsync(request, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadFromJsonAsync<MyIdentityDto>(cancellationToken: ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "GetMyIdentity failed (non-blocking — form vẫn nhập tay được)");
+            return null;
+        }
+    }
+
     // ── Applicant tracking (CE-2.4): "Hồ sơ gia nhập của tôi" ───────────────
 
     /// <summary>GET /api/membership/applications/my — hồ sơ của applicant trên MỌI HTX (cross-tenant có chủ đích).</summary>
@@ -344,6 +365,12 @@ public sealed record AttachDocumentRequestDto(
     string StorageReference,
     string? Hash = null,
     Guid? VaultDocumentId = null);
+
+/// <summary>2026-12-14: subset của CustomerIdentityResponse — chỉ cần field prefill form.</summary>
+public sealed record MyIdentityDto(
+    Guid CustomerId,
+    string? FullName,
+    string? PhoneNumber);
 
 /// <summary>CE-2.4: Application của applicant (GET /api/membership/applications/my — mirrors MembershipApplicationDto).</summary>
 public sealed record MyApplicationDto(

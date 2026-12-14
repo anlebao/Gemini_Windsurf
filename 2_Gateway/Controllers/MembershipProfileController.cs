@@ -165,6 +165,13 @@ namespace VanAn.Gateway.Controllers
             {
                 return BadRequest(new { error = ex.Message });
             }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateException ex)
+            {
+                // 2026-12-14: trả JSON error parse được thay vì 500 trắng — client hiện đúng thông báo
+                // thay vì fallback mơ hồ "Không thể ghi nhận xác nhận Điều lệ".
+                logger.LogError(ex, "RecordConsent DB error for HTX {HtxId}", request.HtxTenantId);
+                return StatusCode(500, new { error = "Lỗi hệ thống khi lưu xác nhận. Vui lòng thử lại sau." });
+            }
         }
 
         /// <summary>Lịch sử consent của applicant tại 1 HTX (evidence — SRS §14).</summary>

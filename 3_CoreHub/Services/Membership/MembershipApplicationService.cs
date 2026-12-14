@@ -33,11 +33,15 @@ namespace VanAn.CoreHub.Services.Membership
 
             // Duplicate guard (Data Integrity Contract mục 5): chỉ 1 hồ sơ active review / (htx, applicant).
             // Applicant bị từ chối có thể nộp lại (hồ sơ mới) — anti-gaming SRS §37.
+            // 2026-12-14 FIX: IsActiveReview() là domain method — EF KHÔNG translate được sang SQL
+            // (InvalidOperationException runtime). Phải viết status comparison tường minh.
             var activeExists = await dbContext.MembershipApplications
                 .IgnoreQueryFilters()
                 .AnyAsync(a => a.TenantId == htxTenantId
                     && a.ApplicantCustomerId == request.ApplicantCustomerId
-                    && a.IsActiveReview(), ct);
+                    && (a.Status == ApplicationStatus.Draft
+                        || a.Status == ApplicationStatus.Submitted
+                        || a.Status == ApplicationStatus.NeedInfo), ct);
             if (activeExists)
                 throw new InvalidOperationException(
                     $"Applicant {request.ApplicantCustomerId} already has an active application for HTX {request.HtxTenantId}.");

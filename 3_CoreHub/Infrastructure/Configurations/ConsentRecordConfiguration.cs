@@ -11,8 +11,11 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
     /// Membership Infrastructure (2026-09-29): EF Core configuration cho ConsentRecord (SRS §14).
     /// PG-only. Audit entity — không lifecycle, chỉ ghi nhận (append-only, không sửa/xóa).
     ///
-    /// Data Integrity Contract: FK thật — ApplicantCustomerId FK Customers.Id (Restrict),
-    /// TenantId (htx) FK Tenants (Restrict). KHÔNG lưu nội dung tài liệu — chỉ version + evidence ref.
+    /// Data Integrity Contract (sửa 2026-12-14): TenantId (htx) FK Tenants (Restrict).
+    /// ApplicantCustomerId = EXTERNAL identity reference (plain Guid, KHÔNG FK) — customer master
+    /// ở ShopERP SQLite per-tenant (multi-VPS), danh tính xác thực qua token validation.
+    /// FK cứng gây 500 khi customer chưa sync PG (prod incident 2026-12-14).
+    /// KHÔNG lưu nội dung tài liệu — chỉ version + evidence ref.
     ///
     /// Auto-discovered via ApplyConfigurationsFromAssembly trong VanAnDbContext.OnModelCreating.
     /// </summary>
@@ -39,10 +42,7 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
                 .WithMany()
                 .HasForeignKey(e => e.TenantId)
                 .OnDelete(DeleteBehavior.Restrict);
-            builder.HasOne<Customer>()
-                .WithMany()
-                .HasForeignKey(e => e.ApplicantCustomerId)
-                .OnDelete(DeleteBehavior.Restrict);
+            // ApplicantCustomerId KHÔNG FK — external identity (xem header comment 2026-12-14).
 
             // ── Indexes ──
             _ = builder.HasIndex(e => e.TenantId).HasDatabaseName("IX_ConsentRecords_TenantId");

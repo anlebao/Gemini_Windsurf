@@ -48,6 +48,12 @@ namespace VanAn.Gateway.Controllers
             {
                 return BadRequest(new { error = ex.Message });
             }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateException ex)
+            {
+                // 2026-12-14: JSON error parse được thay vì 500 trắng (cùng incident FK Customers).
+                logger.LogError(ex, "Create membership application DB error for HTX {HtxId}", request.HtxTenantId);
+                return StatusCode(500, new { error = "Lỗi hệ thống khi lưu hồ sơ. Vui lòng thử lại sau." });
+            }
         }
 
         /// <summary>Applicant nộp hồ sơ (SRS §31 — POST .../{id}/submit). Chỉ chủ sở hữu hồ sơ.</summary>

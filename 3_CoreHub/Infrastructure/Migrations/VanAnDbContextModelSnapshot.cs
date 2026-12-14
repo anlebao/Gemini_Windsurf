@@ -3683,8 +3683,6 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ApplicantCustomerId");
-
                     b.HasIndex("TenantId")
                         .HasDatabaseName("IX_ConsentRecords_TenantId");
 
@@ -3811,7 +3809,8 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("MemberCustomerId");
+                    b.HasIndex("MemberCustomerId")
+                        .HasDatabaseName("IX_Members_MemberCustomerId");
 
                     b.HasIndex("MemberNumber")
                         .IsUnique()
@@ -3928,7 +3927,8 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ApplicantCustomerId");
+                    b.HasIndex("ApplicantCustomerId")
+                        .HasDatabaseName("IX_MembershipApplications_ApplicantCustomerId");
 
                     b.HasIndex("BusinessTenantId");
 
@@ -11308,12 +11308,6 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
 
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.MembershipAggregate.ConsentRecord", b =>
                 {
-                    b.HasOne("VanAn.Shared.Domain.Customer", null)
-                        .WithMany()
-                        .HasForeignKey("ApplicantCustomerId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
@@ -11332,11 +11326,6 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
 
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.MembershipAggregate.Member", b =>
                 {
-                    b.HasOne("VanAn.Shared.Domain.Customer", null)
-                        .WithMany()
-                        .HasForeignKey("MemberCustomerId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
                     b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
                         .WithMany()
                         .HasForeignKey("MemberTenantId")
@@ -11351,12 +11340,6 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
 
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.MembershipAggregate.MembershipApplication", b =>
                 {
-                    b.HasOne("VanAn.Shared.Domain.Customer", null)
-                        .WithMany()
-                        .HasForeignKey("ApplicantCustomerId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
                         .WithMany()
                         .HasForeignKey("BusinessTenantId")
