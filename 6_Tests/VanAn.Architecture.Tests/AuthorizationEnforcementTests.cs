@@ -182,6 +182,10 @@ public class AuthorizationEnforcementTests
             // VALCN v2.0 Phase 3 + Phase 7: Internal service-to-service APIs — [InternalApiKey] auth (same pattern as InternalLoyaltyController)
             "LoyaltyBudgetController",
             "NetworkDashboardController",
+            // PR1B (VanAn Priority): internal cross-tenant shared-profile enforcement surface —
+            // [AllowAnonymous] + [InternalApiKey] (X-Internal-Api-Key, fail-closed 401/503),
+            // same pattern as NetworkDashboardController. Never public-anonymous.
+            "PrioritySharedProfileController",
             // KhachLink Multi-Profile R1: Platform-level SystemAdmin CRUD (method-level [Authorize(Policy="SystemAdmin")] with Bearer scheme)
             // + public anonymous GetByDomain endpoint for KhachLink runtime (feature-flagged)
             "KhachLinkInstanceController",

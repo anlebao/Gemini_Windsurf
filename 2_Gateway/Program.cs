@@ -1966,6 +1966,14 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IConsentService, VanAn.CoreHub.Services.Priority.ConsentService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.ISharingGrantService, VanAn.CoreHub.Services.Priority.SharingGrantService>();
 
+            // PR1B (VanAn Priority): consent enforcement — fail-closed decisions, short-TTL
+            // decision cache, NATS invalidation subscriber. Internal surface only;
+            // legacy customer endpoints are untouched.
+            _ = builder.Services.AddSingleton<VanAn.Gateway.Services.Priority.PriorityAccessDecisionCache>();
+            _ = builder.Services.AddSingleton<VanAn.Gateway.Services.Priority.IMinorRestrictionPolicy, VanAn.Gateway.Services.Priority.NullMinorRestrictionPolicy>();
+            _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPriorityConsentEnforcementService, VanAn.Gateway.Services.Priority.PriorityConsentEnforcementService>();
+            _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityConsentInvalidationSubscriber>();
+
             _ = builder.Services.AddHostedService<NatsSyncWorker>();
 
 
