@@ -4129,6 +4129,228 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("PaymentProviderConfigs");
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.PriorityConsentAggregate.ConsentPurpose", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("DescriptionVi")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime>("EffectiveFrom")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("EffectiveTo")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRequiredForPriority")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsSensitive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LegalBasis")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<int>("Purpose")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TitleVi")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Purpose", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ConsentPurposes_Purpose_Version");
+
+                    b.HasIndex("Purpose", "IsActive", "EffectiveFrom")
+                        .HasDatabaseName("IX_ConsentPurposes_Active_Effective");
+
+                    b.ToTable("ConsentPurposes", (string)null);
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.PriorityConsentAggregate.CustomerConsent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CorrelationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("EventAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("EventType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EvidenceReference")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Purpose")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("PurposeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("PurposeVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("RevokedConsentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ScopeTenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PurposeId");
+
+                    b.HasIndex("CustomerId", "Purpose", "EventAt")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("IX_CustomerConsents_Customer_Purpose_EventAt");
+
+                    b.HasIndex("CustomerId", "Purpose", "ScopeTenantId", "EventAt")
+                        .IsDescending(false, false, false, true)
+                        .HasDatabaseName("IX_CustomerConsents_Customer_Purpose_Scope_EventAt");
+
+                    b.HasIndex("CustomerId", "Purpose", "ScopeTenantId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CustomerConsents_Idempotency")
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL")
+                        .AreNullsDistinct(false);
+
+                    b.ToTable("CustomerConsents", (string)null);
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.PriorityConsentAggregate.SharingGrant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DataCategory")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid>("GrantTenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("GrantedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId", "Status")
+                        .HasDatabaseName("IX_SharingGrants_Customer_Status");
+
+                    b.HasIndex("CustomerId", "GrantTenantId", "DataCategory")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SharingGrants_Customer_Tenant_Category");
+
+                    b.HasIndex("GrantTenantId", "DataCategory", "Status")
+                        .HasDatabaseName("IX_SharingGrants_Tenant_Category_Status");
+
+                    b.ToTable("SharingGrants", (string)null);
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.ProductCostPriceAggregate.ProductCostPrice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11363,6 +11585,15 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.PriorityConsentAggregate.CustomerConsent", b =>
+                {
+                    b.HasOne("VanAn.Shared.Domain.Aggregates.PriorityConsentAggregate.ConsentPurpose", null)
+                        .WithMany()
+                        .HasForeignKey("PurposeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -503,6 +503,31 @@ namespace VanAn.Gateway
 
                 });
 
+                // PR1A (VanAn Priority): consent/sharing writes are customer-authenticated legal
+                // actions. 30/hour/IP matches the existing customer write/upload abuse pattern;
+                // reads remain unrestricted.
+                options.AddPolicy("priority-write", context =>
+
+                {
+
+                    string clientIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+                    return RateLimitPartition.GetFixedWindowLimiter(clientIp, _ => new FixedWindowRateLimiterOptions
+
+                    {
+
+                        PermitLimit = 30,
+
+                        Window = TimeSpan.FromHours(1),
+
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+
+                        QueueLimit = 0
+
+                    });
+
+                });
+
             });
 
 
@@ -1936,6 +1961,10 @@ namespace VanAn.Gateway
             _ = builder.Services.AddSingleton<INatsEventPublisher, NatsEventPublisher>();
 
             _ = builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
+
+            // PR1A (VanAn Priority): consent engine + sharing grants — PG-only/platform-level.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IConsentService, VanAn.CoreHub.Services.Priority.ConsentService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.ISharingGrantService, VanAn.CoreHub.Services.Priority.SharingGrantService>();
 
             _ = builder.Services.AddHostedService<NatsSyncWorker>();
 

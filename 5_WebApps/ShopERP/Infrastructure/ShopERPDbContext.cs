@@ -8,6 +8,7 @@ using VanAn.Shared.Domain.Aggregates.CommunityFundAggregate;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.Shared.Domain.Aggregates.TenantAggregate;
 using VanAn.Shared.Domain.Aggregates.MembershipAggregate;
+using VanAn.Shared.Domain.Aggregates.PriorityConsentAggregate;
 using Tenant = VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant;
 using DemoUser = VanAn.Shared.Domain.Aggregates.UserAggregate.DemoUser;
 using UserTenant = VanAn.Shared.Domain.Aggregates.UserAggregate.UserTenant;
@@ -283,6 +284,12 @@ namespace VanAn.ShopERP.Infrastructure
         // DV-1 (2026-12-10): PG-only vault — DbSet để satisfy IVanAnDbContext, Ignored trong model.
         public DbSet<VanAn.Shared.Domain.Aggregates.IdentityDocumentAggregate.CustomerIdentityDocument> CustomerIdentityDocuments { get; set; }
 
+        // PR1A (VanAn Priority): PG-only consent engine — DbSets satisfy IVanAnDbContext,
+        // entities are Ignored in OnModelCreating; consent/sharing must never replicate to SQLite.
+        public DbSet<ConsentPurpose> ConsentPurposes { get; set; }
+        public DbSet<CustomerConsent> CustomerConsents { get; set; }
+        public DbSet<SharingGrant> SharingGrants { get; set; }
+
         protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
         {
             // Global convention for all ValueObject<T> types - EF Core 8 proper 2-way converters
@@ -555,6 +562,12 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<HtxProfile>();
             _ = modelBuilder.Ignore<MembershipDocument>();
             _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.IdentityDocumentAggregate.CustomerIdentityDocument>(); // DV-1 — PG-only vault
+
+            // PR1A (VanAn Priority): consent/sharing are PG-only legal/audit state.
+            // Ignore MUST stay after ApplyConfigurationsFromAssembly because CoreHub configs re-add entities.
+            _ = modelBuilder.Ignore<ConsentPurpose>();
+            _ = modelBuilder.Ignore<CustomerConsent>();
+            _ = modelBuilder.Ignore<SharingGrant>();
 
             // Issue #195 (2026-10-19): OrderFlowProfile/Step PG-only (Gateway source of truth —
             // ShopERP đọc qua Gateway tenant API, không query SQLite).

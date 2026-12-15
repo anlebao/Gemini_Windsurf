@@ -84,5 +84,12 @@ namespace VanAn.Shared.Domain
         // SQLite→PG config drift: toggles edited in /settings/shop-features never reached
         // the Gateway-side order flow readers — estimate/banner/award).
         public const string ShopFeatureSettingsChanged = "ShopFeatureSettingsChanged";
+
+        // PR1A (VanAn Priority consent engine): platform-level PG events. Additive only —
+        // do not rename/reorder existing constants consumed by NatsSyncWorker/subscribers.
+        public const string ConsentGranted = "ConsentGranted";
+        public const string ConsentRevoked = "ConsentRevoked";
+        public const string SharingGrantCreated = "SharingGrantCreated";
+        public const string SharingGrantRevoked = "SharingGrantRevoked";
     }
 }

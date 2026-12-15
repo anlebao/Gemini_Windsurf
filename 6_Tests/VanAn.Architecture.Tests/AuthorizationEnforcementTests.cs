@@ -246,6 +246,12 @@ public class AuthorizationEnforcementTests
             // be used: anonymous customer-token endpoints must bypass the cookie/JWT pipeline
             // (same pattern as MembershipApplicationsController).
             "IdentityDocumentsController",
+            // PR1A (VanAn Priority): consent/sharing customer endpoints use X-Customer-Token
+            // header auth (validated via ShopERP /me forward). Class-level [Authorize] cannot
+            // be used because that customer-token pipeline must bypass cookie/JWT auth, exactly
+            // like IdentityDocumentsController. Controllers still validate the token before service access.
+            "PriorityConsentsController",
+            "PrioritySharingController",
             // Self-Serve Onboarding (2026-11-09): PlatformOnboardingFlagsController — GET is
             // public ([AllowAnonymous], Directory SSR + KhachLink đọc entry-point toggles);
             // PUT is method-level [Authorize(Policy="SystemAdmin")]. Same mixed-auth pattern

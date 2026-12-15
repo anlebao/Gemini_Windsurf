@@ -5,6 +5,7 @@ using VanAn.Shared.Domain.Audit;
 using VanAn.Shared.Domain.Aggregates.TenantAggregate;
 using VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate;
 using VanAn.Shared.Domain.Aggregates.MembershipAggregate;
+using VanAn.Shared.Domain.Aggregates.PriorityConsentAggregate;
 using VanAn.Shared.Domain.Aggregates.SystemSettingAggregate;
 using VanAn.Shared.Domain.Aggregates.ProductCostPriceAggregate;
 using VanAn.Shared.Domain.Aggregates.CommunityFundAggregate;
@@ -212,6 +213,12 @@ namespace VanAn.CoreHub.Infrastructure
         // DV-1 (2026-12-10): Customer Document Vault — giấy tờ gắn NGƯỜI (CustomerId network ID),
         // tái sử dụng cross-flow. PG-only, TenantId = PlatformIds.PlatformTenant (pseudo).
         DbSet<VanAn.Shared.Domain.Aggregates.IdentityDocumentAggregate.CustomerIdentityDocument> CustomerIdentityDocuments { get; }
+
+        // PR1A (VanAn Priority): consent engine — PG-only/platform-level. DbSet contract only
+        // in ShopERPDbContext; entities are Ignored there because consent must never replicate to SQLite.
+        DbSet<ConsentPurpose> ConsentPurposes { get; }
+        DbSet<CustomerConsent> CustomerConsents { get; }
+        DbSet<SharingGrant> SharingGrants { get; }
 
         // Issue #195 (2026-10-19): Order flow profiles — cấu hình trạng thái/hành động đơn.
         // PG-only (Gateway source of truth — ShopERP đọc qua Gateway tenant API).

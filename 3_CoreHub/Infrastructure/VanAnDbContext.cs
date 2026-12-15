@@ -12,6 +12,7 @@ using VanAn.Shared.Domain.Aggregates.TenantAggregate;
 using VanAn.Shared.Domain.Aggregates.MembershipAggregate;
 using VanAn.Shared.Domain.Aggregates.CommunityAggregate;
 using VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate;
+using VanAn.Shared.Domain.Aggregates.PriorityConsentAggregate;
 using VanAn.CoreHub.Domain;
 using VanAn.CoreHub.Infrastructure.DataProtection;
 using VanAn.CoreHub.Infrastructure.Messaging;
@@ -296,6 +297,12 @@ namespace VanAn.CoreHub.Infrastructure
         // DV-1 (2026-12-10): Customer Document Vault — giấy tờ gắn NGƯỜI (CustomerId network ID).
         // PG-only. TenantId = PlatformIds.PlatformTenant (pseudo — KHÔNG FK Tenants).
         public DbSet<VanAn.Shared.Domain.Aggregates.IdentityDocumentAggregate.CustomerIdentityDocument> CustomerIdentityDocuments { get; set; }
+
+        // PR1A (VanAn Priority): consent engine — PG-only, platform-level rows under
+        // PlatformIds.PlatformTenant. Never replicated to ShopERP SQLite.
+        public DbSet<ConsentPurpose> ConsentPurposes { get; set; }
+        public DbSet<CustomerConsent> CustomerConsents { get; set; }
+        public DbSet<SharingGrant> SharingGrants { get; set; }
 
         // Cooperative Economic Engine CE-1.1 (2026-12-20): sổ vốn góp append-only + nhiệm kỳ/chức danh
         // quản trị HTX (Luật HTX 2023 Đ62, Đ74–Đ75). PG-only — KHÔNG thêm vào IVanAnDbContext
