@@ -1966,6 +1966,9 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IConsentService, VanAn.CoreHub.Services.Priority.ConsentService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.ISharingGrantService, VanAn.CoreHub.Services.Priority.SharingGrantService>();
 
+            // PR1D (VanAn Priority): opt-in flags + onboarding orchestration over PR1A services.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityOnboardingService, VanAn.CoreHub.Services.Priority.PriorityOnboardingService>();
+
             // PR1B (VanAn Priority): consent enforcement — fail-closed decisions, short-TTL
             // decision cache, NATS invalidation subscriber. Internal surface only;
             // legacy customer endpoints are untouched.

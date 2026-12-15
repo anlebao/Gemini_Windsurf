@@ -99,6 +99,12 @@ public record ShopFeatureSettingsDto
     /// (charity donation) step when the cart contains Charity products. Default ON.
     /// When OFF, charity products check out as normal free products (no donation step).</summary>
     public bool Charity_Donation_Enabled { get; set; } = true;
+
+    /// <summary>PR1D: Priority network pilot — cho phép khách opt-in Priority tại cửa hàng này.
+    /// Entity column nullable (null = OFF); DTO non-null bool coalesce cho UI bind.
+    /// Old payloads thiếu property → deserialize false → save tắt flag cho tenant (giống
+    /// các toggle khác); ngăn reset nhờ UI round-trip DTO đầy đủ.</summary>
+    public bool Priority_Enabled { get; set; }
 }
 
 /// <summary>

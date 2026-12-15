@@ -1035,7 +1035,12 @@ namespace VanAn.Shared.Domain
         {
             // Strip time portion — birthday is date-only
             Birthday = birthday.Date;
-            UpdateAudit();
+            // PR1D (D-LEGAL.3): dưới 16 tuổi → cần giám hộ — áp protection ngay.
+            // KHÔNG tự clear MinorRestricted khi >=16: flag có thể do support/legal set thủ công.
+            if (IsMinorAt(DateOnly.FromDateTime(birthday.Date), DateOnly.FromDateTime(DateTime.UtcNow)))
+                ApplyMinorRestriction();
+            else
+                UpdateAudit();
         }
 
         /// <summary>Loyalty-C WS-B: Mark PWA install timestamp.</summary>
@@ -1137,6 +1142,67 @@ namespace VanAn.Shared.Domain
         public bool CanDisplayPreferredName =>
             !string.IsNullOrWhiteSpace(PreferredName)
             && NameSource is CustomerNameSource.Customer or CustomerNameSource.StaffConfirmed;
+
+        // === Priority Network opt-in flags (PR1D — task_pr1d_priority_optin_flags) ===
+        // Nullable columns: null = false for legacy rows (không backfill retroactive).
+
+        /// <summary>Priority network opt-in. Nullable DB column; null = false for legacy rows.</summary>
+        public bool? PriorityEnabled { get; protected set; }
+
+        /// <summary>Priority mode hiện tại. Nullable DB column; null = false.</summary>
+        public bool? PriorityMode { get; protected set; }
+
+        /// <summary>Restricted mode cho khách dưới 16 tuổi / cần guardian consent. Null = false legacy.</summary>
+        public bool? MinorRestricted { get; protected set; }
+
+        /// <summary>D-LEGAL.3: strictly under 16 at evaluation date → tài khoản cần giám hộ.</summary>
+        public static bool IsMinorAt(DateOnly birthday, DateOnly utcDate)
+        {
+            var age = utcDate.Year - birthday.Year;
+            if (birthday > utcDate.AddYears(-age)) age--;
+            return age < 16;
+        }
+
+        public void EnablePriority(bool modeOn = true)
+        {
+            if (MinorRestricted == true)
+                throw new InvalidOperationException("Minor-restricted customers cannot enable Priority.");
+            PriorityEnabled = true;
+            PriorityMode = modeOn;
+            UpdateAudit();
+        }
+
+        public void DisablePriority()
+        {
+            PriorityEnabled = false;
+            PriorityMode = false;
+            UpdateAudit();
+        }
+
+        public void SetPriorityMode(bool enabled)
+        {
+            if (enabled && PriorityEnabled != true)
+                throw new InvalidOperationException("Priority must be enabled before Priority Mode can turn on.");
+            if (enabled && MinorRestricted == true)
+                throw new InvalidOperationException("Minor-restricted customers cannot turn on Priority Mode.");
+            PriorityMode = enabled;
+            UpdateAudit();
+        }
+
+        public void ApplyMinorRestriction()
+        {
+            MinorRestricted = true;
+            PriorityEnabled = false;
+            PriorityMode = false;
+            UpdateAudit();
+        }
+
+        /// <summary>Chỉ internal/support workflow tương lai; không expose public API trong PR1D.</summary>
+        public void ClearMinorRestriction()
+        {
+            MinorRestricted = false;
+            UpdateAudit();
+        }
     }
 
     // ====================================================================

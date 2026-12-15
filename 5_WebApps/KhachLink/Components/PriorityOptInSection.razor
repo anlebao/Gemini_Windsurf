@@ -1,0 +1,295 @@
+@using VanAn.KhachLink.Models
+@using VanAn.KhachLink.Services.Http
+@using VanAn.UI.Platform.Components.Atomic
+@inject PriorityOnboardingHttpService PriorityHttp
+@inject KhachLinkInstanceHttpService InstanceHttp
+@inject IJSRuntime JSRuntime
+
+@* PR1D — Priority opt-in intro/status section, mounted on /profile sau loyalty-hero.
+   Fail-open: feature OFF / chưa login / không resolve được tenant → ẩn hẳn (marker
+   priority-hidden). Consent required theo từng toggle, không checkbox tổng; opt-out
+   qua confirm modal với copy legal-retention. *@
+
+@if (_state == SectionState.Hidden)
+{
+    <span data-testid="priority-hidden" style="display:none"></span>
+}
+else if (_state != SectionState.Loading)
+{
+    <div data-testid="priority-section" class="mb-3">
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="alert alert-danger small py-2" role="alert" data-testid="priority-error">
+                <i class="bi bi-exclamation-triangle me-1"></i>@_error
+            </div>
+        }
+
+        @switch (_state)
+        {
+            case SectionState.Minor:
+                <VanAnCard Shadow="true" CssClass="mb-0" data-testid="priority-minor-blocked">
+                    <div class="d-flex align-items-start gap-2">
+                        <i class="bi bi-shield-lock text-warning fs-5"></i>
+                        <div>
+                            <strong>Priority chưa khả dụng</strong>
+                            <p class="text-muted small mb-0">
+                                Priority chưa khả dụng cho tài khoản cần giám hộ.
+                                Tài khoản của bạn vẫn dùng dịch vụ bình thường.
+                            </p>
+                        </div>
+                    </div>
+                </VanAnCard>
+                break;
+
+            case SectionState.Intro:
+            case SectionState.Consent:
+                <VanAnCard Shadow="true" CssClass="mb-0">
+                    @if (_state == SectionState.Intro)
+                    {
+                        <div data-testid="priority-intro">
+                            <h6 class="fw-semibold mb-2">
+                                <i class="bi bi-stars text-primary me-1"></i>
+                                Trải nghiệm ưu tiên, quyền riêng tư của bạn
+                            </h6>
+                            <ul class="text-muted small ps-3 mb-3">
+                                <li>Được nhận diện đúng tại cửa hàng bạn tin tưởng</li>
+                                <li>Ưu tiên phục vụ và ưu đãi dành riêng cho bạn</li>
+                                <li>Kiểm soát dữ liệu theo từng mục đích — bật/tắt bất cứ lúc nào</li>
+                            </ul>
+                            <VanAnButton Variant="ButtonVariant.Primary" Size="ButtonSize.Small"
+                                         data-testid="priority-intro-cta"
+                                         OnClick="OpenConsent">Tìm hiểu &amp; chọn quyền</VanAnButton>
+                        </div>
+                    }
+                    else
+                    {
+                        <div data-testid="priority-consent-list">
+                            <h6 class="fw-semibold mb-2">Chọn quyền cho Priority</h6>
+                            @foreach (var p in _purposes.Where(p => p.Required))
+                            {
+                                <div class="form-check form-switch border rounded p-2 ps-5 mb-2"
+                                     data-testid="@($"priority-toggle-{p.Purpose}")">
+                                    <input class="form-check-input" type="checkbox" role="switch"
+                                           id="@($"consent-{p.Purpose}")"
+                                           checked="@IsAccepted(p)"
+                                           @onchange="e => SetToggle(p.Purpose, e)" />
+                                    <label class="form-check-label small" for="@($"consent-{p.Purpose}")">
+                                        <strong>@p.TitleVi</strong>
+                                        <span class="badge bg-primary-subtle text-primary ms-1">Cần để dùng Priority</span>
+                                        <span class="text-muted d-block">@p.DescriptionVi (v@p.Version)</span>
+                                    </label>
+                                </div>
+                            }
+                            @foreach (var p in _purposes.Where(p => !p.Required))
+                            {
+                                <div class="form-check form-switch border rounded p-2 ps-5 mb-2"
+                                     data-testid="@($"priority-toggle-{p.Purpose}")">
+                                    <input class="form-check-input" type="checkbox" role="switch"
+                                           id="@($"consent-{p.Purpose}")"
+                                           checked="@IsAccepted(p)"
+                                           disabled="@p.Granted"
+                                           @onchange="e => SetToggle(p.Purpose, e)" />
+                                    <label class="form-check-label small" for="@($"consent-{p.Purpose}")">
+                                        @p.TitleVi
+                                        @if (p.Granted)
+                                        {
+                                            <span class="badge bg-success-subtle text-success ms-1">Đã đồng ý</span>
+                                        }
+                                        <span class="text-muted d-block">@p.DescriptionVi (v@p.Version)</span>
+                                    </label>
+                                </div>
+                            }
+                            <div class="d-flex align-items-center gap-2 mt-2">
+                                <VanAnButton Variant="ButtonVariant.Primary" Size="ButtonSize.Small"
+                                             Disabled="@(!CanOptIn || _busy)"
+                                             data-testid="priority-optin-cta"
+                                             OnClick="OptInAsync">Bật Priority</VanAnButton>
+                                <a href="/privacy" class="small text-muted">Xem/chỉnh chi tiết trong Quyền riêng tư</a>
+                            </div>
+                        </div>
+                    }
+                </VanAnCard>
+                break;
+
+            case SectionState.Status:
+                <VanAnCard Shadow="true" CssClass="mb-0" data-testid="priority-status">
+                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                        <div>
+                            <strong><i class="bi bi-stars text-primary me-1"></i>Priority Network</strong>
+                            @if (_status?.PriorityMode == true)
+                            {
+                                <span class="badge bg-success ms-2" data-testid="priority-mode-badge">Priority Mode đang bật</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary ms-2" data-testid="priority-mode-badge">Priority Mode tạm tắt</span>
+                            }
+                        </div>
+                        <div class="d-flex gap-2">
+                            @if (_status?.PriorityMode == true)
+                            {
+                                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small"
+                                             Disabled="@_busy" data-testid="priority-pause-btn"
+                                             OnClick="() => SetModeAsync(false)">Tạm tắt</VanAnButton>
+                            }
+                            else
+                            {
+                                <VanAnButton Variant="ButtonVariant.Primary" Size="ButtonSize.Small"
+                                             Disabled="@_busy" data-testid="priority-resume-btn"
+                                             OnClick="() => SetModeAsync(true)">Bật lại</VanAnButton>
+                            }
+                            <VanAnButton Variant="ButtonVariant.Ghost" Size="ButtonSize.Small"
+                                         data-testid="priority-optout-link"
+                                         OnClick="() => _showOptOut = true">Rời Priority</VanAnButton>
+                        </div>
+                    </div>
+                </VanAnCard>
+                break;
+        }
+    </div>
+
+    @if (_showOptOut)
+    {
+        <div class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center"
+             style="background:rgba(0,0,0,.45);z-index:1050;" data-testid="priority-optout-modal">
+            <div class="card shadow" style="max-width:26rem;">
+                <div class="card-body">
+                    <h6 class="card-title fw-semibold">Rời khỏi Priority?</h6>
+                    <p class="card-text small text-muted">
+                        Khi rời Priority, các quyền chia sẻ hồ sơ và trải nghiệm ưu tiên sẽ bị thu hồi ngay.
+                        Lịch sử giao dịch và dữ liệu kế toán <strong>không xóa</strong> — chúng được giữ theo
+                        quy định lưu trữ. Dữ liệu <strong>định danh</strong> cơ bản có thể tiếp tục được giữ
+                        theo pháp luật để vận hành tài khoản của bạn.
+                    </p>
+                    <div class="d-flex justify-content-end gap-2">
+                        <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small"
+                                     data-testid="priority-optout-cancel"
+                                     OnClick="() => _showOptOut = false">Ở lại</VanAnButton>
+                        <VanAnButton Variant="ButtonVariant.Error" Size="ButtonSize.Small"
+                                     Disabled="@_busy" data-testid="priority-optout-confirm"
+                                     OnClick="OptOutAsync">Xác nhận rời</VanAnButton>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private enum SectionState { Loading, Hidden, Minor, Intro, Consent, Status }
+
+    private SectionState _state = SectionState.Loading;
+    private PriorityStatusModel? _status;
+    private List<PriorityPurposeModel> _purposes = new();
+    private readonly Dictionary<string, bool> _toggles = new(StringComparer.Ordinal);
+    private Guid _tenantId;
+    private string? _token;
+    private string? _error;
+    private bool _busy;
+    private bool _showOptOut;
+
+    private bool CanOptIn => _purposes.Where(p => p.Required).All(IsAccepted);
+
+    private bool IsAccepted(PriorityPurposeModel p)
+        => p.Granted || (_toggles.TryGetValue(p.Purpose, out var on) && on);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var loggedOut = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "khachlink_logged_out");
+            if (loggedOut == "1") { _state = SectionState.Hidden; StateHasChanged(); return; }
+
+            _token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (string.IsNullOrWhiteSpace(_token)) { _state = SectionState.Hidden; StateHasChanged(); return; }
+
+            var config = await InstanceHttp.GetByCurrentDomainAsync();
+            if (config?.OwnerTenantId is null || config.OwnerTenantId == Guid.Empty)
+            {
+                _state = SectionState.Hidden; StateHasChanged(); return;
+            }
+            _tenantId = config.OwnerTenantId.Value;
+
+            _status = await PriorityHttp.GetStatusAsync(_tenantId, _token);
+            if (_status is null || !_status.FeatureEnabled) { _state = SectionState.Hidden; StateHasChanged(); return; }
+
+            ApplyStatus(_status);
+            StateHasChanged();
+        }
+        catch
+        {
+            _state = SectionState.Hidden;
+            StateHasChanged();
+        }
+    }
+
+    private void ApplyStatus(PriorityStatusModel status)
+    {
+        _status = status;
+        _purposes = status.Purposes;
+        if (status.MinorRestricted) _state = SectionState.Minor;
+        else if (status.PriorityEnabled) _state = SectionState.Status;
+        else _state = _state == SectionState.Consent ? SectionState.Consent : SectionState.Intro;
+    }
+
+    private void OpenConsent() => _state = SectionState.Consent;
+
+    private void SetToggle(string purpose, ChangeEventArgs e)
+        => _toggles[purpose] = e.Value is bool b ? b : string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+
+    private async Task OptInAsync()
+    {
+        if (!CanOptIn || _busy || _token is null) return;
+        _busy = true; _error = null;
+        try
+        {
+            var grants = _purposes
+                .Select(p => new PriorityGrantModel(p.Purpose, IsAccepted(p)))
+                .ToList();
+            var status = await PriorityHttp.OptInAsync(_tenantId, grants, Guid.NewGuid().ToString("N"), _token);
+            if (status is null) throw new InvalidOperationException("Empty response");
+            ApplyStatus(status);
+        }
+        catch
+        {
+            _error = "Không bật được Priority lúc này. Vui lòng thử lại.";
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SetModeAsync(bool enabled)
+    {
+        if (_busy || _token is null) return;
+        _busy = true; _error = null;
+        try
+        {
+            var status = await PriorityHttp.SetModeAsync(_tenantId, enabled, Guid.NewGuid().ToString("N"), _token);
+            if (status is null) throw new InvalidOperationException("Empty response");
+            ApplyStatus(status);
+        }
+        catch
+        {
+            _error = enabled ? "Không bật lại được Priority Mode." : "Không tạm tắt được Priority Mode.";
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task OptOutAsync()
+    {
+        if (_busy || _token is null) return;
+        _busy = true; _error = null;
+        try
+        {
+            var status = await PriorityHttp.OptOutAsync(_tenantId, Guid.NewGuid().ToString("N"), _token);
+            _showOptOut = false;
+            if (status is null) throw new InvalidOperationException("Empty response");
+            ApplyStatus(status);
+        }
+        catch
+        {
+            _error = "Không rời được Priority lúc này. Vui lòng thử lại.";
+        }
+        finally { _busy = false; }
+    }
+}

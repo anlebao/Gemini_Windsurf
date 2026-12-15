@@ -1455,6 +1455,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<bool?>("Priority_Enabled")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("QR_TableNumber_Enabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -4278,8 +4281,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.HasIndex("CustomerId", "Purpose", "ScopeTenantId", "IdempotencyKey")
                         .IsUnique()
                         .HasDatabaseName("UX_CustomerConsents_Idempotency")
-                        .HasFilter("\"IdempotencyKey\" IS NOT NULL")
-                        .AreNullsDistinct(false);
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("CustomerId", "Purpose", "ScopeTenantId", "IdempotencyKey"), false);
 
                     b.ToTable("CustomerConsents", (string)null);
                 });
@@ -6744,6 +6748,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<int>("LoyaltyPoints")
                         .HasColumnType("integer");
 
+                    b.Property<bool?>("MinorRestricted")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime?>("NameConfirmedAt")
                         .HasColumnType("timestamp without time zone");
 
@@ -6770,6 +6777,12 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<string>("PreferredName")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
+
+                    b.Property<bool?>("PriorityEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("PriorityMode")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Salutation")
                         .HasMaxLength(10)

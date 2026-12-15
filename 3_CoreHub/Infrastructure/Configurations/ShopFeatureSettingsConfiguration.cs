@@ -54,6 +54,9 @@ public class ShopFeatureSettingsConfiguration : IEntityTypeConfiguration<ShopFea
         // C3 (2026-09-14): charity donation checkout step — default ON
         builder.Property(e => e.Charity_Donation_Enabled).IsRequired().HasDefaultValue(true);
 
+        // PR1D: Priority network pilot toggle — nullable, null = OFF for legacy rows
+        builder.Property(e => e.Priority_Enabled).IsRequired(false); // nullable bool?
+
         // One row per tenant — unique index on TenantId
         builder.HasIndex("TenantId").IsUnique();
     }

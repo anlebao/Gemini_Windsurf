@@ -101,6 +101,31 @@ public class TenantSyncSubscriberFeatureSettingsTests
             .CountAsync(s => s.TenantId == new TenantId(TestTenantGuid)));
     }
 
+    // ── PR1D T17: Priority_Enabled down-sync parity ─────────────────────────
+
+    private static byte[] BuildPriorityPayload(bool priorityEnabled)
+    {
+        var dto = new ShopFeatureSettingsDto { Priority_Enabled = priorityEnabled };
+        var payload = new { tenantId = TestTenantGuid, settings = dto };
+        return Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload,
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+    }
+
+    [Fact(DisplayName = "PR1D T17: cloud feature.settings.changed với Priority_Enabled=true → SQLite flag=true")]
+    public async Task PriorityFlag_DownSync_AppliesToSqlite()
+    {
+        (TenantSyncSubscriber subscriber, ServiceProvider sp) = BuildSubscriber();
+
+        await subscriber.SyncFeatureSettingsAsync(BuildPriorityPayload(priorityEnabled: true), CancellationToken.None);
+
+        ShopFeatureSettingsDto settings = await ReadSettingsAsync(sp);
+        Assert.True(settings.Priority_Enabled);
+
+        // OFF event đảo lại — flag round-trip cả hai chiều.
+        await subscriber.SyncFeatureSettingsAsync(BuildPriorityPayload(priorityEnabled: false), CancellationToken.None);
+        Assert.False((await ReadSettingsAsync(sp)).Priority_Enabled);
+    }
+
     [Fact(DisplayName = "PA-11: payload thiếu tenantId → skip an toàn, không tạo row")]
     public async Task FeatureSettingsChanged_MissingTenantId_Skips()
     {

@@ -256,6 +256,8 @@ public class AuthorizationEnforcementTests
             // like IdentityDocumentsController. Controllers still validate the token before service access.
             "PriorityConsentsController",
             "PrioritySharingController",
+            // PR1D (VanAn Priority): onboarding endpoints — same X-Customer-Token pattern as PR1A.
+            "PriorityOnboardingController",
             // Self-Serve Onboarding (2026-11-09): PlatformOnboardingFlagsController — GET is
             // public ([AllowAnonymous], Directory SSR + KhachLink đọc entry-point toggles);
             // PUT is method-level [Authorize(Policy="SystemAdmin")]. Same mixed-auth pattern

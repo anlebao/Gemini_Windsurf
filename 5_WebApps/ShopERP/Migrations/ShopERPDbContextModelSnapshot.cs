@@ -404,6 +404,9 @@ namespace VanAn.ShopERP.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(false);
 
+                    b.Property<bool?>("Priority_Enabled")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("QR_TableNumber_Enabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -2823,6 +2826,9 @@ namespace VanAn.ShopERP.Migrations
                     b.Property<int>("LoyaltyPoints")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool?>("MinorRestricted")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime?>("NameConfirmedAt")
                         .HasColumnType("TEXT");
 
@@ -2848,6 +2854,12 @@ namespace VanAn.ShopERP.Migrations
 
                     b.Property<string>("PreferredName")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool?>("PriorityEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("PriorityMode")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Salutation")
                         .HasColumnType("TEXT");

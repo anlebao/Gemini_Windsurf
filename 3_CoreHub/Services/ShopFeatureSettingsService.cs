@@ -131,7 +131,9 @@ public class ShopFeatureSettingsService : IShopFeatureSettingsService
             // LIVESTREAM: livestream bán hàng
             settings.Livestream_Enabled,
             // PU2: push "đang live" cho subscriber
-            settings.Livestream_PushNotify);
+            settings.Livestream_PushNotify,
+            // PR1D: Priority network pilot — DTO non-null bool → luôn truyền explicit
+            priorityEnabled: settings.Priority_Enabled);
 
         return entity;
     }
@@ -182,6 +184,7 @@ public class ShopFeatureSettingsService : IShopFeatureSettingsService
             nameof(ShopFeatureSettingsDto.Notify_RedemptionCancelled) => settings.Notify_RedemptionCancelled,
             nameof(ShopFeatureSettingsDto.Notify_VoucherExpiringSoon) => settings.Notify_VoucherExpiringSoon,
             nameof(ShopFeatureSettingsDto.Charity_Donation_Enabled) => settings.Charity_Donation_Enabled,
+            nameof(ShopFeatureSettingsDto.Priority_Enabled) => settings.Priority_Enabled,
             _ => (bool?)null
         };
         if (known.HasValue)
@@ -303,6 +306,8 @@ public class ShopFeatureSettingsService : IShopFeatureSettingsService
         Community_ShipperMinPoints = entity.Community_ShipperMinPoints,
         Community_RequiredIdentityLevel = entity.Community_RequiredIdentityLevel,
         // C3 (2026-09-14): charity donation checkout step
-        Charity_Donation_Enabled = entity.Charity_Donation_Enabled
+        Charity_Donation_Enabled = entity.Charity_Donation_Enabled,
+        // PR1D: null coalesce → false (null = OFF for legacy rows)
+        Priority_Enabled = entity.Priority_Enabled == true
     };
 }

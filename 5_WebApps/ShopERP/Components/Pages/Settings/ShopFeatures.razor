@@ -271,6 +271,21 @@
                                    id="charity-donation" @bind="settings.Charity_Donation_Enabled" />
                         </div>
                     </div>
+
+                    @* PR1D: Priority Network pilot — khách opt-in tại cửa hàng này *@
+                    <div class="feature-row" data-testid="toggle-priority">
+                        <div class="feature-info">
+                            <strong>Priority Network (pilot)</strong>
+                            <p class="text-muted small">
+                                Cho phép khách opt-in Priority tại cửa hàng này: hiện diện, chia sẻ hồ sơ theo consent,
+                                và trải nghiệm ưu tiên ở các phase tiếp theo. Khách vẫn dùng dịch vụ thường nếu không tham gia.
+                            </p>
+                        </div>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   id="priority-enabled" @bind="settings.Priority_Enabled" />
+                        </div>
+                    </div>
                 </div>
 
                 <VanACard Header="Hiển thị trang cửa hàng (Tenant Profile Page)" CssClass="mt-4" data-testid="profile-card">
@@ -910,6 +925,7 @@
         [nameof(ShopFeatureSettingsDto.GoogleMap_Section_Enabled)] = "Mục Bản đồ (trang shop)",
         [nameof(ShopFeatureSettingsDto.SocialHub_Section_Enabled)] = "Mục Mạng xã hội (trang shop)",
         [nameof(ShopFeatureSettingsDto.AIChat_Enabled)] = "AI Chatbox",
+        [nameof(ShopFeatureSettingsDto.Priority_Enabled)] = "Priority Network",
         [nameof(ShopFeatureSettingsDto.Home_CampaignSection_Enabled)] = "Khuyến mãi (trang chủ)",
         [nameof(ShopFeatureSettingsDto.Home_StoreSection_Enabled)] = "Thông tin cửa hàng (trang chủ)",
         [nameof(ShopFeatureSettingsDto.Home_FeaturedSection_Enabled)] = "SP nổi bật (trang chủ)",

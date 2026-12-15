@@ -124,6 +124,9 @@
                 </div>
             </VanAnCard>
 
+            @* === PR1D: Priority opt-in intro/status — fail-open (ẩn khi feature OFF/chưa login/không rõ tenant) === *@
+            <PriorityOptInSection />
+
             @* === ZONE 2: Contextual next-best-action cards (max 3, rule-based) === *@
             @if (_contextCards.Count > 0)
             {

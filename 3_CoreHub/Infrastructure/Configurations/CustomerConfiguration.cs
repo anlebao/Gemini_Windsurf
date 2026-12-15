@@ -75,6 +75,11 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
 
             _ = builder.Property(e => e.NicknamePublic);
 
+            // PR1D: Priority opt-in flags — nullable (null = false cho legacy rows, không backfill)
+            _ = builder.Property(e => e.PriorityEnabled).IsRequired(false);
+            _ = builder.Property(e => e.PriorityMode).IsRequired(false);
+            _ = builder.Property(e => e.MinorRestricted).IsRequired(false);
+
             // TenantId converter
             _ = builder.Property(e => e.TenantId)
                 .IsRequired();

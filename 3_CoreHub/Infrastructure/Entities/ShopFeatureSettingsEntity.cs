@@ -135,6 +135,10 @@ public class ShopFeatureSettingsEntity : BaseEntity
     /// Default: ON. When OFF, charity products check out as normal free products (no donation step).</summary>
     public bool Charity_Donation_Enabled { get; private set; } = true;
 
+    /// <summary>PR1D: Priority network pilot toggle — cho phép khách opt-in Priority tại cửa hàng này.
+    /// Nullable; null = OFF for legacy rows (runtime coalesce false trong ToDto).</summary>
+    public bool? Priority_Enabled { get; private set; }
+
     private ShopFeatureSettingsEntity() { } // EF Core materialization
 
     /// <summary>Factory: create with default toggle values for a tenant.</summary>
@@ -228,7 +232,11 @@ public class ShopFeatureSettingsEntity : BaseEntity
         // LIVESTREAM: livestream bán hàng (default false = opt-in)
         bool livestreamEnabled = false,
         // PU2: push "đang live" cho subscriber (default true)
-        bool livestreamPushNotify = true)
+        bool livestreamPushNotify = true,
+        // PR1D: Priority network pilot — OPTIONAL param cuối: null = PRESERVE giá trị hiện có
+        // (call sites cũ không truyền → không reset flag khi update toggle khác).
+        // Service/DTO mới luôn truyền bool explicit.
+        bool? priorityEnabled = null)
     {
         QR_TableNumber_Enabled = qrTableNumber;
         Kitchen_Workflow_Enabled = kitchenWorkflow;
@@ -278,6 +286,9 @@ public class ShopFeatureSettingsEntity : BaseEntity
             Community_RequiredIdentityLevel = Math.Clamp(communityRequiredIdentityLevel.Value, 0, 3);
         // C3 (2026-09-14)
         Charity_Donation_Enabled = charityDonationEnabled;
+        // PR1D: null = preserve — tuyệt đối không reset flag khi caller cũ chỉ update toggle khác
+        if (priorityEnabled.HasValue)
+            Priority_Enabled = priorityEnabled.Value;
         UpdateAudit();
     }
 
