@@ -1,6 +1,7 @@
 # TASK CARD PR1D — VANAN PRIORITY: OPT-IN FLAGS + FEATURE FLAG + ONBOARDING INTRO
 
-> Status: 🔵 READY — SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §4.1/§7.1/§7.2/§8.5/D-LEGAL.3 · Plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 1/PR1D/anti-regression §2 · Depends: **PR1A**
+> Status: ✅ IMPLEMENTED (local commit, chưa push) — T1–T46 green: 124/124 Core Priority tests + 6/6 Integration onboarding + 2/2 ShopERP bUnit + 42/42 Architecture; guard ALL PASSED · migrations PG `20261215142205_AddPriorityOptInFlags` (4 AddColumn bool?) + seed `20261215142634_SeedPriorityConsentPurposes` (9 rows c101–c109) + SQLite `20261215142531` parity — Up() strictly additive · RV pending CD — 15/12/2026
+> SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §4.1/§7.1/§7.2/§8.5/D-LEGAL.3 · Plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 1/PR1D/anti-regression §2 · Depends: **PR1A**
 > Phạm vi: `Customer.PriorityEnabled/PriorityMode/MinorRestricted` additive migration cả PG/SQLite, `ShopFeatureSettingsEntity.Priority_Enabled` pattern `AIChat_Enabled`, consent purpose seeding, opt-in/opt-out/mode API, intro/opt-in flow trong KhachLink Profile, owner toggle trong ShopERP `/settings/shop-features`, regression flag-OFF. KHÔNG enforcement cache (PR1B), KHÔNG privacy dashboard (PR1C), KHÔNG Priority Hub/theme (PR2C).
 >
 > **TDD bắt buộc:** viết test T1–T46 (§10) TRƯỚC, xem fail, mới implement. Không implement migration/endpoint/component chưa có test. Test DB dùng SQLite thật `DataSource=test_{guid};Mode=Memory;Cache=Shared` theo `6_Tests/VanAn.Core.Tests/TestInfrastructure/VanAnDbContextTestFactory.cs:35` — CẤM EF InMemory.

@@ -53,7 +53,7 @@ Mỗi task card PHẢI tuân thủ — review reject nếu thiếu:
 | **PR1A** `task_pr1a_consent_engine_core.md` | Entities `ConsentPurpose`/`CustomerConsent`/`SharingGrant` + EF config + PG migration + ConsentService (grant/revoke/check, append-only) + NATS events `ConsentGranted/Revoked` | — ✅ **DONE + RV PROD PASS 15/12/2026** (`ca8888e4`, CD `d05414e9` — 5/5 layers) |
 | **PR1B** `task_pr1b_consent_enforcement_gateway.md` | Enforcement layer Gateway: service check consent+sharing trước khi trả customer data cross-tenant + fail-closed + cache TTL ngắn + invalidation on revoke + tenant isolation tests | PR1A ✅ **DONE + RV PROD PASS 15/12/2026** (`9d86cf19`, CD `c5987233` — 5/5 layers: invalidation live + TTL fallback verified) |
 | **PR1C** `task_pr1c_privacy_rights_dashboard.md` | `PrivacyRequest` workflow (72h SLA) + `DataAccessAudit` + `CustomerPrivacySetting` + data export + privacy dashboard UI KhachLink (premium-styled per §8.4) + minor flag trên Customer | PR1A |
-| **PR1D** `task_pr1d_priority_optin_flags.md` | `Customer.PriorityEnabled/PriorityMode` + `Priority_Enabled` feature setting + consent purpose seeding + onboarding intro flow KhachLink | PR1A |
+| **PR1D** `task_pr1d_priority_optin_flags.md` | `Customer.PriorityEnabled/PriorityMode` + `Priority_Enabled` feature setting + consent purpose seeding + onboarding intro flow KhachLink | PR1A ✅ **DONE 15/12/2026** (155 tests green, guard PASSED; RV pending CD) |
 
 **Gate P1→P2:** DPIA note hoàn thành + AC-02/03/04 tests pass + RV prod (flag ON cho 1 test tenant).
 
