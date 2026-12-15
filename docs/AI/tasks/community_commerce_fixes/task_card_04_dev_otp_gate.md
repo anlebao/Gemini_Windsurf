@@ -85,6 +85,19 @@ then removed: `DevToken__Secret` env count `0`, endpoint `404`, `~/.devtoken_rv_
 `/tmp/rv_dev_token.json` + local `.tmp-rv/` token files deleted. Note: CD deploy also
 cleared the env var automatically (CD rewrites `.env.shoperp` without it).
 
+**Re-used 2026-12-15** for the membership registration flow RV (fix `d110b510` — drop
+customer FKs + charter link + signature ES module + prefill). Enabled inline on
+vanan-shop-a (fresh `DEV_TOKEN_SECRET` in `~/.devtoken_rv_secret` chmod 600,
+`--force-recreate shoperp`), minted token for `+84900000099` ("RV Test Customer",
+customerId `7de54a9d-…` — customer KHÔNG có row PG, đúng tình huống incident), verified
+end-to-end trên HTX seed `a5b6c7d8-…` (Vạn An Trading Co.): consent `200` (trước 500 FK
+violation) → create application `201` → submit `204` → my-applications status `Submitted`
+→ attach signature document `200`; chạy `membership-register.spec.ts` **28/28 PASS**
+(7 browser configs × 4 tests; prefill họ tên đổ đúng "RV Test Customer"). Cleanup xong:
+`DevToken__Secret` env count `0`, endpoint `404`, `~/.devtoken_rv_secret` xóa, local token
+files xóa. Note: test application `b1751327-…` còn nằm trong queue HTX seed (test tenant,
+không phải HTX thật).
+
 **How it was enabled (NOT persisted to `.env.shoperp`):**
 
 ```bash
