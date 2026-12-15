@@ -1,6 +1,7 @@
 # TASK CARD PR1B — VANAN PRIORITY: CONSENT ENFORCEMENT GATEWAY
 
-> Status: 🔵 READY — SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §4.1/§5.3/§6/AC-02/AC-03/AC-04/AC-09 · Plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 1/PR1B · Depends: **PR1A**
+> Status: ✅ IMPLEMENTED (local commit, chưa push) — T1–T32 green: 36/36 Core mới + 14/14 Integration mới; PR1A regression 28/28 + 23/23 total pass; guard-check ALL PASSED · RV production pending CD — 15/12/2026
+> SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §4.1/§5.3/§6/AC-02/AC-03/AC-04/AC-09 · Plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 1/PR1B · Depends: **PR1A**
 > Phạm vi: enforcement layer ở Gateway cho dữ liệu customer cross-tenant: check consent + sharing grant, fail-closed, cache TTL ngắn, invalidation on revoke, field-level filtering/redaction, tenant isolation tests. KHÔNG làm UI, KHÔNG privacy rights workflow, KHÔNG Customer opt-in flags.
 >
 > **TDD bắt buộc:** viết test T1–T32 (§7) TRƯỚC, xem fail, mới implement. Không implement cache/endpoint/subscriber chưa có test. Test DB dùng SQLite thật `DataSource=test_{guid};Mode=Memory;Cache=Shared` theo `6_Tests/VanAn.Core.Tests/TestInfrastructure/VanAnDbContextTestFactory.cs:35` — CẤM EF InMemory.

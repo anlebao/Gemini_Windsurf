@@ -50,8 +50,8 @@ Mỗi task card PHẢI tuân thủ — review reject nếu thiếu:
 
 | Card | Nội dung | Depends |
 |---|---|---|
-| **PR1A** `task_pr1a_consent_engine_core.md` | Entities `ConsentPurpose`/`CustomerConsent`/`SharingGrant` + EF config + PG migration + ConsentService (grant/revoke/check, append-only) + NATS events `ConsentGranted/Revoked` | — |
-| **PR1B** `task_pr1b_consent_enforcement_gateway.md` | Enforcement layer Gateway: service check consent+sharing trước khi trả customer data cross-tenant + fail-closed + cache TTL ngắn + invalidation on revoke + tenant isolation tests | PR1A |
+| **PR1A** `task_pr1a_consent_engine_core.md` | Entities `ConsentPurpose`/`CustomerConsent`/`SharingGrant` + EF config + PG migration + ConsentService (grant/revoke/check, append-only) + NATS events `ConsentGranted/Revoked` | — ✅ **DONE 15/12/2026** (`ca8888e4`, 28/28+9/9+42/42 tests, guard PASSED; RV pending CD deploy) |
+| **PR1B** `task_pr1b_consent_enforcement_gateway.md` | Enforcement layer Gateway: service check consent+sharing trước khi trả customer data cross-tenant + fail-closed + cache TTL ngắn + invalidation on revoke + tenant isolation tests | PR1A ✅ **DONE 15/12/2026** (~50 tests mới green, guard PASSED; RV pending CD) |
 | **PR1C** `task_pr1c_privacy_rights_dashboard.md` | `PrivacyRequest` workflow (72h SLA) + `DataAccessAudit` + `CustomerPrivacySetting` + data export + privacy dashboard UI KhachLink (premium-styled per §8.4) + minor flag trên Customer | PR1A |
 | **PR1D** `task_pr1d_priority_optin_flags.md` | `Customer.PriorityEnabled/PriorityMode` + `Priority_Enabled` feature setting + consent purpose seeding + onboarding intro flow KhachLink | PR1A |
 
