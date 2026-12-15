@@ -1,6 +1,7 @@
 # TASK CARD PR1A — VANAN PRIORITY: CONSENT ENGINE CORE
 
-> Status: 🔵 READY — SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §4.1/§5.1/§5.2/§6/AC-02/AC-03 · Plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 1/D-PRIV1/D-ARCH1/D-ID1
+> Status: ✅ IMPLEMENTED (local commit, chưa push) — T1–T28 green: 28/28 Core + 10/10 Integration/Parity + 42/42 Architecture · guard-check ALL PASSED · migration `20261215085856_AddPriorityConsentEngine` additive-only (3 CreateTable + 9 CreateIndex, 0 alter/drop trong Up) · RV production chưa chạy (chờ deploy) — 15/12/2026
+> SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §4.1/§5.1/§5.2/§6/AC-02/AC-03 · Plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 1/D-PRIV1/D-ARCH1/D-ID1
 > Phạm vi: PG-only consent engine trong CoreHub + Gateway API `/api/v1/priority/consents/*` và `/api/v1/priority/sharing/*`; KHÔNG UI, KHÔNG enforcement middleware, KHÔNG dashboard/privacy rights, KHÔNG Customer opt-in flags.
 >
 > **TDD bắt buộc:** viết test T1–T28 (§8) TRƯỚC, xem fail, mới implement. Không implement entity/service/endpoint chưa có test. Test DB dùng SQLite thật `DataSource=test_{guid};Mode=Memory;Cache=Shared` theo `6_Tests/VanAn.Core.Tests/TestInfrastructure/VanAnDbContextTestFactory.cs:35` — CẤM EF InMemory.

@@ -22,7 +22,7 @@
 | B5 | Push staff cần subscription riêng | `PushSubscription` hiện là customer-owned (`Domain.cs:1777`). Tạo `StaffPushSubscription` additive thay vì nhồi staffUserId vào CustomerId. Đây là endpoint subscription, không phải `StaffDevice` identity bị SRS loại. |
 | B6 | Eligible staff mặc định = role `Staff` hoặc `Owner`, active, có Shift đang mở trong tenant | Owner vẫn nhận nếu đang mở ca. Không auto-notify Guard/Masterchef/StoreKeeper trừ khi owner cấu hình sau. |
 | B7 | Acknowledge/assign/complete là state trên `PriorityVisitSession` | PR2A đã tạo lifecycle columns. PR2B implement transitions + endpoints/UI. Không thêm bảng assignment riêng ở MVP. |
-| B8 | Mini-profile là server-side projection có access decision từ Gateway/PR1B | ShopERP không tự suy diễn consent. Nếu enforcement contract chưa có trong PR1B, STOP cập nhật PR1B trước theo execution rule. |
+| B8 | Mini-profile là server-side projection có access decision từ Gateway/PR1B | ShopERP không tự suy diễn consent. Contract là `GET /api/internal/priority/shared-profile` + metadata `allowedCategories` của PR1B; nếu implementation PR1B chưa đúng contract này, STOP sửa PR1B trước theo execution rule. |
 | B9 | Owner bell/notification center dùng category mới append-only `Priority = 11` | Không đổi numeric values hiện có (`NotificationCategory` hiện 1–10 tại `Domain.cs:1416`). Owner notification là bổ sung, không thay staff realtime. |
 | B10 | Fail-open cho notification, fail-closed cho data access | Lỗi push/SignalR/notification center không làm hỏng check-in; lỗi consent/enforcement khi render mini-profile → hiển thị bản tối thiểu không PII hoặc deny field, không fail-open lộ data. |
 
@@ -38,7 +38,7 @@
 | Shift | `Shift` `Domain.cs:2143+`, `EndTime=null` khi đang mở | query active staff/tenant |
 | Role model | `DemoUser.Role` `1_Shared/Domain/Aggregates/UserAggregate/DemoUser.cs`, enum `1_Shared/Domain/Aggregates/UserAggregate/UserRole.cs` (`Owner=1`, `Staff=4`) | permission gate; KHÔNG dùng duplicate obsolete `DemoUser`/`UserRole` trong `Domain.cs` |
 | Owner notification center | `INotificationCenterService.CreateForOwnerAsync` | Gateway subscriber tạo owner notification idempotent theo ReferenceType/ReferenceId |
-| Notification API client pattern | `5_WebApps/ShopERP/Services/NotificationApiClient.cs` | chỉ reuse pattern JWT owner khi cần Gateway API; không duplicate nếu không cần |
+| Gateway internal API client pattern | `5_WebApps/ShopERP/Services/TokenVersionApiClient.cs`, `LoyaltyPointLedgerServiceHttpProxy.cs` | reuse pattern `Gateway:BaseUrl` + `X-Internal-Api-Key` cho enforcement call; `NotificationApiClient` chỉ là pattern owner JWT, không dùng cho internal endpoint |
 | Menu SSOT | `ShopErpMenuService.BuildAsync` `5_WebApps/ShopERP/Services/ShopErpMenuService.cs:35+` | thêm item `/priority/inbox` cho Staff/Owner sau feature flag |
 | Preferences local | `5_WebApps/ShopERP/Modules/CustomerContext/PreferenceLabelService.cs`, `CustomerPreferenceLabel` | mini-profile chỉ lấy Confirmed/non-rejected theo grant Preferences |
 | Greeting fields | `Customer.PreferredName/Salutation/NameSource`, guard `CanDisplayPreferredName` `Domain.cs:1070-1139` | service-moment chào đúng tên; không fallback lộ full name nếu chỉ có preferred restricted? xem §4.5 |
@@ -142,29 +142,24 @@ Mục tiêu: owner mở `/notifications` vẫn có vết in-app lâu dài ngay c
 
 `IPriorityMiniProfileService.BuildAsync(tenantId, sessionId, staffUserId, ct)`:
 1. Load session trong tenant; nếu closed quá TTL hiển thị có thể trả status nhưng không thêm PII mới.
-2. Gọi PR1B enforcement contract để lấy allowed categories cho customer×tenant. Contract đề xuất bắt buộc:
+2. Gọi PR1B enforcement contract server-side qua Gateway internal client có `X-Internal-Api-Key` (pattern `TokenVersionApiClient`/`LoyaltyPointLedgerServiceHttpProxy`, không dùng owner JWT):
 
-```csharp
-POST /api/internal/priority/enforcement/access-decision
-X-Internal-Api-Key
-{
-  "customerId": "guid",
-  "tenantId": "guid",
-  "purposes": ["Presence","ProfileSharing","PreferenceSharing","LoyaltySummary"],
-  "categories": ["BasicProfile","ContactInfo","Preferences","VisitHistory","LoyaltySummary"]
-}
-→ { "allowedPurposes": [...], "allowedCategories": [...], "reasonCodes": [...] }
+```http
+GET /api/internal/priority/shared-profile?customerId={guid}&accessorTenantId={tenantGuid}&categories=BasicProfile,ContactInfo,Preferences,VisitHistory,LoyaltySummary&visitHistoryPurpose=Presence
+X-Internal-Api-Key: ...
 ```
+
+Response 200 có `allowedCategories` + `redactedCategories` + các payload canonical được phép (`basicProfile`, `loyaltySummary`, `contactInfo`). `allowedCategories` là access decision duy nhất cho cả payload canonical lẫn dữ liệu local tenant; không suy diễn từ việc section có mặt hay không. Response 404/`not_shared` hoặc 503 ⇒ xem như không có quyền cho mini-profile chi tiết (fail-closed display). `accessorTenantId` bắt buộc là tenant hiện tại từ staff auth/context, không nhận từ browser.
 
 3. Build projection theo matrix:
 
 | Field UI | Yêu cầu tối thiểu |
 |---|---|
-| `displayName` | `BasicProfile` grant + ProfileSharing consent. Ưu tiên `PreferredName` nếu `CanDisplayPreferredName`; nếu không có preferred nhưng BasicProfile được share thì `FullName`. Nếu không đủ quyền → "Khách Priority" |
+| `displayName` | `BasicProfile` nằm trong `allowedCategories`. Ưu tiên local `PreferredName` nếu `CanDisplayPreferredName`; fallback `basicProfile.preferredName` từ PR1B, rồi `FullName` local/canonical nếu được share. Nếu không đủ quyền → "Khách Priority" |
 | `salutation` | cùng BasicProfile; chỉ hiển thị nếu `CanDisplayPreferredName` và salutation hợp lệ |
 | `tier/points summary` | `LoyaltySummary` grant + purpose mapping PR1B; không trả ledger chi tiết |
 | `preferences[]` | `Preferences` grant + PreferenceSharing; chỉ label Confirmed/non-rejected, tối đa 5, Constraint trước |
-| `visitCount/lastVisit` | `VisitHistory` grant + purpose explicit theo PR1B |
+| `visitCount/lastVisit` | `VisitHistory` grant + explicit `visitHistoryPurpose=Presence` theo PR1B; chỉ aggregate count/time trong tenant hiện tại, không cross-tenant history |
 | `phone/contact` | mặc định KHÔNG trả trong MVP trừ khi `ContactInfo` grant và owner bật hiển thị; nếu trả phải masked hoặc full theo consent — OQ-2 |
 | `bookingSummary` | nếu method Booking, chỉ service/time, không ghi chú riêng tư trừ khi có consent phù hợp |
 
@@ -195,7 +190,9 @@ X-Internal-Api-Key
 
 File đề xuất `5_WebApps/ShopERP/Components/Pages/Priority/PriorityInbox.razor`.
 
-Bắt buộc UI Platform components (`VanAnCard`, `VanAnButton`, `VanAnAlert`, `VanADataGrid`/VanATable theo component thực có). Không custom CSS rời; nếu cần layout token thì thêm vào UI Platform.
+Vì ShopERP là Blazor Server, page được phép inject cùng query/application service server-side thay vì self-HTTP tới controller (tránh lỗi cookie/JWT propagation). Controller vẫn bắt buộc như API boundary cho integration test/tenant isolation và consumer tương lai; cả hai phải đi qua cùng service, không duplicate filtering logic. SignalR ping chỉ là trigger reload — page gọi service/API bảo vệ để lấy data thật.
+
+Bắt buộc UI Platform components có thật: `UI.Platform/Components/Atomic/VanAnCard.razor`, `VanAnButton.razor`, `VanAnAlert.razor`; nếu cần grid dùng `UI.Platform/Components/Data/VanAnDataGrid.razor` + `VanAnColumn`. Không invent `VanADataGrid`/`VanATable`; không custom CSS rời. Nếu cần layout token thì thêm vào UI Platform.
 
 Layout MVP mobile-first:
 1. Header: title "Priority Inbox", badge số đang chờ, toggle push.
@@ -262,9 +259,9 @@ Format/event mới:
 | T14 | Có BasicProfile + PreferredName hợp lệ → hiển thị đúng salutation+preferred theo `CanDisplayPreferredName` |
 | T15 | PreferredName tồn tại nhưng NameSource invalid → không hiển thị preferred; fallback đúng matrix |
 | T16 | Preferences không consent → array rỗng; enforcement failure → array rỗng + generic profile |
-| T17 | Preferences consent → chỉ Confirmed/non-rejected, Constraint xếp trước, tối đa 5 |
+| T17 | Preferences consent (`Preferences` có trong `allowedCategories` nhưng không có canonical payload) → vẫn đọc local labels đúng quyền; chỉ Confirmed/non-rejected, Constraint xếp trước, tối đa 5 |
 | T18 | ContactInfo không grant → không phone field/key trong JSON |
-| T19 | VisitHistory không grant → không visitCount/lastVisit keys |
+| T19 | VisitHistory không grant → không visitCount/lastVisit keys; request enforcement phải gửi explicit `visitHistoryPurpose=Presence` khi category này được request |
 | T20 | API inbox tenant A không đọc session tenant B bằng sessionId đoán được → 404/403 |
 | T21 | Inbox ordering: open oldest wait first; completed không lẫn khi includeCompleted=false |
 | T22 | Acknowledge lần đầu success, lặp cùng actor idempotent, actor khác → 409 |
@@ -312,7 +309,7 @@ STOP ở layer fail đầu tiên.
 
 ### Hard dependencies
 - PR2A session/check-in/events merged.
-- PR1B enforcement exposes internal access-decision contract hoặc được cập nhật trước để expose đúng contract §4.5.
+- PR1B enforcement merged với internal `shared-profile` contract đúng §4.5 (`allowedCategories` + explicit `visitHistoryPurpose`).
 - PR1D flags merged.
 - VAPID config production sẵn nếu bật push.
 
@@ -320,7 +317,7 @@ STOP ở layer fail đầu tiên.
 
 | # | Câu hỏi | Đề xuất/card đang chọn | Block? |
 |---|---|---|---|
-| OQ-1 | PR1B chưa có card; internal access-decision API thuộc PR1B hay PR2B? | Thuộc PR1B. Nếu chưa có, update PR1B trước; PR2B chỉ consume qua client interface. | Có |
+| OQ-1 | Internal access-decision API thuộc PR1B hay PR2B? | **RESOLVED trong verification pass:** thuộc PR1B; PR2B consume `GET /api/internal/priority/shared-profile` với `allowedCategories` + `visitHistoryPurpose=Presence`, không tạo endpoint song song. | Không còn block nếu PR1B implement đúng contract đã cập nhật |
 | OQ-2 | ContactInfo có được hiển thị full phone trong mini-profile? | MVP không trả phone trừ khi owner/security chốt; ưu tiên masked hoặc không hiển thị. | Không block |
 | OQ-3 | `PriorityProfileViewed` có đủ thay `DataAccessAudit` không? | Không. Nó chỉ là durable hook; PR1C/privacy phải ingest vào audit chuẩn. Cần owner xác nhận release gate. | Có thể block production release, không block coding MVP |
 | OQ-4 | Staff push subscription encryption làm debug khó hơn; có chấp nhận không? | Có — endpoint keys là secret; encrypt đúng guard PII/security. | Không |

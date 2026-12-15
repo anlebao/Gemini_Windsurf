@@ -102,6 +102,7 @@ public interface IPriorityConsentEnforcementService
         Guid customerId,
         Guid accessorTenantId,
         IReadOnlyCollection<SharingDataCategory> requestedCategories,
+        ConsentPurposeKind? visitHistoryPurpose,
         CancellationToken ct);
 
     void InvalidateCustomer(Guid customerId);
@@ -296,7 +297,7 @@ Projects:
 | T11 | Chỉ BasicProfile được grant ⇒ response có fullName/tier nhưng raw JSON không chứa phone/email; preferredName/salutation chỉ xuất hiện khi `CanDisplayPreferredName=true` |
 | T12 | ContactInfo được grant thêm ⇒ response có phone/email plaintext đúng sau encryption roundtrip |
 | T13 | LoyaltySummary được grant ⇒ response có points/tier; không leak contact fields |
-| T14 | Request nhiều categories, một category deny ⇒ category đó nằm trong `redactedCategories` |
+| T14 | Request nhiều categories, một category deny ⇒ category đó nằm trong `redactedCategories`; category pass nằm trong `allowedCategories` kể cả khi chưa có payload canonical |
 | T15 | Tất cả categories deny ⇒ endpoint 404 generic, response không chứa customerId thật |
 | T16 | `Cache-Control: no-store` có trên response 200/404/503 |
 
@@ -323,8 +324,10 @@ Projects:
 | T28 | Cached check p95 nhẹ: 100 lần check sau warm cache, p95 local <150ms (nếu CI flake thì chuyển thành benchmark report nhưng vẫn phải đo RV) |
 | T29 | Regression legacy: `GET /api/customer-context/me` và `/api/customers/me` response/status không đổi khi không có priority data |
 | T30 | Regression legacy: `POST /api/customer-context/me/check-in` không bị chặn bởi enforcement layer trong PR1B |
+| T31 | `allowedCategories` exact-set: request `BasicProfile,Preferences,VisitHistory,LoyaltySummary`, grant đúng một số category ⇒ metadata khớp, không suy diễn từ section payload |
+| T32 | Request có `VisitHistory` nhưng thiếu/sai `visitHistoryPurpose` ⇒ 400; truyền explicit `Presence` ⇒ check đúng purpose `Presence` và không fallback ngầm |
 
-**TDD order:** T1–T10 trước enforcement service; T11–T16 trước profile builder/controller; T17–T24 trước cache/subscriber; T25–T30 là API/regression guards. Không implement caller PR2B trong card này.
+**TDD order:** T1–T10 trước enforcement service; T11–T16 + T31–T32 trước profile builder/controller; T17–T24 trước cache/subscriber; T25–T30 là API/regression guards. Không implement caller PR2B trong card này.
 
 ---
 
@@ -399,7 +402,7 @@ Projects:
 ## 12. ACCEPTANCE CRITERIA / DEPENDENCIES / OPEN QUESTIONS
 
 ### Acceptance
-- T1–T30 green, build các project bị đụng pass.
+- T1–T32 green, build các project bị đụng pass.
 - AC-02 tenant isolation pass ở API layer.
 - AC-03 revocation sau invalidate deny ngay; TTL fallback bounded ≤30s.
 - AC-04 field filtering không leak phone/email khi không được grant.

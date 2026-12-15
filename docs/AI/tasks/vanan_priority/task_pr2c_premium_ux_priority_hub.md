@@ -198,6 +198,7 @@ Response 200/201:
 Rules:
 - Chỉ Owner/Staff tenant hiện tại. Tenant trong JWT/context phải khớp body tenant.
 - Validate protected pass; wrong tenant/expired/tampered → 400/410/403 rõ ràng.
+- MVP coi presentation pass là **short-lived capability**: consent/eligibility đã được enforce khi tạo pass tối đa 120s trước đó. Scan-time không recheck lại bằng một endpoint riêng trong MVP; rủi ro revocation trong cửa sổ ≤120s phải được security/privacy sign-off (OQ-9). Nếu không được chấp nhận, phải bổ sung internal purpose-check của PR1B trước khi implement staff scan.
 - Gọi cùng application service tạo `PriorityVisitSession` của PR2A với `PriorityCheckInMethod.Qr`; không duplicate session logic.
 - Nhờ `OpenSessionKey`, scan lặp trong TTL trả `deduped=true` + session hiện có, không tạo visit/outbox duplicate.
 - Audit server-side: staffUserId, tenantId, sessionId, pass nonce hash, timestamp. Không log token.
@@ -250,8 +251,8 @@ Thêm component UI Platform, ví dụ `UI.Platform/Components/Theming/PriorityEl
 Requirements:
 - `BuildCssVariables()` render CSS custom properties từ C# constants (`--vanan-priority-bg`, `--vanan-priority-accent`, ...). C# là single source of truth; không duplicate giá trị vào static CSS riêng.
 - CSS scoped của component chỉ consume variables (`color: var(--vanan-priority-text-primary)`), không hardcode palette lần hai.
-- Update các core component được Hub dùng (`VanAButton`, `VanAnCard` hoặc component thực tế được chọn) để consume variable fallback: `background-color: var(--vanan-action-primary-bg, #0d6efd);`. Không làm đổi visual khi không nằm trong scope vì fallback là giá trị hiện tại.
-- Không ép toàn bộ UI Platform đổi trong PR này. Chỉ cần component dùng trên Hub/Profile/Checkout coverage; list chính xác phải nằm trong test T5/T6.
+- New Hub/Profile/Checkout surfaces dùng atomic `VanAnButton/VanAnCard/VanAnAlert` (Bootstrap adapter). `PriorityElevationScope` được phép map token vào Bootstrap CSS variables cho descendants (`.btn-primary`, `.card`, `.alert`...) trong chính scoped CSS của scope component. Không sửa core atomic components nếu cascade này đủ — điều đó giảm regression.
+- Chỉ sửa một core component khi nó hardcode màu và không thể nhận cascade (đặc biệt legacy `VanA*`). Mọi sửa như vậy phải dùng fallback đúng giá trị hiện tại, ví dụ `background-color: var(--vanan-priority-accent, #0d6efd);`, và phải nằm trong list test T5/T6. Không ép toàn bộ UI Platform đổi trong PR này.
 - Không reuse `theme-premium` CSS tenant làm eligibility. Có thể tồn tại song song cho tenant theme cũ; regression test phải chứng minh tenant Premium vẫn như cũ.
 - Motion tinh tế nếu thêm phải respect `prefers-reduced-motion` và token duration hiện có/mới.
 
@@ -350,7 +351,7 @@ Tenant resolution order deterministic:
 3. nếu không có tenant, hiển thị picker chọn shop đã tương tác — không query cross-tenant.
 
 Action:
-- Nếu có customer token/device identity theo pattern Store.razor, render/open `RealtimeChatPanel SubjectType="Shop" SubjectId=tenantId` trong Hub hoặc navigate tới storefront `#shop-chat`.
+- Nếu có customer token/device identity theo pattern Store.razor, render/open `RealtimeChatPanel SubjectType="Shop" SubjectId=tenantId` trong Hub hoặc navigate tới storefront `#shop-chat`. Khi mount inline trong PR2C phải set `VoiceCallEnabled=false` và không bật voice-note/video params vì voice/video concierge thuộc PR4A.
 - Ưu tiên inline panel nếu component mount không phá layout; nếu phức tạp, MVP cho phép navigate one-tap tới storefront anchor vì vẫn là 1 chạm từ Hub.
 - Không dùng `api/public/concierge` pseudo-platform tenant cho tenant service; endpoint đó phục vụ directory/concierge platform khác.
 - Copy phải thật: "Chat với cửa hàng" nếu là human chat. Không gọi là "concierge 24/7" hay cam kết SLA chưa implement.
@@ -361,7 +362,7 @@ Action:
 Thêm reusable staff scan UI tối thiểu:
 - Component `PriorityPresentationScanPanel` trong ShopERP. Reuse trực tiếp `5_WebApps/ShopERP/wwwroot/js/qr-scanner.js` + html5-qrcode asset hiện có của ShopERP; không copy scanner từ KhachLink.
 - Mount MVP ở `/counter/customer-context` sau feature flag `Priority_Enabled` để nhân viên quầy có thể mở camera/manual paste payload. Nếu PR2B `/priority/inbox` đã merge, có thể mount thêm button ở inbox nhưng không phụ thuộc.
-- Flow scan: camera/manual payload → parse prefix `vanan-priority-pass:v1:` hoặc URL wrapper → call staff check-in endpoint → hiển thị kết quả session/masked name → staff tiếp tục flow inbox/context hiện có.
+- Flow scan: camera/manual payload → parse prefix `vanan-priority-pass:v1:` hoặc URL wrapper → gọi `IPriorityPresentationCheckinService` server-side. Blazor Server panel inject service trực tiếp (không self-HTTP để tránh vấn đề cookie/JWT propagation); controller `POST /api/v1/priority/staff/presentation-checkin` cũng chỉ thin-wrap cùng service cho integration/API consumer. Service phải nhận `staffUserId/tenantId` từ auth context đã verify, không trust client → hiển thị kết quả session/masked name → staff tiếp tục flow inbox/context hiện có.
 - Manual paste là accessibility/fallback bắt buộc vì camera permission có thể fail.
 - Không cho scan pass cross-tenant; staff tenant mismatch → lỗi rõ.
 - Không hiển thị CustomerId/full name sau scan.
@@ -431,7 +432,7 @@ Format/API/enum mới:
 | T3 | Layout/GetProfileLabel và ProfileDescription không crash, trả label/mô tả Priority đúng |
 | T4 | Default icon fallback cho Priority không throw và trả icon hợp lệ khi chưa upload custom |
 | T5 | `PriorityElevationScope` render CSS variables đúng từ C# token constants; không hardcode hex duplicate trong scoped CSS |
-| T6 | Core UI component fallback không đổi visual khi ngoài scope (class/style contract test) và consume variables khi trong scope |
+| T6 | Trong scope, atomic components nhận visual qua Bootstrap/token cascade; ngoài scope computed/class contract không đổi. Nếu có component hardcode phải sửa, fallback ngoài scope bằng đúng màu hiện tại |
 | T7 | Experience API eligible customer PriorityMode ON → `elevation=PriorityPremium`, capabilities true |
 | T8 | Experience API PriorityMode OFF/enrolled false → `elevation=None`, actions false, vẫn 200 |
 | T9 | Experience API token invalid/expired → 401; downstream unavailable → 503/contract phân biệt đúng helper |
@@ -501,6 +502,7 @@ STOP ở layer fail đầu tiên. Không dùng `200 []`/empty render làm pass.
 - PR2A session creation service + open-session idempotency + `GET /api/v1/priority/sessions/active` merged. PR2C không đọc SQLite trực tiếp hay tự suy session từ StoreVisitEvent.
 - Realtime conversation layer production đủ stable cho Store chat hiện có.
 - DNS/cert edge VPS access cho ops Q5.
+- Nếu pilot multi-VPS: quyết định customer token portability/identity authority từ PR2A OQ-5 phải có trước, vì experience/pass endpoints đều bắt đầu bằng `X-Customer-Token`.
 
 ### Open questions
 
@@ -513,3 +515,5 @@ STOP ở layer fail đầu tiên. Không dùng `200 []`/empty render làm pass.
 | OQ-5 | Concierge inline panel hay navigate storefront `#shop-chat`? | Card cho phép navigate one-tap nếu inline reuse phức tạp; không được xây backend mới. UX chọn inline nếu cost thấp. | Không |
 | OQ-6 | “Benefits đang hưởng” lấy từ đâu khi benefit catalog chưa có? | MVP chỉ hiển thị benefits thật đã implement; không hardcode discount/voucher. Nếu product yêu cầu catalog, tách PR sau. | Không block MVP |
 | OQ-7 | Public marketing vanity có cần SEO/prerender riêng? | MVP dùng head-meta instance hiện có; SSR/prerender SEO là enhancement sau, không block acquisition PWA. | Không |
+| OQ-8 | Customer token portability multi-VPS cho `/me/experience` + tạo pass? | Kế thừa PR2A OQ-5. Presentation pass sau khi tạo chỉ validate trong cùng tenant ShopERP nên không cần cross-VPS; nhưng customer token ban đầu vẫn cần validate đúng authority trước khi tạo pass. | Có cho multi-VPS pilot; không block same-instance pilot |
+| OQ-9 | Có chấp nhận presentation pass như short-lived capability không recheck consent lúc scan? | MVP chọn có, vì pass TTL 120s và revocation cache PR1B đã là eventual consistency. Nếu security/privacy yêu cầu revoke-effective-at-scan thì PR1B phải expose thêm internal purpose-check trước khi staff scan go-live. | Có thể block production pilot; không block coding nếu owner chấp nhận rủi ro |

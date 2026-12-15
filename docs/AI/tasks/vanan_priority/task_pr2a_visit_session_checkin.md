@@ -26,7 +26,8 @@
 | A9 | Timeout = background job + lazy check | Worker đóng batch mỗi 60s để emit event đúng giờ; read/action path cũng lazy-expire để không bao giờ thao tác trên session quá hạn. |
 | A10 | Không hardcode tenant, không service/csproj mới | Domain trong `1_Shared`, service trong `3_CoreHub` hoặc module ShopERP hiện có, controller trong host hiện có (D-ARCH1). |
 | A11 | PR2A cần `Priority_Enabled` + `Customer.PriorityEnabled/PriorityMode` đã có từ PR1D | Master wave chỉ ghi depends PR1B nhưng runtime cần opt-in flags. Nếu PR1D chưa merge, STOP hỏi owner; không tự thêm duplicate schema khác spec PR1D. |
-| A12 | MVP giữ nguyên identity authority hiện có cho customer token; chỉ route write/read nghiệp vụ theo tenant ShopInstance | Token hiện được mint/validate qua `/api/customer-identity/me` ở ShopERP mặc định theo toàn hệ thống hiện tại. PR2A không di cư/đổi cơ chế token. Nếu PR1D/Q1 quyết định identity authority khác cho multi-VPS, phải cập nhật card trước khi implement. |
+| A12 | MVP implementation giữ nguyên helper hiện có chỉ như **single-instance/same-instance pilot compatibility**; chưa coi đây là giải pháp multi-VPS token portability | Token hiện được mint/validate qua `/api/customer-identity/me` ở ShopERP bằng DataProtection key cục bộ. Named client `shoperp` mặc định không chứng minh được token của customer thuộc VPS/instance khác. PR2A không tự di cư cơ chế token trong card này; trước pilot multi-VPS phải có quyết định OQ-5 (central validation/shared keyring/canonical identity service). |
+| A13 | Session/visit chỉ reference canonical `CustomerId`; KHÔNG yêu cầu row `Customer` local trong tenant ShopERP và KHÔNG check `Customer.TenantId == tenantId` | `Customer.TenantId` hiện là tenant nơi record được tạo/merge, không phải membership toàn network. `StoreVisitEvent`/session đều logical reference không FK; Gateway đã validate identity canonical trước khi forward. Điều này tránh chặn cross-tenant check-in khi replication local chưa hoàn chỉnh. Profile/preferences local nếu có là enrichment của PR2B, không phải điều kiện tạo session. |
 
 ---
 
@@ -39,7 +40,7 @@
 | Self check-in geofence | `5_WebApps/ShopERP/Controllers/CustomerContextController.cs:261-282` | không thay đổi contract cũ; endpoint priority mới wrap cùng recorder |
 | Gateway forward cũ | `2_Gateway/Controllers/CustomerContextController.cs:29-30` | precedent forward; priority endpoint mới phải routing đúng tenant multi-VPS |
 | Multi-VPS ShopERP resolve | `2_Gateway/Controllers/ProductsController.cs:34-63` | copy pattern thành resolver nhỏ dùng cho priority; fallback named client `shoperp` |
-| Customer token validation | `2_Gateway/Services/CustomerTokenValidationHelper.cs` | reuse semantics 401 vs downstream unavailable nhưng phải refactor overload nhận `HttpClient` đã resolve theo tenant; helper hiện hardcode named client `shoperp` nên không được gọi mặc định trước multi-VPS routing |
+| Customer token validation | `2_Gateway/Services/CustomerTokenValidationHelper.cs` | reuse nguyên helper/named client `shoperp` làm identity authority hiện có (A12); chỉ multi-VPS route internal business endpoint, không tạo overload validate theo tenant trong MVP |
 | Internal service-to-service auth | `InternalApiKey` filter + `X-Internal-Api-Key` precedent `MirrorOrdersController`, `InternalCustomerTokenController` | bảo vệ ShopERP internal write endpoint |
 | StoreVisitEvent shape | `1_Shared/Domain.cs:6746-6826` | thêm nullable `PrioritySessionId`; constructor optional cuối; method `LinkPrioritySession` |
 | Shift foundation | `Shift` `Domain.cs:2143+` | PR2B dùng; PR2A không implement eligibility fan-out |
@@ -205,7 +206,7 @@ Controller mới `2_Gateway/Controllers/PriorityCheckInController.cs`, route `/a
 Flow:
 1. `tenantId` required, tồn tại, active. Resolve ShopERP client đúng tenant theo `Tenant.ShopInstanceId → ShopInstance.BaseUrl` (copy resolver pattern `ProductsController`).
 2. `X-Customer-Token` required; validate bằng `CustomerTokenValidationHelper.ValidateAsync` hiện có qua identity authority mặc định (A12). Không tạo overload validate theo tenant trong MVP. Sau khi có `customerId`, forward write/read nghiệp vụ tới đúng ShopERP instance đã resolve ở bước 1.
-3. Customer phải thuộc tenant khi ShopERP xử lý (internal service recheck).
+3. Customer identity đã được validate ở bước 2 là đủ cho write; ShopERP không yêu cầu row Customer local hay match `Customer.TenantId` (A13). ShopERP chỉ recheck tenant scope/input integrity.
 4. Check `Priority_Enabled` tenant. Nếu chưa có service lookup trên Gateway theo PR1D, STOP hỏi — không bypass.
 5. Check customer `PriorityEnabled && PriorityMode ON` và consent `Presence` qua enforcement service PR1B. Fail-closed: thiếu consent/tenant/customer không resolve/enforcement lỗi → 403/503 theo semantics, không tạo session.
 6. Rate limit public theo precedent (`concierge-public` hoặc policy hiện có) — tối thiểu per-customer+tenant 10/phút; config không hardcode rải rác.
@@ -227,7 +228,7 @@ Flow:
 `5_WebApps/ShopERP/Controllers/InternalPrioritySessionController.cs`:
 - `[AllowAnonymous]` + `[InternalApiKey]` đúng precedent; không public anonymous thật.
 - Route `/api/internal/priority`.
-- Recheck: tenant tồn tại trong request scope, customer row thuộc đúng tenant, input customerId khớp tokenized command từ Gateway.
+- Recheck: tenant tồn tại trong request scope, input `customerId` non-empty và khớp tokenized command từ Gateway. Không yêu cầu customer row local/tenant match vì session dùng canonical logical reference (A13).
 - Endpoints tối thiểu: `POST /check-in`, `POST /check-out`, `GET /sessions/active` (customerId chỉ đi server-internal query/body, không public response).
 - Không business logic trong controller — gọi service.
 - Không nhận/tra cứu/sharing profile ở card này.
@@ -282,7 +283,7 @@ Nếu chưa implement PR2C Hub, `/priority/checkin` là page utility nhỏ độ
 
 ## 5. REGRESSION GUARDS (master plan §2 — bắt buộc)
 
-1. `Priority_Enabled=false` → `POST /priority/check-in` 403/404 theo contract, **không tạo session**, không đổi `POST /api/customer-context/me/check-in` hiện tại.
+1. `Priority_Enabled=false` → `POST /api/v1/priority/check-in` 403/404 theo contract, **không tạo session**, không đổi `POST /api/customer-context/me/check-in` hiện tại.
 2. Customer chưa opt-in Priority hoặc thiếu consent → normal check-in vẫn hoạt động; không silent upgrade.
 3. Response/public payload không chứa `CustomerId`, phone, name, email.
 4. Additive-only migration; zero ALTER/DROP ngoài ADD COLUMN nullable.
@@ -319,7 +320,7 @@ Projects đề xuất:
 | T12 | Closed session không thể acknowledge/assign/complete/expire lần nữa |
 | T13 | TimeoutProvider default 240 khi không setting |
 | T14 | TimeoutProvider parse override hợp lệ, invalid/<30/>720 fallback 240 + log |
-| T15 | CheckIn service tạo session + gọi VisitRecorder đúng mapping QR Confirmed |
+| T15 | CheckIn service tạo session + gọi VisitRecorder đúng mapping QR Confirmed; case không có row `Customer` local vẫn tạo được session/visit vì chỉ logical canonical reference (A13) |
 | T16 | CheckIn geofence mapping `Geofence/Inferred` |
 | T17 | StoreVisitEvent có `PrioritySessionId` đúng khi recorder tạo mới |
 | T18 | Dedupe hit: visit cũ chưa link được link session; visit đã link session khác không overwrite |
@@ -336,7 +337,7 @@ Projects đề xuất:
 | T29 | `GET /sessions/active` trả đúng open session của customer+tenant với shape `{active:{...}}`; customer khác/tenant khác → `active:null` hoặc 403/404 theo tenant isolation contract |
 | T30 | `GET /sessions/active` lazy-expire session quá hạn: status chuyển Expired + outbox Timeout đúng một lần, response `active:null` |
 | T31 | `GET /sessions/active` JSON không chứa `customerId`, name, phone; repeated call idempotent không tạo event duplicate |
-| T32 | Multi-VPS routing: token validate vẫn qua identity authority hiện có (A12), nhưng internal check-in/read forward tới `ShopInstance.BaseUrl` B của tenant — không nhầm named client mặc định A; fallback chỉ khi tenant không có ShopInstance |
+| T32 | Multi-VPS business routing: internal check-in/read forward tới `ShopInstance.BaseUrl` B của tenant — không nhầm named client mặc định A; fallback chỉ khi tenant không có ShopInstance. Test này KHÔNG claim cross-VPS customer-token portability; vấn đề đó thuộc OQ-5 |
 
 E2E (Gate 4, sau implement): `6_Testing/e2e-tests/priority-checkin.spec.ts`
 - đăng nhập customer test hợp lệ (dùng RV auth an toàn, không hardcode secret);
@@ -391,3 +392,4 @@ STOP ở layer đầu tiên fail. Không dùng `200` hoặc `[]` làm pass.
 | OQ-2 | Timeout config owner UI nằm đâu? | PR2A chỉ SystemSetting per-tenant; owner UI để PR2D/PR2B sau. | Không block pilot |
 | OQ-3 | Có cần opaque rotating QR cho door check-in thay tenantId static? | MVP dùng static tenant URL + rate-limit; token không chứa customer identity. Nâng cấp sau nếu abuse thật. | Không block MVP nhưng cần security sign-off |
 | OQ-4 | `TenantPriorityConfig` ownership hiện PR2D đang viết như tạo entity mới. | PR2A không đụng entity đó; nếu sau này cần timeout/notification policy trong entity thì PR2D phải extend thống nhất. | Không block PR2A |
+| OQ-5 | Customer token portability across multi-VPS chưa được chứng minh: token hiện là DataProtection payload validate tại một ShopERP instance/keyring. | Cần owner/architect chốt một trong: centralized PG identity-token validation, shared DataProtection keyring + token replication semantics, hoặc phạm vi pilot giới hạn same-instance. PR2A vẫn route business endpoint đúng tenant nhưng không âm thầm claim multi-VPS auth đã xong. | **Có cho multi-VPS pilot**; không block single-instance implementation nếu owner chấp nhận giới hạn |
