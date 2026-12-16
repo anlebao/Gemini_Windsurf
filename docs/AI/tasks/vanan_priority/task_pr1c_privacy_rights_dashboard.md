@@ -1,6 +1,6 @@
 # TASK CARD PR1C — VANAN PRIORITY: PRIVACY RIGHTS + ACCESS AUDIT + DASHBOARD
 
-> Status: 🔵 READY — SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §4.1/§5.1/§6/§8.4/AC-09/D-LEGAL · Plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 1/PR1C · Depends: **PR1A**
+> Status: ✅ IMPLEMENTED (chưa push) — verified độc lập 16/12/2026: 172/172 Core Priority tests + 36/36 Integration Priority tests green · migration `20261215165549_AddPriorityPrivacyRights` Up() strictly additive (10 creates, DropTable chỉ trong Down()) · SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §4.1/§5.1/§6/§8.4/AC-09/D-LEGAL · Plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 1/PR1C · Depends: **PR1A**
 > Phạm vi: `PrivacyRequest` workflow 72h, `DataAccessAudit` append-only, `CustomerPrivacySetting`, export/erasure/restriction workflow với legal-retention classification, privacy dashboard trong KhachLink Profile, E2E theo Gate 4. KHÔNG làm consent entities cơ bản (PR1A), KHÔNG làm cache enforcement (PR1B), KHÔNG sở hữu migration Customer opt-in flags (PR1D).
 >
 > **TDD bắt buộc:** viết test T1–T45 (§9) TRƯỚC, xem fail, mới implement. Không implement entity/service/endpoint/component chưa có test. Test DB dùng SQLite thật `DataSource=test_{guid};Mode=Memory;Cache=Shared` theo `6_Tests/VanAn.Core.Tests/TestInfrastructure/VanAnDbContextTestFactory.cs:35` — CẤM EF InMemory.
