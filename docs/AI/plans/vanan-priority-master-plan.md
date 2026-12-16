@@ -61,7 +61,7 @@ Mỗi task card PHẢI tuân thủ — review reject nếu thiếu:
 
 | Card | Nội dung | Depends |
 |---|---|---|
-| **PR2A** `task_pr2a_visit_session_checkin.md` | `PriorityVisitSession` + `POST /priority/check-in` wrap QR/geofence/booking check-in + `StoreVisitEvent.PrioritySessionId` + session timeout job + events | PR1B — ✅ IMPLEMENTED 16/12 (RV pending) `1d1d7150` |
+| **PR2A** `task_pr2a_visit_session_checkin.md` | `PriorityVisitSession` + `POST /priority/check-in` wrap QR/geofence/booking check-in + `StoreVisitEvent.PrioritySessionId` + session timeout job + events | PR1B — ✅ **DONE + RV PROD PASS 16/12**  (worker expiry verified live)`1d1d7150` |
 | **PR2B** `task_pr2b_staff_priority_inbox.md` | Staff Priority Inbox ShopERP + notification fan-out SignalR/push + acknowledge/assign/complete + Shift+permission gating + customer mini-profile theo sharing grant | PR2A |
 | **PR2C** `task_pr2c_premium_ux_priority_hub.md` | Premium theme variant UI Platform tokens + Priority Hub `/priority` (thẻ thành viên + QR cá nhân + concierge 1-chạm) + vanity host `priority.khachvip.online` detection + service moments (greeting reuse CC-W1, checkout badge) | PR2A |
 | **PR2D** `task_pr2d_service_fee_checkout.md` | `TenantPriorityConfig` + fee config owner ShopERP UI (versioned) + checkout surcharge line + voucher/accounting integration + refund reversal + AC-11 no-hardcode test | PR1A (chỉ cần entity base — chạy song song PR2A-C được) |

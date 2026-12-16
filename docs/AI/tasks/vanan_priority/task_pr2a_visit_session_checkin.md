@@ -1,6 +1,6 @@
 # TASK CARD PR2A — PRIORITY VISIT SESSION + CHECK-IN/OUT + TIMEOUT
 
-> Status: ✅ IMPLEMENTED (RV pending) — commit 1d1d7150 · 36/36 ShopERP + 7/7 Integration + 25/25 AccessMatrix · SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §4.2/§4.3/§5.3/§6/§7.2/§7.4/AC-06 · Master plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 2/PR2A, regression guards §2, Q2
+> Status: ✅ IMPLEMENTED + RV PROD PASS 16/12/2026 — commit 1d1d7150 · CD 358d38db · RV: check-in 201 (240m expiry), session+visit link+outbox verified SQLite, idempotent existing:true, checkout Completed+OpenSessionKey cleared, timeout worker Expired+PrioritySessionEnded processed ~65s, 401 no-token, flag-OFF tenant denied, sessions/active contract shape no-PII · SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §4.2/§4.3/§5.3/§6/§7.2/§7.4/AC-06 · Master plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 2/PR2A, regression guards §2, Q2
 > Phạm vi: `PriorityVisitSession` tenant-scoped trong ShopERP SQLite, public `POST /api/v1/priority/check-in` + `check-out` + customer `GET /sessions/active`, wrap visit hiện có, booking check-in hook, timeout job, outbox events. KHÔNG staff inbox/notification policy UI (PR2B), KHÔNG premium UX/vanity (PR2C), KHÔNG phụ thu (PR2D).
 >
 > **CARD NHẠY CẢM — đọc kỹ trước khi implement:**
