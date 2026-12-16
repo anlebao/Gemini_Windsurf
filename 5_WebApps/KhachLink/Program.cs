@@ -148,7 +148,7 @@ namespace VanAn.KhachLink
             _ = builder.Services.AddScoped<Services.Http.KhachLinkInstanceHttpService>();
             _ = builder.Services.AddScoped<Services.Http.PriorityOnboardingHttpService>();
             _ = builder.Services.AddScoped<Services.Http.PriorityPrivacyHttpService>();
-            // PR2A — door-QR priority check-in (HTTP via Gateway only; no DbContext)
+            // PR2A — door-QR priority check-in (HTTP via Gateway only; no direct DB access)
             _ = builder.Services.AddScoped<Services.Http.PriorityCheckInHttpService>();
             // W2-1/W2-2 (2026-11-14): cooperative portal — instance context + public coop directory client
             _ = builder.Services.AddScoped<Services.InstanceContextService>();

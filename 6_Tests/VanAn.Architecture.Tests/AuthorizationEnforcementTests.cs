@@ -266,6 +266,10 @@ public class AuthorizationEnforcementTests
             // use [InternalApiKey] (X-Internal-Api-Key header) — same pattern as
             // InternalLoyaltyController / PrioritySharedProfileController. Never public-anonymous.
             "PriorityPrivacyInternalController",
+            // PR2A (VanAn Priority): check-in/check-out/active-session endpoints —
+            // [AllowAnonymous] + X-Customer-Token header auth (same Wave 17 pattern as
+            // PriorityOnboardingController). Token validated before every service access.
+            "PriorityCheckInController",
             // Self-Serve Onboarding (2026-11-09): PlatformOnboardingFlagsController — GET is
             // public ([AllowAnonymous], Directory SSR + KhachLink đọc entry-point toggles);
             // PUT is method-level [Authorize(Policy="SystemAdmin")]. Same mixed-auth pattern
