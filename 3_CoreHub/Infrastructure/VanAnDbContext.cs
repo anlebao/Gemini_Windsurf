@@ -304,6 +304,12 @@ namespace VanAn.CoreHub.Infrastructure
         public DbSet<CustomerConsent> CustomerConsents { get; set; }
         public DbSet<SharingGrant> SharingGrants { get; set; }
 
+        // PR1C (VanAn Priority): privacy rights + access audit — PG-only, platform-level
+        // rows under PlatformIds.PlatformTenant. Never replicated to ShopERP SQLite.
+        public DbSet<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.PrivacyRequest> PrivacyRequests { get; set; }
+        public DbSet<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.DataAccessAudit> DataAccessAudits { get; set; }
+        public DbSet<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.CustomerPrivacySetting> CustomerPrivacySettings { get; set; }
+
         // Cooperative Economic Engine CE-1.1 (2026-12-20): sổ vốn góp append-only + nhiệm kỳ/chức danh
         // quản trị HTX (Luật HTX 2023 Đ62, Đ74–Đ75). PG-only — KHÔNG thêm vào IVanAnDbContext
         // (tránh ShopERPDbContext SQLite), pattern giống Booking*.

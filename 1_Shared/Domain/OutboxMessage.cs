@@ -91,5 +91,9 @@ namespace VanAn.Shared.Domain
         public const string ConsentRevoked = "ConsentRevoked";
         public const string SharingGrantCreated = "SharingGrantCreated";
         public const string SharingGrantRevoked = "SharingGrantRevoked";
+
+        // PR1C (VanAn Priority privacy rights): platform-level PG events. Additive only.
+        public const string PrivacyRequestCreated = "PrivacyRequestCreated";
+        public const string PrivacyRequestCompleted = "PrivacyRequestCompleted";
     }
 }

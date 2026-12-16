@@ -127,6 +127,9 @@
             @* === PR1D: Priority opt-in intro/status — fail-open (ẩn khi feature OFF/chưa login/không rõ tenant) === *@
             <PriorityOptInSection />
 
+            @* === PR1C: Privacy dashboard (consents/grants/settings/history/requests/export) — fail-open hidden === *@
+            <PriorityPrivacySection />
+
             @* === ZONE 2: Contextual next-best-action cards (max 3, rule-based) === *@
             @if (_contextCards.Count > 0)
             {

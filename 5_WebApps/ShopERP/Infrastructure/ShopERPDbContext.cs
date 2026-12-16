@@ -290,6 +290,13 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<CustomerConsent> CustomerConsents { get; set; }
         public DbSet<SharingGrant> SharingGrants { get; set; }
 
+        // PR1C (VanAn Priority): PG-only privacy rights + access audit — DbSets satisfy
+        // IVanAnDbContext, entities are Ignored in OnModelCreating; privacy data must
+        // never replicate to SQLite.
+        public DbSet<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.PrivacyRequest> PrivacyRequests { get; set; }
+        public DbSet<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.DataAccessAudit> DataAccessAudits { get; set; }
+        public DbSet<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.CustomerPrivacySetting> CustomerPrivacySettings { get; set; }
+
         protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
         {
             // Global convention for all ValueObject<T> types - EF Core 8 proper 2-way converters
@@ -568,6 +575,13 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<ConsentPurpose>();
             _ = modelBuilder.Ignore<CustomerConsent>();
             _ = modelBuilder.Ignore<SharingGrant>();
+
+            // PR1C (VanAn Priority): privacy rights + access audit are PG-only
+            // compliance state — never replicate to ShopERP SQLite.
+            // Ignore MUST stay after ApplyConfigurationsFromAssembly.
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.PrivacyRequest>();
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.DataAccessAudit>();
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.CustomerPrivacySetting>();
 
             // Issue #195 (2026-10-19): OrderFlowProfile/Step PG-only (Gateway source of truth —
             // ShopERP đọc qua Gateway tenant API, không query SQLite).

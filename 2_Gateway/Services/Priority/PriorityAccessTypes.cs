@@ -20,7 +20,9 @@ public enum PriorityAccessDenyReason
     SharingGrantRevoked = 6,
     TenantMismatch = 7,
     CustomerNotFound = 8,
-    EnforcementUnavailable = 9
+    EnforcementUnavailable = 9,
+    /// <summary>PR1C §5.4: customer hide-flag — additional restriction overriding consent+grant.</summary>
+    PrivacyHidden = 10
 }
 
 /// <summary>Immutable access decision — safe to cache. <see cref="FromCache"/> marks a replayed decision.</summary>

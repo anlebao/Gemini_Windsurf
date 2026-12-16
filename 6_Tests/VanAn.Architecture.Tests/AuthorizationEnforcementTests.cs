@@ -258,6 +258,14 @@ public class AuthorizationEnforcementTests
             "PrioritySharingController",
             // PR1D (VanAn Priority): onboarding endpoints — same X-Customer-Token pattern as PR1A.
             "PriorityOnboardingController",
+            // PR1C (VanAn Priority): privacy-rights customer endpoints (/api/v1/priority/privacy/*)
+            // use X-Customer-Token header auth (validated via ShopERP /me forward) — same pattern
+            // as PriorityConsentsController. Token is validated before every service access.
+            "PriorityPrivacyController",
+            // PR1C (VanAn Priority): internal ops endpoints (/api/internal/priority/privacy/*)
+            // use [InternalApiKey] (X-Internal-Api-Key header) — same pattern as
+            // InternalLoyaltyController / PrioritySharedProfileController. Never public-anonymous.
+            "PriorityPrivacyInternalController",
             // Self-Serve Onboarding (2026-11-09): PlatformOnboardingFlagsController — GET is
             // public ([AllowAnonymous], Directory SSR + KhachLink đọc entry-point toggles);
             // PUT is method-level [Authorize(Policy="SystemAdmin")]. Same mixed-auth pattern

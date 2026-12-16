@@ -4355,6 +4355,242 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("SharingGrants", (string)null);
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.CustomerPrivacySetting", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CorrelationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("HideBasicProfileFromTenants")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("HideContactInfoFromTenants")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("HideCredentialsFromTenants")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("HideLoyaltySummaryFromTenants")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("HidePreferencesFromTenants")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("HidePresenceHistoryFromTenants")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CustomerPrivacySettings_CustomerId");
+
+                    b.ToTable("CustomerPrivacySettings", (string)null);
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.DataAccessAudit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AccessedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("AccessorTenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Action")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ActorType")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CorrelationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("DataCategory")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("FieldsAccessed")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Outcome")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("Purpose")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccessorTenantId", "AccessedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("IX_DataAccessAudits_AccessorTenant_AccessedAt");
+
+                    b.HasIndex("ActorType", "AccessedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("IX_DataAccessAudits_ActorType_AccessedAt");
+
+                    b.HasIndex("CustomerId", "AccessedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("IX_DataAccessAudits_Customer_AccessedAt");
+
+                    b.ToTable("DataAccessAudits", (string)null);
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.PrivacyRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssignedToUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("CorrelationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CustomerNote")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<DateTime>("DueAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LegalHoldSummary")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<int>("Outcome")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ResolutionNotes")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<DateTime?>("StartedReviewAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId", "RequestedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("IX_PrivacyRequests_Customer_RequestedAt");
+
+                    b.HasIndex("Status", "DueAt")
+                        .HasDatabaseName("IX_PrivacyRequests_Status_DueAt");
+
+                    b.HasIndex("CustomerId", "Type", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PrivacyRequests_Customer_Type_Idempotency")
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("CustomerId", "Type", "IdempotencyKey"), false);
+
+                    b.ToTable("PrivacyRequests", (string)null);
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.ProductCostPriceAggregate.ProductCostPrice", b =>
                 {
                     b.Property<Guid>("Id")

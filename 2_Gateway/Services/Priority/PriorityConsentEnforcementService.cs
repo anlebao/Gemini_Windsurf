@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Services.Priority;
+using VanAn.CoreHub.Services.Privacy;
 using VanAn.Shared.Domain;
+using VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate;
 using VanAn.Shared.Domain.Aggregates.PriorityConsentAggregate;
 using VanAn.Shared.Domain.Common;
 
@@ -33,6 +35,8 @@ public class PriorityConsentEnforcementService : IPriorityConsentEnforcementServ
     private readonly PriorityAccessDecisionCache _cache;
     private readonly ILogger<PriorityConsentEnforcementService> _logger;
     private readonly IMinorRestrictionPolicy _minorRestriction;
+    private readonly ICustomerPrivacyRestrictionService? _privacyRestrictions;
+    private readonly IDataAccessAuditRecorder? _accessAudit;
 
     public PriorityConsentEnforcementService(
         IConsentService consentService,
@@ -40,7 +44,10 @@ public class PriorityConsentEnforcementService : IPriorityConsentEnforcementServ
         IVanAnDbContext db,
         PriorityAccessDecisionCache cache,
         ILogger<PriorityConsentEnforcementService> logger,
-        IMinorRestrictionPolicy minorRestriction)
+        IMinorRestrictionPolicy minorRestriction,
+        // PR1C additions — OPTIONAL so existing tests/consumers construct unchanged (null = no-op).
+        ICustomerPrivacyRestrictionService? privacyRestrictions = null,
+        IDataAccessAuditRecorder? accessAudit = null)
     {
         _consentService = consentService;
         _sharingGrantService = sharingGrantService;
@@ -48,6 +55,8 @@ public class PriorityConsentEnforcementService : IPriorityConsentEnforcementServ
         _cache = cache;
         _logger = logger;
         _minorRestriction = minorRestriction;
+        _privacyRestrictions = privacyRestrictions;
+        _accessAudit = accessAudit;
     }
 
     public async Task<PriorityAccessDecision> CheckAccessAsync(
@@ -67,12 +76,21 @@ public class PriorityConsentEnforcementService : IPriorityConsentEnforcementServ
         if (!Enum.IsDefined(category) || !Enum.IsDefined(purpose))
             return LogDecision(new PriorityAccessDecision(false, PriorityAccessDenyReason.NoConsent, customerId, accessorTenantId, purpose, category, DateTime.UtcNow, false), started);
 
-        // Step 2 — cache lookup (optimization only, never the source of truth).
-        if (_cache.TryGet(customerId, accessorTenantId, purpose, category, out var cached))
-            return LogDecision(cached!, started);
-
         try
         {
+            // Step 1.5 — PR1C §5.4: customer hide flags are an ADDITIONAL restriction that
+            // overrides consent + grant. Evaluated BEFORE the decision cache (fresh read)
+            // so a just-set flag is never masked by a stale cached allow.
+            if (_privacyRestrictions is not null
+                && await _privacyRestrictions.IsHiddenForTenantAccessAsync(customerId, category, ct))
+            {
+                return CacheAndLog(new PriorityAccessDecision(false, PriorityAccessDenyReason.PrivacyHidden, customerId, accessorTenantId, purpose, category, DateTime.UtcNow, false), started);
+            }
+
+            // Step 2 — cache lookup (optimization only, never the source of truth).
+            if (_cache.TryGet(customerId, accessorTenantId, purpose, category, out var cached))
+                return LogDecision(cached!, started);
+
             // Step 3 — consent decision (PR1A service owns ledger semantics + fail-closed read).
             var consent = await _consentService.CheckAsync(customerId, purpose, accessorTenantId, ct);
             if (!consent.Allowed)
@@ -120,6 +138,56 @@ public class PriorityConsentEnforcementService : IPriorityConsentEnforcementServ
             if (visitHistoryPurpose is not (ConsentPurposeKind.Presence or ConsentPurposeKind.ProfileSharing))
                 throw new ArgumentException("visitHistoryPurpose must be Presence or ProfileSharing.", nameof(visitHistoryPurpose));
         }
+
+        var result = await BuildSharedProfileCoreAsync(customerId, accessorTenantId, categories, visitHistoryPurpose, ct);
+
+        // PR1C §5.3: every shared-profile build is a personal-data access → audit row.
+        // Fail-closed: a failed audit write throws PrivacyAuditWriteException → controller 503.
+        await RecordSharedProfileAuditAsync(customerId, accessorTenantId, visitHistoryPurpose, categories, result, ct);
+        return result;
+    }
+
+    /// <summary>PR1C: appends one DataAccessAudit row per shared-profile access (metadata only).</summary>
+    private async Task RecordSharedProfileAuditAsync(
+        Guid customerId,
+        Guid accessorTenantId,
+        ConsentPurposeKind? visitHistoryPurpose,
+        List<SharingDataCategory> categories,
+        SharedCustomerProfileResult result,
+        CancellationToken ct)
+    {
+        if (_accessAudit is null)
+            return;
+
+        var outcome = result.Status switch
+        {
+            SharedProfileStatus.Shared when result.RedactedCategories.Count > 0 => DataAccessOutcome.Partial,
+            SharedProfileStatus.Shared => DataAccessOutcome.Allowed,
+            SharedProfileStatus.Unavailable => DataAccessOutcome.Error,
+            _ => DataAccessOutcome.Denied
+        };
+
+        await _accessAudit.RecordAsync(new DataAccessAuditEntry(
+            customerId,
+            DataAccessActorType.Staff,
+            AccessorTenantId: accessorTenantId == Guid.Empty ? null : accessorTenantId,
+            Action: DataAccessAction.ViewProfile,
+            Purpose: visitHistoryPurpose,
+            DataCategory: categories.Count == 1 ? categories[0] : null,
+            FieldsAccessed: result.AllowedCategories.Count == 0
+                ? "none"
+                : string.Join(',', result.AllowedCategories.Select(c => c.ToString())),
+            Endpoint: "GET /api/internal/priority/shared-profile",
+            Outcome: outcome), ct);
+    }
+
+    private async Task<SharedCustomerProfileResult> BuildSharedProfileCoreAsync(
+        Guid customerId,
+        Guid accessorTenantId,
+        List<SharingDataCategory> categories,
+        ConsentPurposeKind? visitHistoryPurpose,
+        CancellationToken ct)
+    {
 
         if (customerId == Guid.Empty || accessorTenantId == Guid.Empty)
         {

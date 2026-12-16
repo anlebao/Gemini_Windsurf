@@ -1203,6 +1203,33 @@ namespace VanAn.Shared.Domain
             MinorRestricted = false;
             UpdateAudit();
         }
+
+        /// <summary>
+        /// PR1C (privacy erasure — card §6.3 step 7): deterministic, non-reversible pseudonym
+        /// cho direct identifiers khi yêu cầu xóa được complete và planner xác nhận KHÔNG còn
+        /// legal-hold business records. Row được giữ cho FK integrity (orders/ledger); giá trị
+        /// mới không chứa phone/email/tên cũ. KHÔNG đảo ngược được — chỉ gọi từ
+        /// IPrivacyRightsService sau khi legal classification pass.
+        /// </summary>
+        public void ApplyPrivacyErasurePseudonymization()
+        {
+            var suffix = Id.ToString("N")[..8];
+            // Digit→letter map (0-9 → a-j): deterministic, non-reversible-looking token that
+            // can NEVER coincidentally embed the old phone number.
+            var phoneToken = new string(Id.ToString("N")
+                .Select(c => char.IsDigit(c) ? (char)('a' + (c - '0')) : c)
+                .Take(12)
+                .ToArray());
+            FullName = $"Khách hàng ẩn danh {suffix}";
+            PhoneNumber = $"anon-{phoneToken}";
+            Email = null;
+            PreferredName = null;
+            Salutation = null;
+            Birthday = null;
+            PriorityEnabled = false;
+            PriorityMode = false;
+            UpdateAudit();
+        }
     }
 
     // ====================================================================

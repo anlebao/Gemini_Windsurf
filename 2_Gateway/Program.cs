@@ -1977,6 +1977,17 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPriorityConsentEnforcementService, VanAn.Gateway.Services.Priority.PriorityConsentEnforcementService>();
             _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityConsentInvalidationSubscriber>();
 
+            // PR1C (VanAn Priority): privacy rights service + access audit + erasure planner.
+            // The restriction service + audit recorder are consumed OPTIONALLY by PR1B
+            // enforcement (hide flags = additional restriction; shared-profile access audit).
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Privacy.IDataAccessAuditRecorder, VanAn.CoreHub.Services.Privacy.DataAccessAuditRecorder>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Privacy.IPrivacyErasurePlanner, VanAn.CoreHub.Services.Privacy.PrivacyErasurePlanner>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Privacy.ICustomerPrivacyRestrictionService, VanAn.CoreHub.Services.Privacy.CustomerPrivacyRestrictionService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Privacy.IPrivacyRightsService, VanAn.CoreHub.Services.Privacy.PrivacyRightsService>();
+            // PR1C §7: DataAccessAudit retention purge — DRY-RUN until SystemSetting
+            // PrivacyRetentionWorker_Enabled="true"; window via PrivacyAuditRetentionDays (730d).
+            _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.Privacy.PrivacyDataRetentionWorker>();
+
             _ = builder.Services.AddHostedService<NatsSyncWorker>();
 
 

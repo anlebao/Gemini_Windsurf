@@ -69,6 +69,40 @@ public class PriorityConsentsController(
         catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
     }
 
+    /// <summary>
+    /// PR1C: revoke by purpose (+optional tenant scope) — the dashboard revokes the current
+    /// effective tuple and does not track ledger consent ids. Body carries purpose/scope.
+    /// </summary>
+    [HttpPost("consents/revoke")]
+    [AllowAnonymous]
+    [EnableRateLimiting("priority-write")]
+    public async Task<IActionResult> RevokeByPurpose([FromBody] RevokePriorityConsentByPurposeRequest request)
+    {
+        var (customerId, error) = await GetCustomerIdFromTokenAsync();
+        if (error is not null) return error;
+
+        if (!TryParseEnum<ConsentPurposeKind>(request.Purpose, out var purpose))
+            return BadRequest(new { error = $"Invalid or unknown purpose: {request.Purpose}." });
+        if (request.TenantScopeId == Guid.Empty)
+            return BadRequest(new { error = "tenantScopeId cannot be empty; omit it for global consent." });
+
+        try
+        {
+            var result = await consentService.RevokeAsync(new RevokeConsentCommand(
+                customerId!.Value,
+                ConsentId: null,
+                Purpose: purpose,
+                TenantScopeId: request.TenantScopeId,
+                Reason: request.Reason,
+                IdempotencyKey: request.IdempotencyKey,
+                CorrelationId: request.CorrelationId), HttpContext.RequestAborted);
+            return Ok(result);
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message }); }
+    }
+
     /// <summary>Revoke a specific grant owned by the authenticated customer.</summary>
     [HttpPost("consents/{consentId:guid}/revoke")]
     [AllowAnonymous]
@@ -139,6 +173,13 @@ public sealed record GrantPriorityConsentRequest(
     Guid? CorrelationId = null);
 
 public sealed record RevokePriorityConsentRequest(
+    string? Reason = null,
+    string? IdempotencyKey = null,
+    Guid? CorrelationId = null);
+
+public sealed record RevokePriorityConsentByPurposeRequest(
+    string? Purpose,
+    Guid? TenantScopeId = null,
     string? Reason = null,
     string? IdempotencyKey = null,
     Guid? CorrelationId = null);

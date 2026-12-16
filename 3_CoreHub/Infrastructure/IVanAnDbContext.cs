@@ -220,6 +220,13 @@ namespace VanAn.CoreHub.Infrastructure
         DbSet<CustomerConsent> CustomerConsents { get; }
         DbSet<SharingGrant> SharingGrants { get; }
 
+        // PR1C (VanAn Priority): privacy rights + access audit — PG-only/platform-level.
+        // DbSet contract only in ShopERPDbContext; entities are Ignored there because
+        // privacy data must never replicate to SQLite.
+        DbSet<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.PrivacyRequest> PrivacyRequests { get; }
+        DbSet<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.DataAccessAudit> DataAccessAudits { get; }
+        DbSet<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.CustomerPrivacySetting> CustomerPrivacySettings { get; }
+
         // Issue #195 (2026-10-19): Order flow profiles — cấu hình trạng thái/hành động đơn.
         // PG-only (Gateway source of truth — ShopERP đọc qua Gateway tenant API).
         DbSet<OrderFlowProfile> OrderFlowProfiles { get; }

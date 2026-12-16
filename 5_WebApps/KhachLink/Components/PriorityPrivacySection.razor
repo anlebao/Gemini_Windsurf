@@ -1,0 +1,342 @@
+@using VanAn.KhachLink.Models
+@using VanAn.KhachLink.Services.Http
+@using VanAn.UI.Platform.Components.Atomic
+@inject PriorityPrivacyHttpService PrivacyHttp
+@inject IJSRuntime JSRuntime
+
+@* PR1C — Privacy dashboard section (mounted on /profile sau PriorityOptInSection).
+   Fail-open hidden khi logged out / không có customer_token; lỗi API → error card + retry.
+   Bảng điều khiển: export, consents (revoke), sharing grants, hide-from-tenants toggles,
+   access history, privacy requests + SLA badge. *@
+
+@if (_state == PrivacySectionState.Hidden)
+{
+    <span data-testid="privacy-hidden" style="display:none"></span>
+}
+else if (_state == PrivacySectionState.Error)
+{
+    <div class="alert alert-warning small py-2 mb-3" role="alert" data-testid="privacy-error">
+        <i class="bi bi-exclamation-triangle me-1"></i>
+        Không tải được bảng quyền riêng tư.
+        <button type="button" class="btn btn-sm btn-outline-secondary ms-2"
+                data-testid="privacy-retry" @onclick="LoadAsync">Thử lại</button>
+    </div>
+}
+else if (_state == PrivacySectionState.Ready)
+{
+    <div data-testid="privacy-section" class="mb-3">
+        @if (!string.IsNullOrEmpty(_inlineError))
+        {
+            <div class="alert alert-danger small py-2" role="alert">@_inlineError</div>
+        }
+        @if (_minorNote)
+        {
+            <div class="alert alert-info small py-2" data-testid="privacy-minor-note">
+                <i class="bi bi-shield-lock me-1"></i>
+                Tài khoản cần giám hộ luôn được bảo vệ tối đa — không thể tắt các biện pháp ẩn dữ liệu.
+            </div>
+        }
+
+        <VanAnCard Shadow="true" CssClass="mb-2">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                <h6 class="fw-semibold mb-0">
+                    <i class="bi bi-shield-check text-primary me-1"></i> Quyền riêng tư của bạn
+                </h6>
+                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small"
+                             Disabled="@_busy" data-testid="privacy-export-btn"
+                             OnClick="ExportAsync">
+                    <i class="bi bi-download me-1"></i> Tải dữ liệu của tôi
+                </VanAnButton>
+            </div>
+        </VanAnCard>
+
+        @if (_consents.Count > 0)
+        {
+            <VanAnCard Shadow="true" CssClass="mb-2">
+                <h6 class="fw-semibold small text-muted text-uppercase mb-2">Đồng ý đã cấp</h6>
+                @foreach (var c in _consents)
+                {
+                    <div class="d-flex align-items-center justify-content-between border rounded p-2 mb-1"
+                         data-testid="@($"privacy-consent-{c.Purpose}")">
+                        <div class="small">
+                            <strong>@c.Purpose</strong>
+                            @if (string.Equals(c.Status, "Granted", StringComparison.OrdinalIgnoreCase))
+                            {
+                                <span class="badge bg-success-subtle text-success ms-1">Đang đồng ý</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary ms-1">Đã thu hồi</span>
+                            }
+                            <span class="text-muted d-block">v@c.Version</span>
+                        </div>
+                        @if (string.Equals(c.Status, "Granted", StringComparison.OrdinalIgnoreCase))
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-danger"
+                                    disabled="@_busy"
+                                    data-testid="@($"privacy-consent-revoke-{c.Purpose}")"
+                                    @onclick="() => RevokeConsentAsync(c)">Thu hồi</button>
+                        }
+                    </div>
+                }
+            </VanAnCard>
+        }
+
+        @if (_grants.Count > 0)
+        {
+            <VanAnCard Shadow="true" CssClass="mb-2">
+                <h6 class="fw-semibold small text-muted text-uppercase mb-2">Quyền chia sẻ theo cửa hàng</h6>
+                @foreach (var g in _grants)
+                {
+                    <div class="d-flex align-items-center justify-content-between border rounded p-2 mb-1 small"
+                         data-testid="@($"privacy-grant-{g.GrantId}")">
+                        <span><strong>@g.DataCategory</strong> → cửa hàng <code>@g.TenantId.ToString("N")[..8]</code></span>
+                        <span class="badge @(g.Status == "Active" ? "bg-success-subtle text-success" : "bg-secondary")">@g.Status</span>
+                    </div>
+                }
+            </VanAnCard>
+        }
+
+        @if (_settings is not null)
+        {
+            <VanAnCard Shadow="true" CssClass="mb-2">
+                <h6 class="fw-semibold small text-muted text-uppercase mb-2">Ẩn dữ liệu khỏi cửa hàng</h6>
+                @foreach (var t in Toggles)
+                {
+                    <div class="form-check form-switch border rounded p-2 ps-5 mb-1"
+                         data-testid="@($"privacy-toggle-{t.Key}")">
+                        <input class="form-check-input" type="checkbox" role="switch"
+                               id="@($"privacy-toggle-input-{t.Key}")"
+                               checked="@t.Get(_settings)"
+                               disabled="@(_settings.MinorRestricted || _busy)"
+                               @onchange="e => ToggleSettingAsync(t, e)" />
+                        <label class="form-check-label small" for="@($"privacy-toggle-input-{t.Key}")">@t.LabelVi</label>
+                    </div>
+                }
+            </VanAnCard>
+        }
+
+        @if (_history.Count > 0)
+        {
+            <VanAnCard Shadow="true" CssClass="mb-2">
+                <h6 class="fw-semibold small text-muted text-uppercase mb-2">Lịch sử truy cập dữ liệu</h6>
+                @foreach (var a in _history)
+                {
+                    <div class="border rounded p-2 mb-1 small" data-testid="privacy-history-row">
+                        <span class="badge bg-secondary-subtle text-secondary me-1">@a.ActorType</span>
+                        <strong>@a.Action</strong>
+                        @if (!string.IsNullOrEmpty(a.DataCategory))
+                        {
+                            <span class="text-muted">· @a.DataCategory</span>
+                        }
+                        <span class="text-muted d-block">@a.Outcome — @a.AccessedAtUtc.ToLocalTime().ToString("HH:mm dd/MM/yyyy")</span>
+                    </div>
+                }
+            </VanAnCard>
+        }
+
+        @if (_requests.Count > 0)
+        {
+            <VanAnCard Shadow="true" CssClass="mb-2">
+                <h6 class="fw-semibold small text-muted text-uppercase mb-2">Yêu cầu quyền riêng tư (SLA 72h)</h6>
+                @foreach (var r in _requests)
+                {
+                    <div class="d-flex align-items-center justify-content-between border rounded p-2 mb-1 small"
+                         data-testid="@($"privacy-request-{r.RequestId.ToString("N")[..8]}")">
+                        <span>
+                            <strong>@r.Type</strong>
+                            <span class="text-muted d-block">@r.Status — gửi @r.RequestedAtUtc.ToLocalTime().ToString("HH:mm dd/MM/yyyy")</span>
+                        </span>
+                        <span class="badge @SlaBadgeClass(r)" data-testid="privacy-sla-badge">@SlaBadgeText(r)</span>
+                    </div>
+                }
+            </VanAnCard>
+        }
+    </div>
+}
+
+@code {
+    private enum PrivacySectionState { Loading, Hidden, Error, Ready }
+
+    private sealed record HideToggle(string Key, string LabelVi,
+        Func<PrivacySettingsModel, bool> Get,
+        Func<PrivacySettingsModel, bool, PrivacySettingsModel> With);
+
+    private static readonly HideToggle[] Toggles =
+    [
+        new("basicProfile", "Ẩn hồ sơ cơ bản",
+            s => s.HideBasicProfileFromTenants,
+            (s, v) => s with { HideBasicProfileFromTenants = v }),
+        new("contactInfo", "Ẩn thông tin liên hệ",
+            s => s.HideContactInfoFromTenants,
+            (s, v) => s with { HideContactInfoFromTenants = v }),
+        new("preferences", "Ẩn sở thích",
+            s => s.HidePreferencesFromTenants,
+            (s, v) => s with { HidePreferencesFromTenants = v }),
+        new("credentials", "Ẩn thông tin định danh",
+            s => s.HideCredentialsFromTenants,
+            (s, v) => s with { HideCredentialsFromTenants = v }),
+        new("loyaltySummary", "Ẩn tóm tắt tích điểm",
+            s => s.HideLoyaltySummaryFromTenants,
+            (s, v) => s with { HideLoyaltySummaryFromTenants = v }),
+        new("presenceHistory", "Ẩn lịch sử ghé thăm",
+            s => s.HidePresenceHistoryFromTenants,
+            (s, v) => s with { HidePresenceHistoryFromTenants = v })
+    ];
+
+    private PrivacySectionState _state = PrivacySectionState.Loading;
+    private string? _token;
+    private bool _busy;
+    private string? _inlineError;
+    private bool _minorNote;
+
+    private List<PrivacyConsentItemModel> _consents = new();
+    private List<PrivacySharingGrantModel> _grants = new();
+    private PrivacySettingsModel? _settings;
+    private List<PrivacyAccessAuditItemModel> _history = new();
+    private List<PrivacyRequestItemModel> _requests = new();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var loggedOut = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "khachlink_logged_out");
+            if (loggedOut == "1") { _state = PrivacySectionState.Hidden; StateHasChanged(); return; }
+
+            _token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (string.IsNullOrWhiteSpace(_token)) { _state = PrivacySectionState.Hidden; StateHasChanged(); return; }
+
+            await LoadAsync();
+        }
+        catch
+        {
+            _state = PrivacySectionState.Hidden;
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_token is null) { _state = PrivacySectionState.Hidden; StateHasChanged(); return; }
+        _state = PrivacySectionState.Loading;
+        _inlineError = null;
+        try
+        {
+            var consents = await PrivacyHttp.GetConsentsAsync(_token);
+            var grants = await PrivacyHttp.GetSharingGrantsAsync(_token);
+            var settings = await PrivacyHttp.GetSettingsAsync(_token);
+            var history = await PrivacyHttp.GetAccessHistoryAsync(_token);
+            var requests = await PrivacyHttp.GetRequestsAsync(_token);
+
+            if (consents is null || grants is null || settings is null || history is null || requests is null)
+            {
+                _state = PrivacySectionState.Error;
+                StateHasChanged();
+                return;
+            }
+
+            _consents = consents;
+            _grants = grants;
+            _settings = settings;
+            _history = history.Items ?? new();
+            _requests = requests;
+            _minorNote = settings.MinorRestricted;
+            _state = PrivacySectionState.Ready;
+            StateHasChanged();
+        }
+        catch
+        {
+            _state = PrivacySectionState.Error;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RevokeConsentAsync(PrivacyConsentItemModel consent)
+    {
+        if (_busy || _token is null) return;
+        _busy = true; _inlineError = null;
+        try
+        {
+            await PrivacyHttp.RevokeConsentAsync(consent.Purpose, consent.ScopeTenantId, _token);
+            await LoadAsync(); // refresh — server state is authoritative
+        }
+        catch
+        {
+            _inlineError = "Không thu hồi được lúc này. Vui lòng thử lại.";
+            StateHasChanged();
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ToggleSettingAsync(HideToggle toggle, ChangeEventArgs e)
+    {
+        if (_busy || _token is null || _settings is null) return;
+        if (_settings.MinorRestricted) { _minorNote = true; return; }
+
+        var newValue = e.Value is bool b ? b : string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+        var previous = _settings;
+        var updated = toggle.With(_settings, newValue);
+
+        _busy = true; _inlineError = null;
+        try
+        {
+            var result = await PrivacyHttp.UpdateSettingsAsync(updated, _token);
+            if (result.Success)
+            {
+                _settings = updated;
+            }
+            else if (result.ErrorCode == "minor_restricted")
+            {
+                _minorNote = true;
+                _settings = previous; // revert optimistic change — minor stays max-protected
+            }
+            else
+            {
+                _settings = previous;
+                _inlineError = "Không lưu được cài đặt. Vui lòng thử lại.";
+            }
+        }
+        catch
+        {
+            _settings = previous;
+            _inlineError = "Không lưu được cài đặt. Vui lòng thử lại.";
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ExportAsync()
+    {
+        if (_busy || _token is null) return;
+        _busy = true; _inlineError = null;
+        try
+        {
+            var export = await PrivacyHttp.GetExportAsync(_token);
+            if (export is null) { _inlineError = "Không tải được bản xuất dữ liệu."; return; }
+            await JSRuntime.InvokeVoidAsync("vanan.downloadFile",
+                export.Value.FileName, "application/json", export.Value.Json);
+        }
+        catch
+        {
+            _inlineError = "Không tải được bản xuất dữ liệu.";
+        }
+        finally { _busy = false; }
+    }
+
+    // SLA badge is computed client-side from status + dueAtUtc (never trusts wire slaState).
+    private static string SlaBadgeClass(PrivacyRequestItemModel r)
+    {
+        if (r.Status is "Completed" or "Rejected" or "Cancelled") return "privacy-sla-closed";
+        var remaining = r.DueAtUtc - DateTime.UtcNow;
+        if (remaining < TimeSpan.Zero) return "privacy-sla-overdue";
+        return remaining <= TimeSpan.FromHours(12) ? "privacy-sla-duesoon" : "privacy-sla-ontrack";
+    }
+
+    private static string SlaBadgeText(PrivacyRequestItemModel r)
+    {
+        if (r.Status is "Completed" or "Rejected" or "Cancelled") return "Đã đóng";
+        var remaining = r.DueAtUtc - DateTime.UtcNow;
+        if (remaining < TimeSpan.Zero) return "Quá hạn";
+        return remaining <= TimeSpan.FromHours(12) ? "Sắp đến hạn" : "Trong hạn";
+    }
+}
