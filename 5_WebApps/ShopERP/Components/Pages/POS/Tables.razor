@@ -58,8 +58,32 @@
         }
         else
         {
-            <div class="slot-grid" data-testid="slot-board">
-                @foreach (var s in _board.Slots)
+            @* VS4: filter chips + chọn số cột hiển thị.
+               Chờ dọn = đang dùng nhưng mọi đơn đã TT; Đặt trước = mọi đơn mở còn pending. *@
+            <div class="d-flex gap-3 align-items-center flex-wrap mb-2">
+                <div class="btn-group btn-group-sm" role="group" data-testid="board-filters">
+                    <button class="btn @(_filter == BoardFilter.All ? "btn-primary" : "btn-outline-secondary")"
+                            @onclick="() => _filter = BoardFilter.All" data-testid="filter-all">Tất cả</button>
+                    <button class="btn @(_filter == BoardFilter.Free ? "btn-primary" : "btn-outline-secondary")"
+                            @onclick="() => _filter = BoardFilter.Free" data-testid="filter-free">Trống</button>
+                    <button class="btn @(_filter == BoardFilter.Unpaid ? "btn-primary" : "btn-outline-secondary")"
+                            @onclick="() => _filter = BoardFilter.Unpaid" data-testid="filter-unpaid">Chưa TT</button>
+                    <button class="btn @(_filter == BoardFilter.Cleanup ? "btn-primary" : "btn-outline-secondary")"
+                            @onclick="() => _filter = BoardFilter.Cleanup" data-testid="filter-cleanup">Chờ dọn</button>
+                    <button class="btn @(_filter == BoardFilter.Reserved ? "btn-primary" : "btn-outline-secondary")"
+                            @onclick="() => _filter = BoardFilter.Reserved" data-testid="filter-reserved">Đặt trước</button>
+                </div>
+                <div class="btn-group btn-group-sm" role="group" data-testid="board-columns">
+                    <button class="btn @(_columns == 0 ? "btn-primary" : "btn-outline-secondary")"
+                            @onclick="() => _columns = 0" data-testid="cols-auto">Tự động</button>
+                    <button class="btn @(_columns == 2 ? "btn-primary" : "btn-outline-secondary")"
+                            @onclick="() => _columns = 2" data-testid="cols-2">2 cột</button>
+                    <button class="btn @(_columns == 4 ? "btn-primary" : "btn-outline-secondary")"
+                            @onclick="() => _columns = 4" data-testid="cols-4">4 cột</button>
+                </div>
+            </div>
+            <div class="slot-grid @GridClass" data-testid="slot-board">
+                @foreach (var s in FilteredSlots)
                 {
                     <div class="slot-card @(s.IsOccupied ? "slot-card--occupied" : "slot-card--free")"
                          data-testid="@($"slot-card-{s.Slot.Code}")">
@@ -92,7 +116,7 @@
                             <div class="d-flex gap-2 align-items-center">
                                 <span class="badge bg-warning text-dark">Đang dùng</span>
                                 <VanAButton Variant="outline" Size="small"
-                                            Text="@(_expandedCode == s.Slot.Code ? "Đóng" : "Đổi chỗ")"
+                                            Text="@(_expandedCode == s.Slot.Code ? "Thu gọn" : "Chi tiết")"
                                             OnClick="() => ToggleExpandAsync(s.Slot.Code)"
                                             data-testid="@($"slot-move-toggle-{s.Slot.Code}")" />
                             </div>
@@ -138,7 +162,12 @@
                         }
                         else
                         {
+                            @* VS4: slot trống → click cả card lên đơn ngay (wire /pos?slot=) *@
                             <span class="badge bg-success" data-testid="@($"slot-free-{s.Slot.Code}")">Trống</span>
+                            <a class="slot-card__cta" href="/pos?slot=@s.Slot.Code"
+                               data-testid="@($"slot-create-{s.Slot.Code}")">
+                                ＋ Lên đơn
+                            </a>
                         }
                     </div>
                 }
@@ -180,6 +209,9 @@
         gap: 0.75rem;
         margin-bottom: 1rem;
     }
+    .slot-grid--cols-2 { grid-template-columns: repeat(2, 1fr); }
+    .slot-grid--cols-4 { grid-template-columns: repeat(4, 1fr); }
+    @@media (max-width: 576px) { .slot-grid--cols-4 { grid-template-columns: repeat(2, 1fr); } }
     .slot-card {
         display: flex;
         flex-direction: column;
@@ -193,6 +225,19 @@
     .slot-card:hover { box-shadow: 0 1px 4px rgba(0,0,0,.12); }
     .slot-card--occupied { border-left: 4px solid #f0ad4e; }
     .slot-card--free { border-left: 4px solid #198754; }
+    .slot-card--free:hover { background: rgba(25,135,84,.06); }
+    .slot-card__cta {
+        display: inline-block;
+        margin-top: 0.2rem;
+        padding: 0.35rem 0.6rem;
+        border-radius: 6px;
+        background: #198754;
+        color: #fff;
+        text-align: center;
+        font-weight: 600;
+        text-decoration: none;
+    }
+    .slot-card__cta:hover { background: #157347; color: #fff; }
     .slot-card__head { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
     .slot-card__code { font-size: 1.1rem; }
     .slot-card__move { border-top: 1px dashed var(--bs-border-color, #dee2e6); padding-top: 0.5rem; }
@@ -210,6 +255,26 @@
     private List<VenueSlotOrderDto>? _expandedOrders;
     private string _moveTarget = string.Empty;
     private string? _error;
+    // VS4: filter + column layout
+    private enum BoardFilter { All, Free, Unpaid, Cleanup, Reserved }
+    private BoardFilter _filter = BoardFilter.All;
+    private int _columns;
+
+    private string GridClass => _columns switch
+    {
+        2 => "slot-grid--cols-2",
+        4 => "slot-grid--cols-4",
+        _ => string.Empty
+    };
+
+    private IEnumerable<VenueSlotStatusDto> FilteredSlots => (_board?.Slots ?? []).Where(s => _filter switch
+    {
+        BoardFilter.Free => !s.IsOccupied,
+        BoardFilter.Unpaid => s.IsOccupied && s.HasUnpaidOrder,
+        BoardFilter.Cleanup => s.IsOccupied && !s.HasUnpaidOrder,
+        BoardFilter.Reserved => s.IsOccupied && s.HasOnlyPendingOrders,
+        _ => true
+    });
 
     protected override async Task OnInitializedAsync()
     {

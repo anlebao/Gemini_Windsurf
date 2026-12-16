@@ -358,6 +358,10 @@
     private bool _isRecording = false;
     private DotNetObjectReference<Create>? _dotNetRef;
 
+    // VS4: /pos?slot=B3 từ board /pos/tables — prefill mã chỗ ngồi
+    [Microsoft.AspNetCore.Components.SupplyParameterFromQuery(Name = "slot")]
+    public string? SlotParam { get; set; }
+
     // Visual feedback: toast + cart flash
     private string? _toastMessage;
     private string _toastType = "success";
@@ -388,6 +392,10 @@
             {
                 Logger.LogWarning(ex, "Venue slots unavailable — POS slot picker empty, free-text only");
             }
+
+            // VS4: prefill từ /pos/tables (bàn trống → "+ Lên đơn")
+            if (string.IsNullOrWhiteSpace(tableNumber) && !string.IsNullOrWhiteSpace(SlotParam))
+                tableNumber = SlotParam.Trim();
         }
         catch (Exception ex)
         {
