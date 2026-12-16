@@ -270,6 +270,10 @@ public class AuthorizationEnforcementTests
             // [AllowAnonymous] + X-Customer-Token header auth (same Wave 17 pattern as
             // PriorityOnboardingController). Token validated before every service access.
             "PriorityCheckInController",
+            // PR2C (VanAn Priority): hub experience + presentation-pass endpoints —
+            // [AllowAnonymous] + X-Customer-Token header auth via CustomerTokenValidationHelper
+            // (same pattern as PriorityCheckInController). Token validated before every service access.
+            "PriorityExperienceController",
             // Self-Serve Onboarding (2026-11-09): PlatformOnboardingFlagsController — GET is
             // public ([AllowAnonymous], Directory SSR + KhachLink đọc entry-point toggles);
             // PUT is method-level [Authorize(Policy="SystemAdmin")]. Same mixed-auth pattern
