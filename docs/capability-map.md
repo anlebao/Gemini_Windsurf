@@ -34,6 +34,7 @@
 | Order status sync back | SQLite→PG (kitchen/POS updates) | Chiều ngược chỉ status |
 | Cart/order-type shared state | `SetOrderTypeAsync` + `LoadCartFromStorageAsync` (KhachLink) | Mọi write path PHẢI stamp shared state (pattern L4 probe) |
 | Product catalog (per-tenant) | ShopERP SQLite | Gateway PG không chứa Products |
+| Venue slots (bàn/phòng/ghế) | `5_WebApps/ShopERP/Services/VenueSlotService.cs` — registry SQLite-only; `Order.SlotCode` free-form (shared) | Board `/pos/tables` derive status từ Orders; admin `/settings/slots`; pickers POS/OrderQr; label theo `ShopFeatureSettings.VenueType` → `VenueTerminology` |
 
 ## Accounting / Vouchers
 
