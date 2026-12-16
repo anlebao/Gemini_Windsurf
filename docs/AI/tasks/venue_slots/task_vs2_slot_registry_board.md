@@ -1,6 +1,6 @@
 # TASK CARD VS2 — VENUESLOT REGISTRY + STATUS BOARD + VIP TIER (P2)
 
-> Status: 🟦 IMPLEMENTING — entity + EF config + SQLite migration (`AddVenueSlots`) + `VenueSlotService` + UI (admin `/settings/slots`, board `/pos/tables`, POS/OrderQr picker, kitchen label map, menu item) DONE · 13/13 `VenueSlotServiceTests` PASS. Còn: bUnit board tests (T6) + E2E + RV. Gate 5 `VenueSlot` đã duyệt 2026-12-15.
+> Status: ✅ IMPLEMENTED — committed `3230e9bd` + `c260517c` + `6e343b25` (E2E spec). 15/15 tests PASS (13 service + 2 bUnit board) · parity PASS · guard PASS. Còn: E2E run + RV sau deploy. Gate 5 `VenueSlot` đã duyệt 2026-12-15.
 > Phạm vi: entity `VenueSlot` (SQLite-only ShopERP) + service CRUD + status derivation + admin CRUD page + status board + POS slot picker + OrderQr picker.
 >
 > **Quyết định đã chốt:**

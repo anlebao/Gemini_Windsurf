@@ -422,6 +422,8 @@ public sealed class ShopErpMenuService : IShopErpMenuService
             var configChildren = new List<NavigationItem>
             {
                 new() { Title = "Cấu hình tính năng Shop", Icon = "toggles", Url = "/settings/shop-features" },
+                // VS3 (venue-slots): registry bàn/phòng/ghế — admin CRUD /settings/slots.
+                new() { Title = "Chỗ ngồi (bàn/phòng)", Icon = "grid-3x3", Url = "/settings/slots" },
                 // Task AI-P10: tenant tự quản trợ lý AI (SRS P2) — flag-gated bên trong trang.
                 new() { Title = "Trợ lý AI (Tenant AI)", Icon = "robot", Url = "/admin/tenant-ai" },
                 // UNIVERSAL AI ASSISTANT W1: link/QR phân phối trợ lý ra kênh ngoài.

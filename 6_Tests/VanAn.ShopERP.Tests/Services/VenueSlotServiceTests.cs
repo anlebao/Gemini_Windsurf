@@ -2,6 +2,9 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using System.Text.Json;
+using VanAn.CoreHub.Infrastructure.Messaging;
 using VanAn.CoreHub.Infrastructure.Repositories;
 using VanAn.CoreHub.Services;
 using VanAn.Shared.Domain;
@@ -28,6 +31,7 @@ public class VenueSlotServiceTests : IDisposable
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _sp;
     private readonly TestTenantProvider _tenant;
+    private readonly List<OutboxEvent> _outboxEvents = new();
 
     public VenueSlotServiceTests()
     {
@@ -35,9 +39,14 @@ public class VenueSlotServiceTests : IDisposable
         _connection.Open();
         var ef = new ServiceCollection().AddEntityFrameworkSqlite().BuildServiceProvider();
         _tenant = new TestTenantProvider();
+        var outboxMock = new Mock<IOutboxRepository>();
+        outboxMock.Setup(x => x.EnqueueAsync(It.IsAny<OutboxEvent>(), It.IsAny<CancellationToken>()))
+            .Callback<OutboxEvent, CancellationToken>((e, _) => _outboxEvents.Add(e))
+            .Returns(Task.CompletedTask);
         var services = new ServiceCollection();
         services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
         services.AddSingleton<ITenantProvider>(_tenant);
+        services.AddSingleton(outboxMock.Object);
         services.AddDbContext<ShopERPDbContext>(o => o.UseInternalServiceProvider(ef).UseSqlite(_connection));
         services.AddScoped<IVenueSlotService, VenueSlotService>();
         _sp = services.BuildServiceProvider();
@@ -260,5 +269,90 @@ public class VenueSlotServiceTests : IDisposable
         var map = await svc.GetLabelMapAsync();
         Assert.Equal("Bàn sân thượng", map["B1"]);
         Assert.Equal("B2", map["B2"]);
+    }
+
+    // ---------- VS3: đổi bàn ----------
+
+    [Fact]
+    public async Task MoveOrder_OpenOrder_MovesSlot_AndEnqueuesOutbox()
+    {
+        var svc = NewService(out var db);
+        await svc.CreateAsync("B1");
+        await svc.CreateAsync("B3");
+        var order = await SeedOrderAsync(db, TenantA, "B1");
+
+        await svc.MoveOrderAsync(order.Id, " b3 ");
+
+        db.ChangeTracker.Clear();
+        var reloaded = await db.Orders.AsNoTracking().FirstAsync(o => o.Id == order.Id);
+        Assert.Equal("B3", reloaded.SlotCode);
+
+        var ev = Assert.Single(_outboxEvents);
+        using var doc = JsonDocument.Parse(ev.EventData);
+        Assert.Equal(order.Id, doc.RootElement.GetProperty("orderId").GetGuid());
+        Assert.Equal("B3", doc.RootElement.GetProperty("slotCode").GetString());
+        Assert.Equal("B1", doc.RootElement.GetProperty("fromSlotCode").GetString());
+
+        // Board derive: B1 trống, B3 đang dùng
+        var board = await svc.GetStatusBoardAsync();
+        Assert.False(board.Slots.First(s => s.Slot.Code == "B1").IsOccupied);
+        Assert.True(board.Slots.First(s => s.Slot.Code == "B3").IsOccupied);
+    }
+
+    [Fact]
+    public async Task MoveOrder_CompletedOrder_Rejected()
+    {
+        var svc = NewService(out var db);
+        var order = await SeedOrderAsync(db, TenantA, "B1", status: "completed");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => svc.MoveOrderAsync(order.Id, "B3"));
+    }
+
+    [Fact]
+    public async Task MoveOrder_OtherTenantOrder_NotFound()
+    {
+        var svc = NewService(out var db);
+        var order = await SeedOrderAsync(db, TenantB, "B1");
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => svc.MoveOrderAsync(order.Id, "B3"));
+    }
+
+    [Fact]
+    public async Task MoveSlotOrders_BulkMove_OnlyOpenOrders()
+    {
+        var svc = NewService(out var db);
+        await svc.CreateAsync("B1");
+        await svc.CreateAsync("B3");
+        await SeedOrderAsync(db, TenantA, "B1");
+        await SeedOrderAsync(db, TenantA, "B1");
+        var completed = await SeedOrderAsync(db, TenantA, "B1", status: "completed");
+
+        var moved = await svc.MoveSlotOrdersAsync("B1", "B3");
+
+        Assert.Equal(2, moved);
+        Assert.Equal(2, _outboxEvents.Count); // 1 event per order
+        db.ChangeTracker.Clear();
+        var completedReloaded = await db.Orders.AsNoTracking().FirstAsync(o => o.Id == completed.Id);
+        Assert.Equal("B1", completedReloaded.SlotCode); // đơn đã đóng giữ lịch sử
+    }
+
+    [Fact]
+    public async Task MoveSlotOrders_UnregisteredTarget_Allowed_LandsInUnassigned()
+    {
+        var svc = NewService(out var db);
+        await svc.CreateAsync("B1");
+        await SeedOrderAsync(db, TenantA, "B1");
+
+        var moved = await svc.MoveSlotOrdersAsync("B1", "ZZ9"); // code chưa đăng ký — free-form D1
+
+        Assert.Equal(1, moved);
+        var board = await svc.GetStatusBoardAsync();
+        Assert.False(board.Slots.First(s => s.Slot.Code == "B1").IsOccupied);
+        Assert.Equal("ZZ9", Assert.Single(board.Unassigned).SlotCode);
+    }
+
+    [Fact]
+    public async Task MoveSlotOrders_NoTarget_Throws()
+    {
+        var svc = NewService(out _);
+        await Assert.ThrowsAsync<ArgumentException>(() => svc.MoveSlotOrdersAsync("B1", "  "));
     }
 }

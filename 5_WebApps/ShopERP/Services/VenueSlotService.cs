@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using System.Text.Json;
+using VanAn.CoreHub.Infrastructure.Messaging;
 using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Common;
 using VanAn.ShopERP.Infrastructure;
@@ -27,7 +29,20 @@ public interface IVenueSlotService
     Task<VenueSlotBoardResult> GetStatusBoardAsync(CancellationToken ct = default);
     /// <summary>Map SlotCode → Label để kitchen badge hiển thị tên slot; fail-open = SlotCode.</summary>
     Task<Dictionary<string, string>> GetLabelMapAsync(CancellationToken ct = default);
+
+    // --- VS3: đổi bàn (order kéo theo slot) ---
+    /// <summary>Các đơn đang mở của một slot — board expand panel.</summary>
+    Task<List<VenueSlotOrderDto>> GetSlotOrdersAsync(string slotCode, CancellationToken ct = default);
+    /// <summary>Chuyển TẤT CẢ đơn đang mở từ slot này sang slot khác (khách đổi bàn
+    /// kéo theo order). Trả số đơn đã chuyển. Đơn completed/cancelled giữ nguyên
+    /// (lịch sử). Mỗi đơn enqueue 1 OrderSlotChanged → PG sync (D-VS3).</summary>
+    Task<int> MoveSlotOrdersAsync(string fromCode, string toCode, CancellationToken ct = default);
+    /// <summary>Chuyển 1 đơn đang mở sang slot khác (đơn nhầm bàn).</summary>
+    Task MoveOrderAsync(Guid orderId, string toCode, CancellationToken ct = default);
 }
+
+/// <summary>Đơn mở gắn slot — board panel đổi bàn (VS3).</summary>
+public record VenueSlotOrderDto(Guid Id, decimal TotalPrice, string? PaymentStatus, DateTime CreatedAt);
 
 public record VenueSlotStatusDto(
     VenueSlot Slot,
@@ -44,7 +59,11 @@ public record VenueSlotBoardResult(
 
 public record UnassignedSlotGroup(string SlotCode, int OpenOrderCount, decimal OpenOrderTotal, bool HasUnpaidOrder);
 
-public class VenueSlotService(ShopERPDbContext db, ITenantProvider tenant, ILogger<VenueSlotService> logger) : IVenueSlotService
+public class VenueSlotService(
+    ShopERPDbContext db,
+    ITenantProvider tenant,
+    ILogger<VenueSlotService> logger,
+    IOutboxRepository? outbox = null) : IVenueSlotService
 {
     private TenantId CurrentTenant => new(tenant.TenantId);
 
@@ -144,4 +163,100 @@ public class VenueSlotService(ShopERPDbContext db, ITenantProvider tenant, ILogg
             .Where(s => s.TenantId == CurrentTenant && s.IsActive)
             .ToDictionaryAsync(s => s.Code, s => s.Label ?? s.Code,
                 StringComparer.OrdinalIgnoreCase, ct);
+
+    // ==================== VS3: ĐỔI BÀN ====================
+
+    public async Task<List<VenueSlotOrderDto>> GetSlotOrdersAsync(string slotCode, CancellationToken ct = default)
+        => await db.Orders.AsNoTracking()
+            .Where(o => o.TenantId == CurrentTenant && o.SlotCode == slotCode
+                        && o.Status != OrderStatusId.Completed && o.Status != OrderStatusId.Cancelled)
+            .OrderBy(o => o.CreatedAt)
+            .Select(o => new VenueSlotOrderDto(o.Id, o.TotalPrice, o.PaymentStatus, o.CreatedAt))
+            .ToListAsync(ct);
+
+    public async Task<int> MoveSlotOrdersAsync(string fromCode, string toCode, CancellationToken ct = default)
+    {
+        var target = NormalizeTargetCode(toCode);
+        var source = fromCode?.Trim().ToUpperInvariant();
+        if (string.IsNullOrEmpty(source) || string.Equals(source, target, StringComparison.Ordinal))
+            return 0;
+
+        var tenantId = CurrentTenant;
+        // Đơn mở của slot — load về để gọi domain mutator (normalize + audit),
+        // không ExecuteUpdate bypass domain. Số đơn mở/slot nhỏ → load là đủ.
+        var openOrders = await db.Orders
+            .Where(o => o.TenantId == tenantId && o.SlotCode == source
+                        && o.Status != OrderStatusId.Completed && o.Status != OrderStatusId.Cancelled)
+            .ToListAsync(ct);
+        if (openOrders.Count == 0) return 0;
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        foreach (var order in openOrders)
+        {
+            order.SetSlotCode(target);
+            await EnqueueSlotChangedAsync(order, source, target, ct);
+        }
+        await db.SaveChangesAsync(ct); // orders + outbox events cùng transaction
+        await tx.CommitAsync(ct);
+
+        logger.LogInformation("VenueSlot move: {Count} đơn {From} → {To} (tenant {TenantId})",
+            openOrders.Count, source, target, tenantId.Value);
+        return openOrders.Count;
+    }
+
+    public async Task MoveOrderAsync(Guid orderId, string toCode, CancellationToken ct = default)
+    {
+        var target = NormalizeTargetCode(toCode);
+        var order = await db.Orders
+            .FirstOrDefaultAsync(o => o.Id == orderId && o.TenantId == CurrentTenant, ct)
+            ?? throw new KeyNotFoundException($"Đơn {orderId} không tồn tại.");
+        if (order.Status == OrderStatusId.Completed || order.Status == OrderStatusId.Cancelled)
+            throw new InvalidOperationException("Đơn đã đóng (completed/cancelled) — không đổi chỗ được.");
+        if (string.Equals(order.SlotCode, target, StringComparison.Ordinal)) return;
+
+        var fromCode = order.SlotCode;
+        order.SetSlotCode(target);
+        await EnqueueSlotChangedAsync(order, fromCode, target, ct);
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("VenueSlot move: đơn {OrderId} {From} → {To}", orderId, fromCode ?? "∅", target);
+    }
+
+    private static string NormalizeTargetCode(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            throw new ArgumentException("Mã chỗ ngồi đích là bắt buộc.", nameof(code));
+        var normalized = code.Trim().ToUpperInvariant();
+        if (normalized.Length > 32)
+            throw new ArgumentException("Mã chỗ ngồi đích quá dài (max 32).", nameof(code));
+        return normalized;
+    }
+
+    /// <summary>
+    /// VS3: enqueue OrderSlotChanged → NatsSyncWorker publish "vanan.shoperp.order.slot.changed"
+    /// → Gateway DataSyncSubscriber cập nhật SlotCode trên PG (giữ replica PG đúng).
+    /// Pattern giống OrderWorkflowService.EnqueueOrderStatusChangedEventAsync.
+    /// </summary>
+    private async Task EnqueueSlotChangedAsync(Order order, string? fromCode, string toCode, CancellationToken ct)
+    {
+        if (outbox == null)
+        {
+            logger.LogWarning("OutboxRepository not available — OrderSlotChanged for order {OrderId} not persisted (PG sẽ drift)",
+                order.Id);
+            return;
+        }
+        var payload = new
+        {
+            orderId = order.Id,
+            tenantId = order.TenantId.Value,
+            slotCode = toCode,
+            fromSlotCode = fromCode,
+            timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+        };
+        await outbox.EnqueueAsync(new OutboxEvent(
+            order.TenantId,
+            new ElectronicInvoiceId(Guid.Empty),
+            "OrderSlotChanged",
+            JsonSerializer.Serialize(payload),
+            correlationId: order.Id), ct);
+    }
 }

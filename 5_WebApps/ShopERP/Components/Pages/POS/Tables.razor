@@ -31,6 +31,11 @@
         </div>
     </header>
 
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <VanAAlert Variant="error" Message="@_error" Dismissible="true" OnDismiss="() => _error = null" />
+    }
+
     @if (_loading)
     {
         <VanACard Header="Đang tải"><p>Đang tải sơ đồ...</p></VanACard>
@@ -56,8 +61,8 @@
             <div class="slot-grid" data-testid="slot-board">
                 @foreach (var s in _board.Slots)
                 {
-                    <a class="slot-card @(s.IsOccupied ? "slot-card--occupied" : "slot-card--free")"
-                       href="/orders" data-testid="@($"slot-card-{s.Slot.Code}")">
+                    <div class="slot-card @(s.IsOccupied ? "slot-card--occupied" : "slot-card--free")"
+                         data-testid="@($"slot-card-{s.Slot.Code}")">
                         <div class="slot-card__head">
                             <strong class="slot-card__code">@s.Slot.Code</strong>
                             @if (s.Slot.Tier == VenueSlotTier.VIP)
@@ -84,15 +89,67 @@
                                     </span>
                                 }
                             </div>
-                            <span class="badge bg-warning text-dark">Đang dùng</span>
+                            <div class="d-flex gap-2 align-items-center">
+                                <span class="badge bg-warning text-dark">Đang dùng</span>
+                                <VanAButton Variant="outline" Size="small"
+                                            Text="@(_expandedCode == s.Slot.Code ? "Đóng" : "Đổi chỗ")"
+                                            OnClick="() => ToggleExpandAsync(s.Slot.Code)"
+                                            data-testid="@($"slot-move-toggle-{s.Slot.Code}")" />
+                            </div>
+                            @* VS3: panel đổi chỗ — đơn mở của slot + target picker.
+                               Bulk "Chuyển tất cả" (khách đổi bàn kéo theo order) +
+                               per-order "→" (đơn nhầm bàn). *@
+                            @if (_expandedCode == s.Slot.Code)
+                            {
+                                <div class="slot-card__move" data-testid="@($"slot-move-panel-{s.Slot.Code}")">
+                                    @if (_expandedOrders == null)
+                                    {
+                                        <span class="text-muted small">Đang tải đơn...</span>
+                                    }
+                                    else if (_expandedOrders.Count == 0)
+                                    {
+                                        <span class="text-muted small">Không có đơn mở.</span>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var o in _expandedOrders)
+                                        {
+                                            <div class="slot-order-row" data-testid="@($"slot-order-{o.Id}")">
+                                                <span class="small">
+                                                    #@o.Id.ToString("N")[..6] · @o.TotalPrice.ToString("N0")đ
+                                                    @(o.PaymentStatus != "Paid" ? " · chưa TT" : "")
+                                                </span>
+                                                <VanAButton Variant="outline" Size="small" Text="→"
+                                                            OnClick="() => MoveOneAsync(o.Id)"
+                                                            data-testid="@($"slot-order-move-{o.Id}")" />
+                                            </div>
+                                        }
+                                        <div class="d-flex gap-1 mt-1">
+                                            <input class="form-control form-control-sm" list="move-target-slots"
+                                                   placeholder="Mã đích (vd B3)" @bind="_moveTarget" @bind:event="oninput"
+                                                   data-testid="slot-move-target" />
+                                            <VanAButton Variant="primary" Size="small" Text="Chuyển tất cả"
+                                                        OnClick="() => MoveAllAsync(s.Slot.Code)"
+                                                        data-testid="slot-move-all" />
+                                        </div>
+                                    }
+                                </div>
+                            }
                         }
                         else
                         {
                             <span class="badge bg-success" data-testid="@($"slot-free-{s.Slot.Code}")">Trống</span>
                         }
-                    </a>
+                    </div>
                 }
             </div>
+            @* datalist chung — target đổi bàn: slot đang hoạt động (free-text vẫn được) *@
+            <datalist id="move-target-slots">
+                @foreach (var t in _board.Slots)
+                {
+                    <option value="@t.Slot.Code">@t.Slot.Code@(t.Slot.Label != null ? $" — {t.Slot.Label}" : "")</option>
+                }
+            </datalist>
 
             @if (_board.Unassigned.Count > 0)
             {
@@ -138,6 +195,8 @@
     .slot-card--free { border-left: 4px solid #198754; }
     .slot-card__head { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
     .slot-card__code { font-size: 1.1rem; }
+    .slot-card__move { border-top: 1px dashed var(--bs-border-color, #dee2e6); padding-top: 0.5rem; }
+    .slot-order-row { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; }
 </style>
 
 @code {
@@ -146,6 +205,11 @@
     private string _slotNoun = "Bàn";
     private string _slotNounLower = "bàn";
     private System.Threading.Timer? _refreshTimer;
+    // VS3: panel đổi chỗ
+    private string? _expandedCode;
+    private List<VenueSlotOrderDto>? _expandedOrders;
+    private string _moveTarget = string.Empty;
+    private string? _error;
 
     protected override async Task OnInitializedAsync()
     {
@@ -169,6 +233,12 @@
         try
         {
             _board = await VenueSlotService.GetStatusBoardAsync();
+            // Panel đang mở mà slot chuyển hết đơn → tự đóng + đơn list refresh
+            if (_expandedCode != null)
+            {
+                _expandedOrders = await VenueSlotService.GetSlotOrdersAsync(_expandedCode);
+                if (_expandedOrders.Count == 0) _expandedCode = null;
+            }
         }
         catch (Exception ex)
         {
@@ -179,6 +249,62 @@
         {
             _loading = false;
             StateHasChanged();
+        }
+    }
+
+    // ==================== VS3: đổi chỗ ====================
+
+    private async Task ToggleExpandAsync(string code)
+    {
+        if (_expandedCode == code)
+        {
+            _expandedCode = null;
+            _expandedOrders = null;
+            return;
+        }
+        _expandedCode = code;
+        _expandedOrders = null;
+        _moveTarget = string.Empty;
+        try
+        {
+            _expandedOrders = await VenueSlotService.GetSlotOrdersAsync(code);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load orders for slot {Code}", code);
+            _error = $"Không tải được đơn của {code}.";
+            _expandedOrders = new();
+        }
+    }
+
+    private async Task MoveAllAsync(string fromCode)
+    {
+        _error = null;
+        try
+        {
+            var moved = await VenueSlotService.MoveSlotOrdersAsync(fromCode, _moveTarget);
+            _expandedCode = null;
+            _expandedOrders = null;
+            await RefreshAsync();
+            if (moved == 0) _error = "Không có đơn mở nào để chuyển.";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private async Task MoveOneAsync(Guid orderId)
+    {
+        _error = null;
+        try
+        {
+            await VenueSlotService.MoveOrderAsync(orderId, _moveTarget);
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
         }
     }
 
