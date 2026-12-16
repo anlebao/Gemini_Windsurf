@@ -15,6 +15,7 @@
 @using VanAn.CoreHub.Hubs
 @inject IOrderWorkflowService OrderWorkflowService
 @inject IShopFeatureSettingsService FeatureSettings
+@inject VanAn.ShopERP.Services.IVenueSlotService VenueSlotService
 @inject ITenantProvider TenantProvider
 @inject AuthenticationStateProvider AuthStateProvider
 @inject ILogger<Display> Logger
@@ -404,6 +405,8 @@
     private string _slotNoun = "Bàn";
     private string _slotNounLower = "bàn";
     private string _prepAreaLabel = "Bếp";
+    // VS2: SlotCode → Label (registry ShopERP) — badge hiển thị tên slot, fail-open = code
+    private Dictionary<string, string> _slotLabelMap = new(StringComparer.OrdinalIgnoreCase);
 
     protected override async Task OnInitializedAsync()
     {
@@ -429,6 +432,16 @@
             _slotNoun = labels.SlotNoun;
             _slotNounLower = labels.SlotNoun.ToLowerInvariant();
             _prepAreaLabel = labels.PrepAreaLabel;
+
+            // VS2: label map cho badge — lỗi → map rỗng, badge hiển thị raw SlotCode
+            try
+            {
+                _slotLabelMap = await VenueSlotService.GetLabelMapAsync();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Venue slot label map unavailable — badges show raw SlotCode");
+            }
         }
         catch (Exception ex)
         {
@@ -1016,7 +1029,7 @@
         }
     }
 
-    private static KitchenOrderDto MapToDto(Order o)
+    private KitchenOrderDto MapToDto(Order o)
     {
         return new KitchenOrderDto
         {
@@ -1042,12 +1055,19 @@
             SourceType = o.SourceType,
             // VS1: số chỗ ngồi first-class Order.SlotCode — fallback parse "[Bàn số: X]"
             // trong CustomerNotes cho đơn cũ (checkout W3-4 convention).
-            TableNumber = o.SlotCode ?? ExtractTableNumber(o.CustomerNotes),
+            // VS2: resolve Label từ registry — "B1" → "Bàn sân thượng 1" (fail-open = code).
+            TableNumber = ResolveSlotLabel(o.SlotCode) ?? ExtractTableNumber(o.CustomerNotes),
             // W4-4 (FR-PM3): khóa nhận diện khách cho preference matching
             CustomerId = o.CustomerId,
             CustomerDeviceId = o.CustomerDeviceId
         };
     }
+
+    /// <summary>VS2: SlotCode → Label đã đăng ký; không match → trả code nguyên văn (D1 free-form).</summary>
+    private string? ResolveSlotLabel(string? slotCode)
+        => string.IsNullOrWhiteSpace(slotCode) ? null
+           : _slotLabelMap.TryGetValue(slotCode.Trim(), out var label) ? label
+           : slotCode;
 
     /// <summary>W2: parse "[Bàn số: 5]" từ CustomerNotes — zero domain change (W3-4 convention).</summary>
     private static string? ExtractTableNumber(string? notes)

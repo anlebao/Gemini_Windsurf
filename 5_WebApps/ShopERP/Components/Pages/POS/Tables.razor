@@ -1,0 +1,186 @@
+@page "/pos/tables"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "StaffOrAbove")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.Shared.Domain
+@using VanAn.Shared.Domain.Common
+@using VanAn.Shared.Services
+@using VanAn.ShopERP.Services
+@inject IVenueSlotService VenueSlotService
+@inject IShopFeatureSettingsService FeatureSettings
+@inject ITenantProvider TenantProvider
+@inject NavigationManager NavigationManager
+@inject ILogger<Tables> Logger
+@implements IDisposable
+
+<PageTitle>Sơ đồ chỗ ngồi</PageTitle>
+
+@* VS2 (venue-slots): status board — Trống / Đang dùng / Chưa thanh toán.
+   Trạng thái DERIVE từ Orders.SlotCode + Status + PaymentStatus (D2: không lưu,
+   không lifecycle hook). SlotCode free-text không match registry → nhóm "Chưa gán". *@
+
+<div class="pos-page">
+    <header class="page-header d-flex justify-content-between align-items-center">
+        <h1>🪑 Sơ đồ @_slotNounLower</h1>
+        <div class="d-flex gap-2">
+            <VanAButton Variant="secondary" Size="small" OnClick="RefreshAsync" data-testid="board-refresh">
+                🔄 Làm mới
+            </VanAButton>
+            <a class="btn btn-sm btn-outline-secondary" href="/settings/slots">⚙️ Quản lý @_slotNounLower</a>
+        </div>
+    </header>
+
+    @if (_loading)
+    {
+        <VanACard Header="Đang tải"><p>Đang tải sơ đồ...</p></VanACard>
+    }
+    else if (_board == null)
+    {
+        <VanAAlert Variant="warning" Message="Không tải được sơ đồ chỗ ngồi." />
+    }
+    else
+    {
+        @if (_board.Slots.Count == 0 && _board.Unassigned.Count == 0)
+        {
+            <VanACard Header="Chưa có chỗ ngồi">
+                <p class="text-muted mb-0">
+                    Chưa đăng ký @_slotNounLower nào —
+                    <a href="/settings/slots">tạo danh sách @_slotNounLower tại đây</a>,
+                    hoặc gõ mã trực tiếp khi tạo đơn ở <a href="/pos">POS</a>.
+                </p>
+            </VanACard>
+        }
+        else
+        {
+            <div class="slot-grid" data-testid="slot-board">
+                @foreach (var s in _board.Slots)
+                {
+                    <a class="slot-card @(s.IsOccupied ? "slot-card--occupied" : "slot-card--free")"
+                       href="/orders" data-testid="@($"slot-card-{s.Slot.Code}")">
+                        <div class="slot-card__head">
+                            <strong class="slot-card__code">@s.Slot.Code</strong>
+                            @if (s.Slot.Tier == VenueSlotTier.VIP)
+                            {
+                                <span class="badge bg-warning text-dark">★ VIP</span>
+                            }
+                            @if (s.HasUnpaidOrder)
+                            {
+                                <span class="badge bg-danger" data-testid="@($"slot-unpaid-{s.Slot.Code}")">Chưa TT</span>
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(s.Slot.Label))
+                        {
+                            <div class="slot-card__label text-muted small">@s.Slot.Label</div>
+                        }
+                        @if (s.IsOccupied)
+                        {
+                            <div class="slot-card__body">
+                                <span>@s.OpenOrderCount đơn · @s.OpenOrderTotal.ToString("N0")đ</span>
+                                @if (s.OldestOpenOrderAt.HasValue)
+                                {
+                                    <span class="slot-card__elapsed">
+                                        · @((int)(DateTime.UtcNow - s.OldestOpenOrderAt.Value).TotalMinutes) phút
+                                    </span>
+                                }
+                            </div>
+                            <span class="badge bg-warning text-dark">Đang dùng</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-success" data-testid="@($"slot-free-{s.Slot.Code}")">Trống</span>
+                        }
+                    </a>
+                }
+            </div>
+
+            @if (_board.Unassigned.Count > 0)
+            {
+                <VanACard Header="@($"Chưa gán {_slotNounLower} ({_board.Unassigned.Count})")">
+                    <div class="d-flex gap-2 flex-wrap" data-testid="unassigned-slots">
+                        @foreach (var g in _board.Unassigned)
+                        {
+                            <span class="badge bg-secondary" data-testid="@($"unassigned-{g.SlotCode}")">
+                                @g.SlotCode · @g.OpenOrderCount đơn · @g.OpenOrderTotal.ToString("N0")đ
+                                @(g.HasUnpaidOrder ? " · Chưa TT" : "")
+                            </span>
+                        }
+                    </div>
+                    <p class="text-muted small mt-2 mb-0">
+                        Đơn có mã @_slotNounLower chưa đăng ký —
+                        <a href="/settings/slots">đăng ký @_slotNounLower</a> để theo dõi trên sơ đồ.
+                    </p>
+                </VanACard>
+            }
+        }
+    }
+</div>
+
+<style>
+    .slot-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+        gap: 0.75rem;
+        margin-bottom: 1rem;
+    }
+    .slot-card {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        padding: 0.75rem;
+        border: 1px solid var(--bs-border-color, #dee2e6);
+        border-radius: 8px;
+        text-decoration: none;
+        color: inherit;
+    }
+    .slot-card:hover { box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+    .slot-card--occupied { border-left: 4px solid #f0ad4e; }
+    .slot-card--free { border-left: 4px solid #198754; }
+    .slot-card__head { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+    .slot-card__code { font-size: 1.1rem; }
+</style>
+
+@code {
+    private bool _loading = true;
+    private VenueSlotBoardResult? _board;
+    private string _slotNoun = "Bàn";
+    private string _slotNounLower = "bàn";
+    private System.Threading.Timer? _refreshTimer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var featureSettings = await FeatureSettings.GetSettingsAsync(TenantProvider.TenantId);
+            _slotNoun = VenueTerminology.Get(featureSettings.VenueType).SlotNoun;
+            _slotNounLower = _slotNoun.ToLowerInvariant();
+        }
+        catch { /* default Bàn */ }
+
+        await RefreshAsync();
+        // Board là màn hình vận hành — poll 15s (nhẹ hơn kitchen 5s, không cần SignalR).
+        _refreshTimer = new System.Threading.Timer(
+            async _ => await InvokeAsync(RefreshAsync), null,
+            TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+    }
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            _board = await VenueSlotService.GetStatusBoardAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load venue slot board");
+            _board = null;
+        }
+        finally
+        {
+            _loading = false;
+            StateHasChanged();
+        }
+    }
+
+    public void Dispose() => _refreshTimer?.Dispose();
+}

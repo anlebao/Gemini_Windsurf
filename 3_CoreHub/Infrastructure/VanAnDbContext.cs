@@ -410,6 +410,10 @@ namespace VanAn.CoreHub.Infrastructure
             modelBuilder.Ignore<ComboTemplate>();
             modelBuilder.Ignore<CustomerCombo>();
             modelBuilder.Ignore<ComboRedemption>();
+            // VS2 (venue-slots): registry bàn/phòng/ghế — ShopERP SQLite-only (D1),
+            // không map sang PG. VO Ignored (single-identity).
+            modelBuilder.Ignore<VenueSlot>();
+            modelBuilder.Ignore<VenueSlotId>();
             // Order.PaidByComboId: map CẢ PG — Orders là shared entity, integration tests
             // EnsureCreated schema từ VanAnDbContext (superset model) cho cùng DB SQLite
             // mà ShopERPDbContext cũng ghi vào → Ignore gây "no column named PaidByComboId".

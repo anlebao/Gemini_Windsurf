@@ -10,6 +10,7 @@
 @inject IVanAnDbContext DbContext
 @inject ITenantProvider TenantProvider
 @inject IShopFeatureSettingsService FeatureSettings
+@inject VanAn.ShopERP.Services.IVenueSlotService VenueSlotService
 @inject IConfiguration Configuration
 @inject IJSRuntime JSRuntime
 @inject ILogger<OrderQr> Logger
@@ -68,9 +69,20 @@
             <h5 class="card-title">🪑 Tại @_slotNounLower — QR theo @_slotNounLower</h5>
             <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
                 <label class="mb-0" for="order-qr-table">Số @_slotNounLower:</label>
-                <input id="order-qr-table" type="text" inputmode="numeric" maxlength="6" class="form-control form-control-sm"
-                       style="width:7rem" placeholder="vd 5" @bind="_tableNumber" @bind:event="oninput"
+                @* VS2: gợi ý slot đã đăng ký — vẫn cho free-text; URL ?table= giữ nguyên
+                   format → QR đã in trước đây vẫn hoạt động *@
+                <input id="order-qr-table" type="text" maxlength="16" class="form-control form-control-sm"
+                       style="width:9rem" placeholder="vd B1" list="order-qr-slots" @bind="_tableNumber" @bind:event="oninput"
                        data-testid="order-qr-table" />
+                @if (_slots.Count > 0)
+                {
+                    <datalist id="order-qr-slots">
+                        @foreach (var s in _slots)
+                        {
+                            <option value="@s.Code">@s.Code@(s.Label != null ? $" — {s.Label}" : "")@(s.Tier == VenueSlotTier.VIP ? " ★VIP" : "")</option>
+                        }
+                    </datalist>
+                }
                 @if (!string.IsNullOrWhiteSpace(_tableNumber))
                 {
                     <VanAButton Variant="secondary" Size="small" OnClick="PrintTableStandeeAsync" data-testid="btn-print-table-standee">
@@ -104,6 +116,8 @@
     // VS1 (venue-slots): terminology theo VenueType — Bàn/Phòng/Ghế
     private string _slotNoun = "Bàn";
     private string _slotNounLower = "bàn";
+    // VS2: slot đã đăng ký cho picker gợi ý (fail-open = chỉ free-text)
+    private List<VenueSlot> _slots = new();
 
     private string? _tableUrl => string.IsNullOrWhiteSpace(_orderUrl) || string.IsNullOrWhiteSpace(_tableNumber)
         ? null
@@ -141,6 +155,16 @@
             _slotNounLower = _slotNoun.ToLowerInvariant();
         }
         catch { /* default Bàn */ }
+
+        // VS2: slot registry cho picker — lỗi DB → picker trống, free-text vẫn dùng được
+        try
+        {
+            _slots = await VenueSlotService.ListAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "OrderQr: venue slots unavailable — picker empty, free-text only");
+        }
         finally
         {
             _loading = false;

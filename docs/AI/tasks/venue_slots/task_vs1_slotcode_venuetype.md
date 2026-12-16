@@ -1,6 +1,6 @@
 # TASK CARD VS1 — ORDER.SLOTCODE FIRST-CLASS + VENUETYPE LABELS (P1)
 
-> Status: ⬜ READY TO IMPLEMENT — Gate 5 Domain đã duyệt 2026-12-15 (`Order.SlotCode`, `VenueType` setting). Branch `feature/venue-slots` (worktree `Gemini_Windsurf-venue-slots`).
+> Status: ✅ DONE — committed `f7ca6bee` on `feature/venue-slots` (worktree `Gemini_Windsurf-venue-slots`). 15/15 unit tests PASS · SharedSchemaParityTests PASS · build sạch.
 > Phạm vi: Domain additive (nullable) + EF config + migration ×2 + command/outbox/subscriber + POS/checkout producers + Kitchen reader + VenueType terminology. UI Platform only.
 >
 > **Quyết định đã chốt (không tranh luận lại):**

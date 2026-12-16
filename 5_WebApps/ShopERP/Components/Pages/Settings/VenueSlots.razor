@@ -1,0 +1,247 @@
+@page "/settings/slots"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "OwnerOnly")]
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.Shared.Domain
+@using VanAn.Shared.Domain.Common
+@using VanAn.Shared.Services
+@using VanAn.ShopERP.Services
+@inject IVenueSlotService VenueSlotService
+@inject IShopFeatureSettingsService FeatureSettings
+@inject ITenantProvider TenantProvider
+@inject ILogger<VenueSlots> Logger
+
+<PageTitle>Quản lý chỗ ngồi</PageTitle>
+
+@* VS2 (venue-slots): admin registry bàn/phòng/ghế — SQLite-only ShopERP (D1).
+   Code unique per tenant (row chưa xoá); slot đang có đơn mở vẫn cho Deactivate
+   nhưng cảnh báo — board vẫn hiển thị đơn của slot đã ẩn qua nhóm "Chưa gán". *@
+
+<div class="pos-page" style="max-width:920px">
+    <header class="page-header d-flex justify-content-between align-items-center">
+        <h1>🪑 Quản lý @_slotNounLower</h1>
+        <a class="btn btn-sm btn-outline-secondary" href="/pos/tables">Xem sơ đồ ↗</a>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <VanAAlert Variant="error" Message="@_error" Dismissible="true" OnDismiss="() => _error = null" />
+    }
+    @if (!string.IsNullOrEmpty(_success))
+    {
+        <VanAAlert Variant="success" Message="@_success" Dismissible="true" OnDismiss="() => _success = null" />
+    }
+
+    <VanACard Header="@(_editingId.HasValue ? $"Sửa {_slotNounLower} {_editingCode}" : $"Thêm {_slotNounLower} mới")">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label">Mã *</label>
+                <input class="form-control" maxlength="16" @bind="_formCode" disabled="@_editingId.HasValue"
+                       placeholder="vd B1, P2, G3" data-testid="slot-form-code" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Tên hiển thị</label>
+                <input class="form-control" maxlength="64" @bind="_formLabel"
+                       placeholder="vd Bàn sân thượng 1" data-testid="slot-form-label" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Hạng</label>
+                <select class="form-select" @bind="_formTier" data-testid="slot-form-tier">
+                    <option value="@VenueSlotTier.Normal">Thường</option>
+                    <option value="@VenueSlotTier.VIP">★ VIP</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Thứ tự</label>
+                <input type="number" class="form-control" @bind="_formSortOrder" data-testid="slot-form-sort" />
+            </div>
+            <div class="col-md-2">
+                <VanAButton Variant="primary" OnClick="SaveAsync"
+                            Text="@(_editingId.HasValue ? "Lưu" : "Thêm")" data-testid="slot-form-save" />
+            </div>
+        </div>
+        @if (_editingId.HasValue)
+        {
+            <div class="mt-2">
+                <VanAButton Variant="outline" Size="small" Text="Hủy sửa" OnClick="ResetForm" />
+            </div>
+        }
+    </VanACard>
+
+    <VanACard Header="@($"Danh sách {_slotNounLower}")">
+        @if (_slots == null)
+        {
+            <p>Đang tải...</p>
+        }
+        else if (_slots.Count == 0)
+        {
+            <p class="text-muted mb-0">
+                Chưa có @_slotNounLower nào. Thêm mã (vd B1, P2) ở trên —
+                đơn POS/QR gắn mã sẽ tự hiện trên <a href="/pos/tables">sơ đồ</a>.
+            </p>
+        }
+        else
+        {
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr><th>Mã</th><th>Tên</th><th>Hạng</th><th>Thứ tự</th><th>Trạng thái</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in _slots)
+                    {
+                        <tr data-testid="@($"slot-row-{s.Code}")">
+                            <td><strong>@s.Code</strong></td>
+                            <td>@s.Label</td>
+                            <td>
+                                @if (s.Tier == VenueSlotTier.VIP)
+                                {
+                                    <span class="badge bg-warning text-dark">★ VIP</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">Thường</span>
+                                }
+                            </td>
+                            <td>@s.SortOrder</td>
+                            <td>
+                                @if (s.IsActive)
+                                {
+                                    <span class="badge bg-success">Hoạt động</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary">Đã ẩn</span>
+                                }
+                                @if (_occupiedCodes.Contains(s.Code))
+                                {
+                                    <span class="badge bg-warning text-dark ms-1"
+                                          data-testid="@($"slot-occupied-{s.Code}")">Đang có đơn</span>
+                                }
+                            </td>
+                            <td class="text-end">
+                                <VanAButton Variant="outline" Size="small" Text="Sửa"
+                                            OnClick="() => StartEdit(s)" data-testid="@($"slot-edit-{s.Code}")" />
+                                @if (s.IsActive)
+                                {
+                                    <VanAButton Variant="secondary" Size="small" Text="Ẩn"
+                                                OnClick="() => SetActiveAsync(s, false)" data-testid="@($"slot-hide-{s.Code}")" />
+                                }
+                                else
+                                {
+                                    <VanAButton Variant="secondary" Size="small" Text="Hiện"
+                                                OnClick="() => SetActiveAsync(s, true)" data-testid="@($"slot-show-{s.Code}")" />
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </VanACard>
+</div>
+
+@code {
+    private List<VenueSlot>? _slots;
+    private HashSet<string> _occupiedCodes = new(StringComparer.OrdinalIgnoreCase);
+    private string? _error;
+    private string? _success;
+    private string _slotNoun = "Bàn";
+    private string _slotNounLower = "bàn";
+
+    private Guid? _editingId;
+    private string _editingCode = string.Empty;
+    private string _formCode = string.Empty;
+    private string? _formLabel;
+    private VenueSlotTier _formTier = VenueSlotTier.Normal;
+    private int _formSortOrder;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var featureSettings = await FeatureSettings.GetSettingsAsync(TenantProvider.TenantId);
+            _slotNoun = VenueTerminology.Get(featureSettings.VenueType).SlotNoun;
+            _slotNounLower = _slotNoun.ToLowerInvariant();
+        }
+        catch { /* default Bàn */ }
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        try
+        {
+            _slots = await VenueSlotService.ListAsync(includeInactive: true);
+            var board = await VenueSlotService.GetStatusBoardAsync();
+            _occupiedCodes = board.Slots.Where(s => s.IsOccupied).Select(s => s.Slot.Code)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load venue slots");
+            _error = $"Không tải được danh sách: {ex.Message}";
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _error = null;
+        _success = null;
+        try
+        {
+            if (_editingId.HasValue)
+            {
+                await VenueSlotService.UpdateAsync(_editingId.Value, _formLabel, _formTier, _formSortOrder);
+                _success = $"Đã cập nhật {_editingCode}.";
+            }
+            else
+            {
+                var slot = await VenueSlotService.CreateAsync(_formCode, _formLabel, _formTier, _formSortOrder);
+                _success = $"Đã thêm {_slotNounLower} {slot.Code}.";
+            }
+            ResetForm();
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void StartEdit(VenueSlot s)
+    {
+        _editingId = s.Id;
+        _editingCode = s.Code;
+        _formCode = s.Code;
+        _formLabel = s.Label;
+        _formTier = s.Tier;
+        _formSortOrder = s.SortOrder;
+    }
+
+    private async Task SetActiveAsync(VenueSlot s, bool active)
+    {
+        _error = null;
+        _success = null;
+        try
+        {
+            await VenueSlotService.SetActiveAsync(s.Id, active);
+            _success = active ? $"Đã hiện {s.Code}." : $"Đã ẩn {s.Code} — sơ đồ vẫn theo dõi đơn đang mở.";
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void ResetForm()
+    {
+        _editingId = null;
+        _editingCode = string.Empty;
+        _formCode = string.Empty;
+        _formLabel = null;
+        _formTier = VenueSlotTier.Normal;
+        _formSortOrder = 0;
+    }
+}

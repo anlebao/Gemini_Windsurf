@@ -7016,6 +7016,92 @@ namespace VanAn.Shared.Domain
     }
 
     // ────────────────────────────────────────────────────────────────────────
+    // VS2 (venue-slots): registry chỗ ngồi (bàn/phòng/ghế) — ShopERP SQLite-only.
+    // Order.SlotCode là free-form (VS1 D1) nên KHÔNG có FK tới đây; status board
+    // derive trạng thái bằng match Code ↔ SlotCode trên các đơn đang mở.
+    // ────────────────────────────────────────────────────────────────────────
+
+    /// <summary>VS2: business-key VO — Ignored in EF config (single-identity).</summary>
+    public record VenueSlotId(Guid Value);
+
+    /// <summary>VS2: hạng chỗ ngồi — chỉ là attribute/display (phụ thu VIP deferred).</summary>
+    public enum VenueSlotTier
+    {
+        Normal = 0,
+        VIP = 1
+    }
+
+    /// <summary>
+    /// VS2: một chỗ ngồi/phòng/ghế được đăng ký bởi tenant. Code ngắn gọn, unique
+    /// per tenant trong các row chưa xoá; Label là tên hiển thị tuỳ chọn.
+    /// IsActive=false giữ code nhưng ẩn khỏi picker.
+    /// </summary>
+    public class VenueSlot : BaseEntity, IMustHaveTenant
+    {
+        public const int CodeMaxLength = 16;
+        public const int LabelMaxLength = 64;
+
+        /// <summary>Business key VO — EF Ignore; ctor syncs <see cref="BaseEntity.Id"/>.</summary>
+        public VenueSlotId VenueSlotId { get; protected set; } = new VenueSlotId(Guid.NewGuid());
+
+        /// <summary>Mã ngắn ("B1", "P2", "G3") — normalized trim + uppercase.</summary>
+        public string Code { get; protected set; } = string.Empty;
+
+        /// <summary>Tên hiển thị tuỳ chọn ("Bàn sân thượng 1"); fallback display = Code.</summary>
+        public string? Label { get; protected set; }
+
+        public VenueSlotTier Tier { get; protected set; } = VenueSlotTier.Normal;
+        public int SortOrder { get; protected set; }
+        public bool IsActive { get; protected set; } = true;
+
+        protected VenueSlot() { }
+
+        private VenueSlot(TenantId tenantId) : base(tenantId) { }
+
+        public static VenueSlot Create(
+            TenantId tenantId,
+            string code,
+            string? label = null,
+            VenueSlotTier tier = VenueSlotTier.Normal,
+            int sortOrder = 0)
+        {
+            var slot = new VenueSlot(tenantId);
+            slot.SetCode(code);
+            slot.Update(label, tier, sortOrder);
+            slot.VenueSlotId = new VenueSlotId(Guid.NewGuid());
+            slot.Id = slot.VenueSlotId.Value; // Single-Identity
+            return slot;
+        }
+
+        private void SetCode(string code)
+        {
+            if (string.IsNullOrWhiteSpace(code))
+                throw new ArgumentException("Slot code is required.", nameof(code));
+            var normalized = code.Trim().ToUpperInvariant();
+            if (normalized.Length > CodeMaxLength)
+                throw new ArgumentException($"Slot code too long (max {CodeMaxLength}).", nameof(code));
+            Code = normalized;
+        }
+
+        /// <summary>Code là identity nghiệp vụ ổn định — chỉ cập nhật label/tier/order.</summary>
+        public void Update(string? label, VenueSlotTier tier, int sortOrder)
+        {
+            if (label is not null && label.Length > LabelMaxLength)
+                throw new ArgumentException($"Slot label too long (max {LabelMaxLength}).", nameof(label));
+            Label = string.IsNullOrWhiteSpace(label) ? null : label.Trim();
+            Tier = tier;
+            SortOrder = sortOrder;
+            UpdateAudit();
+        }
+
+        public void SetActive(bool isActive)
+        {
+            IsActive = isActive;
+            UpdateAudit();
+        }
+    }
+
+    // ────────────────────────────────────────────────────────────────────────
     // PR2A — VanAn Priority: visit session + check-in/out + timeout (additive).
     // Canonical store = ShopERP SQLite (A1/D-ARCH1) — VanAnDbContext PG ignores
     // the whole entity. CustomerId is a logical canonical reference (A13): no

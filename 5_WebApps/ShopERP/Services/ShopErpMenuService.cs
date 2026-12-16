@@ -90,6 +90,8 @@ public sealed class ShopErpMenuService : IShopErpMenuService
                 Children = new()
                 {
                     new() { Title = "POS", Icon = "bag", Url = "/pos" },
+                    // VS2 (venue-slots): sơ đồ bàn/phòng/ghế — trống/đang dùng/chưa TT
+                    new() { Title = "Sơ đồ chỗ ngồi", Icon = "grid-3x3", Url = "/pos/tables" },
                     // BREAKFAST COMBO BC2: trừ suất combo (quét thẻ) + quản lý gói
                     new() { Title = "Combo — Giao suất", Icon = "ticket-perforated", Url = "/pos/combo-redeem" },
                     new() { Title = "Combo — Gói đã bán", Icon = "gift", Url = "/pos/combos" },

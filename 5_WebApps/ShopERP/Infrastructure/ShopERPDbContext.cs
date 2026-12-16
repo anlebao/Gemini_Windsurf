@@ -230,6 +230,10 @@ namespace VanAn.ShopERP.Infrastructure
         // Không sync sang PG; "lần thứ N" đếm tại chỗ.
         public DbSet<StoreVisitEvent> StoreVisitEvents { get; set; }
 
+        // VS2 (venue-slots): registry bàn/phòng/ghế — LOCAL ShopERP SQLite (D1).
+        // Trạng thái không lưu; derive từ Orders.SlotCode + Status/PaymentStatus.
+        public DbSet<VenueSlot> VenueSlots { get; set; }
+
         // PR2A (VanAn Priority, A1): visit session canonical — LOCAL ShopERP SQLite.
         // PG VanAnDbContext Ignore whole entity; no Customer FK (A13 logical reference).
         public DbSet<PriorityVisitSession> PriorityVisitSessions { get; set; }
@@ -401,6 +405,23 @@ namespace VanAn.ShopERP.Infrastructure
                 _ = b.HasIndex(e => e.PrioritySessionId);
                 _ = b.HasQueryFilter(e => !e.IsDeleted);
                 _ = b.ToTable("StoreVisitEvents");
+            });
+
+            // VS2 (venue-slots): registry bàn/phòng/ghế — SQLite-only (D1).
+            // Code unique per tenant chỉ trong row chưa soft-delete; IsActive vẫn giữ code.
+            _ = modelBuilder.Entity<VenueSlot>(b =>
+            {
+                _ = b.HasKey(e => e.Id);
+                _ = b.Ignore(e => e.VenueSlotId);   // Single-Identity: VO — không cột DB
+                _ = b.Property(e => e.Code).HasMaxLength(16).IsRequired();
+                _ = b.Property(e => e.Label).HasMaxLength(64);
+                _ = b.Property(e => e.Tier).HasConversion<int>();
+                _ = b.HasIndex(e => new { e.TenantId, e.Code })
+                    .IsUnique()
+                    .HasFilter("\"IsDeleted\" = 0");
+                _ = b.HasIndex(e => new { e.TenantId, e.IsActive, e.SortOrder });
+                _ = b.HasQueryFilter(e => !e.IsDeleted);
+                _ = b.ToTable("VenueSlots");
             });
 
             // PR2A (VanAn Priority): visit session — SQLite-only, tenant-scoped (A1/A6).
