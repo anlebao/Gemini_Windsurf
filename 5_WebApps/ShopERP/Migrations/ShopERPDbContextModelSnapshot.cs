@@ -434,6 +434,11 @@ namespace VanAn.ShopERP.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(true);
 
+                    b.Property<int>("VenueType")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.Property<bool>("VibeShowcase_Section_Enabled")
                         .HasColumnType("INTEGER");
 
@@ -4268,6 +4273,10 @@ namespace VanAn.ShopERP.Migrations
 
                     b.Property<decimal>("ShippingFee")
                         .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SlotCode")
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("SourceType")

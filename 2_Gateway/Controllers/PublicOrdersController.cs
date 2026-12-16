@@ -423,6 +423,8 @@ namespace VanAn.Gateway.Controllers
                         CustomerAddress = request.CustomerAddress,
                         CustomerId = request.CustomerId,
                         CustomerNotes = request.CustomerNotes,
+                        // VS1: mã chỗ ngồi → Order.SlotCode (nullable pass-through)
+                        SlotCode = request.SlotCode,
                         TrackingCode = request.TrackingCode,
                         SourceDomain = request.SourceDomain,
                         OrderType = request.OrderType,
@@ -630,6 +632,10 @@ namespace VanAn.Gateway.Controllers
         public string? CustomerDeviceId { get; set; }
         public string? OrderType { get; set; }
         public string? CustomerNotes { get; set; }
+
+        /// <summary>VS1 (venue-slots): mã chỗ ngồi free-form ("B1","P2","5") khi OrderType=DINEIN.
+        /// Nullable pass-through → Order.SlotCode (normalize trong domain).</summary>
+        public string? SlotCode { get; set; }
         public List<CheckoutOrderItem> Items { get; set; } = new();
 
         // Bucket A feature (approved 2026-07-07): Guest checkout customer info.

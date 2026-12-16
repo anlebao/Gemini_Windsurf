@@ -57,6 +57,9 @@ public class ShopFeatureSettingsConfiguration : IEntityTypeConfiguration<ShopFea
         // PR1D: Priority network pilot toggle — nullable, null = OFF for legacy rows
         builder.Property(e => e.Priority_Enabled).IsRequired(false); // nullable bool?
 
+        // VS1 (venue-slots): loại hình quán — int, default 0 (Generic = Bàn/Bếp, backward compat)
+        builder.Property(e => e.VenueType).IsRequired().HasDefaultValue(VanAn.Shared.Domain.VenueType.Generic);
+
         // One row per tenant — unique index on TenantId
         builder.HasIndex("TenantId").IsUnique();
     }

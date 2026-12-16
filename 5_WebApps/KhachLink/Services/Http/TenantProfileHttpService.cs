@@ -117,4 +117,7 @@ public class TenantFeatureSettingsDto
     /// quán không dùng QR bàn thì không hiện lựa chọn dine-in. Gateway feature-settings đã
     /// trả full ShopFeatureSettingsDto (subset này chỉ lọc field cần dùng).</summary>
     public bool QR_TableNumber_Enabled { get; set; }
+    /// <summary>VS1 (venue-slots): loại hình quán — terminology bàn/phòng/ghế trên storefront.
+    /// Default Generic (Bàn) — backward compatible.</summary>
+    public VanAn.Shared.Domain.VenueType VenueType { get; set; } = VanAn.Shared.Domain.VenueType.Generic;
 }

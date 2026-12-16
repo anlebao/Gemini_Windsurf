@@ -43,7 +43,7 @@
             @if (IsLocked)
             {
                 <div class="takeaway-mode-locked" data-testid="takeaway-mode-locked">
-                    <i class="bi bi-table"></i> Tại bàn · Bàn <strong>@TableNumber</strong>
+                    <i class="bi bi-table"></i> Tại @_slotNounLower · @_slotNoun <strong>@TableNumber</strong>
                 </div>
             }
             else
@@ -60,7 +60,7 @@
                             data-testid="takeaway-mode-dinein"
                             class="takeaway-mode-tab @(ModeDineinClass)"
                             @onclick="SelectDineinAsync">
-                        <span class="takeaway-mode-emoji" aria-hidden="true">🪑</span> Tại bàn
+                        <span class="takeaway-mode-emoji" aria-hidden="true">🪑</span> Tại @_slotNounLower
                     </button>
                 }
             }
@@ -69,10 +69,10 @@
         @if (_mode == "DINEIN" && !IsLocked)
         {
             <div class="takeaway-table-row">
-                <label class="takeaway-table-label" for="takeaway-table-input">Bàn số</label>
+                <label class="takeaway-table-label" for="takeaway-table-input">@_slotNoun số</label>
                 <input id="takeaway-table-input" class="takeaway-table-input"
                        type="text" inputmode="numeric" maxlength="6"
-                       placeholder="Nhập số bàn"
+                       placeholder="Nhập số @_slotNounLower"
                        value="@TableNumber" @onchange="OnTableChanged" />
             </div>
         }
@@ -358,6 +358,9 @@
 
     private bool IsLocked => _locked;
     private string? TableNumber => _tableNumber;
+    // VS1 (venue-slots): terminology theo VenueType — Bàn/Phòng/Ghế
+    private string _slotNoun => VanAn.Shared.Domain.VenueTerminology.Get(Features.VenueType).SlotNoun;
+    private string _slotNounLower => _slotNoun.ToLowerInvariant();
     private string ModeTakeawayClass => _mode == "TAKEAWAY" ? "takeaway-mode-tab active" : "takeaway-mode-tab";
     private string ModeDineinClass => _mode == "DINEIN" ? "takeaway-mode-tab active" : "takeaway-mode-tab";
 

@@ -26,7 +26,7 @@
 
 <div class="kitchen-display-page @ThemeProvider.CurrentTheme">
     <header class="page-header">
-        <h1>🍳 Bếp — Hiển thị đơn hàng</h1>
+        <h1>🍳 @_prepAreaLabel — Hiển thị đơn hàng</h1>
         @* W2 (FR-S6): đối chiếu mã lấy đồ — nhập mã → focus card *@
         <div class="kitchen-verify">
             <input class="kitchen-verify-input" placeholder="Mã lấy đồ (vd A042)" value="@_verifyCode"
@@ -140,7 +140,7 @@
                                     }
                                     else if (o.OrderType == "DINEIN")
                                     {
-                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại bàn @(o.TableNumber != null ? "· Bàn " + o.TableNumber : "")</span>
+                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại @_slotNounLower @(o.TableNumber != null ? "· " + _slotNoun + " " + o.TableNumber : "")</span>
                                     }
                                     @if (string.Equals(o.SourceType, "pos", StringComparison.OrdinalIgnoreCase))
                                     {
@@ -239,7 +239,7 @@
                                     }
                                     else if (o.OrderType == "DINEIN")
                                     {
-                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại bàn @(o.TableNumber != null ? "· Bàn " + o.TableNumber : "")</span>
+                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại @_slotNounLower @(o.TableNumber != null ? "· " + _slotNoun + " " + o.TableNumber : "")</span>
                                     }
                                     @if (string.Equals(o.SourceType, "pos", StringComparison.OrdinalIgnoreCase))
                                     {
@@ -325,7 +325,7 @@
                                     }
                                     else if (o.OrderType == "DINEIN")
                                     {
-                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại bàn @(o.TableNumber != null ? "· Bàn " + o.TableNumber : "")</span>
+                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại @_slotNounLower @(o.TableNumber != null ? "· " + _slotNoun + " " + o.TableNumber : "")</span>
                                     }
                                     @if (string.Equals(o.SourceType, "pos", StringComparison.OrdinalIgnoreCase))
                                     {
@@ -400,6 +400,11 @@
     private List<KitchenOrderDto> preparingOrders = new();
     private List<KitchenOrderDto> readyOrders = new();
 
+    // VS1 (venue-slots): terminology theo VenueType — Bàn/Phòng/Ghế + Bếp/Phòng pha chế
+    private string _slotNoun = "Bàn";
+    private string _slotNounLower = "bàn";
+    private string _prepAreaLabel = "Bếp";
+
     protected override async Task OnInitializedAsync()
     {
         try
@@ -417,6 +422,13 @@
             kitchenEnabled = await FeatureSettings.IsEnabledAsync(
                 TenantProvider.TenantId,
                 nameof(ShopFeatureSettingsDto.Kitchen_Workflow_Enabled));
+
+            // VS1: venue terminology — fail-open default Bàn/Bếp
+            var featureSettings = await FeatureSettings.GetSettingsAsync(TenantProvider.TenantId);
+            var labels = VenueTerminology.Get(featureSettings.VenueType);
+            _slotNoun = labels.SlotNoun;
+            _slotNounLower = labels.SlotNoun.ToLowerInvariant();
+            _prepAreaLabel = labels.PrepAreaLabel;
         }
         catch (Exception ex)
         {
@@ -1028,8 +1040,9 @@
             // CAFE TAKE-AWAY W2 (D5 revised): badge loại đơn — OrderType + SourceType từ Order
             OrderType = o.OrderType ?? "DINEIN",
             SourceType = o.SourceType,
-            // W2: số bàn từ convention "[Bàn số: X]" trong CustomerNotes (checkout W3-4)
-            TableNumber = ExtractTableNumber(o.CustomerNotes),
+            // VS1: số chỗ ngồi first-class Order.SlotCode — fallback parse "[Bàn số: X]"
+            // trong CustomerNotes cho đơn cũ (checkout W3-4 convention).
+            TableNumber = o.SlotCode ?? ExtractTableNumber(o.CustomerNotes),
             // W4-4 (FR-PM3): khóa nhận diện khách cho preference matching
             CustomerId = o.CustomerId,
             CustomerDeviceId = o.CustomerDeviceId

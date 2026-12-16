@@ -857,17 +857,14 @@
         _ => null // "now" = lấy ngay — không cần note
     };
 
-    /// <summary>CAFE TAKE-AWAY W3-4: CustomerNotes = note giỏ + [Bàn số: X] khi DINEIN.
-    /// Seller board (W2) parse convention "[Bàn số: X]" để render badge 🪑 — zero domain change.
+    /// <summary>CAFE TAKE-AWAY W3-4: CustomerNotes = note giỏ.
+    /// VS1 (2026-12-15): số bàn KHÔNG còn ghép vào notes — chuyển sang Order.SlotCode first-class
+    /// (kitchen badge đọc SlotCode, fallback parse "[Bàn số: X]" chỉ cho đơn cũ).
     /// FR-B8 (D2/D4): TAKEAWAY thêm [Hẹn lấy: ...] + [Tên đơn: ...] — seller đọc trên card.</summary>
     internal static string BuildCustomerNotes(VanAn.KhachLink.Services.CartState cart,
         string? pickupSlotLabel = null, string? orderName = null)
     {
         var note = string.IsNullOrWhiteSpace(cart.OrderNote) ? "Đặt hàng từ web KhachLink" : cart.OrderNote.Trim();
-        if (cart.OrderType == "DINEIN" && !string.IsNullOrWhiteSpace(cart.TableNumber))
-        {
-            note += $" [Bàn số: {cart.TableNumber.Trim()}]";
-        }
         if (!string.IsNullOrWhiteSpace(orderName))
         {
             note += $" [Tên đơn: {orderName.Trim()}]";
@@ -1670,6 +1667,12 @@
                     Notes = i.Notes ?? "",
 
                 }).ToList(),
+
+                // VS1 (venue-slots): số bàn first-class — Order.SlotCode (không còn nhét vào
+                // notes; kitchen fallback parse "[Bàn số: X]" vẫn cover đơn cũ).
+                SlotCode = selectedOrderType == "DINEIN" && !string.IsNullOrWhiteSpace(cartState.TableNumber)
+                    ? cartState.TableNumber.Trim()
+                    : null,
 
                 // Issue 4: Pass customer note from cart page (replaces hardcoded "Đặt hàng từ web KhachLink")
                 // CAFE TAKE-AWAY W3-4: thêm số bàn vào note khi DINEIN (seller board 🪑 badge đọc convention [Bàn số: X])

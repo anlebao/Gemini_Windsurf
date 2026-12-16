@@ -139,6 +139,11 @@ public class ShopFeatureSettingsEntity : BaseEntity
     /// Nullable; null = OFF for legacy rows (runtime coalesce false trong ToDto).</summary>
     public bool? Priority_Enabled { get; private set; }
 
+    /// <summary>VS1 (venue-slots, approved 2026-12-15): loại hình quán — tenant tự chọn ở
+    /// /settings/shop-features. Stored as int (EF enum default). Default Generic = Bàn/Bếp —
+    /// backward compatible với label hiện tại. Drives VenueTerminology labels.</summary>
+    public VenueType VenueType { get; private set; } = VenueType.Generic;
+
     private ShopFeatureSettingsEntity() { } // EF Core materialization
 
     /// <summary>Factory: create with default toggle values for a tenant.</summary>
@@ -236,7 +241,10 @@ public class ShopFeatureSettingsEntity : BaseEntity
         // PR1D: Priority network pilot — OPTIONAL param cuối: null = PRESERVE giá trị hiện có
         // (call sites cũ không truyền → không reset flag khi update toggle khác).
         // Service/DTO mới luôn truyền bool explicit.
-        bool? priorityEnabled = null)
+        bool? priorityEnabled = null,
+        // VS1: loại hình quán — null = PRESERVE (sync payload cũ không có field → giữ nguyên,
+        // không reset về Generic của tenant đang chọn).
+        VenueType? venueType = null)
     {
         QR_TableNumber_Enabled = qrTableNumber;
         Kitchen_Workflow_Enabled = kitchenWorkflow;
@@ -289,6 +297,9 @@ public class ShopFeatureSettingsEntity : BaseEntity
         // PR1D: null = preserve — tuyệt đối không reset flag khi caller cũ chỉ update toggle khác
         if (priorityEnabled.HasValue)
             Priority_Enabled = priorityEnabled.Value;
+        // VS1: null = preserve (cùng semantics priorityEnabled)
+        if (venueType.HasValue)
+            VenueType = venueType.Value;
         UpdateAudit();
     }
 

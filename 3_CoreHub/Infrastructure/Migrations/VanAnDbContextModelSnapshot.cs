@@ -1485,6 +1485,11 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(true);
 
+                    b.Property<int>("VenueType")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<bool>("VibeShowcase_Section_Enabled")
                         .HasColumnType("boolean");
 
@@ -8883,6 +8888,10 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<decimal>("ShippingFee")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("SlotCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<string>("SourceType")
                         .HasMaxLength(20)

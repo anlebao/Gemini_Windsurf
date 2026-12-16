@@ -154,6 +154,54 @@ namespace VanAn.Shared.Domain
     }
 
     /// <summary>
+    /// VS1 (venue-slots, approved 2026-12-15): loại hình quán — tenant tự chọn trong
+    /// ShopFeatureSettings (KHÔNG suy ra từ IndustrySector/TenantType/BusinessType — 3 enum
+    /// đó là chiều pháp lý/thuế). Drives display terminology qua <see cref="VenueTerminology"/>:
+    /// SlotNoun (Bàn/Phòng/Ghế) + PrepAreaLabel (Bếp/Phòng pha chế). Default Generic = Bàn/Bếp
+    /// (backward compatible với label hiện tại).
+    /// </summary>
+    public enum VenueType
+    {
+        /// <summary>Mặc định — Bàn / Bếp.</summary>
+        Generic = 0,
+        /// <summary>Nhà hàng, quán ăn — Bàn / Bếp.</summary>
+        Restaurant = 1,
+        /// <summary>Quán cafe — Bàn / Phòng pha chế.</summary>
+        Cafe = 2,
+        /// <summary>Quán bar — Bàn / Phòng pha chế.</summary>
+        Bar = 3,
+        /// <summary>Quán karaoke — Phòng / Phòng pha chế.</summary>
+        Karaoke = 4,
+        /// <summary>Tiệm nail — Ghế / Quầy làm việc.</summary>
+        NailSalon = 5,
+        /// <summary>Tiệm barber — Ghế / Quầy làm việc.</summary>
+        BarberShop = 6
+    }
+
+    /// <summary>
+    /// VS1: terminology theo <see cref="VenueType"/> — static mapper, KHÔNG i18n framework.
+    /// Trả label hiển thị cho "chỗ ngồi" (bàn/phòng/ghế) + "khu pha chế" (bếp/bar).
+    /// </summary>
+    public static class VenueTerminology
+    {
+        /// <summary>Label set cho một VenueType.</summary>
+        public record Labels(string SlotNoun, string PrepAreaLabel);
+
+        private static readonly Labels DefaultLabels = new("Bàn", "Bếp");
+
+        public static Labels Get(VenueType venueType) => venueType switch
+        {
+            VenueType.Cafe => new("Bàn", "Phòng pha chế"),
+            VenueType.Bar => new("Bàn", "Phòng pha chế"),
+            VenueType.Karaoke => new("Phòng", "Phòng pha chế"),
+            VenueType.NailSalon => new("Ghế", "Quầy làm việc"),
+            VenueType.BarberShop => new("Ghế", "Quầy làm việc"),
+            // Generic + Restaurant + unknown → default (Bàn/Bếp)
+            _ => DefaultLabels
+        };
+    }
+
+    /// <summary>
     /// Accounting Period for Household Business reporting
     /// </summary>
     public record AccountingPeriod(int Year, int Month)
@@ -2598,6 +2646,29 @@ namespace VanAn.Shared.Domain
         public void SetOutletId(Guid? outletId)
         {
             OutletId = outletId;
+            UpdateAudit();
+        }
+
+        // VS1 (venue-slots, approved 2026-12-15): mã chỗ ngồi phát sinh đơn — bàn/phòng/ghế
+        // free-form ("B1", "P2", "5"). Nullable pass-through — null hợp lệ (đơn takeaway/online).
+        // Free-form vì QR `?table=` cũ + slot chưa đăng ký vẫn phải chấp nhận (D1 task card).
+        // Registry VenueSlot (VS2) KHÔNG FK vào đây — match theo Code khi derive status board.
+        public const int SlotCodeMaxLength = 32;
+        public string? SlotCode { get; protected set; }
+
+        /// <summary>VS1: gán mã chỗ ngồi — trim + uppercase, null/empty → null, max 32.</summary>
+        public void SetSlotCode(string? slotCode)
+        {
+            if (string.IsNullOrWhiteSpace(slotCode))
+            {
+                SlotCode = null;
+                UpdateAudit();
+                return;
+            }
+            var normalized = slotCode.Trim().ToUpperInvariant();
+            if (normalized.Length > SlotCodeMaxLength)
+                throw new ArgumentException($"SlotCode too long (max {SlotCodeMaxLength}).", nameof(slotCode));
+            SlotCode = normalized;
             UpdateAudit();
         }
 

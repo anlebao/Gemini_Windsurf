@@ -133,7 +133,9 @@ public class ShopFeatureSettingsService : IShopFeatureSettingsService
             // PU2: push "đang live" cho subscriber
             settings.Livestream_PushNotify,
             // PR1D: Priority network pilot — DTO non-null bool → luôn truyền explicit
-            priorityEnabled: settings.Priority_Enabled);
+            priorityEnabled: settings.Priority_Enabled,
+            // VS1: loại hình quán — DTO non-null enum → luôn truyền explicit
+            venueType: settings.VenueType);
 
         return entity;
     }
@@ -308,6 +310,8 @@ public class ShopFeatureSettingsService : IShopFeatureSettingsService
         // C3 (2026-09-14): charity donation checkout step
         Charity_Donation_Enabled = entity.Charity_Donation_Enabled,
         // PR1D: null coalesce → false (null = OFF for legacy rows)
-        Priority_Enabled = entity.Priority_Enabled == true
+        Priority_Enabled = entity.Priority_Enabled == true,
+        // VS1: non-nullable entity column, default Generic
+        VenueType = entity.VenueType
     };
 }
