@@ -1517,7 +1517,8 @@ namespace VanAn.Shared.Domain
         Chat = 7,        // Tin nhắn chat khách hàng
         Booking = 8,     // Đặt lịch hẹn
         Payment = 9,     // Thanh toán (payment gateway auto-confirm — A3)
-        BizReg = 10      // Đăng ký kinh doanh (case status, mail suggestion — BR-1)
+        BizReg = 10,     // Đăng ký kinh doanh (case status, mail suggestion — BR-1)
+        Priority = 11    // PR2B: khách Priority check-in (staff inbox audit trail cho owner)
     }
 
     /// <summary>Mức độ nghiêm trọng của thông báo owner.</summary>
@@ -7155,6 +7156,164 @@ namespace VanAn.Shared.Domain
             EndedAt = utcNow.ToUniversalTime();
             OpenSessionKey = null; // A5: release the unique key so a new session can open.
             UpdateAudit();
+        }
+    }
+
+    /// <summary>PR2B: business key VO cho StaffPushSubscription — EF Ignore (single-identity).</summary>
+    public record StaffPushSubscriptionId(Guid Value);
+
+    /// <summary>
+    /// PR2B (task card §3.2): Web Push subscription của STAFF (khác customer PushSubscription —
+    /// chủ sở hữu là DemoUser.Id, không phải customer). SQLite tenant-scoped, additive-only.
+    /// EndpointHash = SHA256(endpoint) cho lookup/idempotency — endpoint plaintext KHÔNG được
+    /// query (nằm trong SubscriptionJson đã encrypt vì chứa push keys nhạy cảm).
+    /// </summary>
+    public class StaffPushSubscription : BaseEntity
+    {
+        /// <summary>Business key VO — EF Ignore; ctor syncs <see cref="BaseEntity.Id"/>.</summary>
+        public StaffPushSubscriptionId StaffPushSubscriptionId { get; protected set; } = new StaffPushSubscriptionId(Guid.NewGuid());
+
+        /// <summary>Logical FK → DemoUser.Id (không navigation cứng).</summary>
+        public Guid StaffUserId { get; protected set; }
+
+        /// <summary>SHA256(endpoint) hex(64) — idempotency key; unique (TenantId,StaffUserId,EndpointHash).</summary>
+        public string EndpointHash { get; protected set; } = string.Empty;
+
+        /// <summary>WebPush subscription JSON — encrypted at rest (endpoint+keys là secret).</summary>
+        public string SubscriptionJson { get; protected set; } = string.Empty;
+
+        /// <summary>Browser UA tối thiểu cho debug — encrypted, max 500 plaintext.</summary>
+        public string? UserAgent { get; protected set; }
+
+        public bool IsActive { get; protected set; } = true;
+        public DateTime? LastUsedAt { get; protected set; }
+        public DateTime? ExpiresAt { get; protected set; }
+
+        protected StaffPushSubscription() { }
+
+        /// <summary>SHA256 hex lowercase của endpoint — deterministic, không thời gian.</summary>
+        public static string ComputeEndpointHash(string endpoint)
+        {
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            return Convert.ToHexString(sha.ComputeHash(
+                System.Text.Encoding.UTF8.GetBytes(endpoint))).ToLowerInvariant();
+        }
+
+        public static StaffPushSubscription Create(
+            TenantId tenantId, Guid staffUserId, string subscriptionJson, string? userAgent = null)
+        {
+            if (tenantId.Value == Guid.Empty)
+                throw new ArgumentException("TenantId cannot be empty.", nameof(tenantId));
+            if (staffUserId == Guid.Empty)
+                throw new ArgumentException("StaffUserId cannot be empty.", nameof(staffUserId));
+
+            var json = ValidateAndNormalize(subscriptionJson);
+            var endpoint = ExtractEndpoint(json);
+            if (userAgent is not null && userAgent.Length > 500)
+                throw new ArgumentException("UserAgent too long (max 500).", nameof(userAgent));
+
+            var sub = new StaffPushSubscription
+            {
+                TenantId = tenantId,
+                StaffUserId = staffUserId,
+                EndpointHash = ComputeEndpointHash(endpoint),
+                SubscriptionJson = json,
+                UserAgent = string.IsNullOrWhiteSpace(userAgent) ? null : userAgent.Trim(),
+                IsActive = true,
+                LastUsedAt = DateTime.UtcNow,
+                ExpiresAt = DateTime.UtcNow.AddDays(1)
+            };
+            sub.Id = sub.StaffPushSubscriptionId.Value; // single-identity sync
+            return sub;
+        }
+
+        /// <summary>Renew payload for the same endpoint (browser key rotation / resubscribe).</summary>
+        public void UpdateSubscription(string subscriptionJson, string? userAgent = null)
+        {
+            var json = ValidateAndNormalize(subscriptionJson);
+            var endpoint = ExtractEndpoint(json);
+            var newHash = ComputeEndpointHash(endpoint);
+            if (newHash != EndpointHash)
+                throw new ArgumentException("Endpoint changed — unsubscribe + subscribe instead.", nameof(subscriptionJson));
+
+            SubscriptionJson = json;
+            if (userAgent is not null)
+            {
+                if (userAgent.Length > 500)
+                    throw new ArgumentException("UserAgent too long (max 500).", nameof(userAgent));
+                UserAgent = string.IsNullOrWhiteSpace(userAgent) ? null : userAgent.Trim();
+            }
+            Renew();
+        }
+
+        public void Renew()
+        {
+            IsActive = true;
+            LastUsedAt = DateTime.UtcNow;
+            ExpiresAt = DateTime.UtcNow.AddDays(1);
+            UpdateAudit();
+        }
+
+        /// <summary>410/404 từ push service → subscription chết — soft-deactivate, giữ row audit.</summary>
+        public void MarkAsInactive()
+        {
+            IsActive = false;
+            UpdateAudit();
+        }
+
+        private static string ValidateAndNormalize(string subscriptionJson)
+        {
+            if (string.IsNullOrWhiteSpace(subscriptionJson))
+                throw new ArgumentException("SubscriptionJson cannot be empty.", nameof(subscriptionJson));
+            var trimmed = subscriptionJson.Trim();
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(trimmed);
+                if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object)
+                    throw new ArgumentException("SubscriptionJson must be a JSON object.", nameof(subscriptionJson));
+            }
+            catch (System.Text.Json.JsonException ex)
+            {
+                throw new ArgumentException("SubscriptionJson is not valid JSON.", nameof(subscriptionJson), ex);
+            }
+            // Validate endpoint presence at write time — required for hash.
+            ExtractEndpoint(trimmed);
+            return trimmed;
+        }
+
+        /// <summary>Endpoint từ subscription JSON ({endpoint,keys:{p256dh,auth}}); throw nếu thiếu.</summary>
+        private static string ExtractEndpoint(string subscriptionJson)
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(subscriptionJson);
+                var root = doc.RootElement;
+                string? endpoint = root.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && root.TryGetProperty("endpoint", out var ep)
+                    && ep.ValueKind == System.Text.Json.JsonValueKind.String
+                        ? ep.GetString()
+                        : null;
+                if (string.IsNullOrWhiteSpace(endpoint))
+                    throw new ArgumentException("SubscriptionJson must contain a non-empty \"endpoint\".", nameof(subscriptionJson));
+
+                // Keys also required — a subscription without keys cannot receive pushes.
+                bool hasKeys = root.TryGetProperty("keys", out var keys)
+                    && keys.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && keys.TryGetProperty("p256dh", out var p)
+                    && p.ValueKind == System.Text.Json.JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(p.GetString())
+                    && keys.TryGetProperty("auth", out var a)
+                    && a.ValueKind == System.Text.Json.JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(a.GetString());
+                if (!hasKeys)
+                    throw new ArgumentException("SubscriptionJson must contain keys.p256dh and keys.auth.", nameof(subscriptionJson));
+
+                return endpoint.Trim();
+            }
+            catch (System.Text.Json.JsonException ex)
+            {
+                throw new ArgumentException("SubscriptionJson is not valid JSON.", nameof(subscriptionJson), ex);
+            }
         }
     }
 

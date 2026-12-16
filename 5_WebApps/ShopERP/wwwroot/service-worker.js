@@ -11,7 +11,8 @@
 // shared tile chain via vananMap.attachTiles (realtime.js); purge cached JS.
 // v5 (2026-11-08): bump — JS/CSS static assets → stale-while-revalidate
 // (cùng fix "old JS after deploy" như KhachLink v33).
-const CACHE_NAME = 'shoperp-pwa-v5';
+// v6 (2026-12-17): PR2B — push + notificationclick handlers mở /priority/inbox.
+const CACHE_NAME = 'shoperp-pwa-v6';
 const STATIC_ASSETS = [
   '/offline.html',
   '/app.css',
@@ -104,4 +105,35 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Mọi request khác → network passthrough (không cache).
+});
+
+// PR2B: staff push — payload không PII (title/body/actionUrl do server gửi).
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch (e) { data = {}; }
+  const title = data.title || 'Khách ưu tiên';
+  const body = data.body || 'Mở Priority Inbox để xem thông tin được chia sẻ';
+  const actionUrl = (data.data && data.data.actionUrl) || data.actionUrl || '/priority/inbox';
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: body,
+      icon: '/icons/icon-192x192.png',
+      badge: '/icons/icon-96x96.png',
+      data: { actionUrl: actionUrl, sessionId: data.data && data.data.sessionId }
+    })
+  );
+});
+
+// PR2B: click notification → mở (hoặc focus) /priority/inbox.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.actionUrl) || '/priority/inbox';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (client.url.indexOf(url) !== -1 && 'focus' in client) return client.focus();
+      }
+      return self.clients.openWindow(url);
+    })
+  );
 });

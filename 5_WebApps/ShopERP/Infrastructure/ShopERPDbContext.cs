@@ -234,6 +234,10 @@ namespace VanAn.ShopERP.Infrastructure
         // PG VanAnDbContext Ignore whole entity; no Customer FK (A13 logical reference).
         public DbSet<PriorityVisitSession> PriorityVisitSessions { get; set; }
 
+        // PR2B (task card §3.2): staff Web Push subscriptions — LOCAL ShopERP SQLite.
+        // Owner = DemoUser.Id (logical, no FK); payload+UA encrypted at rest.
+        public DbSet<StaffPushSubscription> StaffPushSubscriptions { get; set; }
+
         // CC-W4-V6-3: personel profil bilgisi (doğum yılı + ghi chü) — SQLite-only.
         public DbSet<CustomerStaffProfile> CustomerStaffProfiles { get; set; }
 
@@ -421,6 +425,27 @@ namespace VanAn.ShopERP.Infrastructure
                 _ = b.HasIndex(e => new { e.TenantId, e.Status, e.ExpiresAt });
                 _ = b.HasQueryFilter(e => !e.IsDeleted);
                 _ = b.ToTable("PriorityVisitSessions");
+            });
+
+            // PR2B (task card §3.2): staff push subscriptions — SQLite-only, tenant-scoped.
+            // EndpointHash (SHA256 endpoint) cho lookup/idempotency; SubscriptionJson +
+            // UserAgent encrypted at rest (push keys là secret). Unique (Tenant,Staff,Hash).
+            _ = modelBuilder.Entity<StaffPushSubscription>(b =>
+            {
+                _ = b.HasKey(e => e.Id);
+                _ = b.Ignore(e => e.StaffPushSubscriptionId);  // Single-Identity: VO — không cột DB
+                _ = b.Property(e => e.EndpointHash).HasMaxLength(64).IsRequired();
+                _ = b.Property(e => e.SubscriptionJson)
+                    .IsRequired()
+                    .HasConversion(new EncryptedStringConverter(
+                        DataProtectionProviderAccessor.CreateProtector("StaffPushSubscription.SubscriptionJson")));
+                _ = b.Property(e => e.UserAgent)
+                    .HasConversion(new EncryptedStringConverter(
+                        DataProtectionProviderAccessor.CreateProtector("StaffPushSubscription.UserAgent")));
+                _ = b.HasIndex(e => new { e.TenantId, e.StaffUserId, e.EndpointHash }).IsUnique();
+                _ = b.HasIndex(e => new { e.TenantId, e.StaffUserId, e.IsActive });
+                _ = b.HasQueryFilter(e => !e.IsDeleted);
+                _ = b.ToTable("StaffPushSubscriptions");
             });
 
             // Customer Context CC-W3 (2026-12-02): nhãn gu + sự cố — SQLite-only.

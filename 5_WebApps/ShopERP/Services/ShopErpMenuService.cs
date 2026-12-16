@@ -2,6 +2,7 @@ using System.Security.Claims;
 using VanAn.CoreHub.Services;
 using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Common;
+using VanAn.Shared.Services;
 using VanAn.UI.Platform.Models;
 using UserRole = VanAn.Shared.Domain.Aggregates.UserAggregate.UserRole;
 
@@ -25,11 +26,16 @@ public sealed class ShopErpMenuService : IShopErpMenuService
 {
     private readonly ITenantProvider _tenantProvider;
     private readonly IVasFeatureFlagService _featureFlagService;
+    private readonly IShopFeatureSettingsService? _shopFeatureSettings;
 
-    public ShopErpMenuService(ITenantProvider tenantProvider, IVasFeatureFlagService featureFlagService)
+    // PR2B: optional param — DI injects IShopFeatureSettingsService (registered in Program.cs);
+    // null (unit tests) → fail-closed, Priority menu item hidden.
+    public ShopErpMenuService(ITenantProvider tenantProvider, IVasFeatureFlagService featureFlagService,
+        IShopFeatureSettingsService? shopFeatureSettings = null)
     {
         _tenantProvider = tenantProvider;
         _featureFlagService = featureFlagService;
+        _shopFeatureSettings = shopFeatureSettings;
     }
 
     public async Task<List<NavigationItem>> BuildAsync(ClaimsPrincipal user)
@@ -81,26 +87,37 @@ public sealed class ShopErpMenuService : IShopErpMenuService
             items.Add(new() { Title = "Bếp", Icon = "fire", Url = "/kitchen" });
         }
 
+        // PR2B: Priority_Enabled flag (per-tenant SQLite shop settings) — gate menu item.
+        bool priorityOn = false;
+        if (_shopFeatureSettings is not null && _tenantProvider.HasTenant)
+        {
+            try { priorityOn = await _shopFeatureSettings.IsEnabledAsync(_tenantProvider.TenantId, "Priority_Enabled"); }
+            catch { priorityOn = false; }
+        }
+
         // Vận hành: Staff, StoreKeeper, Owner
         if (isStaff || isStoreKeeper || isOwner)
         {
-            items.Add(new()
+            var opsChildren = new List<NavigationItem>
             {
-                Title = "Vận hành", Icon = "bag-fill",
-                Children = new()
-                {
-                    new() { Title = "POS", Icon = "bag", Url = "/pos" },
-                    // BREAKFAST COMBO BC2: trừ suất combo (quét thẻ) + quản lý gói
-                    new() { Title = "Combo — Giao suất", Icon = "ticket-perforated", Url = "/pos/combo-redeem" },
-                    new() { Title = "Combo — Gói đã bán", Icon = "gift", Url = "/pos/combos" },
-                    // Feature 3 (2026-10-08): đặt lịch nhanh — Owner/StoreKeeper/Staff tạo thay khách
-                    new() { Title = "Đặt lịch nhanh", Icon = "calendar-plus", Url = "/booking/create" },
-                    new() { Title = "Bếp", Icon = "fire", Url = "/kitchen" },
-                    new() { Title = "Đơn hàng", Icon = "list-check", Url = "/orders" },
-                    // Customer Context CC-W2 (2026-12-02): ngữ cảnh khách tại quầy (SRS §7.2)
-                    new() { Title = "Khách tại quầy", Icon = "person-badge", Url = "/counter/customer-context" },
-                }
-            });
+                new() { Title = "POS", Icon = "bag", Url = "/pos" },
+                // BREAKFAST COMBO BC2: trừ suất combo (quét thẻ) + quản lý gói
+                new() { Title = "Combo — Giao suất", Icon = "ticket-perforated", Url = "/pos/combo-redeem" },
+                new() { Title = "Combo — Gói đã bán", Icon = "gift", Url = "/pos/combos" },
+                // Feature 3 (2026-10-08): đặt lịch nhanh — Owner/StoreKeeper/Staff tạo thay khách
+                new() { Title = "Đặt lịch nhanh", Icon = "calendar-plus", Url = "/booking/create" },
+                new() { Title = "Bếp", Icon = "fire", Url = "/kitchen" },
+                new() { Title = "Đơn hàng", Icon = "list-check", Url = "/orders" },
+                // Customer Context CC-W2 (2026-12-02): ngữ cảnh khách tại quầy (SRS §7.2)
+                new() { Title = "Khách tại quầy", Icon = "person-badge", Url = "/counter/customer-context" },
+            };
+            // PR2B: staff Priority Inbox — Owner/Staff only + Priority_Enabled ON
+            // (Guard/Masterchef/StoreKeeper không đủ điều kiện phục vụ theo eligibility B6).
+            if (priorityOn && (isStaff || isOwner))
+            {
+                opsChildren.Add(new() { Title = "Priority Inbox", Icon = "star", Url = "/priority/inbox" });
+            }
+            items.Add(new() { Title = "Vận hành", Icon = "bag-fill", Children = opsChildren });
         }
 
         // VA-IIE (Sprint B, 2026-10-03): Kiểm kê / Inventory Intelligence — Owner + StoreKeeper + Kế toán trưởng (SRS §2).

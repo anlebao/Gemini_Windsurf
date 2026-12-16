@@ -745,6 +745,19 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityVisitSessionService, VanAn.ShopERP.Modules.Priority.PriorityVisitSessionService>();
             _ = builder.Services.AddHostedService<VanAn.ShopERP.Modules.Priority.PrioritySessionTimeoutWorker>();
 
+            // PR2B (task card §4): Staff Priority Inbox — realtime token, eligibility,
+            // fan-out (SignalR group ping + WebPush), push subscriptions, mini-profile
+            // composer (PR1B enforcement) + shared inbox service cho controller/page.
+            _ = builder.Services.AddSingleton<VanAn.CoreHub.Services.Priority.IPriorityRealtimeTokenService, VanAn.CoreHub.Services.Priority.PriorityRealtimeTokenService>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityStaffEligibilityService, VanAn.ShopERP.Modules.Priority.PriorityStaffEligibilityService>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityRealtimeNotifier, VanAn.ShopERP.Modules.Priority.PriorityRealtimeNotifier>();
+            _ = builder.Services.AddSingleton<VanAn.ShopERP.Modules.Priority.IStaffPushSender, VanAn.ShopERP.Modules.Priority.StaffPushSender>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityStaffNotificationService, VanAn.ShopERP.Modules.Priority.PriorityStaffNotificationService>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IStaffPushSubscriptionService, VanAn.ShopERP.Modules.Priority.StaffPushSubscriptionService>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPrioritySharedProfileClient, VanAn.ShopERP.Modules.Priority.PrioritySharedProfileClient>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityMiniProfileService, VanAn.ShopERP.Modules.Priority.PriorityMiniProfileService>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityStaffInboxService, VanAn.ShopERP.Modules.Priority.PriorityStaffInboxService>();
+
             // MFA-1 (2026-11-10, user duyệt): Admin MFA — TOTP + trusted device + email fallback
             _ = builder.Services.AddScoped<CoreHub.Services.IMfaService, CoreHub.Services.MfaService>();
 

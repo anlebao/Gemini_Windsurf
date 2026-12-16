@@ -406,6 +406,10 @@ namespace VanAn.CoreHub.Infrastructure
             // never mapped to PG. VO Ignored too (single-identity — no mapped VO entity).
             modelBuilder.Ignore<PriorityVisitSession>();
             modelBuilder.Ignore<PriorityVisitSessionId>();
+            // PR2B: StaffPushSubscription is ShopERP SQLite-only (staff-owned push,
+            // không phải customer push PG). VO Ignored too.
+            modelBuilder.Ignore<StaffPushSubscription>();
+            modelBuilder.Ignore<StaffPushSubscriptionId>();
             // BREAKFAST COMBO MVP — BC1: ledger ShopERP SQLite-only (D2) — không map PG.
             modelBuilder.Ignore<ComboTemplate>();
             modelBuilder.Ignore<CustomerCombo>();

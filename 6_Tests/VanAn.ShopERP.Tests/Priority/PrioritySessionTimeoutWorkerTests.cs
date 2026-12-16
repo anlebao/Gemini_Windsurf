@@ -82,10 +82,18 @@ public class PrioritySessionTimeoutWorkerTests : IDisposable
     private sealed class TestableWorker : PrioritySessionTimeoutWorker
     {
         public bool ToggleOn = true;
+        public int Cycles;
+        public Exception? LastError;
         public TestableWorker(IServiceProvider sp, IConfiguration config)
             : base(sp, config, NullLogger<PrioritySessionTimeoutWorker>.Instance) { }
         public Task Run(CancellationToken ct) => ExecuteAsync(ct);
         public Task<int> Cycle(DateTime now, CancellationToken ct) => ProcessDueSessionsAsync(now, ct);
+        protected override async Task<int> ProcessDueSessionsAsync(DateTime now, CancellationToken ct)
+        {
+            Cycles++;
+            try { return await base.ProcessDueSessionsAsync(now, ct); }
+            catch (Exception ex) { LastError = ex; throw; }
+        }
     }
 
     private static IConfiguration Config(int seconds = 60) => new ConfigurationBuilder()
@@ -155,6 +163,9 @@ public class PrioritySessionTimeoutWorkerTests : IDisposable
         var worker = new TestableWorker(_sp, Config(15));
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(900));
         await worker.Run(cts.Token);
+
+        Assert.True(worker.LastError is null, $"cycle threw: {worker.LastError}");
+        Assert.True(worker.Cycles > 0, "worker never processed a cycle");
 
         using var verifyScope = _sp.CreateScope();
         var db = verifyScope.ServiceProvider.GetRequiredService<ShopERPDbContext>();

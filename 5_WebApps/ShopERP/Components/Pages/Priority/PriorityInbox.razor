@@ -1,0 +1,430 @@
+@page "/priority/inbox"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.SignalR.Client
+@using Microsoft.JSInterop
+@using System.Security.Claims
+@using VanAn.ShopERP.Modules.Priority
+@using VanAn.Shared.Domain
+@using VanAn.Shared.Domain.Common
+@using VanAn.Shared.Services
+
+@inject IPriorityStaffInboxService Inbox
+@inject IPriorityStaffEligibilityService Eligibility
+@inject VanAn.CoreHub.Services.Priority.IPriorityRealtimeTokenService RealtimeTokens
+@inject IStaffPushSubscriptionService PushSubs
+@inject ITenantProvider TenantProvider
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IConfiguration Config
+@inject ILogger<PriorityInbox> Logger
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+
+@* PR2B (task card §4.7): Staff Priority Inbox — mobile-first.
+   Data qua IPriorityStaffInboxService (cùng service với API controller — không
+   duplicate filtering). SignalR ping chỉ là trigger reload; data thật luôn qua
+   service server-side. Flag OFF → không render nội dung. *@
+
+<PageTitle>Priority Inbox</PageTitle>
+
+<div class="container-fluid py-3" data-testid="priority-inbox">
+    <VanACard Header="Priority Inbox" data-testid="priority-inbox-header">
+        <HeaderActions>
+            <span class="badge bg-primary me-2" data-testid="priority-inbox-count">@_openCount đang chờ</span>
+            <VanAButton Variant="outline" Size="small" Icon="bell" OnClick="TogglePushAsync"
+                        Disabled="_busy" data-testid="priority-push-toggle">
+                @(_pushOn ? "Tắt thông báo" : "Bật thông báo")
+            </VanAButton>
+            <VanAButton Variant="outline" Size="small" Icon="arrow-clockwise" OnClick="ReloadAsync"
+                        Disabled="_busy" data-testid="priority-refresh-btn">Làm mới</VanAButton>
+        </HeaderActions>
+        <ChildContent>
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <VanAAlert Variant="error" Message="@_error" Dismissible="true" />
+            }
+            @if (_info is not null)
+            {
+                <VanAAlert Variant="info" Message="@_info" Dismissible="true" />
+            }
+        </ChildContent>
+    </VanACard>
+
+    @if (!_loaded)
+    {
+        <VanACard><ChildContent><p class="mb-0">Đang tải…</p></ChildContent></VanACard>
+    }
+    else if (!_featureOn)
+    {
+        <VanAAlert Variant="warning" Title="Priority chưa bật"
+                   Message="Priority mode chưa được bật cho cửa hàng này. Bật trong Settings → Shop Features."
+                   Dismissible="false" data-testid="priority-flag-off" />
+    }
+    else if (_items.Count == 0)
+    {
+        <VanACard data-testid="priority-inbox-empty">
+            <ChildContent>
+                <p class="mb-0">Chưa có khách Priority đang chờ — khi có khách check-in, card sẽ hiện ở đây.</p>
+            </ChildContent>
+        </VanACard>
+    }
+    else
+    {
+        @foreach (var item in _items)
+        {
+            var itemId = item.SessionId;
+            <VanACard data-testid="priority-inbox-card">
+                <ChildContent>
+                    <div class="mb-1">
+                        @if (item.Status == "Acknowledged")
+                        {
+                            <span class="badge bg-info text-dark" data-testid="priority-status-acknowledged">Đã tiếp nhận</span>
+                        }
+                        else if (item.Status == "Assigned")
+                        {
+                            <span class="badge bg-info text-dark" data-testid="priority-status-assigned">
+                                Đã gán@(item.AssignedToStaffUserId == _staffUserId ? " cho bạn" : "")</span>
+                        }
+                        @if (!string.IsNullOrEmpty(item.Profile.LoyaltyTier))
+                        {
+                            <span class="badge bg-warning text-dark" data-testid="priority-tier">@item.Profile.LoyaltyTier@(
+                                item.Profile.LoyaltyPoints is int p ? $" · {p} điểm" : "")</span>
+                        }
+                    </div>
+                    <h5 class="card-title" data-testid="priority-display-name">@Greeting(item)</h5>
+                    <p class="text-muted mb-2">
+                        <i class="fas fa-@MethodIcon(item.CheckInMethod) me-1"></i>@MethodLabel(item.CheckInMethod)
+                        · chờ @WaitLabel(item)
+                        @if (item.Profile.VisitCount is int vc && vc > 0)
+                        {
+                            <span> · đã đến @vc lần@(item.Profile.LastVisitAt is DateTime lv ? $" · gần nhất {lv:dd/MM}" : "")</span>
+                        }
+                    </p>
+                    @if (item.Profile.Preferences.Count > 0)
+                    {
+                        <div class="mb-2" data-testid="priority-chips">
+                            @foreach (var chip in item.Profile.Preferences)
+                            {
+                                <span class="badge @(chip.Kind == "Constraint" ? "bg-danger" : "bg-light text-dark border") me-1"
+                                      data-testid="priority-chip">@chip.Label</span>
+                            }
+                        </div>
+                    }
+                    <div class="d-flex flex-wrap gap-2">
+                        @if (item.Status is "Active" or "Acknowledged" or "Assigned")
+                        {
+                            @if (item.AcknowledgedByStaffUserId != _staffUserId)
+                            {
+                                <VanAButton Variant="primary" Size="small" Icon="check"
+                                            OnClick="() => AcknowledgeAsync(item)"
+                                            Disabled="_busy" data-testid="priority-acknowledge-btn">Tiếp nhận</VanAButton>
+                            }
+                            @if (_isOwner)
+                            {
+                                <select class="form-select form-select-sm w-auto" data-testid="priority-assign-select"
+                                        value="@AssignVal(itemId)"
+                                        @onchange="e => SetAssign(itemId, e.Value?.ToString())">
+                                    <option value="">Gán cho…</option>
+                                    @foreach (var m in _eligible)
+                                    {
+                                        <option value="@m.StaffUserId">@m.DisplayName</option>
+                                    }
+                                </select>
+                                <VanAButton Variant="outline" Size="small" Icon="person-check"
+                                            OnClick="() => AssignAsync(item)"
+                                            Disabled="_busy" data-testid="priority-assign-btn">Gán</VanAButton>
+                            }
+                            else if (item.AssignedToStaffUserId != _staffUserId)
+                            {
+                                <VanAButton Variant="outline" Size="small" Icon="person-check"
+                                            OnClick="() => SelfAssignAsync(item)"
+                                            Disabled="_busy" data-testid="priority-selfassign-btn">Tự nhận</VanAButton>
+                            }
+                            <VanAButton Variant="success" Size="small" Icon="check-circle"
+                                        OnClick="() => AskComplete(item)"
+                                        Disabled="_busy" data-testid="priority-complete-btn">Hoàn tất</VanAButton>
+                        }
+                    </div>
+                </ChildContent>
+            </VanACard>
+        }
+    }
+
+    <VanAModal IsVisible="_confirming" Title="Hoàn tất phục vụ?" OnClose="() => _confirming = false">
+        <Body>
+            <p>Đánh dấu khách này đã được phục vụ xong? Session sẽ đóng.</p>
+        </Body>
+        <Footer>
+            <VanAButton Variant="secondary" OnClick="() => _confirming = false" data-testid="priority-complete-cancel">Huỷ</VanAButton>
+            <VanAButton Variant="success" OnClick="ConfirmCompleteAsync" Loading="_busy"
+                        data-testid="priority-complete-confirm">Hoàn tất</VanAButton>
+        </Footer>
+    </VanAModal>
+</div>
+
+@code {
+    private List<PriorityInboxItem> _items = new();
+    private List<EligibleStaffMember> _eligible = new();
+    private readonly Dictionary<Guid, string> _assignTarget = new();
+    private bool _loaded;
+    private bool _featureOn = true;
+    private bool _busy;
+    private bool _pushOn;
+    private bool _confirming;
+    private bool _isOwner;
+    private bool _disposed;
+    private PriorityInboxItem? _pendingComplete;
+    private Guid _tenantId;
+    private Guid _staffUserId;
+    private string? _error;
+    private string? _info;
+    private HubConnection? _hub;
+
+    private int _openCount => _items.Count(i => i.Status is "Active" or "Acknowledged" or "Assigned");
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+            var user = auth.User;
+            _isOwner = user.IsInRole("Owner");
+            Guid.TryParse(user.FindFirst("sub")?.Value ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value,
+                out _staffUserId);
+            var tenantClaim = user.FindFirst("tenant_id")?.Value ?? user.FindFirst("TenantId")?.Value;
+            _tenantId = Guid.TryParse(tenantClaim, out var t) ? t
+                : (TenantProvider.HasTenant ? TenantProvider.TenantId : Guid.Empty);
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "PriorityInbox: init failed");
+            _error = "Không tải được inbox. Thử Làm mới.";
+            _loaded = true;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        try
+        {
+            // Flag gate đi qua service (fail-closed server-side) — FeatureEnabled=false
+            // → deny-state, không render nội dung khách.
+            var result = await Inbox.GetInboxAsync(_tenantId, _staffUserId, false, 50, CancellationToken.None);
+            _featureOn = result.FeatureEnabled;
+            _items = result.Items.ToList();
+            foreach (var i in _items) _assignTarget.TryAdd(i.SessionId, "");
+            if (_isOwner)
+                _eligible = (await Eligibility.GetEligibleStaffAsync(_tenantId, CancellationToken.None)).ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "PriorityInbox: reload failed");
+            _error = "Không tải được inbox. Thử Làm mới.";
+        }
+        finally
+        {
+            _loaded = true;
+        }
+    }
+
+    private static string Greeting(PriorityInboxItem i)
+        => !string.IsNullOrEmpty(i.Profile.Salutation) && i.Profile.DisplayName != PriorityMiniProfileService.GenericDisplayName
+            ? $"{i.Profile.Salutation} {i.Profile.DisplayName}"
+            : i.Profile.DisplayName;
+
+    private static string MethodIcon(string method) => method switch
+    {
+        "Qr" => "qrcode",
+        "Geofence" => "location-dot",
+        "Booking" => "calendar-check",
+        _ => "user-check"
+    };
+
+    private static string MethodLabel(string method) => method switch
+    {
+        "Qr" => "Quét QR",
+        "Geofence" => "Định vị",
+        "Booking" => "Lịch hẹn",
+        _ => "Thủ công"
+    };
+
+    private static string WaitLabel(PriorityInboxItem i)
+    {
+        var w = DateTime.UtcNow - i.CheckedInAt;
+        return w.TotalHours >= 1 ? $"{(int)w.TotalHours} giờ {w.Minutes} phút" : $"{Math.Max(1, (int)w.TotalMinutes)} phút";
+    }
+
+    private async Task RunAction(Func<Task<PriorityMutationResult>> action)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var r = await action();
+            if (r.Status == PriorityMutationStatus.Ok)
+            {
+                _info = null;
+                await ReloadAsync();
+            }
+            else
+            {
+                _error = r.ErrorCode switch
+                {
+                    "ALREADY_ACKNOWLEDGED" => "Nhân viên khác đã tiếp nhận khách này.",
+                    "NOT_ELIGIBLE" => "Nhân viên này không đang trong ca hoặc không đủ quyền.",
+                    "SESSION_CLOSED" => "Session đã đóng.",
+                    "NOT_FOUND" => "Không tìm thấy session.",
+                    _ => "Thao tác không thành công. Thử lại."
+                };
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "PriorityInbox: action failed");
+            _error = "Thao tác không thành công. Thử lại.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task AcknowledgeAsync(PriorityInboxItem item)
+        => RunAction(() => Inbox.AcknowledgeAsync(_tenantId, item.SessionId, _staffUserId, CancellationToken.None));
+
+    private Task SelfAssignAsync(PriorityInboxItem item)
+        => RunAction(() => Inbox.AssignAsync(_tenantId, item.SessionId, _staffUserId, _isOwner, _staffUserId, CancellationToken.None));
+
+    private string AssignVal(Guid sessionId)
+        => _assignTarget.TryGetValue(sessionId, out var v) ? v : "";
+
+    private void SetAssign(Guid sessionId, string? value)
+        => _assignTarget[sessionId] = value ?? "";
+
+    private Task AssignAsync(PriorityInboxItem item)
+    {
+        var raw = AssignVal(item.SessionId);
+        if (!Guid.TryParse(raw, out var target))
+        {
+            _error = "Chọn nhân viên để gán.";
+            return Task.CompletedTask;
+        }
+        return RunAction(() => Inbox.AssignAsync(_tenantId, item.SessionId, _staffUserId, _isOwner, target, CancellationToken.None));
+    }
+
+    private void AskComplete(PriorityInboxItem item)
+    {
+        _pendingComplete = item;
+        _confirming = true;
+    }
+
+    private Task ConfirmCompleteAsync()
+    {
+        _confirming = false;
+        var item = _pendingComplete;
+        _pendingComplete = null;
+        if (item is null) return Task.CompletedTask;
+        return RunAction(() => Inbox.CompleteAsync(_tenantId, item.SessionId, _staffUserId, _isOwner, CancellationToken.None));
+    }
+
+    /// <summary>Push toggle — xin quyền + đăng ký subscription qua JS, rồi lưu server-side.</summary>
+    private async Task TogglePushAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            if (!_pushOn)
+            {
+                var vapidKey = Config["PushNotifications:VapidPublicKey"] ?? "";
+                var json = await JS.InvokeAsync<string?>("vananPriorityPush.subscribe", vapidKey);
+                if (!string.IsNullOrEmpty(json))
+                {
+                    await PushSubs.SubscribeAsync(_tenantId, _staffUserId, json, null, CancellationToken.None);
+                    _pushOn = true;
+                    _info = "Đã bật thông báo Priority trên thiết bị này.";
+                }
+                else
+                {
+                    _info = "Trình duyệt chưa cho phép thông báo.";
+                }
+            }
+            else
+            {
+                var endpoint = await JS.InvokeAsync<string?>("vananPriorityPush.unsubscribe");
+                await PushSubs.UnsubscribeAsync(_tenantId, _staffUserId, endpoint, CancellationToken.None);
+                _pushOn = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "PriorityInbox: push toggle failed");
+            _info = "Không đổi được cài đặt thông báo.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// SignalR: connect /orderHub → lấy realtime token → JoinPriorityTenantGroup.
+    /// Ping chỉ trigger reload; data thật luôn qua IPriorityStaffInboxService.
+    /// Reconnect → join lại group bằng token mới.
+    /// </summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || !_featureOn) return;
+        try
+        {
+            _pushOn = await JS.InvokeAsync<bool>("vananPriorityPush.isSubscribed");
+        }
+        catch { /* push state unknown — toggle still works */ }
+
+        try
+        {
+            _hub = new HubConnectionBuilder()
+                .WithUrl(Nav.ToAbsoluteUri("/orderHub"))
+                .WithAutomaticReconnect()
+                .Build();
+
+            _hub.On<PrioritySessionChangedPayload>(PriorityRealtimeNotifier.EventName, async _ =>
+            {
+                if (_disposed) return;
+                try { await InvokeAsync(async () => { await ReloadAsync(); StateHasChanged(); }); } catch { }
+                try { await JS.InvokeVoidAsync("kitchenSound.alertNewOrder"); } catch { }
+            });
+
+            _hub.Reconnected += async _ =>
+            {
+                try { await JoinGroupAsync(); } catch { }
+            };
+
+            await _hub.StartAsync();
+            await JoinGroupAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "PriorityInbox: SignalR failed — inbox chỉ cập nhật khi bấm Làm mới");
+        }
+    }
+
+    private async Task JoinGroupAsync()
+    {
+        if (_hub is null || _tenantId == Guid.Empty || _staffUserId == Guid.Empty) return;
+        var token = RealtimeTokens.CreateToken(_tenantId, _staffUserId);
+        await _hub.InvokeAsync("JoinPriorityTenantGroup", _tenantId, token);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        if (_hub is not null)
+        {
+            try { await _hub.DisposeAsync(); } catch { }
+        }
+    }
+}

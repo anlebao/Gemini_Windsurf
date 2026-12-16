@@ -237,6 +237,21 @@ public class ComponentTestBase : TestContext
         Services.AddSingleton<ISmartEntryDialogService>(sp => new SmartEntryDialogService(
             sp.GetRequiredService<IVoucherTextParseService>(), sp.GetRequiredService<VoucherTextParseService>(), null, null));
 
+        // PR2B (T2 rule — mock cùng commit với [Inject] mới): PriorityInbox.razor injects.
+        // Default: inbox rỗng + FeatureEnabled=true → trang render empty-state; tests override.
+        var mockInbox = new Mock<VanAn.ShopERP.Modules.Priority.IPriorityStaffInboxService>();
+        mockInbox.Setup(s => s.GetInboxAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new VanAn.ShopERP.Modules.Priority.PriorityInboxResult(
+                true, Array.Empty<VanAn.ShopERP.Modules.Priority.PriorityInboxItem>()));
+        Services.AddSingleton(mockInbox.Object);
+        Services.AddSingleton<VanAn.ShopERP.Modules.Priority.IPriorityStaffEligibilityService>(
+            _ => new Mock<VanAn.ShopERP.Modules.Priority.IPriorityStaffEligibilityService>().Object);
+        Services.AddSingleton<VanAn.CoreHub.Services.Priority.IPriorityRealtimeTokenService>(
+            _ => new Mock<VanAn.CoreHub.Services.Priority.IPriorityRealtimeTokenService>().Object);
+        Services.AddSingleton<VanAn.ShopERP.Modules.Priority.IStaffPushSubscriptionService>(
+            _ => new Mock<VanAn.ShopERP.Modules.Priority.IStaffPushSubscriptionService>().Object);
+
         // Bunit automatically discovers components from referenced assemblies
         // UI.Platform is already referenced in the project, so components should be discoverable
     }

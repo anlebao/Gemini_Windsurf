@@ -17,6 +17,7 @@
 @inject IConfiguration Configuration
 @inject ITenantProvider TenantProvider
 @inject VanAn.CoreHub.Infrastructure.VanAnDbContext PgDbContext
+@inject VanAn.Shared.Services.IShopFeatureSettingsService FeatureSettings
 
 <PageTitle>Sitemap - @(string.IsNullOrEmpty(_tenantName) ? "Shop AI" : _tenantName)</PageTitle>
 
@@ -71,6 +72,18 @@
                                     <span class="sitemap-link-icon">🙋</span>
                                     <span>Khách tại quầy — ngữ cảnh</span>
                                 </a>
+                            </Authorized>
+                        </AuthorizeView>
+                        @* PR2B: Priority Inbox — Owner/Staff + Priority_Enabled ON *@
+                        <AuthorizeView Roles="Staff,Owner" Context="innerAuth">
+                            <Authorized>
+                                @if (_priorityEnabled)
+                                {
+                                    <a href="/priority/inbox" class="sitemap-link" data-testid="link-priority-inbox">
+                                        <span class="sitemap-link-icon">⭐</span>
+                                        <span>Priority Inbox</span>
+                                    </a>
+                                }
                             </Authorized>
                         </AuthorizeView>
                         <AuthorizeView Roles="Staff,StoreKeeper,Owner,Masterchef" Context="innerAuth">
@@ -938,6 +951,7 @@
     // Issue #192 (2026-10-15): BCTC chỉ cho tenant KHÔNG phải HKD (HTX/DN — theo Tenant.Type,
     // KHÔNG dùng BusinessType vì HTX từ HKD vẫn giữ BusinessType=HouseholdBusiness).
     private bool _canAccessVasReports;
+    private bool _priorityEnabled;              // PR2B: Priority_Enabled flag → hiện link Priority Inbox
 
     protected override async Task OnInitializedAsync()
     {
@@ -977,6 +991,9 @@
                 _canAccessVasReports = tenant?.Type is not null && tenant?.Type != TenantType.HKD;
                 // DV-1 (2026-12-11): hiện card HTX (xét duyệt thành viên / Điều lệ) cho tenant HTX.
                 _isHtx = tenant?.Type == TenantType.HTX;
+                // PR2B: Priority_Enabled flag → hiện link /priority/inbox trong sitemap.
+                try { _priorityEnabled = await FeatureSettings.IsEnabledAsync(TenantProvider.TenantId, "Priority_Enabled"); }
+                catch { _priorityEnabled = false; }
             }
             catch (Exception)
             {

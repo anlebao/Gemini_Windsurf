@@ -1976,6 +1976,10 @@ namespace VanAn.Gateway
             _ = builder.Services.AddSingleton<VanAn.Gateway.Services.Priority.IMinorRestrictionPolicy, VanAn.Gateway.Services.Priority.NullMinorRestrictionPolicy>();
             _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPriorityConsentEnforcementService, VanAn.Gateway.Services.Priority.PriorityConsentEnforcementService>();
             _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityConsentInvalidationSubscriber>();
+            // PR2B (task card §4.4): owner notification center audit trail — consume
+            // vanan.shoperp.priority.check.in.completed → TenantNotification (category
+            // Priority=11), dedup via ProcessedSyncEvent, body không PII.
+            _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityCheckInNotificationSubscriber>();
 
             // PR2A (VanAn Priority): check-in orchestration — eligibility gate
             // (tenant flag + opt-in/mode + consent Presence) + multi-VPS routing

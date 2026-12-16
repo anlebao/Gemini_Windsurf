@@ -101,5 +101,11 @@ namespace VanAn.Shared.Domain
         // BuildSubject("PrioritySessionEnded","shoperp")     → vanan.shoperp.priority.session.ended
         public const string PriorityCheckInCompleted = "PriorityCheckInCompleted";
         public const string PrioritySessionEnded = "PrioritySessionEnded";
+
+        // PR2B: durable access-audit hook — staff viewed a customer mini-profile.
+        // Payload: sessionId/staffUserId/tenantId/customerId/categoriesReturned/occurredAtUtc.
+        // NOT a finished audit — PR1C privacy pipeline is the consumer (card §4.5 step 5).
+        // BuildSubject → vanan.shoperp.priority.profile.viewed
+        public const string PriorityProfileViewed = "PriorityProfileViewed";
     }
 }

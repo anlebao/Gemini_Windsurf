@@ -59,6 +59,7 @@ public sealed class PriorityVisitSessionService(
     IOutboxRepository outbox,
     IPrioritySessionTimeoutProvider timeouts,
     IMeteringClient? metering = null,
+    IPriorityStaffNotificationService? staffNotifier = null,
     ILogger<PriorityVisitSessionService>? logger = null) : IPriorityVisitSessionService
 {
     private static readonly JsonSerializerOptions PayloadJson = new()
@@ -174,6 +175,20 @@ public sealed class PriorityVisitSessionService(
                 ?? throw new InvalidOperationException(
                     "Check-in unique constraint violated but no winning session found."); // lỗi thật — bubble up
             return ToResult(winner, existing: true);
+        }
+
+        // Step 7.5 — PR2B fan-out AFTER commit (card §4.3 step 7): không trong
+        // transaction, fail-open (B10) — lỗi notify không làm hỏng check-in.
+        if (staffNotifier is not null)
+        {
+            try
+            {
+                await staffNotifier.NotifySessionCreatedAsync(session, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "Priority staff fan-out failed: session={SessionId}", session.Id);
+            }
         }
 
         // Step 8 — metering fire-and-forget (fail-open G9 — không block check-in).
