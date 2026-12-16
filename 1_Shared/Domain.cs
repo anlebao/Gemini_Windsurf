@@ -154,6 +154,54 @@ namespace VanAn.Shared.Domain
     }
 
     /// <summary>
+    /// VS1 (venue-slots, approved 2026-12-15): loại hình quán — tenant tự chọn trong
+    /// ShopFeatureSettings (KHÔNG suy ra từ IndustrySector/TenantType/BusinessType — 3 enum
+    /// đó là chiều pháp lý/thuế). Drives display terminology qua <see cref="VenueTerminology"/>:
+    /// SlotNoun (Bàn/Phòng/Ghế) + PrepAreaLabel (Bếp/Phòng pha chế). Default Generic = Bàn/Bếp
+    /// (backward compatible với label hiện tại).
+    /// </summary>
+    public enum VenueType
+    {
+        /// <summary>Mặc định — Bàn / Bếp.</summary>
+        Generic = 0,
+        /// <summary>Nhà hàng, quán ăn — Bàn / Bếp.</summary>
+        Restaurant = 1,
+        /// <summary>Quán cafe — Bàn / Phòng pha chế.</summary>
+        Cafe = 2,
+        /// <summary>Quán bar — Bàn / Phòng pha chế.</summary>
+        Bar = 3,
+        /// <summary>Quán karaoke — Phòng / Phòng pha chế.</summary>
+        Karaoke = 4,
+        /// <summary>Tiệm nail — Ghế / Quầy làm việc.</summary>
+        NailSalon = 5,
+        /// <summary>Tiệm barber — Ghế / Quầy làm việc.</summary>
+        BarberShop = 6
+    }
+
+    /// <summary>
+    /// VS1: terminology theo <see cref="VenueType"/> — static mapper, KHÔNG i18n framework.
+    /// Trả label hiển thị cho "chỗ ngồi" (bàn/phòng/ghế) + "khu pha chế" (bếp/bar).
+    /// </summary>
+    public static class VenueTerminology
+    {
+        /// <summary>Label set cho một VenueType.</summary>
+        public record Labels(string SlotNoun, string PrepAreaLabel);
+
+        private static readonly Labels DefaultLabels = new("Bàn", "Bếp");
+
+        public static Labels Get(VenueType venueType) => venueType switch
+        {
+            VenueType.Cafe => new("Bàn", "Phòng pha chế"),
+            VenueType.Bar => new("Bàn", "Phòng pha chế"),
+            VenueType.Karaoke => new("Phòng", "Phòng pha chế"),
+            VenueType.NailSalon => new("Ghế", "Quầy làm việc"),
+            VenueType.BarberShop => new("Ghế", "Quầy làm việc"),
+            // Generic + Restaurant + unknown → default (Bàn/Bếp)
+            _ => DefaultLabels
+        };
+    }
+
+    /// <summary>
     /// Accounting Period for Household Business reporting
     /// </summary>
     public record AccountingPeriod(int Year, int Month)
@@ -2599,6 +2647,29 @@ namespace VanAn.Shared.Domain
         public void SetOutletId(Guid? outletId)
         {
             OutletId = outletId;
+            UpdateAudit();
+        }
+
+        // VS1 (venue-slots, approved 2026-12-15): mã chỗ ngồi phát sinh đơn — bàn/phòng/ghế
+        // free-form ("B1", "P2", "5"). Nullable pass-through — null hợp lệ (đơn takeaway/online).
+        // Free-form vì QR `?table=` cũ + slot chưa đăng ký vẫn phải chấp nhận (D1 task card).
+        // Registry VenueSlot (VS2) KHÔNG FK vào đây — match theo Code khi derive status board.
+        public const int SlotCodeMaxLength = 32;
+        public string? SlotCode { get; protected set; }
+
+        /// <summary>VS1: gán mã chỗ ngồi — trim + uppercase, null/empty → null, max 32.</summary>
+        public void SetSlotCode(string? slotCode)
+        {
+            if (string.IsNullOrWhiteSpace(slotCode))
+            {
+                SlotCode = null;
+                UpdateAudit();
+                return;
+            }
+            var normalized = slotCode.Trim().ToUpperInvariant();
+            if (normalized.Length > SlotCodeMaxLength)
+                throw new ArgumentException($"SlotCode too long (max {SlotCodeMaxLength}).", nameof(slotCode));
+            SlotCode = normalized;
             UpdateAudit();
         }
 
@@ -6941,6 +7012,92 @@ namespace VanAn.Shared.Domain
 
             CustomerId = customerId;
             Confidence = VisitConfidence.Confirmed;
+            UpdateAudit();
+        }
+    }
+
+    // ────────────────────────────────────────────────────────────────────────
+    // VS2 (venue-slots): registry chỗ ngồi (bàn/phòng/ghế) — ShopERP SQLite-only.
+    // Order.SlotCode là free-form (VS1 D1) nên KHÔNG có FK tới đây; status board
+    // derive trạng thái bằng match Code ↔ SlotCode trên các đơn đang mở.
+    // ────────────────────────────────────────────────────────────────────────
+
+    /// <summary>VS2: business-key VO — Ignored in EF config (single-identity).</summary>
+    public record VenueSlotId(Guid Value);
+
+    /// <summary>VS2: hạng chỗ ngồi — chỉ là attribute/display (phụ thu VIP deferred).</summary>
+    public enum VenueSlotTier
+    {
+        Normal = 0,
+        VIP = 1
+    }
+
+    /// <summary>
+    /// VS2: một chỗ ngồi/phòng/ghế được đăng ký bởi tenant. Code ngắn gọn, unique
+    /// per tenant trong các row chưa xoá; Label là tên hiển thị tuỳ chọn.
+    /// IsActive=false giữ code nhưng ẩn khỏi picker.
+    /// </summary>
+    public class VenueSlot : BaseEntity, IMustHaveTenant
+    {
+        public const int CodeMaxLength = 16;
+        public const int LabelMaxLength = 64;
+
+        /// <summary>Business key VO — EF Ignore; ctor syncs <see cref="BaseEntity.Id"/>.</summary>
+        public VenueSlotId VenueSlotId { get; protected set; } = new VenueSlotId(Guid.NewGuid());
+
+        /// <summary>Mã ngắn ("B1", "P2", "G3") — normalized trim + uppercase.</summary>
+        public string Code { get; protected set; } = string.Empty;
+
+        /// <summary>Tên hiển thị tuỳ chọn ("Bàn sân thượng 1"); fallback display = Code.</summary>
+        public string? Label { get; protected set; }
+
+        public VenueSlotTier Tier { get; protected set; } = VenueSlotTier.Normal;
+        public int SortOrder { get; protected set; }
+        public bool IsActive { get; protected set; } = true;
+
+        protected VenueSlot() { }
+
+        private VenueSlot(TenantId tenantId) : base(tenantId) { }
+
+        public static VenueSlot Create(
+            TenantId tenantId,
+            string code,
+            string? label = null,
+            VenueSlotTier tier = VenueSlotTier.Normal,
+            int sortOrder = 0)
+        {
+            var slot = new VenueSlot(tenantId);
+            slot.SetCode(code);
+            slot.Update(label, tier, sortOrder);
+            slot.VenueSlotId = new VenueSlotId(Guid.NewGuid());
+            slot.Id = slot.VenueSlotId.Value; // Single-Identity
+            return slot;
+        }
+
+        private void SetCode(string code)
+        {
+            if (string.IsNullOrWhiteSpace(code))
+                throw new ArgumentException("Slot code is required.", nameof(code));
+            var normalized = code.Trim().ToUpperInvariant();
+            if (normalized.Length > CodeMaxLength)
+                throw new ArgumentException($"Slot code too long (max {CodeMaxLength}).", nameof(code));
+            Code = normalized;
+        }
+
+        /// <summary>Code là identity nghiệp vụ ổn định — chỉ cập nhật label/tier/order.</summary>
+        public void Update(string? label, VenueSlotTier tier, int sortOrder)
+        {
+            if (label is not null && label.Length > LabelMaxLength)
+                throw new ArgumentException($"Slot label too long (max {LabelMaxLength}).", nameof(label));
+            Label = string.IsNullOrWhiteSpace(label) ? null : label.Trim();
+            Tier = tier;
+            SortOrder = sortOrder;
+            UpdateAudit();
+        }
+
+        public void SetActive(bool isActive)
+        {
+            IsActive = isActive;
             UpdateAudit();
         }
     }

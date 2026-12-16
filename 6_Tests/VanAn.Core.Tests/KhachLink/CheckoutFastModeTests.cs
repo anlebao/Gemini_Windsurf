@@ -163,12 +163,12 @@ public class CheckoutFastModeTests : TestContext
         note.Should().Contain("[Hẹn lấy: 15 phút]");
     }
 
-    [Fact(DisplayName = "Regression BuildCustomerNotes: DINEIN giữ [Bàn số], không thêm Tên đơn/Hẹn lấy")]
+    [Fact(DisplayName = "VS1 BuildCustomerNotes: DINEIN KHÔNG ghép [Bàn số] — slot đi qua Order.SlotCode first-class")]
     public void Notes_Dinein_Adds_Table_Only()
     {
         var cart = new CartState { OrderType = "DINEIN", TableNumber = "5" };
         var note = Checkout.BuildCustomerNotes(cart);
-        note.Should().Contain("[Bàn số: 5]");
+        note.Should().NotContain("[Bàn số", "VS1: số bàn chuyển sang Order.SlotCode — không dual-write vào notes");
         note.Should().NotContain("[Tên đơn");
         note.Should().NotContain("[Hẹn lấy");
     }

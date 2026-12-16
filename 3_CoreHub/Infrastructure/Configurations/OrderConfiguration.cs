@@ -111,6 +111,10 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(o => o.OutletId);
             _ = builder.HasIndex(o => o.OutletId);
 
+            // VS1 (venue-slots): mã chỗ ngồi free-form — nullable, no index (low-cardinality
+            // per-tenant; status board group-by qua TenantId filter trước).
+            _ = builder.Property(o => o.SlotCode).HasMaxLength(Order.SlotCodeMaxLength);
+
             // Navigation properties
             _ = builder.HasOne(o => o.Customer)
                   .WithMany(c => c.Orders)

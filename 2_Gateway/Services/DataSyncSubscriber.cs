@@ -142,6 +142,11 @@ namespace VanAn.Gateway.Services
                     case "order.status.changed":
                         await SyncOrderStatusAsync(doc.RootElement, dbContext, scopeSp, cancellationToken);
                         break;
+                    case "order.slot.changed":
+                    case "orderslotchanged":
+                        // VS3 (venue-slots): đổi bàn trên ShopERP → cập nhật Order.SlotCode PG.
+                        await SyncOrderSlotAsync(doc.RootElement, dbContext, scopeSp, cancellationToken);
+                        break;
                     case "order.created":
                     case "ordercreated":
                         await SyncOrderCreatedAsync(doc.RootElement, dbContext, scopeSp, cancellationToken);
@@ -507,6 +512,49 @@ namespace VanAn.Gateway.Services
                         _logger.LogWarning(roleEx, "DataSyncSubscriber: role fan-out republish failed for {OrderId}", orderId);
                     }
                 }
+            }
+        }
+
+        /// <summary>
+        /// VS3 (venue-slots): Sync OrderSlotChanged — cập nhật Order.SlotCode trên PG.
+        /// Payload (VenueSlotService.EnqueueSlotChangedAsync):
+        ///   { orderId, tenantId, slotCode, fromSlotCode, timestamp }
+        /// Direction: SQLite→PG (subject vanan.shoperp.order.slot.changed).
+        /// </summary>
+        internal async Task SyncOrderSlotAsync(JsonElement data, IVanAnDbContext dbContext, IServiceProvider scopeSp, CancellationToken ct)
+        {
+            if (!data.TryGetProperty("orderId", out var orderIdProp)
+                || !data.TryGetProperty("slotCode", out var slotProp))
+            {
+                _logger.LogWarning("SyncOrderSlotAsync: missing orderId/slotCode in event data");
+                return;
+            }
+
+            Guid orderId = orderIdProp.GetGuid();
+            string? slotCode = slotProp.ValueKind == JsonValueKind.Null ? null : slotProp.GetString();
+
+            Guid tenantId = data.TryGetProperty("tenantId", out var tidProp) ? tidProp.GetGuid() : Guid.Empty;
+            if (tenantId == Guid.Empty)
+            {
+                _logger.LogWarning("SyncOrderSlotAsync: missing tenantId for order {OrderId} — cannot set tenant context", orderId);
+                return;
+            }
+            var tenantProvider = scopeSp.GetRequiredService<ITenantProvider>();
+            tenantProvider.SetTenant(tenantId);
+
+            var order = await dbContext.Orders.FirstOrDefaultAsync(o => o.Id == orderId, ct);
+            if (order == null)
+            {
+                _logger.LogWarning("SyncOrderSlotAsync: order {OrderId} not found in PostgreSQL (tenant {TenantId}) — skipping", orderId, tenantId);
+                return;
+            }
+
+            if (!string.Equals(order.SlotCode, slotCode, StringComparison.Ordinal))
+            {
+                order.SetSlotCode(slotCode);
+                await dbContext.SaveChangesAsync(ct);
+                _logger.LogInformation("Synced order {OrderId} slot → {SlotCode} in PostgreSQL (tenant {TenantId})",
+                    orderId, slotCode, tenantId);
             }
         }
 

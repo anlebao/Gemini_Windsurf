@@ -71,6 +71,11 @@ namespace VanAn.CoreHub.Commands
         /// snapshot vào Order.OutletId tại creation. Null ≡ single-outlet tenant (backward compatible).
         /// Không validate tồn tại ở đây — Outlet management UI deferred, giá trị do caller chịu trách nhiệm.</summary>
         public Guid? OutletId { get; set; }
+
+        /// <summary>VS1 (venue-slots, approved 2026-12-15): mã chỗ ngồi free-form ("B1", "P2", "5") —
+        /// nullable pass-through vào Order.SlotCode. Null = đơn không gắn chỗ ngồi (takeaway/online).
+        /// Normalize (trim/uppercase/max-32) nằm trong Order.SetSlotCode.</summary>
+        public string? SlotCode { get; set; }
     }
 
     public class OrderItemRequest

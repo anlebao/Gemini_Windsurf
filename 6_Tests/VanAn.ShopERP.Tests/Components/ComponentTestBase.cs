@@ -182,6 +182,10 @@ public class ComponentTestBase : TestContext
         // (JE preview + chart options + balance alert) — mock default.
         Services.AddSingleton<VanAn.Shared.Services.IShopFeatureSettingsService>(
             _ => new Mock<VanAn.Shared.Services.IShopFeatureSettingsService>().Object);
+
+        // VS2 (venue-slots): POS Create / OrderQr / Kitchen Display / Tables / VenueSlots
+        // inject IVenueSlotService — mock default (empty board, picker trống → free-text).
+        Services.AddSingleton<IVenueSlotService>(_ => new Mock<IVenueSlotService>().Object);
         Services.AddSingleton<VanAn.CoreHub.Services.Journal.IAccountMapResolver>(
             _ => new Mock<VanAn.CoreHub.Services.Journal.IAccountMapResolver>().Object);
         Services.AddSingleton<VanAn.CoreHub.Services.IAccountChartService>(

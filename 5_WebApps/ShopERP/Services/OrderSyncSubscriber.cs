@@ -368,6 +368,12 @@ namespace VanAn.ShopERP.Services
                     }
                 }
 
+                // VS1 (venue-slots): sync SlotCode → SQLite mirror (defensive parse — null/absent hợp lệ).
+                if (root.TryGetProperty("SlotCode", out var slotProp))
+                {
+                    order.SetSlotCode(slotProp.ValueKind == JsonValueKind.String ? slotProp.GetString() : null);
+                }
+
                 // Bug 2 fix: parse CustomerNotes from payload and set on order.
                 // Previously notes were dropped during PG→SQLite sync → kitchen/order list never showed them.
                 if (root.TryGetProperty("CustomerNotes", out var notesProp))

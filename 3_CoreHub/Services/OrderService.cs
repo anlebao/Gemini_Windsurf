@@ -1224,6 +1224,10 @@ namespace VanAn.CoreHub.Services
                     order.SetOutletId(command.OutletId);
                 }
 
+                // VS1 (venue-slots): mã chỗ ngồi free-form — nullable pass-through, normalize
+                // trong domain (trim/upper/max-32). Gọi luôn cả null → SetSlotCode coalesce null.
+                order.SetSlotCode(command.SlotCode);
+
                 // TT 71/2024 (2026-10-03, RV fix): path đặt hàng thật (checkout) — tag nội bộ/ngoài.
                 // Trước đây chỉ CreateOrderAsync (POS) có tag → đơn checkout IsInternalToHtx luôn null
                 // → internal không bao giờ định khoản 512/612 trên production.
@@ -1331,6 +1335,8 @@ namespace VanAn.CoreHub.Services
                         // TRACK A T2: sync OutletId → SQLite mirror (replica fidelity — subscriber
                         // đọc defensive TryGetProperty, null cũng hợp lệ).
                         OutletId = createdOrder.OutletId,
+                        // VS1: sync SlotCode → SQLite mirror cho status board/kitchen badge.
+                        SlotCode = createdOrder.SlotCode,
                         OrderType = createdOrder.OrderType ?? "DineIn",
                         // Issue #195: sync SourceType → SQLite mirror + PG sync payload.
                         SourceType = createdOrder.SourceType,

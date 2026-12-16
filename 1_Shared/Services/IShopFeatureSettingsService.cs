@@ -105,6 +105,11 @@ public record ShopFeatureSettingsDto
     /// Old payloads thiếu property → deserialize false → save tắt flag cho tenant (giống
     /// các toggle khác); ngăn reset nhờ UI round-trip DTO đầy đủ.</summary>
     public bool Priority_Enabled { get; set; }
+
+    /// <summary>VS1 (venue-slots, approved 2026-12-15): loại hình quán — tenant tự chọn ở
+    /// /settings/shop-features. Default Generic (Bàn/Bếp). Old payloads thiếu field →
+    /// deserialize 0 = Generic — an toàn (không đổi label so với hiện tại).</summary>
+    public VanAn.Shared.Domain.VenueType VenueType { get; set; } = VanAn.Shared.Domain.VenueType.Generic;
 }
 
 /// <summary>

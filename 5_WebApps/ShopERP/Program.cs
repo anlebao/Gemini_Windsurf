@@ -709,6 +709,8 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.IOtpService, VanAn.ShopERP.Services.OtpService>();
             // CAFE TAKE-AWAY W2: mã lấy đồ mirror (seller board)
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.PickupCodeStoreService>();
+            // VS2 (venue-slots): registry bàn/phòng/ghế + status board — SQLite-only (D1)
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Services.IVenueSlotService, VanAn.ShopERP.Services.VenueSlotService>();
             // CAFE TAKE-AWAY W4: preference memory (SRS §12)
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.CustomerPreferenceService>();
             // BREAKFAST COMBO MVP — BC1: ledger gói suất trả trước (SQLite, atomic redeem)

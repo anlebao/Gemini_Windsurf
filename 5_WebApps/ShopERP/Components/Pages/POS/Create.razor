@@ -15,6 +15,7 @@
 @inject IOrderService OrderService
 @inject IProductService ProductService
 @inject IShopFeatureSettingsService FeatureSettings
+@inject VanAn.ShopERP.Services.IVenueSlotService VenueSlotService
 @inject ITenantProvider TenantProvider
 @inject ILogger<Create> Logger
 @inject NavigationManager NavigationManager
@@ -160,8 +161,22 @@
                             <input class="form-control" @bind="customerPhone" @bind:event="oninput" placeholder="Nhập SĐT" />
                         </div>
                         <div class="mb-2">
-                            <label class="form-label">Số bàn</label>
-                            <input class="form-control" @bind="tableNumber" @bind:event="oninput" placeholder="Bàn số" />
+                            <label class="form-label">Số @_slotNounLower</label>
+                            @* VS2: picker gợi ý slot đã đăng ký — vẫn cho free-text
+                               (slot chưa đăng ký → nhóm "Chưa gán" trên /pos/tables) *@
+                            <input class="form-control" list="pos-venue-slots" @bind="tableNumber" @bind:event="oninput"
+                                   placeholder="@_slotNoun số" data-testid="pos-slot-input" />
+                            @if (_slotOptions.Count > 0)
+                            {
+                                <datalist id="pos-venue-slots">
+                                    @foreach (var s in _slotOptions)
+                                    {
+                                        <option value="@s.Slot.Code">
+                                            @s.Slot.Code@(s.Slot.Label != null ? $" — {s.Slot.Label}" : "")@(s.Slot.Tier == VenueSlotTier.VIP ? " ★VIP" : "")@(s.IsOccupied ? " · đang dùng" : "")
+                                        </option>
+                                    }
+                                </datalist>
+                            }
                         </div>
                         <div class="mb-2">
                             <label class="form-label">Ghi chú cho bếp</label>
@@ -335,6 +350,11 @@
     private string tableNumber = string.Empty;
     private string customerNotes = string.Empty;  // #114 r2: order notes for kitchen
     private bool _vatDisplayEnabled = true;
+    // VS1 (venue-slots): terminology theo VenueType — Bàn/Phòng/Ghế
+    private string _slotNoun = "Bàn";
+    private string _slotNounLower = "bàn";
+    // VS2: slot đã đăng ký cho picker gợi ý (fail-open = chỉ free-text)
+    private List<VanAn.ShopERP.Services.VenueSlotStatusDto> _slotOptions = new();
     private bool _isRecording = false;
     private DotNetObjectReference<Create>? _dotNetRef;
 
@@ -354,6 +374,20 @@
             // RC-7: Load VAT display toggle.
             _vatDisplayEnabled = await FeatureSettings.IsEnabledAsync(
                 TenantProvider.TenantId, nameof(ShopFeatureSettingsDto.VAT_Display_Enabled));
+            // VS1: venue terminology — fail-open default Bàn
+            var featureSettings = await FeatureSettings.GetSettingsAsync(TenantProvider.TenantId);
+            _slotNoun = VanAn.Shared.Domain.VenueTerminology.Get(featureSettings.VenueType).SlotNoun;
+            _slotNounLower = _slotNoun.ToLowerInvariant();
+
+            // VS2: slot registry cho picker — lỗi DB → picker trống, free-text vẫn dùng được
+            try
+            {
+                _slotOptions = (await VenueSlotService.GetStatusBoardAsync()).Slots.ToList();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Venue slots unavailable — POS slot picker empty, free-text only");
+            }
         }
         catch (Exception ex)
         {
@@ -514,7 +548,9 @@
                 SourceType = "pos", // Issue #195
                 CustomerName = string.IsNullOrWhiteSpace(customerName) ? null : customerName,
                 CustomerPhone = string.IsNullOrWhiteSpace(customerPhone) ? null : customerPhone,
-                CustomerAddress = string.IsNullOrWhiteSpace(tableNumber) ? null : $"Bàn: {tableNumber}",
+                // VS1: số bàn → Order.SlotCode (first-class) — trước đây ghi "Bàn: X" vào
+                // CustomerAddress → kitchen không hiển thị badge (extractor đọc "[Bàn số:" từ notes).
+                SlotCode = string.IsNullOrWhiteSpace(tableNumber) ? null : tableNumber,
                 CustomerNotes = string.IsNullOrWhiteSpace(customerNotes) ? null : customerNotes.Trim(),  // #114 r2
                 Items = cartItems.Select(c => new OrderItemRequest
                 {

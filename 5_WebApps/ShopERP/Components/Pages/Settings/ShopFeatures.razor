@@ -4,6 +4,7 @@
 @using VanAn.UI.Platform.Components
 @using VanAn.Shared.Services
 @using VanAn.CoreHub.Services
+@using VanAn.Shared.Domain
 @using VanAn.Shared.Domain.Common
 @using VanAn.ShopERP.Services
 @inject IShopFeatureSettingsService SettingsService
@@ -122,10 +123,27 @@
         {
             <VanACard Header="Tính năng nghiệp vụ" data-testid="features-card">
                 <div class="features-form">
+                    @* VS1 (venue-slots): loại hình quán — drives terminology bàn/phòng/ghế + bếp/pha chế *@
+                    <div class="feature-row" data-testid="select-venue-type">
+                        <div class="feature-info">
+                            <strong>Loại hình quán</strong>
+                            <p class="text-muted small">Đổi nhãn "bàn/phòng/ghế" và "bếp/phòng pha chế" trên POS, bếp và trang cửa hàng cho đúng loại hình kinh doanh.</p>
+                        </div>
+                        <div>
+                            <select class="form-select form-select-sm" id="venue-type" @bind="settings.VenueType"
+                                    data-testid="venue-type-select" style="width:auto">
+                                @foreach (VenueType vt in Enum.GetValues<VenueType>())
+                                {
+                                    <option value="@vt">@VenueTypeLabel(vt)</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+
                     <div class="feature-row" data-testid="toggle-qr-table-number">
                         <div class="feature-info">
-                            <strong>Hiển thị số bàn trong QR Code</strong>
-                            <p class="text-muted small">Khi bật, QR Code sẽ chứa thêm số thứ tự bàn. Khách quét mã thấy thông tin bàn.</p>
+                            <strong>Hiển thị số @_slotNounLower trong QR Code</strong>
+                            <p class="text-muted small">Khi bật, QR Code sẽ chứa thêm số thứ tự @_slotNounLower. Khách quét mã thấy thông tin @_slotNounLower.</p>
                         </div>
                         <div class="form-check form-switch">
                             <input class="form-check-input" type="checkbox" role="switch"
@@ -903,13 +921,32 @@
     {
         null => "—",
         bool flag => flag ? "Bật" : "Tắt",
+        VenueType vt => VenueTypeLabel(vt),
         _ => value.ToString() ?? "—"
     };
+
+    // VS1 (venue-slots): tên hiển thị tiếng Việt cho VenueType — dùng cho dropdown + diff labels
+    private static string VenueTypeLabel(VenueType vt) => vt switch
+    {
+        VenueType.Generic => "Chung (Bàn / Bếp)",
+        VenueType.Restaurant => "Nhà hàng / Quán ăn",
+        VenueType.Cafe => "Quán cafe",
+        VenueType.Bar => "Quán bar",
+        VenueType.Karaoke => "Quán karaoke",
+        VenueType.NailSalon => "Tiệm nail",
+        VenueType.BarberShop => "Tiệm cắt tóc (barber)",
+        _ => vt.ToString()
+    };
+
+    // VS1: terminology theo VenueType đang chọn — live-update label khi owner đổi dropdown
+    private string _slotNoun => VanAn.Shared.Domain.VenueTerminology.Get(settings.VenueType).SlotNoun;
+    private string _slotNounLower => _slotNoun.ToLowerInvariant();
 
     /// <summary>Nhãn tiếng Việt cho từng toggle — fallback về tên property nếu thiếu.</summary>
     private static readonly Dictionary<string, string> FeatureLabels = new()
     {
-        [nameof(ShopFeatureSettingsDto.QR_TableNumber_Enabled)] = "Số bàn trong mã QR",
+        [nameof(ShopFeatureSettingsDto.QR_TableNumber_Enabled)] = "Số chỗ ngồi trong mã QR",
+        [nameof(ShopFeatureSettingsDto.VenueType)] = "Loại hình quán",
         [nameof(ShopFeatureSettingsDto.Takeaway_Mode_Enabled)] = "Chế độ Take-away (mang đi)",
         [nameof(ShopFeatureSettingsDto.Livestream_Enabled)] = "Livestream bán hàng",
         [nameof(ShopFeatureSettingsDto.Kitchen_Workflow_Enabled)] = "Quy trình bếp",

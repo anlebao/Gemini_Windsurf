@@ -15,6 +15,7 @@
 @using VanAn.CoreHub.Hubs
 @inject IOrderWorkflowService OrderWorkflowService
 @inject IShopFeatureSettingsService FeatureSettings
+@inject VanAn.ShopERP.Services.IVenueSlotService VenueSlotService
 @inject ITenantProvider TenantProvider
 @inject AuthenticationStateProvider AuthStateProvider
 @inject ILogger<Display> Logger
@@ -26,7 +27,7 @@
 
 <div class="kitchen-display-page @ThemeProvider.CurrentTheme">
     <header class="page-header">
-        <h1>🍳 Bếp — Hiển thị đơn hàng</h1>
+        <h1>🍳 @_prepAreaLabel — Hiển thị đơn hàng</h1>
         @* W2 (FR-S6): đối chiếu mã lấy đồ — nhập mã → focus card *@
         <div class="kitchen-verify">
             <input class="kitchen-verify-input" placeholder="Mã lấy đồ (vd A042)" value="@_verifyCode"
@@ -140,7 +141,7 @@
                                     }
                                     else if (o.OrderType == "DINEIN")
                                     {
-                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại bàn @(o.TableNumber != null ? "· Bàn " + o.TableNumber : "")</span>
+                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại @_slotNounLower @(o.TableNumber != null ? "· " + _slotNoun + " " + o.TableNumber : "")</span>
                                     }
                                     @if (string.Equals(o.SourceType, "pos", StringComparison.OrdinalIgnoreCase))
                                     {
@@ -239,7 +240,7 @@
                                     }
                                     else if (o.OrderType == "DINEIN")
                                     {
-                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại bàn @(o.TableNumber != null ? "· Bàn " + o.TableNumber : "")</span>
+                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại @_slotNounLower @(o.TableNumber != null ? "· " + _slotNoun + " " + o.TableNumber : "")</span>
                                     }
                                     @if (string.Equals(o.SourceType, "pos", StringComparison.OrdinalIgnoreCase))
                                     {
@@ -325,7 +326,7 @@
                                     }
                                     else if (o.OrderType == "DINEIN")
                                     {
-                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại bàn @(o.TableNumber != null ? "· Bàn " + o.TableNumber : "")</span>
+                                        <span class="kitchen-badge kitchen-badge--dinein">🪑 Tại @_slotNounLower @(o.TableNumber != null ? "· " + _slotNoun + " " + o.TableNumber : "")</span>
                                     }
                                     @if (string.Equals(o.SourceType, "pos", StringComparison.OrdinalIgnoreCase))
                                     {
@@ -400,6 +401,13 @@
     private List<KitchenOrderDto> preparingOrders = new();
     private List<KitchenOrderDto> readyOrders = new();
 
+    // VS1 (venue-slots): terminology theo VenueType — Bàn/Phòng/Ghế + Bếp/Phòng pha chế
+    private string _slotNoun = "Bàn";
+    private string _slotNounLower = "bàn";
+    private string _prepAreaLabel = "Bếp";
+    // VS2: SlotCode → Label (registry ShopERP) — badge hiển thị tên slot, fail-open = code
+    private Dictionary<string, string> _slotLabelMap = new(StringComparer.OrdinalIgnoreCase);
+
     protected override async Task OnInitializedAsync()
     {
         try
@@ -417,6 +425,23 @@
             kitchenEnabled = await FeatureSettings.IsEnabledAsync(
                 TenantProvider.TenantId,
                 nameof(ShopFeatureSettingsDto.Kitchen_Workflow_Enabled));
+
+            // VS1: venue terminology — fail-open default Bàn/Bếp
+            var featureSettings = await FeatureSettings.GetSettingsAsync(TenantProvider.TenantId);
+            var labels = VenueTerminology.Get(featureSettings.VenueType);
+            _slotNoun = labels.SlotNoun;
+            _slotNounLower = labels.SlotNoun.ToLowerInvariant();
+            _prepAreaLabel = labels.PrepAreaLabel;
+
+            // VS2: label map cho badge — lỗi → map rỗng, badge hiển thị raw SlotCode
+            try
+            {
+                _slotLabelMap = await VenueSlotService.GetLabelMapAsync();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Venue slot label map unavailable — badges show raw SlotCode");
+            }
         }
         catch (Exception ex)
         {
@@ -1004,7 +1029,7 @@
         }
     }
 
-    private static KitchenOrderDto MapToDto(Order o)
+    private KitchenOrderDto MapToDto(Order o)
     {
         return new KitchenOrderDto
         {
@@ -1028,13 +1053,21 @@
             // CAFE TAKE-AWAY W2 (D5 revised): badge loại đơn — OrderType + SourceType từ Order
             OrderType = o.OrderType ?? "DINEIN",
             SourceType = o.SourceType,
-            // W2: số bàn từ convention "[Bàn số: X]" trong CustomerNotes (checkout W3-4)
-            TableNumber = ExtractTableNumber(o.CustomerNotes),
+            // VS1: số chỗ ngồi first-class Order.SlotCode — fallback parse "[Bàn số: X]"
+            // trong CustomerNotes cho đơn cũ (checkout W3-4 convention).
+            // VS2: resolve Label từ registry — "B1" → "Bàn sân thượng 1" (fail-open = code).
+            TableNumber = ResolveSlotLabel(o.SlotCode) ?? ExtractTableNumber(o.CustomerNotes),
             // W4-4 (FR-PM3): khóa nhận diện khách cho preference matching
             CustomerId = o.CustomerId,
             CustomerDeviceId = o.CustomerDeviceId
         };
     }
+
+    /// <summary>VS2: SlotCode → Label đã đăng ký; không match → trả code nguyên văn (D1 free-form).</summary>
+    private string? ResolveSlotLabel(string? slotCode)
+        => string.IsNullOrWhiteSpace(slotCode) ? null
+           : _slotLabelMap.TryGetValue(slotCode.Trim(), out var label) ? label
+           : slotCode;
 
     /// <summary>W2: parse "[Bàn số: 5]" từ CustomerNotes — zero domain change (W3-4 convention).</summary>
     private static string? ExtractTableNumber(string? notes)
