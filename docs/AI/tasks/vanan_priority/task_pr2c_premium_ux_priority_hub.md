@@ -1,6 +1,17 @@
 # TASK CARD PR2C — PREMIUM UX + PRIORITY HUB + VANITY ENTRY
 
-> Status: ✅ IMPLEMENTED + LOCAL SUITES GREEN — T1–T34: 4346/4346 Core · 402/403 Integration (1 fail = Docker/Testcontainers env, WAN-partition edge test — pre-existing, unrelated) · 764/764 ShopERP · builds 0 errors (UI.Platform + KhachLink + Gateway + ShopERP) · E2E spec `6_Testing/e2e-tests/priority-hub-vanity.spec.ts` written, gated `isTierEnabled('e2e')` — chạy khi vanity DNS/TLS + RV window mở (ops checklist §4.4) · chưa commit/deploy · SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §8/AC-12 · Master plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 2/PR2C + regression guards §2 + Q4/Q5
+> Status: ✅ RV PRODUCTION PASS (2026-12-16, commit `cc52a249`, CD deploy SUCCESS) — T1–T34: 4346/4346 Core · 402/403 Integration (1 fail = Docker/Testcontainers env, pre-existing) · 764/764 ShopERP · E2E spec `priority-hub-vanity.spec.ts` gated `isTierEnabled('e2e')` · SRS §8/AC-12 · Master plan Phase 2/PR2C
+>
+> **RV evidence (prod, tenant pilot a5b6c7d8):**
+> - Vanity: DNS wildcard `*`.khachvip.online + `priority` A→136.85.94.119 (GoDaddy API); wildcard cert `*.khachvip.online` issued via DNS-01; `KhachLinkInstance` profile=Priority registered; `https://priority.khachvip.online` + `/priority` → 200; manifest premium theme `#0A0A0A`; by-domain API → profile `Priority`.
+> - `GET /api/v1/priority/me/experience` → elevation `PriorityPremium`, `canGeneratePresentationPass:true`, `canUseConcierge:true`.
+> - `POST /me/presentation-pass` → 200 `passToken` + `qrPayload` `vanan-priority-pass:v1:` + `ttlSeconds:120` + QR PNG.
+> - Staff scan `POST /api/v1/priority/staff/presentation-checkin` (ShopERP, Bearer staff JWT) → 200 session `29c8cfeb`, `displayNameMasked:"R***"`, method Qr; dedup → `deduped:true` same sessionId; invalid → 400 `INVALID_PASS`; wrong tenant → 403 `TENANT_MISMATCH`; expired (>120s) → 410 `PASS_EXPIRED`; mint rate-limit → 429 sau 5 req/phút. Outbox `PriorityPresentationPassScanned` processed ×2.
+> - Session lifecycle: ack→complete `ok:true`; DB `Active→Completed`.
+>
+> **Findings:**
+> - Consent revoked customer: `/me/experience` vẫn báo `canGeneratePresentationPass:true` (flags-only) nhưng mint 403 `PRIORITY_NOT_ELIGIBLE` — capability check không đánh giá consent → over-promise ở UI. Minor UX inconsistency, backlog candidate.
+> - Ops note: `Customers.PhoneNumber` encrypted at-rest (DataProtection value converter) ở CẢ SQLite lẫn PG — cấm UPDATE plaintext trực tiếp vào cột này (gây CryptographicException khi enumerate). Dev-token chỉ tạo customer ở SQLite (không sync PG) → opt-in Gateway yêu cầu customer tồn tại ở PG.
 > Phạm vi: premium visual elevation bằng UI Platform tokens, Priority Hub `/priority`, vanity entry `priority.khachvip.online` qua KhachLinkInstance, digital membership card + QR cá nhân ngắn hạn, concierge 1-chạm reuse conversation layer, service moments ở Profile/Checkout. KHÔNG xây app/csproj mới, KHÔNG voice/video concierge (PR4A), KHÔNG AI guidance (PR4B), KHÔNG phụ thu/checkout pricing (PR2D), KHÔNG privacy dashboard đầy đủ (PR1C).
 >
 > **CARD NHẠY CẢM — UX nhưng security/privacy vẫn là gate:**

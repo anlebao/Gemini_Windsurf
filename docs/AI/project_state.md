@@ -157,9 +157,11 @@
 
 **▶ VANAN PRIORITY (uu tien cao nhat):**
 - Phase 1 GATE COMPLETE: PR1A/PR1B/PR1C/PR1D all IMPLEMENTED + RV PROD PASS
-- Phase 2 dang chay: PR2A visit session/check-in IMPLEMENTED `1d1d7150` (36/36 ShopERP + 7/7 Integration) — RV prod pending sau CD
+- Phase 2: PR2A visit session/check-in ✅ RV PROD PASS (`1d1d7150`) — session lifecycle + worker timeout + idempotent verified tenant pilot
 - AM-S24 test-defect fixed cung commit (assert sai tang Blazor shell -> assert /api/tenants SystemAdmin API; 25/25 AccessMatrix xanh)
-- PR2B staff priority inbox ✅ DONE 16/12 — RV PROD PASS (staff JWT + shift fixture tenant pilot; inbox/ack/assign/complete + push sub + owner notification Category=11 + mini-profile fail-closed verified). Tiep: PR2C premium UX/hub/vanity (can DNS matbao) -> PR2D fee -> PR2E
+- PR2B staff priority inbox ✅ DONE 16/12 — RV PROD PASS (staff JWT + shift fixture tenant pilot; inbox/ack/assign/complete + push sub + owner notification Category=11 + mini-profile fail-closed verified)
+- PR2C premium UX/hub/vanity ✅ DONE 16/12 — RV PROD PASS (`cc52a249`): vanity `priority.khachvip.online` live (wildcard DNS GoDaddy API + wildcard cert `*.khachvip.online` DNS-01 + KhachLinkInstance profile=Priority); experience endpoint elevation PriorityPremium; presentation-pass mint/scan/dedup/expiry-410/rate-limit-429/TENANT_MISMATCH verified; outbox PriorityPresentationPassScanned processed. Finding: experience capability flags-only vs mint consent-check inconsistency (minor, backlog). Tiep: PR2D fee -> PR2E
+- Ops notes (RV): `Customers.PhoneNumber` encrypted at-rest ca SQLite+PG — cam UPDATE plaintext; dev-token tao customer SQLite-only (khong sync PG); ShopERP compose secrets via `--env-file .env.shoperp`; staff JWT claim role = `ClaimTypes.Role` URI day du
 - Open questions can chot trong tung card: Q2 session timeout 4h · Q3 ceiling phi 10% · Q4 theme elevation = Priority Mode ON · Q5 nginx server-block priority.khachvip.online (khachlink VPS)
 - Docs SRS+plan = LOCAL-ONLY commit, KHONG push (doc policy 2026-12-01)
 
