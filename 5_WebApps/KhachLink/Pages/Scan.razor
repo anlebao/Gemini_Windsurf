@@ -381,7 +381,7 @@
     /// <summary>Route prefix được phép route nội bộ từ URL QR — whitelist chặn
     /// open-redirect. Thêm prefix mới ở đây khi có loại QR URL khác.</summary>
     private static readonly string[] LocalRoutePrefixes =
-        ["/combo-buy/", "/combo/", "/store/", "/order/", "/live/"];
+        ["/combo-buy/", "/combo/", "/store/", "/order/", "/live/", "/priority/checkin/"];
 
     /// <summary>QR text là http(s) URL có path thuộc route KhachLink → trả path+query+fragment
     /// (origin strip → navigate nội bộ instance hiện tại). Không match → null.</summary>

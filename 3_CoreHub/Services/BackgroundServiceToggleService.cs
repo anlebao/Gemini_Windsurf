@@ -34,6 +34,9 @@ namespace VanAn.CoreHub.Services
             // kill-switch cho platform concierge trên Directory Home (timlathay.com).
             // ConciergeController gate Chat + widget-config qua key này. Default ON.
             ("AiConcierge", "AI Concierge (Directory)", "Platform concierge chatbot on timlathay.com — runtime kill-switch, default ON", "Gateway"),
+            // PR2A (VanAn Priority): timeout worker đóng priority visit session quá hạn
+            // (poll 60s, batch 100) — SQLite canonical trong ShopERP. Default ON.
+            ("PrioritySessionTimeoutWorker", "Priority Session Timeout", "Polls 60s — expires priority visit sessions past ExpiresAt + emits PrioritySessionEnded", "ShopERP"),
         ];
 
         public BackgroundServiceToggleService(IServiceScopeFactory scopeFactory, IMemoryCache cache)

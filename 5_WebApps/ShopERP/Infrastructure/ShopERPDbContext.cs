@@ -230,6 +230,10 @@ namespace VanAn.ShopERP.Infrastructure
         // Không sync sang PG; "lần thứ N" đếm tại chỗ.
         public DbSet<StoreVisitEvent> StoreVisitEvents { get; set; }
 
+        // PR2A (VanAn Priority, A1): visit session canonical — LOCAL ShopERP SQLite.
+        // PG VanAnDbContext Ignore whole entity; no Customer FK (A13 logical reference).
+        public DbSet<PriorityVisitSession> PriorityVisitSessions { get; set; }
+
         // CC-W4-V6-3: personel profil bilgisi (doğum yılı + ghi chü) — SQLite-only.
         public DbSet<CustomerStaffProfile> CustomerStaffProfiles { get; set; }
 
@@ -393,8 +397,30 @@ namespace VanAn.ShopERP.Infrastructure
                 _ = b.HasIndex(e => e.DedupeKey).IsUnique();
                 _ = b.HasIndex(e => new { e.TenantId, e.CustomerId, e.OccurredAt });
                 _ = b.HasIndex(e => new { e.TenantId, e.PlateNormalized, e.OccurredAt });
+                // PR2A (A7): nullable logical link → PriorityVisitSession (không FK cross-db).
+                _ = b.HasIndex(e => e.PrioritySessionId);
                 _ = b.HasQueryFilter(e => !e.IsDeleted);
                 _ = b.ToTable("StoreVisitEvents");
+            });
+
+            // PR2A (VanAn Priority): visit session — SQLite-only, tenant-scoped (A1/A6).
+            // One open session per (tenant, customer) via unique nullable OpenSessionKey
+            // (SQLite unique index allows multiple NULLs). IdempotencyKey unique-when-set.
+            _ = modelBuilder.Entity<PriorityVisitSession>(b =>
+            {
+                _ = b.HasKey(e => e.Id);
+                _ = b.Ignore(e => e.PriorityVisitSessionId);   // Single-Identity: VO — không cột DB
+                _ = b.Property(e => e.CheckInMethod).HasConversion<string>().HasMaxLength(20);
+                _ = b.Property(e => e.Status).HasConversion<string>().HasMaxLength(20);
+                _ = b.Property(e => e.EndReason).HasConversion<string>().HasMaxLength(20);
+                _ = b.Property(e => e.OpenSessionKey).HasMaxLength(100);
+                _ = b.Property(e => e.IdempotencyKey).HasMaxLength(100);
+                _ = b.HasIndex(e => e.OpenSessionKey).IsUnique();
+                _ = b.HasIndex(e => e.IdempotencyKey).IsUnique();
+                _ = b.HasIndex(e => new { e.TenantId, e.CustomerId, e.CheckedInAt });
+                _ = b.HasIndex(e => new { e.TenantId, e.Status, e.ExpiresAt });
+                _ = b.HasQueryFilter(e => !e.IsDeleted);
+                _ = b.ToTable("PriorityVisitSessions");
             });
 
             // Customer Context CC-W3 (2026-12-02): nhãn gu + sự cố — SQLite-only.

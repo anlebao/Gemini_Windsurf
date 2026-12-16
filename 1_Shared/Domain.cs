@@ -6817,7 +6817,9 @@ namespace VanAn.Shared.Domain
         Pickup = 2,
         Pos = 3,
         Geofence = 4,
-        Manual = 5
+        Manual = 5,
+        /// <summary>PR2A: check-in vía booking — origen separado (additive).</summary>
+        Booking = 6
     }
 
     /// <summary>
@@ -6857,6 +6859,11 @@ namespace VanAn.Shared.Domain
         /// <summary>Khoá dedupe 4 giờ theo identity (INV-05) — unique.</summary>
         public string DedupeKey { get; protected set; } = string.Empty;
 
+        /// <summary>PR2A (A7): link lógico nullable a PriorityVisitSession (SQLite-only,
+        /// sin FK cross-database). Enrichment como <see cref="AssignCustomer"/> — no es
+        /// corrección de historia, es metadata del visit.</summary>
+        public Guid? PrioritySessionId { get; protected set; }
+
  
 
         /// <summary>CC-W4-V6: ghi chú nhanh của bảo vệ (JSON: vehicleType, partySize, appearance, note).
@@ -6874,7 +6881,8 @@ namespace VanAn.Shared.Domain
             Guid? customerId = null,
             string? deviceId = null,
             Guid? vehicleSessionId = null,
-            string? plateNormalized = null)
+            string? plateNormalized = null,
+            Guid? prioritySessionId = null)
             : base(tenantId)
         {
             if (string.IsNullOrWhiteSpace(dedupeKey))
@@ -6893,6 +6901,24 @@ namespace VanAn.Shared.Domain
             VehicleSessionId = vehicleSessionId;
             PlateNormalized = string.IsNullOrWhiteSpace(plateNormalized) ? null : plateNormalized.Trim();
             DedupeKey = dedupeKey.Trim();
+            PrioritySessionId = prioritySessionId;
+        }
+
+        /// <summary>
+        /// PR2A (A8): enlaza el visit a una sesión Priority. Enrichment idempotente:
+        /// mismo session → no-op; session distinta → error (nunca se sobreescribe).
+        /// </summary>
+        public void LinkPrioritySession(Guid sessionId)
+        {
+            if (sessionId == Guid.Empty)
+                throw new ArgumentException("SessionId cannot be empty.", nameof(sessionId));
+            if (PrioritySessionId == sessionId)
+                return;
+            if (PrioritySessionId is not null)
+                throw new InvalidOperationException("Visit already linked to another priority session.");
+
+            PrioritySessionId = sessionId;
+            UpdateAudit();
         }
 
         /// <summary>CC-W4-V6: ghi chú arrival — JSON string tối đa 500 ký tự, null = xoá.</summary>
@@ -6914,6 +6940,220 @@ namespace VanAn.Shared.Domain
 
             CustomerId = customerId;
             Confidence = VisitConfidence.Confirmed;
+            UpdateAudit();
+        }
+    }
+
+    // ────────────────────────────────────────────────────────────────────────
+    // PR2A — VanAn Priority: visit session + check-in/out + timeout (additive).
+    // Canonical store = ShopERP SQLite (A1/D-ARCH1) — VanAnDbContext PG ignores
+    // the whole entity. CustomerId is a logical canonical reference (A13): no
+    // local Customer row required, no FK, no Customer.TenantId match.
+    // ────────────────────────────────────────────────────────────────────────
+
+    /// <summary>PR2A: business-key VO — Ignored in EF config (single-identity).</summary>
+    public record PriorityVisitSessionId(Guid Value);
+
+    /// <summary>PR2A: nguồn check-in ưu tiên (SRS §4.2). BLE cấm tuyệt đối (D-PRES).</summary>
+    public enum PriorityCheckInMethod
+    {
+        Qr = 1,
+        Geofence = 2,
+        Booking = 3,
+        Manual = 4
+    }
+
+    /// <summary>PR2A: session lifecycle — Active/Acknowledged/Assigned là "open" (A6).</summary>
+    public enum PriorityVisitSessionStatus
+    {
+        Active = 1,
+        Acknowledged = 2,
+        Assigned = 3,
+        Completed = 4,
+        Expired = 5,
+        Cancelled = 6
+    }
+
+    /// <summary>PR2A: lý do đóng session — outbox fact cho PR2B/ops.</summary>
+    public enum PrioritySessionEndReason
+    {
+        Checkout = 1,
+        Timeout = 2,
+        PriorityModeOff = 3,
+        ConsentRevoked = 4,
+        StaffCompleted = 5,
+        Cancelled = 6
+    }
+
+    /// <summary>
+    /// PR2A (SRS §4.2, A5/A6): một open session / (tenant, customer) — enforce bằng
+    /// unique nullable <see cref="OpenSessionKey"/> (`priority-open:{tenant}:{customer}`),
+    /// clear khi đóng. Session là operational state machine (cho phép update);
+    /// outbox events là append-only fact. Columns staff lifecycle (Acknowledge/Assign/
+    /// StaffCompleted) tạo sẵn cho PR2B — PR2A chưa expose action endpoints.
+    /// </summary>
+    public class PriorityVisitSession : BaseEntity
+    {
+        /// <summary>Business key VO — EF Ignore; ctor syncs <see cref="BaseEntity.Id"/>.</summary>
+        public PriorityVisitSessionId PriorityVisitSessionId { get; protected set; } = new PriorityVisitSessionId(Guid.NewGuid());
+
+        /// <summary>Canonical customer reference (A13) — logical only, no FK/local row required.</summary>
+        public Guid CustomerId { get; protected set; }
+
+        public PriorityCheckInMethod CheckInMethod { get; protected set; }
+        public PriorityVisitSessionStatus Status { get; protected set; } = PriorityVisitSessionStatus.Active;
+
+        /// <summary>UTC — server-set, never client-trusted.</summary>
+        public DateTime CheckedInAt { get; protected set; }
+        /// <summary>UTC — CheckedInAt + tenant timeout (default 240m, clamp 30–720 via SystemSetting).</summary>
+        public DateTime ExpiresAt { get; protected set; }
+        public DateTime? EndedAt { get; protected set; }
+        public PrioritySessionEndReason? EndReason { get; protected set; }
+
+        /// <summary>Logical booking reference khi CheckInMethod = Booking.</summary>
+        public Guid? BookingId { get; protected set; }
+
+        /// <summary>A5: unique-when-set (`priority-open:{tenant}:{customer}`); cleared on close.</summary>
+        public string? OpenSessionKey { get; protected set; }
+
+        /// <summary>Client/booking idempotency anchor — unique-when-set, max 100.</summary>
+        public string? IdempotencyKey { get; protected set; }
+
+        // ── PR2B staff lifecycle columns (schema đặt sẵn — chưa có public actions) ──
+        public DateTime? AcknowledgedAt { get; protected set; }
+        public Guid? AcknowledgedByStaffUserId { get; protected set; }
+        public Guid? AssignedToStaffUserId { get; protected set; }
+        public DateTime? AssignedAt { get; protected set; }
+        public DateTime? CompletedAt { get; protected set; }
+        public Guid? CompletedByStaffUserId { get; protected set; }
+
+        protected PriorityVisitSession() { }
+
+        /// <summary>Build the A5 open-session key (unique per tenant+customer while open).</summary>
+        public static string BuildOpenSessionKey(Guid tenantId, Guid customerId)
+            => $"priority-open:{tenantId:N}:{customerId:N}";
+
+        public static PriorityVisitSession Create(
+            TenantId tenantId,
+            Guid customerId,
+            PriorityCheckInMethod method,
+            DateTime checkedInAtUtc,
+            TimeSpan timeout,
+            string? openSessionKey,
+            Guid? bookingId = null,
+            string? idempotencyKey = null)
+        {
+            if (tenantId.Value == Guid.Empty)
+                throw new ArgumentException("TenantId cannot be empty.", nameof(tenantId));
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            if (!Enum.IsDefined(method))
+                throw new ArgumentException("Invalid check-in method.", nameof(method));
+            if (timeout <= TimeSpan.Zero)
+                throw new ArgumentException("Expiry must be after check-in.", nameof(timeout));
+            if (openSessionKey is not null && openSessionKey.Length > 100)
+                throw new ArgumentException("OpenSessionKey too long (max 100).", nameof(openSessionKey));
+            if (idempotencyKey is not null && idempotencyKey.Length > 100)
+                throw new ArgumentException("IdempotencyKey too long (max 100).", nameof(idempotencyKey));
+
+            var session = new PriorityVisitSession
+            {
+                TenantId = tenantId,
+                CustomerId = customerId,
+                CheckInMethod = method,
+                Status = PriorityVisitSessionStatus.Active,
+                CheckedInAt = checkedInAtUtc.ToUniversalTime(),
+                ExpiresAt = checkedInAtUtc.ToUniversalTime() + timeout,
+                BookingId = bookingId,
+                OpenSessionKey = string.IsNullOrWhiteSpace(openSessionKey) ? null : openSessionKey.Trim(),
+                IdempotencyKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim()
+            };
+            session.Id = session.PriorityVisitSessionId.Value; // single-identity sync
+            return session;
+        }
+
+        /// <summary>Open = Active/Acknowledged/Assigned và chưa đóng (A6).</summary>
+        public bool IsOpen()
+            => EndedAt is null
+               && Status is PriorityVisitSessionStatus.Active
+                          or PriorityVisitSessionStatus.Acknowledged
+                          or PriorityVisitSessionStatus.Assigned;
+
+        public bool IsExpiredAt(DateTime utcNow) => IsOpen() && ExpiresAt <= utcNow;
+
+        /// <summary>Customer checkout → Completed + EndReason.Checkout (idempotent guard ở service).</summary>
+        public void Checkout(DateTime utcNow)
+        {
+            EnsureOpen();
+            Close(utcNow, PriorityVisitSessionStatus.Completed, PrioritySessionEndReason.Checkout);
+            CompletedAt = utcNow.ToUniversalTime();
+        }
+
+        /// <summary>Timeout worker / lazy-expire — phải quá hạn mới được gọi.</summary>
+        public void Expire(DateTime utcNow)
+        {
+            EnsureOpen();
+            if (!IsExpiredAt(utcNow))
+                throw new InvalidOperationException("Session is not yet expired.");
+            Close(utcNow, PriorityVisitSessionStatus.Expired, PrioritySessionEndReason.Timeout);
+        }
+
+        /// <summary>Operational cancel (priority mode off / consent revoked / ops).</summary>
+        public void Cancel(DateTime utcNow, PrioritySessionEndReason reason)
+        {
+            EnsureOpen();
+            if (reason is PrioritySessionEndReason.Checkout or PrioritySessionEndReason.StaffCompleted)
+                throw new ArgumentException("Use Checkout/MarkStaffCompleted for that end reason.", nameof(reason));
+            Close(utcNow, PriorityVisitSessionStatus.Cancelled, reason);
+        }
+
+        /// <summary>PR2B: staff đã nhìn thấy session (Acknowledged vẫn "open").</summary>
+        public void Acknowledge(Guid staffUserId, DateTime utcNow)
+        {
+            EnsureOpen();
+            if (staffUserId == Guid.Empty)
+                throw new ArgumentException("StaffUserId cannot be empty.", nameof(staffUserId));
+            Status = PriorityVisitSessionStatus.Acknowledged;
+            AcknowledgedAt = utcNow.ToUniversalTime();
+            AcknowledgedByStaffUserId = staffUserId;
+            UpdateAudit();
+        }
+
+        /// <summary>PR2B: gán staff phụ trách (Assigned vẫn "open").</summary>
+        public void AssignTo(Guid staffUserId, DateTime utcNow)
+        {
+            EnsureOpen();
+            if (staffUserId == Guid.Empty)
+                throw new ArgumentException("StaffUserId cannot be empty.", nameof(staffUserId));
+            Status = PriorityVisitSessionStatus.Assigned;
+            AssignedToStaffUserId = staffUserId;
+            AssignedAt = utcNow.ToUniversalTime();
+            UpdateAudit();
+        }
+
+        /// <summary>PR2B: staff đóng session sau khi phục vụ xong.</summary>
+        public void MarkStaffCompleted(Guid staffUserId, DateTime utcNow)
+        {
+            EnsureOpen();
+            if (staffUserId == Guid.Empty)
+                throw new ArgumentException("StaffUserId cannot be empty.", nameof(staffUserId));
+            Close(utcNow, PriorityVisitSessionStatus.Completed, PrioritySessionEndReason.StaffCompleted);
+            CompletedAt = utcNow.ToUniversalTime();
+            CompletedByStaffUserId = staffUserId;
+        }
+
+        private void EnsureOpen()
+        {
+            if (!IsOpen())
+                throw new InvalidOperationException($"Session is closed (status={Status}).");
+        }
+
+        private void Close(DateTime utcNow, PriorityVisitSessionStatus status, PrioritySessionEndReason reason)
+        {
+            Status = status;
+            EndReason = reason;
+            EndedAt = utcNow.ToUniversalTime();
+            OpenSessionKey = null; // A5: release the unique key so a new session can open.
             UpdateAudit();
         }
     }

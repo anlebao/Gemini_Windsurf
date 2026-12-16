@@ -171,9 +171,12 @@ public class AuthRealWebApplicationFactory : WebApplicationFactory<Program>
     /// Creates an HttpClient authenticated as SystemAdmin via Cookie auth.
     /// Calls POST /api/platform/login to get a real auth cookie, then returns the client.
     /// </summary>
-    public async Task<HttpClient> CreateSystemAdminClientAsync()
+    public async Task<HttpClient> CreateSystemAdminClientAsync(bool allowAutoRedirect = true)
     {
-        var client = CreateClient();
+        var client = CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = allowAutoRedirect
+        });
         var loginResponse = await client.PostAsJsonAsync("/api/platform/login", new
         {
             Username = "sysadmin@vanan.vn",

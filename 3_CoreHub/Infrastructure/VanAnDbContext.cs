@@ -402,6 +402,10 @@ namespace VanAn.CoreHub.Infrastructure
             modelBuilder.Ignore<StoreVisitEvent>();
             modelBuilder.Ignore<CustomerPreferenceLabel>();
             modelBuilder.Ignore<CustomerIncident>();
+            // PR2A (VanAn Priority): PriorityVisitSession is canonical ShopERP SQLite (A1) —
+            // never mapped to PG. VO Ignored too (single-identity — no mapped VO entity).
+            modelBuilder.Ignore<PriorityVisitSession>();
+            modelBuilder.Ignore<PriorityVisitSessionId>();
             // BREAKFAST COMBO MVP — BC1: ledger ShopERP SQLite-only (D2) — không map PG.
             modelBuilder.Ignore<ComboTemplate>();
             modelBuilder.Ignore<CustomerCombo>();

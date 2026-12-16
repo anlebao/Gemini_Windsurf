@@ -10,6 +10,7 @@ using VanAn.Shared.Domain.Common;
 using BookingEntity = VanAn.Shared.Domain.Booking;
 // Services-layer exceptions (Exceptions.cs) — KHÁC VanAn.Shared.Domain.NotFoundException/ValidationException
 // (RV P6 bug: catch không alias → services exception không được bắt → 500 thay vì 400/404 friendly).
+using VanAn.Gateway.Services.Priority;
 using NotFoundException = VanAn.CoreHub.Services.NotFoundException;
 using ValidationException = VanAn.CoreHub.Services.ValidationException;
 
@@ -39,6 +40,7 @@ public class TenantBookingController(
     IBookingFinancialService financialService,
     IQRAttributionService qrService,
     ICommissionService commissionService,
+    IPrioritySessionGatewayService prioritySessionService,
     VanAnDbContext dbContext,
     IConfiguration configuration,
     ILogger<TenantBookingController> logger) : ControllerBase
@@ -50,6 +52,7 @@ public class TenantBookingController(
     private readonly IBookingFinancialService _financialService = financialService;
     private readonly IQRAttributionService _qrService = qrService;
     private readonly ICommissionService _commissionService = commissionService;
+    private readonly IPrioritySessionGatewayService _prioritySessionService = prioritySessionService;
     private readonly VanAnDbContext _dbContext = dbContext;
     private readonly IConfiguration _configuration = configuration;
     private readonly ILogger<TenantBookingController> _logger = logger;
@@ -188,9 +191,60 @@ public class TenantBookingController(
         return await TransitionAsync(bookingId, () => _bookingService.ChangeStaffAsync(ResolveTenantId(), bookingId, request.StaffId, actorId: null, ct), ct);
     }
 
+    /// <summary>
+    /// PR2A §4.5: sau check-in booking thành công, nếu booking có CustomerId → orchestrate
+    /// priority check-in (method Booking, idempotency booking-checkin:{bookingId}) qua
+    /// Gateway orchestration service — eligibility/consent check server-side trong service.
+    /// Priority downstream fail → degraded (log, KHÔNG fail booking check-in).
+    /// CustomerId không xuất hiện trong response.
+    /// </summary>
     [HttpPost("bookings/{bookingId:guid}/check-in")]
     public async Task<ActionResult<BookingQueueItemDto>> CheckIn(Guid bookingId, CancellationToken ct = default)
-        => await TransitionAsync(bookingId, () => _bookingService.CheckInAsync(ResolveTenantId(), bookingId, actorId: null, ct), ct);
+    {
+        TenantId tenantId = ResolveTenantId();
+        if (tenantId.Value == Guid.Empty)
+            return Unauthorized(new { error = "Missing tenant_id claim" });
+
+        try
+        {
+            BookingEntity booking = await _bookingService.CheckInAsync(tenantId, bookingId, actorId: null, ct);
+
+            // Priority hook (no customer token trên staff request — service tự validate).
+            if (booking.CustomerId is Guid customerId && customerId != Guid.Empty)
+            {
+                try
+                {
+                    await _prioritySessionService.CheckInFromBookingAsync(tenantId, booking.Id, customerId, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex,
+                        "Priority check-in degraded (booking flow continues): booking={BookingId} tenant={TenantId}",
+                        booking.Id, tenantId.Value);
+                }
+            }
+
+            _logger.LogInformation("Booking transition: booking={BookingId} tenant={TenantId} status={Status}",
+                booking.Id, booking.TenantId.Value, booking.Status);
+            return Ok(BookingQueueItemDto.From(booking));
+        }
+        catch (BookingConflictException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        catch (ValidationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (NotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
 
     [HttpPost("bookings/{bookingId:guid}/start")]
     public async Task<ActionResult<BookingQueueItemDto>> Start(Guid bookingId, CancellationToken ct = default)

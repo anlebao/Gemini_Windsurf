@@ -1977,6 +1977,11 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPriorityConsentEnforcementService, VanAn.Gateway.Services.Priority.PriorityConsentEnforcementService>();
             _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityConsentInvalidationSubscriber>();
 
+            // PR2A (VanAn Priority): check-in orchestration — eligibility gate
+            // (tenant flag + opt-in/mode + consent Presence) + multi-VPS routing
+            // tới ShopERP internal endpoint. Dùng chung cho public API + booking hook.
+            _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPrioritySessionGatewayService, VanAn.Gateway.Services.Priority.PrioritySessionGatewayService>();
+
             // PR1C (VanAn Priority): privacy rights service + access audit + erasure planner.
             // The restriction service + audit recorder are consumed OPTIONALLY by PR1B
             // enforcement (hide flags = additional restriction; shared-profile access audit).

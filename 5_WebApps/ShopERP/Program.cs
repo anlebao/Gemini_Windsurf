@@ -738,6 +738,13 @@ namespace VanAn.ShopERP
                 VanAn.ShopERP.Modules.CustomerContext.VisitNotifier>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.ICustomerTokenService, VanAn.ShopERP.Services.CustomerTokenService>();
 
+            // PR2A (VanAn Priority): visit session — canonical trong SQLite (A1/D-ARCH1).
+            // Timeout per-tenant qua SystemSetting (A4, cache ≤60s); timeout worker
+            // honor BackgroundServices:EnablePrioritySessionTimeoutWorker (default ON).
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPrioritySessionTimeoutProvider, VanAn.CoreHub.Services.Priority.PrioritySessionTimeoutProvider>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityVisitSessionService, VanAn.ShopERP.Modules.Priority.PriorityVisitSessionService>();
+            _ = builder.Services.AddHostedService<VanAn.ShopERP.Modules.Priority.PrioritySessionTimeoutWorker>();
+
             // MFA-1 (2026-11-10, user duyệt): Admin MFA — TOTP + trusted device + email fallback
             _ = builder.Services.AddScoped<CoreHub.Services.IMfaService, CoreHub.Services.MfaService>();
 

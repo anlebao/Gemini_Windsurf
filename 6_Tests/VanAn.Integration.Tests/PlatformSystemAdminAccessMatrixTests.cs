@@ -301,38 +301,49 @@ public class PlatformSystemAdminAccessMatrixTests : IClassFixture<AuthRealWebApp
 
     // ─── Issue #103 data isolation: SystemAdmin role stripped during impersonation ────
 
-    [Fact(DisplayName = "AM-S24: After impersonation, /admin/tenants denied (SystemAdmin role stripped) (Issue #103)")]
-    public async Task RazorPage_Impersonate_AdminTenants_Forbidden()
+    [Fact(DisplayName = "AM-S24: After impersonation, SystemAdmin API denied (role stripped) (Issue #103)")]
+    public async Task RazorPage_Impersonate_SystemAdminApi_Denied()
     {
         await SeedTestTenantAsync();
-        var client = await _factory.CreateSystemAdminClientAsync();
-        // Impersonate via Razor Page — SystemAdmin role is stripped, only Owner role remains
-        _ = await client.GetAsync($"/Impersonate/{_testTenantId}");
-        // /admin/tenants requires SystemAdmin policy → access denied
-        // Authenticated but not authorized → redirect to AccessDeniedPath (default /Account/AccessDenied → 404)
-        // or 403 if AccessDeniedPath is configured, or 302 to login if auth cookie not recognized
-        var response = await client.GetAsync("/admin/tenants");
+        // No auto-redirect: we need the RAW Forbid response (302 → /access-denied or 403).
+        // NOTE: /admin/tenants is a Blazor component route → server always returns the
+        // 200 host shell; [Authorize] is enforced at render time via AuthorizeRouteView
+        // (Routes.razor → RedirectToAccessDenied). HTTP status can never signal denial on
+        // component routes, so the real auth layer is the SystemAdmin-protected API.
+        var client = await _factory.CreateSystemAdminClientAsync(allowAutoRedirect: false);
+
+        // Precondition: SystemAdmin can call the protected API.
+        var before = await client.GetAsync("/api/tenants");
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+
+        // Impersonate via Razor Page — SystemAdmin role is stripped, only Owner role remains.
+        var impersonate = await client.GetAsync($"/Impersonate/{_testTenantId}");
+        Assert.Equal(HttpStatusCode.Redirect, impersonate.StatusCode);
+
+        // GET /api/tenants requires [Authorize(Policy = "SystemAdmin")] → denied:
+        // 403, or 302 → AccessDeniedPath (/access-denied), or 401 if scheme rejects.
+        var response = await client.GetAsync("/api/tenants");
+        var location = response.Headers.Location?.ToString() ?? "";
         Assert.True(
             response.StatusCode == HttpStatusCode.Forbidden
-            || response.StatusCode == HttpStatusCode.Redirect
-            || response.StatusCode == HttpStatusCode.NotFound,
-            $"Expected 403/302/404 (access denied), got {response.StatusCode}. " +
+            || response.StatusCode == HttpStatusCode.Unauthorized
+            || (response.StatusCode == HttpStatusCode.Redirect
+                && location.Contains("access-denied", StringComparison.OrdinalIgnoreCase)),
+            $"Expected 403/401/302→access-denied, got {response.StatusCode} → {location}. " +
             "SystemAdmin role must be stripped during impersonation to prevent cross-tenant data access.");
     }
 
-    [Fact(DisplayName = "AM-S25: After exit impersonation, /admin/tenants accessible again (SystemAdmin role restored) (Issue #103)")]
-    public async Task RazorPage_ExitImpersonate_AdminTenants_AccessibleAgain()
+    [Fact(DisplayName = "AM-S25: After exit impersonation, SystemAdmin API accessible again (role restored) (Issue #103)")]
+    public async Task RazorPage_ExitImpersonate_SystemAdminApi_AccessibleAgain()
     {
         await SeedTestTenantAsync();
-        var client = await _factory.CreateSystemAdminClientAsync();
+        // No auto-redirect — assert the real API status, not a followed shell page.
+        var client = await _factory.CreateSystemAdminClientAsync(allowAutoRedirect: false);
         // Impersonate then exit — SystemAdmin role should be restored
         _ = await client.GetAsync($"/Impersonate/{_testTenantId}");
         _ = await client.GetAsync("/ExitImpersonate");
-        // /admin/tenants requires SystemAdmin policy → should be 200 (role restored)
-        var response = await client.GetAsync("/admin/tenants");
-        Assert.True(
-            response.StatusCode == HttpStatusCode.OK || response.StatusCode == HttpStatusCode.Redirect,
-            $"Expected 200 (redirect followed) or 302, got {response.StatusCode}. " +
-            "SystemAdmin role must be restored after exit impersonation.");
+        // /api/tenants requires SystemAdmin policy → 200 with tenant list (role restored).
+        var response = await client.GetAsync("/api/tenants");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 }

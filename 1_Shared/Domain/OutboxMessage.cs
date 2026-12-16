@@ -95,5 +95,11 @@ namespace VanAn.Shared.Domain
         // PR1C (VanAn Priority privacy rights): platform-level PG events. Additive only.
         public const string PrivacyRequestCreated = "PrivacyRequestCreated";
         public const string PrivacyRequestCompleted = "PrivacyRequestCompleted";
+
+        // PR2A (VanAn Priority visit session): ShopERP SQLite → NATS events.
+        // BuildSubject("PriorityCheckInCompleted","shoperp") → vanan.shoperp.priority.check.in.completed
+        // BuildSubject("PrioritySessionEnded","shoperp")     → vanan.shoperp.priority.session.ended
+        public const string PriorityCheckInCompleted = "PriorityCheckInCompleted";
+        public const string PrioritySessionEnded = "PrioritySessionEnded";
     }
 }

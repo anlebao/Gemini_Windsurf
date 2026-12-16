@@ -12,6 +12,14 @@ public sealed record VehicleVisitSeed(
     Guid? CustomerId = null,
     Guid? VehicleSessionId = null);
 
+/// <summary>
+/// PR2A: detailed recorder result — dedupe hit cũng trả VisitId để caller
+/// link PrioritySessionId (A8). <see cref="Created"/> true = visit mới;
+/// <see cref="Deduped"/> true = trúng cửa sổ 4h (visit cũ trả về).
+/// VisitId null = không ghi được (thiếu identity / tenant rỗng / race loser không tìm lại được).
+/// </summary>
+public sealed record VisitRecordResult(Guid? VisitId, bool Created, bool Deduped);
+
 public interface IVisitRecorder
 {
     /// <summary>
@@ -19,6 +27,21 @@ public interface IVisitRecorder
     /// Trả true khi tạo mới, false khi trùng cửa sổ hoặc thiếu identity.
     /// </summary>
     Task<bool> RecordAsync(
+        Guid tenantId,
+        VisitSource source,
+        VisitConfidence confidence,
+        Guid? customerId = null,
+        string? deviceId = null,
+        Guid? vehicleSessionId = null,
+        string? plate = null,
+        DateTime? occurredAtUtc = null,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// PR2A: bản detailed của <see cref="RecordAsync"/> — trả visitId cả khi dedupe hit
+    /// (A8: dedupe hit vẫn cần link session). Contract record/save/notify giữ nguyên.
+    /// </summary>
+    Task<VisitRecordResult> RecordDetailedAsync(
         Guid tenantId,
         VisitSource source,
         VisitConfidence confidence,
@@ -55,9 +78,23 @@ public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier, IMeteri
         string? plate = null,
         DateTime? occurredAtUtc = null,
         CancellationToken ct = default)
+        => (await RecordDetailedAsync(
+            tenantId, source, confidence, customerId, deviceId,
+            vehicleSessionId, plate, occurredAtUtc, ct)).Created;
+
+    public async Task<VisitRecordResult> RecordDetailedAsync(
+        Guid tenantId,
+        VisitSource source,
+        VisitConfidence confidence,
+        Guid? customerId = null,
+        string? deviceId = null,
+        Guid? vehicleSessionId = null,
+        string? plate = null,
+        DateTime? occurredAtUtc = null,
+        CancellationToken ct = default)
     {
         if (tenantId == Guid.Empty)
-            return false;
+            return new VisitRecordResult(null, false, false);
 
         var occurredAt = (occurredAtUtc ?? DateTime.UtcNow).ToUniversalTime();
         var plateNormalized = PlateNormalizer.Normalize(plate);
@@ -72,7 +109,7 @@ public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier, IMeteri
             ?? vehicleSessionId?.ToString("N");
 
         if (string.IsNullOrWhiteSpace(identity))
-            return false;
+            return new VisitRecordResult(null, false, false);
 
         var bucket = occurredAt.Ticks / DedupeWindow.Ticks;
 
@@ -102,7 +139,8 @@ public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier, IMeteri
                         dup.Id, dup.CustomerId, dup.PlateNormalized,
                         dup.Source.ToString(), dup.Confidence.ToString(), occurredAt), ct);
                 }
-                return false;
+                // PR2A (A8): trả visitId để caller link session — dedupe hit vẫn là arrival.
+                return new VisitRecordResult(dup.Id, false, true);
             }
         }
 
@@ -125,13 +163,22 @@ public class VisitRecorder(ShopERPDbContext db, IVisitNotifier notifier, IMeteri
                     visit.Id, customerId, plateNormalized,
                     source.ToString(), confidence.ToString(), occurredAt), ct);
             }
-            return true;
+            return new VisitRecordResult(visit.Id, true, false);
         }
         catch (DbUpdateException)
         {
             // Two callers raced on the same window — unique index rejected the loser.
             db.ChangeTracker.Clear();
-            return false;
+            // PR2A (A8): race loser vẫn cần visitId của winner để link session —
+            // đọc lại theo dedupeKey (winner đã commit trong connection khác).
+            var winner = dedupeOn
+                ? await db.StoreVisitEvents
+                    .IgnoreQueryFilters()
+                    .Where(v => v.DedupeKey == dedupeKey)
+                    .Select(v => (Guid?)v.Id)
+                    .FirstOrDefaultAsync(ct)
+                : null;
+            return new VisitRecordResult(winner, false, winner is not null);
         }
     }
 
