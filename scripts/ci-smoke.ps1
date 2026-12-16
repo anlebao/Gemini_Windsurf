@@ -13,11 +13,12 @@
       - Changes under 1_Shared/** -> build whole solution (Domain ripples everywhere)
       - Other changes -> build only the csproj(s) containing changed files
       - Schema/domain files touched (Domain.cs, DbContext, EF configs, migrations)
-        -> AUTO targeted tests incl. SharedSchemaParityTests (no opt-in needed).
-        Rationale: shared-SQLite-schema drift only fails cross-context
-        ('no column named PaidByComboId' — CI 48812262799).
-      - Env SMOKE_TESTS=1 -> additionally `dotnet test` the matching test project
-        (use when touching risky code: auth, accounting)
+        -> SharedSchemaParityTests only (near-free <10s; catches shared-SQLite
+        drift — 'no column named PaidByComboId' — CI 48812262799).
+        NO auto full-suite escalation (2026-12-16 directive: CI is the full gate;
+        ~30min local duplication blocked every Domain-touching push).
+      - Env SMOKE_TESTS=1 -> `dotnet test` the matching test project
+        (opt-in: risky code — auth, accounting — or reproducing a CI failure)
 
     Full suite stays on GitHub CI. If CI goes red: `gh run view --log-failed`,
     reproduce locally with scripts/ci-full.ps1 -SkipE2E, fix, push.
@@ -116,12 +117,13 @@ $schemaTouched = [bool]($codeFiles | Where-Object {
     $_ -match 'Infrastructure/Configurations/' -or
     $_ -match 'ModelSnapshot'
 })
-$runTests = ($env:SMOKE_TESTS -eq '1') -or $schemaTouched
+# 2026-12-16 (user directive): NO auto test-escalation — CI on GitHub is the
+# full gate; local test runs only via explicit SMOKE_TESTS=1 opt-in or when
+# reproducing a CI failure. Schema/schema-parity check below stays because it
+# is near-free (<10s after build) and guards shared-SQLite drift.
+$runTests = ($env:SMOKE_TESTS -eq '1')
 
 if ($runTests -and -not $failed) {
-    if ($schemaTouched) {
-        Write-Host "[SMOKE] Domain/schema files touched -> auto targeted tests" -ForegroundColor Yellow
-    }
     $testTargets = @()
     if ($codeFiles | Where-Object { $_ -match '^(1_Shared|3_CoreHub|2_Gateway)/' }) {
         $testTargets += '6_Tests/VanAn.Core.Tests/VanAn.Core.Tests.csproj'
@@ -147,18 +149,18 @@ if ($runTests -and -not $failed) {
             if ($LASTEXITCODE -ne 0) { $failed = $true }
         }
     }
-    # Cross-context parity guard: cheap model inspection (<10s after build),
-    # catches shared-SQLite-schema drift — run filtered, NOT the whole
-    # integration suite (Testcontainers stays on CI).
-    if ($schemaTouched) {
-        $parity = '6_Tests/VanAn.Integration.Tests/VanAn.Integration.Tests.csproj'
-        if (Test-Path $parity) {
-            Write-Host "[SMOKE] dotnet test $parity --filter SharedSchemaParityTests" -ForegroundColor Cyan
-            dotnet test $parity --filter "FullyQualifiedName~SharedSchemaParityTests" --verbosity minimal 2>&1 | ForEach-Object {
-                if ($_ -match 'Passed!|Failed!|error') { Write-Host "   $_" -ForegroundColor Gray }
-            }
-            if ($LASTEXITCODE -ne 0) { $failed = $true }
+}
+
+# Cross-context parity guard: cheap model inspection (<10s after build),
+# catches shared-SQLite-schema drift — runs even without SMOKE_TESTS opt-in.
+if ($schemaTouched -and -not $failed) {
+    $parity = '6_Tests/VanAn.Integration.Tests/VanAn.Integration.Tests.csproj'
+    if (Test-Path $parity) {
+        Write-Host "[SMOKE] dotnet test $parity --filter SharedSchemaParityTests" -ForegroundColor Cyan
+        dotnet test $parity --filter "FullyQualifiedName~SharedSchemaParityTests" --verbosity minimal 2>&1 | ForEach-Object {
+            if ($_ -match 'Passed!|Failed!|error') { Write-Host "   $_" -ForegroundColor Gray }
         }
+        if ($LASTEXITCODE -ne 0) { $failed = $true }
     }
 }
 
