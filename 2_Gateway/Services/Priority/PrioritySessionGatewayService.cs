@@ -58,6 +58,9 @@ public interface IPrioritySessionGatewayService
     Task<HttpResponseMessage> ForwardCheckOutAsync(Guid tenantId, InternalCheckOutForward forward, CancellationToken ct);
     Task<HttpResponseMessage> ForwardGetActiveAsync(Guid tenantId, Guid customerId, CancellationToken ct);
 
+    /// <summary>PR2C §3.5: forward mint presentation-pass tới ShopERP internal endpoint.</summary>
+    Task<HttpResponseMessage> ForwardCreatePresentationPassAsync(Guid tenantId, Guid customerId, CancellationToken ct);
+
     /// <summary>Booking hook (§4.5): eligibility no-op khi fail; method Booking + idempotency booking-checkin:{id}.</summary>
     Task CheckInFromBookingAsync(TenantId tenantId, Guid bookingId, Guid customerId, CancellationToken ct);
 }
@@ -182,6 +185,16 @@ public sealed class PrioritySessionGatewayService : IPrioritySessionGatewayServi
         using var req = new HttpRequestMessage(HttpMethod.Get,
             prefix + $"api/internal/priority/sessions/active?tenantId={tenantId}&customerId={customerId}");
         req.Headers.Add("X-Internal-Api-Key", InternalKey());
+        return await client.SendAsync(req, ct);
+    }
+
+    public async Task<HttpResponseMessage> ForwardCreatePresentationPassAsync(
+        Guid tenantId, Guid customerId, CancellationToken ct)
+    {
+        var (client, prefix) = await ResolveShopAsync(tenantId, ct);
+        using var req = new HttpRequestMessage(HttpMethod.Post, prefix + "api/internal/priority/presentation-pass");
+        req.Headers.Add("X-Internal-Api-Key", InternalKey());
+        req.Content = JsonContent.Create(new { tenantId, customerId }, options: WireJson);
         return await client.SendAsync(req, ct);
     }
 

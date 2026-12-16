@@ -25,7 +25,9 @@ namespace VanAn.ShopERP.Controllers;
 [InternalApiKey]
 public class InternalPrioritySessionController(
     IPriorityVisitSessionService sessions,
-    ShopERPDbContext db) : ControllerBase
+    ShopERPDbContext db,
+    IPriorityPresentationPassService presentationPasses,
+    IPriorityPassRateLimiter passRateLimiter) : ControllerBase
 {
     /// <summary>POST /api/internal/priority/check-in — tạo hoặc trả session open hiện có.</summary>
     [HttpPost("check-in")]
@@ -116,6 +118,40 @@ public class InternalPrioritySessionController(
         });
     }
 
+    /// <summary>POST /api/internal/priority/presentation-pass — mint pass 120s (PR2C §3.5).
+    /// Eligibility/consent đã enforce ở Gateway; endpoint này chỉ mint opaque credential.
+    /// Rate guard per customer+tenant (5/phút) để tránh mint-flood qua internal path.</summary>
+    [HttpPost("presentation-pass")]
+    public async Task<IActionResult> CreatePresentationPass(
+        [FromBody] InternalPresentationPassRequest request, CancellationToken ct)
+    {
+        if (request is null || request.CustomerId == Guid.Empty || request.TenantId == Guid.Empty)
+            return BadRequest(new { error = "tenantId and customerId are required." });
+
+        var tenantExists = await db.Tenants
+            .IgnoreQueryFilters()
+            .AnyAsync(t => t.Id == new TenantId(request.TenantId), ct);
+        if (!tenantExists)
+            return NotFound(new { error = "Tenant not found." });
+
+        if (!passRateLimiter.TryAcquire(
+                $"cust:{request.CustomerId}:t{request.TenantId}", 5, TimeSpan.FromMinutes(1)))
+        {
+            return StatusCode(StatusCodes.Status429TooManyRequests,
+                new { error = "rate_limited" });
+        }
+
+        var pass = await presentationPasses.IssueAsync(request.TenantId, request.CustomerId, ct);
+        return Ok(new
+        {
+            passToken = pass.PassToken,
+            qrPayload = pass.QrPayload,
+            qrImageDataUri = pass.QrImageDataUri,
+            expiresAtUtc = pass.ExpiresAtUtc,
+            ttlSeconds = pass.TtlSeconds
+        });
+    }
+
     private static bool TryParseMethod(string? value, out PriorityCheckInMethod method)
     {
         method = default;
@@ -137,4 +173,9 @@ public sealed record InternalCheckInRequest(
 public sealed record InternalCheckOutRequest(
     Guid TenantId,
     Guid SessionId,
+    Guid CustomerId);
+
+/// <summary>Gateway → ShopERP mint pass forward (PR2C) — customerId server-side đã validate.</summary>
+public sealed record InternalPresentationPassRequest(
+    Guid TenantId,
     Guid CustomerId);

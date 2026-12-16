@@ -23,6 +23,11 @@ namespace VanAn.Shared.Domain.Aggregates.KhachLinkAggregate
 
         /// <summary>Type 6 — cooperative platform portal. KHÔNG gắn OwnerTenantId:
         /// danh bạ HTX + member shops; commerce diễn ra ở member storefronts.</summary>
-        Hoptacxa = 5
+        Hoptacxa = 5,
+
+        /// <summary>PR2C — VanAn Priority vanity entry (priority.khachvip.online).
+        /// Full commerce + premium elevation UI; KHÔNG gắn OwnerTenantId (TenantId=Guid.Empty).
+        /// Append-only — KHÔNG reorder/đổi numeric các giá trị trước (EF HasConversion&lt;int&gt;).</summary>
+        Priority = 6
     }
 }

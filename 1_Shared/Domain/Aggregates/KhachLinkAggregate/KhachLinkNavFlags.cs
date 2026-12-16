@@ -64,6 +64,8 @@ namespace VanAn.Shared.Domain.Aggregates.KhachLinkAggregate
                 ShowStaffDashboard = false
                 // ShowHome, ShowStores, ShowCampaigns, ShowCommunity, ShowProfile = true
             },
+            // PR2C: Priority vanity — full commerce (member vẫn là khách mua hàng).
+            KhachLinkProfile.Priority => new KhachLinkNavFlags(),
             // TODO R3: Logistics preset (hide commerce, show community)
             // TODO R3: JobMarket preset (hide commerce, show /jobs)
             _ => new KhachLinkNavFlags()  // FullCommerce + unimplemented profiles = all true (safe default)

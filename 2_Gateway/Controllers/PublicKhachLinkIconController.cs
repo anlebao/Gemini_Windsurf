@@ -181,6 +181,7 @@ public class PublicKhachLinkIconController(
         KhachLinkProfile.JobMarket => "Chợ việc làm — kết nối người tìm việc và nhà tuyển dụng",
         KhachLinkProfile.Reseller => "Nền tảng bán hàng trung gian — kinh doanh online dễ dàng",
         KhachLinkProfile.Hoptacxa => "Cổng hợp tác xã — kết nối hợp tác xã và thành viên",
+        KhachLinkProfile.Priority => "Vạn An Priority — trải nghiệm mua sắm ưu tiên cao cấp",
         KhachLinkProfile.FullCommerce => "Mua sắm trực tuyến — nhiều ưu đãi và quà tặng",
         _ => "Vạn An — ứng dụng của bạn"
     };
@@ -270,6 +271,8 @@ public class PublicKhachLinkIconController(
             KhachLinkProfile.JobMarket => "jobmarket.png",
             KhachLinkProfile.Reseller => "reseller.png",
             KhachLinkProfile.Hoptacxa => "hoptacxa.png",
+            // PR2C: Priority vanity chưa có icon riêng — fallback fullcommerce.png (§4.3).
+            KhachLinkProfile.Priority => "fullcommerce.png",
             _ => "default.png"
         };
 

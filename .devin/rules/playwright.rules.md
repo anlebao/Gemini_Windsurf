@@ -51,6 +51,14 @@ Enable Playwright only after:
 
 ---
 
+
+## LOCAL EXECUTION CONSTRAINT (user directive 2026-12-16)
+
+This workstation (i7-5500U 2-core / 12GB RAM / no Docker Desktop) cannot host the full local stack.
+- Do NOT run Playwright against localhost apps on this machine.
+- Run specs against deployed environments via PROD_*_URL env vars (PROD_SHOPERP_URL etc.) — the config already supports this.
+- Local e2e is only re-evaluated if hardware/Docker changes; until then, CI or prod-targeted runs are the contract.
+
 ## EXECUTION RULES
 
 ### Retry Policy (AI Execution)

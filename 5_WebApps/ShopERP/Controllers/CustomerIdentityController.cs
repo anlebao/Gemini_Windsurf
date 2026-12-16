@@ -275,7 +275,14 @@ namespace VanAn.ShopERP.Controllers
                 Tier = tier,
                 PointBalance = effectiveBalance,
                 IdentityLevel = customer.IdentityLevel.ToString(),
-                Birthday = customer.Birthday
+                Birthday = customer.Birthday,
+                // PR2C §3.4 (T12/T13): additive greeting — server compute theo INV-01.
+                PreferredName = customer.PreferredName,
+                Salutation = customer.Salutation,
+                GreetingDisplayName = customer.CanDisplayPreferredName
+                    && !string.IsNullOrWhiteSpace(customer.PreferredName)
+                        ? customer.PreferredName
+                        : customer.FullName
             });
         }
 
@@ -492,6 +499,15 @@ namespace VanAn.ShopERP.Controllers
         public string IdentityLevel { get; set; } = "Social";
         /// <summary>Loyalty-C WS-B: Customer birthday (date-only, null if not set).</summary>
         public DateTime? Birthday { get; set; }
+
+        // ── PR2C §3.4: additive greeting fields (legacy consumers ignore an toàn) ──
+
+        /// <summary>Preferred name raw (nullable); hiển thị chỉ khi <see cref="GreetingDisplayName"/> dùng được.</summary>
+        public string? PreferredName { get; set; }
+        /// <summary>Salutation ("anh"/"chị"/...); nullable.</summary>
+        public string? Salutation { get; set; }
+        /// <summary>Server-computed greeting: PreferredName khi CanDisplayPreferredName (INV-01), else FullName. KHÔNG lộ NameSource.</summary>
+        public string GreetingDisplayName { get; set; } = string.Empty;
     }
 
     // Tiered Auth Phase 2: Upgrade OTP flow DTOs (authenticated — for Social → Verified upgrade)

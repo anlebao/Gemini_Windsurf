@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Infrastructure.Messaging;
 using VanAn.CoreHub.Services.Priority;
@@ -111,7 +112,8 @@ public class PriorityStaffControllerTests : IDisposable
             scope.ServiceProvider.GetRequiredService<IPriorityStaffInboxService>(),
             scope.ServiceProvider.GetRequiredService<IPriorityRealtimeTokenService>(),
             scope.ServiceProvider.GetRequiredService<IStaffPushSubscriptionService>(),
-            scope.ServiceProvider.GetRequiredService<IShopFeatureSettingsService>());
+            scope.ServiceProvider.GetRequiredService<IShopFeatureSettingsService>(),
+            Mock.Of<IPriorityPresentationCheckinService>());
         var claims = new List<Claim>
         {
             new("tenant_id", tenant.ToString()),

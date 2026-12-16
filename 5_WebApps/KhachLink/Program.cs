@@ -150,6 +150,10 @@ namespace VanAn.KhachLink
             _ = builder.Services.AddScoped<Services.Http.PriorityPrivacyHttpService>();
             // PR2A — door-QR priority check-in (HTTP via Gateway only; no direct DB access)
             _ = builder.Services.AddScoped<Services.Http.PriorityCheckInHttpService>();
+
+            // PR2C: Priority hub experience + scoped elevation cache (30–60s).
+            _ = builder.Services.AddScoped<Services.Http.PriorityExperienceHttpService>();
+            _ = builder.Services.AddScoped<Services.IPriorityElevationState, Services.PriorityElevationState>();
             // W2-1/W2-2 (2026-11-14): cooperative portal — instance context + public coop directory client
             _ = builder.Services.AddScoped<Services.InstanceContextService>();
             _ = builder.Services.AddScoped<Services.Http.CooperativeHttpService>();

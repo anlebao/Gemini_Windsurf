@@ -414,6 +414,15 @@ else
                 _navFlags = instanceConfig.NavFlags;
                 // Issue #143: store instance config for style override (applied in CSS + logo)
                 _instanceStyle = instanceConfig;
+
+                // PR2C §4.3: vanity entry — CHỈ root "/" của profile Priority → /priority.
+                // Deep links (/cart, /scan, /store/...) không redirect (T32).
+                if (VanityRouteHelper.ShouldRedirectToHub(
+                        instanceConfig.Profile, Navigation.ToBaseRelativePath(Navigation.Uri)))
+                {
+                    Navigation.NavigateTo("/priority", replace: true);
+                    return;
+                }
                 if (instanceConfig.OwnerTenantId != null && instanceConfig.OwnerTenantId != Guid.Empty)
                 {
                     TenantService.SetCurrentTenant(instanceConfig.OwnerTenantId.Value);
@@ -575,6 +584,7 @@ else
         KhachLinkProfile.Logistics     => "Logistics",
         KhachLinkProfile.JobMarket     => "Sàn việc",
         KhachLinkProfile.Hoptacxa      => "Hợp tác xã",
+        KhachLinkProfile.Priority      => "Priority",
         _                              => "Cửa hàng trực tiếp"
     };
 

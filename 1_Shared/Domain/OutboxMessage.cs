@@ -107,5 +107,10 @@ namespace VanAn.Shared.Domain
         // NOT a finished audit — PR1C privacy pipeline is the consumer (card §4.5 step 5).
         // BuildSubject → vanan.shoperp.priority.profile.viewed
         public const string PriorityProfileViewed = "PriorityProfileViewed";
+
+        // PR2C: access-audit — staff quét presentation pass của khách (check-in capability).
+        // Payload: staffUserId/tenantId/sessionId/passNonceHash/occurredAtUtc — KHÔNG token.
+        // BuildSubject → vanan.shoperp.priority.presentation.pass.scanned
+        public const string PriorityPresentationPassScanned = "PriorityPresentationPassScanned";
     }
 }

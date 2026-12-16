@@ -196,6 +196,10 @@
             @* === CE-2.5: Owner — duyệt đơn đăng ký cộng tác viên (ẩn khi không phải owner / không có đơn) === *@
             <MyOwnerCollaboratorPendingSection />
 
+            @* PR2C §4.5 (T31): priority section — chỉ render khi server elevation
+               PriorityPremium; mass-market thấy trang y nguyên. *@
+            <ProfilePrioritySection />
+
             @* === ZONE 3: Quick access — grouped "Mua sắm" / "Tài khoản" (profile-ux-upgrade) === *@
             <h6 class="text-muted text-uppercase small fw-semibold mb-2 mt-3">Mua sắm</h6>
             <div class="row row-cols-2 row-cols-sm-3 g-2 mb-3">

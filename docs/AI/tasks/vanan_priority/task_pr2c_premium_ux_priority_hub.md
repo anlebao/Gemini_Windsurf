@@ -1,6 +1,6 @@
 # TASK CARD PR2C — PREMIUM UX + PRIORITY HUB + VANITY ENTRY
 
-> Status: 🔵 READY — SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §8/AC-12 · Master plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 2/PR2C + regression guards §2 + Q4/Q5
+> Status: ✅ IMPLEMENTED + LOCAL SUITES GREEN — T1–T34: 4346/4346 Core · 402/403 Integration (1 fail = Docker/Testcontainers env, WAN-partition edge test — pre-existing, unrelated) · 764/764 ShopERP · builds 0 errors (UI.Platform + KhachLink + Gateway + ShopERP) · E2E spec `6_Testing/e2e-tests/priority-hub-vanity.spec.ts` written, gated `isTierEnabled('e2e')` — chạy khi vanity DNS/TLS + RV window mở (ops checklist §4.4) · chưa commit/deploy · SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §8/AC-12 · Master plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 2/PR2C + regression guards §2 + Q4/Q5
 > Phạm vi: premium visual elevation bằng UI Platform tokens, Priority Hub `/priority`, vanity entry `priority.khachvip.online` qua KhachLinkInstance, digital membership card + QR cá nhân ngắn hạn, concierge 1-chạm reuse conversation layer, service moments ở Profile/Checkout. KHÔNG xây app/csproj mới, KHÔNG voice/video concierge (PR4A), KHÔNG AI guidance (PR4B), KHÔNG phụ thu/checkout pricing (PR2D), KHÔNG privacy dashboard đầy đủ (PR1C).
 >
 > **CARD NHẠY CẢM — UX nhưng security/privacy vẫn là gate:**

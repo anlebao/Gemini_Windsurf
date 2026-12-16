@@ -19,7 +19,8 @@ public class PriorityStaffController(
     IPriorityStaffInboxService inbox,
     IPriorityRealtimeTokenService realtimeTokens,
     IStaffPushSubscriptionService pushSubs,
-    IShopFeatureSettingsService featureSettings) : ControllerBase
+    IShopFeatureSettingsService featureSettings,
+    IPriorityPresentationCheckinService presentationCheckins) : ControllerBase
 {
     private Guid TenantClaim()
         => Guid.TryParse(
@@ -148,7 +149,56 @@ public class PriorityStaffController(
         var n = await pushSubs.UnsubscribeAsync(tenant, staff, request?.Endpoint, ct);
         return Ok(new { deactivated = n });
     }
+
+    /// <summary>
+    /// PR2C §3.5: POST /api/v1/priority/staff/presentation-checkin {qrPayload, tenantId}.
+    /// Owner/Staff only (class-level role matrix); tenant claim PHẢI khớp body tenant.
+    /// Response masked display + session — KHÔNG customerId/fullName/phone.
+    /// </summary>
+    [HttpPost("presentation-checkin")]
+    public async Task<IActionResult> PresentationCheckin(
+        [FromBody] PresentationCheckinRequest? request, CancellationToken ct)
+    {
+        var tenant = TenantClaim();
+        var staff = StaffUserId();
+        if (tenant == Guid.Empty || staff == Guid.Empty)
+            return Unauthorized();
+        if (request?.TenantId != tenant)
+            return StatusCode(403, new { errorCode = "TENANT_MISMATCH" });
+        if (string.IsNullOrWhiteSpace(request.QrPayload))
+            return BadRequest(new { errorCode = "QR_PAYLOAD_REQUIRED" });
+
+        var r = await presentationCheckins.CheckInAsync(
+            tenant, staff, request.QrPayload.Trim(), ct);
+
+        return r.Status switch
+        {
+            PresentationCheckinStatus.Success or PresentationCheckinStatus.Deduped => Ok(new
+            {
+                sessionId = r.SessionId,
+                customerDisplayNameMasked = r.CustomerDisplayNameMasked,
+                checkInMethod = r.CheckInMethod,
+                status = r.SessionStatus,
+                deduped = r.Deduped,
+                expiresAtUtc = r.SessionExpiresAtUtc
+            }),
+            PresentationCheckinStatus.InvalidPass
+                => BadRequest(new { errorCode = r.ErrorCode ?? "INVALID_PASS" }),
+            PresentationCheckinStatus.ExpiredPass
+                => StatusCode(410, new { errorCode = r.ErrorCode ?? "PASS_EXPIRED" }),
+            PresentationCheckinStatus.TenantMismatch
+                => StatusCode(403, new { errorCode = "TENANT_MISMATCH" }),
+            PresentationCheckinStatus.FeatureDisabled
+                => StatusCode(403, new { errorCode = "PRIORITY_DISABLED" }),
+            PresentationCheckinStatus.RateLimited
+                => StatusCode(429, new { errorCode = "RATE_LIMITED" }),
+            _ => StatusCode(500, new { errorCode = "INTERNAL" })
+        };
+    }
 }
+
+/// <summary>PR2C: staff scan body — qrPayload thô + tenantId (phải khớp claim).</summary>
+public sealed record PresentationCheckinRequest(string? QrPayload, Guid TenantId);
 
 public sealed record PriorityAssignRequest(Guid StaffUserId);
 public sealed record StaffPushSubscribeRequest(string SubscriptionJson, string? UserAgent);

@@ -1,0 +1,58 @@
+@namespace VanAn.KhachLink.Components
+@using VanAn.KhachLink.Models
+@using VanAn.KhachLink.Services
+@using VanAn.UI.Platform.Services
+@using VanAn.UI.Platform.Components.Theming
+@inject IPriorityElevationState ElevationState
+@inject ITenantService TenantService
+
+@* PR2C §4.8 (T30): informational badge trên checkout — render khi Priority Mode ON;
+   active session trùng tenant checkout → badge "phiên đang mở". KHÔNG chứa
+   input/form/submit — payload checkout không đổi (PR2D mới chạm pricing).
+   Tự wrap PriorityElevationScope — --vanan-priority-* vars chỉ tồn tại trong scope. *@
+
+@if (_state is not null)
+{
+    <PriorityElevationScope>
+        <div class="d-flex align-items-center gap-2 py-2 px-3 mb-2 rounded"
+             style="background-color:var(--vanan-priority-surface);border:1px solid var(--vanan-priority-border);color:var(--vanan-priority-text-primary);"
+             data-testid="priority-checkout-badge">
+            <span aria-hidden="true">✦</span>
+            <span class="small">
+                @if (_state == BadgeState.ActiveSession)
+                {
+                    <text>Phiên phục vụ ưu tiên đang mở — bạn được phục vụ ưu tiên tại cửa hàng này.</text>
+                }
+                else
+                {
+                    <text>Bạn là thành viên Priority — đơn hàng của bạn được ưu tiên phục vụ.</text>
+                }
+            </span>
+        </div>
+    </PriorityElevationScope>
+}
+
+@code {
+    private enum BadgeState { Eligible, ActiveSession }
+    private BadgeState? _state;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var info = await ElevationState.GetStateAsync(TenantService.GetCurrentTenantId());
+            var exp = info.Experience;
+            if (!info.IsAuthenticated || exp is null || exp.IsPriority != true)
+                return;
+
+            var tenant = TenantService.GetCurrentTenantId();
+            _state = exp.ActiveSession is { } s && s.TenantId == tenant
+                ? BadgeState.ActiveSession
+                : BadgeState.Eligible;
+        }
+        catch
+        {
+            // API fail → badge ẩn; checkout KHÔNG bị block (T30d).
+        }
+    }
+}

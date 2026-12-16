@@ -758,6 +758,13 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityMiniProfileService, VanAn.ShopERP.Modules.Priority.PriorityMiniProfileService>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityStaffInboxService, VanAn.ShopERP.Modules.Priority.PriorityStaffInboxService>();
 
+            // PR2C: presentation pass (IDataProtection "PriorityPresentationPass.v1", TTL 120s)
+            // + staff presentation-checkin + in-process rate guard.
+            _ = builder.Services.AddSingleton(TimeProvider.System);
+            _ = builder.Services.AddSingleton<VanAn.ShopERP.Modules.Priority.IPriorityPassRateLimiter, VanAn.ShopERP.Modules.Priority.PriorityPassRateLimiter>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityPresentationPassService, VanAn.ShopERP.Modules.Priority.PriorityPresentationPassService>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityPresentationCheckinService, VanAn.ShopERP.Modules.Priority.PriorityPresentationCheckinService>();
+
             // MFA-1 (2026-11-10, user duyệt): Admin MFA — TOTP + trusted device + email fallback
             _ = builder.Services.AddScoped<CoreHub.Services.IMfaService, CoreHub.Services.MfaService>();
 

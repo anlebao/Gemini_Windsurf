@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.AspNetCore.Mvc;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Infrastructure.Messaging;
+using VanAn.CoreHub.Services;
 using VanAn.CoreHub.Services.Priority;
 using VanAn.ShopERP.Controllers;
 using VanAn.ShopERP.Infrastructure;
@@ -49,8 +50,14 @@ public class InternalPrioritySessionControllerTests : IDisposable
         services.AddScoped<IVisitNotifier, NullVisitNotifier>();
         services.AddScoped<IOutboxRepository, OutboxRepository>();
         services.AddMemoryCache();
+        services.AddDataProtection();
+        services.AddSingleton(TimeProvider.System);
         services.AddScoped<IPrioritySessionTimeoutProvider, PrioritySessionTimeoutProvider>();
         services.AddScoped<IPriorityVisitSessionService, PriorityVisitSessionService>();
+        // PR2C: internal presentation-pass mint endpoint deps.
+        services.AddScoped<IQrCodeService, QrCodeService>();
+        services.AddScoped<IPriorityPresentationPassService, PriorityPresentationPassService>();
+        services.AddSingleton<IPriorityPassRateLimiter, PriorityPassRateLimiter>();
         services.AddScoped<InternalPrioritySessionController>();
         _sp = services.BuildServiceProvider();
         using var scope = _sp.CreateScope();

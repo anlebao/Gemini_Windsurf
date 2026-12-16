@@ -5,6 +5,7 @@
 @inject NavigationManager Navigation
 @inject CommunityHttpService CommunityHttp
 @inject LoyaltyModeHttpService LoyaltyModeHttp
+@inject VanAn.KhachLink.Services.IPriorityElevationState PriorityElevation
 
 @* Variant: "all" (default, legacy single-instance) | "sidebar" (desktop only) | "mobile" (bottom tab bar only).
    MainLayout renders two instances — without Variant each emits BOTH markups → duplicate .mobile-bottom-nav + #nav-more-mobile. *@
@@ -125,7 +126,7 @@
             }
 
             @* === Tiện ích group === *@
-            @if (_navFlags.ShowScan || _navFlags.ShowQrClaim)
+            @if (_navFlags.ShowScan || _navFlags.ShowQrClaim || _priorityEligible)
             {
                 <details class="nav-group" open="@OpenAttr("/scan", "/qr/wallet", "/qr/claim")">
                     <summary class="nav-group-summary">
@@ -146,6 +147,16 @@
                             <div class="nav-item">
                                 <NavLink class="nav-link" href="/qr/wallet">
                                     <span class="bi bi-qr-code me-2" aria-hidden="true"></span> QR gửi xe
+                                </NavLink>
+                            </div>
+                        }
+                        @* PR2C: Priority Hub entry — chỉ khi server elevation eligible
+                           (behind Priority_Enabled + PriorityMode; ẩn cho mass-market). *@
+                        @if (_priorityEligible)
+                        {
+                            <div class="nav-item">
+                                <NavLink class="nav-link" href="/priority" data-testid="nav-priority">
+                                    <span class="bi bi-gem me-2" aria-hidden="true"></span> Ưu tiên
                                 </NavLink>
                             </div>
                         }
@@ -542,6 +553,7 @@
     private bool _isShopOwner = false;
     private bool _isAllianceMode = false;
     private bool _moreSheetOpen = false;
+    private bool _priorityEligible = false; // PR2C — nav item "Ưu tiên" khi hub capability on
 
     // FR-L1: mobile bottom nav cap — primary tabs (≤4) + overflow "Thêm" sheet.
     private sealed record MobileNavItem(string Href, string Icon, string Label, string[] Match, string? DomId = null);
@@ -578,6 +590,14 @@
             // Query loyalty mode (cached 5 min) — hide "Ví liên minh" when Silo
             try { _isAllianceMode = await LoyaltyModeHttp.IsAllianceModeAsync(); }
             catch { _isAllianceMode = false; /* safe default: hide */ }
+
+            // PR2C: elevation eligibility (scoped cache) — hide nav khi fail/ineligible.
+            try
+            {
+                var elevation = await PriorityElevation.GetStateAsync();
+                _priorityEligible = elevation.Experience?.Capabilities.CanUsePriorityHub == true;
+            }
+            catch { _priorityEligible = false; }
 
             var token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
             _isLoggedIn = !string.IsNullOrEmpty(token);

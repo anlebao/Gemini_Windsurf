@@ -64,6 +64,16 @@ public class CheckoutFastModeTests : TestContext
         Services.AddScoped<KhachLinkInstanceHttpService>();
         Services.AddScoped<CommunityHttpService>();
         Services.AddScoped<SocialAuthHttpService>();
+        // PR2C: Checkout renders PriorityCheckoutBadge — stub state → badge hidden (no regression).
+        Services.AddScoped<IPriorityElevationState>(_ => new StubElevationState());
+    }
+
+    private sealed class StubElevationState : IPriorityElevationState
+    {
+        public Task<VanAn.KhachLink.Models.PriorityElevationInfo> GetStateAsync(
+            Guid? tenantId = null, bool forceRefresh = false, CancellationToken ct = default)
+            => Task.FromResult(new VanAn.KhachLink.Models.PriorityElevationInfo(false, 0, null));
+        public void Invalidate() { }
     }
 
     private async Task SeedCartAsync(string orderType)

@@ -1,0 +1,221 @@
+@namespace VanAn.ShopERP.Components.Shared
+@using VanAn.ShopERP.Modules.Priority
+@using VanAn.Shared.Domain.Common
+@using VanAn.Shared.Services
+@using Microsoft.AspNetCore.Components.Authorization
+@inject IPriorityPresentationCheckinService CheckinService
+@inject IShopFeatureSettingsService FeatureSettings
+@inject ITenantProvider TenantProvider
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IJSRuntime JS
+@inject ILogger<PriorityPresentationScanPanel> Logger
+@implements IAsyncDisposable
+
+@* PR2C §4.7: staff scan panel cho priority presentation pass — đặt tại
+   /counter/customer-context behind Priority_Enabled flag.
+   - Camera scan qua vananQrScanner JS interop (html5-qrcode pattern như Guard Scan).
+   - Manual-paste fallback khi camera không có / kiosk (T22: malformed → friendly error).
+   - Response masked display — KHÔNG customerId/PII trên UI staff. *@
+
+@if (_enabled)
+{
+<div class="card mb-3" data-testid="priority-scan-panel">
+    <div class="card-header d-flex align-items-center justify-content-between">
+        <span><strong>Quét mã ưu tiên</strong></span>
+        @if (_scanning)
+        {
+            <button type="button" class="btn btn-sm btn-outline-secondary"
+                    @onclick="StopScanAsync" data-testid="priority-scan-stop">Dừng quét</button>
+        }
+        else
+        {
+            <button type="button" class="btn btn-sm btn-outline-primary"
+                    @onclick="StartScanAsync" data-testid="priority-scan-start">Quét QR</button>
+        }
+    </div>
+    <div class="card-body">
+        @if (_scanning)
+        {
+            <div id="priority-pass-qr-reader" style="max-width:360px" data-testid="priority-scan-camera"></div>
+        }
+
+        @* Manual-paste fallback — kiosk/camera lỗi (SRS §3.5). *@
+        <div class="input-group" style="max-width:560px">
+            <input class="form-control" placeholder="Dán payload QR (vanan-priority-pass:v1:...)"
+                   @bind="_manualPayload" @bind:event="oninput"
+                   data-testid="priority-scan-manual-input" />
+            <button type="button" class="btn btn-primary"
+                    @onclick="SubmitManualAsync" disabled="@_busy"
+                    data-testid="priority-scan-submit">Check-in</button>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div class="alert alert-warning mt-2 mb-0" role="alert" data-testid="priority-scan-error">
+                @_error
+            </div>
+        }
+
+        @if (_result is not null)
+        {
+            <div class="alert alert-success mt-2 mb-0" data-testid="priority-scan-result">
+                <div><strong>@_result.CustomerDisplayNameMasked</strong></div>
+                <div class="small">
+                    Phiên @_result.SessionStatus
+                    @if (_result.Deduped)
+                    {
+                        <span>(đã check-in trước đó)</span>
+                    }
+                    — hết hạn @_result.SessionExpiresAtUtc?.ToLocalTime().ToString("HH:mm")
+                </div>
+            </div>
+        }
+    </div>
+</div>
+}
+
+@code {
+    private bool _enabled;
+    private bool _scanning;
+    private bool _busy;
+    private string? _manualPayload;
+    private string? _error;
+    private PresentationCheckinResult? _result;
+    private DotNetObjectReference<PriorityPresentationScanPanel>? _dotNetRef;
+    private Guid _staffUserId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var tenant = TenantProvider.TenantId;
+            _enabled = tenant != Guid.Empty
+                && await FeatureSettings.IsEnabledAsync(tenant, "Priority_Enabled");
+            var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+            var sub = auth.User.FindFirst("sub")?.Value
+                ?? auth.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            Guid.TryParse(sub, out _staffUserId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Priority scan panel init failed — panel hidden");
+            _enabled = false;
+        }
+    }
+
+    private async Task StartScanAsync()
+    {
+        _error = null;
+        _scanning = true;
+        StateHasChanged();
+        try
+        {
+            _dotNetRef ??= DotNetObjectReference.Create(this);
+            var ok = await JS.InvokeAsync<bool>(
+                "vananQrScanner.startScanner", "priority-pass-qr-reader", _dotNetRef);
+            if (!ok)
+            {
+                _scanning = false;
+                _error = "Không mở được camera — dán payload vào ô bên dưới.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _scanning = false;
+            _error = "Không mở được camera — dán payload vào ô bên dưới.";
+            Logger.LogWarning(ex, "Priority scan: camera start failed");
+        }
+    }
+
+    private async Task StopScanAsync()
+    {
+        try { await JS.InvokeVoidAsync("vananQrScanner.stopScanner"); }
+        catch { /* JS chưa sẵn sàng — ignore */ }
+        _scanning = false;
+    }
+
+    /// <summary>JSInvokable callback khi camera đọc được QR.</summary>
+    [JSInvokable]
+    public async Task OnQrScanned(string decodedText)
+    {
+        await StopScanAsync();
+        await SubmitAsync(decodedText);
+    }
+
+    /// <summary>JSInvokable callback khi camera/scanner lỗi.</summary>
+    [JSInvokable]
+    public Task OnQrError(string error)
+    {
+        _scanning = false;
+        _error = "Lỗi quét QR — dán payload vào ô bên dưới.";
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    private Task SubmitManualAsync() => SubmitAsync(_manualPayload);
+
+    private async Task SubmitAsync(string? payload)
+    {
+        _error = null;
+        _result = null;
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            _error = "Chưa có payload QR — quét hoặc dán mã ưu tiên.";
+            return;
+        }
+
+        var tenant = TenantProvider.TenantId;
+        if (tenant == Guid.Empty || _staffUserId == Guid.Empty)
+        {
+            _error = "Không xác định được phiên nhân viên — tải lại trang.";
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var r = await CheckinService.CheckInAsync(tenant, _staffUserId, payload.Trim(), CancellationToken.None);
+            switch (r.Status)
+            {
+                case PresentationCheckinStatus.Success:
+                case PresentationCheckinStatus.Deduped:
+                    _result = r;
+                    break;
+                case PresentationCheckinStatus.InvalidPass:
+                    _error = "Mã không hợp lệ — yêu cầu khách tạo mã ưu tiên mới.";
+                    break;
+                case PresentationCheckinStatus.ExpiredPass:
+                    _error = "Mã đã hết hạn — yêu cầu khách tạo mã mới.";
+                    break;
+                case PresentationCheckinStatus.TenantMismatch:
+                    _error = "Mã thuộc cửa hàng khác — không thể check-in tại đây.";
+                    break;
+                case PresentationCheckinStatus.FeatureDisabled:
+                    _error = "Tính năng Priority đang tắt cho shop này.";
+                    break;
+                case PresentationCheckinStatus.RateLimited:
+                    _error = "Thao tác quá nhanh — thử lại sau ít phút.";
+                    break;
+                default:
+                    _error = "Không xử lý được mã — thử lại.";
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Priority scan: checkin failed");
+            _error = "Lỗi xử lý — thử lại.";
+        }
+        finally
+        {
+            _busy = false;
+            StateHasChanged();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await StopScanAsync(); } catch { /* circuit teardown */ }
+        _dotNetRef?.Dispose();
+    }
+}

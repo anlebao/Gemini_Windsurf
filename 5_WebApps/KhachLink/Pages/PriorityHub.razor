@@ -1,0 +1,280 @@
+@page "/priority"
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.UI.Platform.Components.Theming
+@using VanAn.UI.Platform.Components.Realtime
+@using VanAn.KhachLink.Components.Layout
+@using VanAn.KhachLink.Components
+@using VanAn.KhachLink.Models
+@using VanAn.KhachLink.Services
+@using VanAn.KhachLink.Services.Http
+@inject IPriorityElevationState ElevationState
+@inject PriorityExperienceHttpService ExperienceHttp
+@inject ITenantService TenantService
+@inject IJSRuntime JSRuntime
+@inject NavigationManager Navigation
+@inject ILogger<PriorityHub> Logger
+
+@* PR2C §4.5: Priority Hub — trung tâm trải nghiệm ưu tiên.
+   4 states: loading → logged-out (marketing/login CTA) → ineligible (acquisition)
+   → eligible (member card + QR pass + active session + concierge).
+   Toàn bộ wrap trong PriorityElevationScope (premium tokens, C2). *@
+
+<PageTitle>Vạn An Priority</PageTitle>
+
+<KhachLinkLayout>
+<PriorityElevationScope>
+    <div class="container py-4" style="max-width: 720px;">
+
+        @if (_loading)
+        {
+            <div class="text-center py-5" data-testid="priority-hub-loading">
+                <div class="spinner-border" role="status" style="width:3rem;height:3rem;color:var(--vanan-priority-accent);">
+                    <span class="visually-hidden">Đang tải...</span>
+                </div>
+                <p class="mt-3" style="color:var(--vanan-priority-text-secondary);">Đang tải trải nghiệm Priority...</p>
+            </div>
+        }
+        else if (_info is null || !_info.IsAuthenticated)
+        {
+            @* T24: logged-out — marketing + login CTA; KHÔNG member card/QR. *@
+            <div class="text-center py-5 vanan-priority-fadein" data-testid="priority-hub-loggedout">
+                <h2 class="vanan-priority-display">Vạn An Priority</h2>
+                <p class="mt-3" style="color:var(--vanan-priority-text-secondary);">
+                    Trải nghiệm mua sắm ưu tiên: được đón tiếp ngay khi tới cửa hàng,
+                    concierge trò chuyện trực tiếp, và phục vụ cá nhân hóa.
+                </p>
+                <a class="btn btn-primary mt-3" href="/login" data-testid="priority-hub-login-cta">Đăng nhập để khám phá</a>
+            </div>
+        }
+        else if (_info.HttpStatus == 0 || _info.Experience is null)
+        {
+            @* T33: transient fail → neutral retry; KHÔNG render eligible actions. *@
+            <div class="text-center py-5" data-testid="priority-hub-error">
+                <p style="color:var(--vanan-priority-text-secondary);">
+                    Không tải được trải nghiệm Priority lúc này.
+                </p>
+                <button class="btn btn-outline-primary mt-2" @onclick="ReloadAsync" data-testid="priority-hub-retry">Thử lại</button>
+            </div>
+        }
+        else if (_info.Experience.IsPriority != true || _info.Experience.Elevation != "PriorityPremium")
+        {
+            @* T25: ineligible → acquisition positive-data; có lối gia nhập, không dead-end. *@
+            <div class="py-4 vanan-priority-fadein" data-testid="priority-hub-join">
+                <h2 class="vanan-priority-display text-center">Gia nhập Vạn An Priority</h2>
+                <p class="mt-3 text-center" style="color:var(--vanan-priority-text-secondary);">
+                    Bạn chưa tham gia chương trình ưu tiên. Khi được mời, bạn sẽ nhận:
+                </p>
+                <ul class="list-group list-group-flush mt-3">
+                    <li class="list-group-item" style="background:transparent;color:var(--vanan-priority-text-primary);">
+                        ✦ Đón tiếp ưu tiên ngay khi tới cửa hàng đối tác
+                    </li>
+                    <li class="list-group-item" style="background:transparent;color:var(--vanan-priority-text-primary);">
+                        ✦ Concierge — trò chuyện trực tiếp với đội ngũ cửa hàng
+                    </li>
+                    <li class="list-group-item" style="background:transparent;color:var(--vanan-priority-text-primary);">
+                        ✦ Thẻ thành viên ưu tiên + ưu đãi dành riêng
+                    </li>
+                </ul>
+                <div class="text-center mt-4">
+                    <a class="btn btn-primary" href="/stores" data-testid="priority-join-stores">Khám phá cửa hàng đối tác</a>
+                    <a class="btn btn-outline-primary ms-2" href="/profile" data-testid="priority-join-profile">Hồ sơ của tôi</a>
+                </div>
+            </div>
+        }
+        else
+        {
+            var exp = _info.Experience;
+
+            @* T26: member card — greeting + tier + points positive-data. *@
+            <div class="card raised p-4 mb-3 vanan-priority-fadein" data-testid="priority-member-card">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <h3 class="vanan-priority-display mb-1" data-testid="priority-greeting">
+                            @if (!string.IsNullOrWhiteSpace(_self?.Salutation))
+                            {
+                                <text>Chào @_self.Salutation @(_self.GreetingDisplayName ?? _self.FullName)</text>
+                            }
+                            else
+                            {
+                                <text>Chào @(_self?.GreetingDisplayName ?? _self?.FullName ?? "quý khách")</text>
+                            }
+                        </h3>
+                        <div class="vanan-priority-tier d-inline-block px-2 py-1 rounded mt-1" data-testid="priority-tier">
+                            @(_self?.Tier ?? "Priority")
+                        </div>
+                        <div class="mt-2" style="color:var(--vanan-priority-text-secondary);" data-testid="priority-points">
+                            @(_self?.PointBalance ?? 0) điểm
+                        </div>
+                    </div>
+                    <div class="text-end">
+                        @if (exp.Capabilities.CanGeneratePresentationPass)
+                        {
+                            <button class="btn btn-primary" @onclick="GeneratePassAsync" disabled="@_passBusy"
+                                    data-testid="priority-pass-btn">Xuất mã ưu tiên</button>
+                        }
+                    </div>
+                </div>
+
+                @* T28: active session card / positive empty. *@
+                @if (exp.ActiveSession is { } sess)
+                {
+                    <div class="mt-3 p-3 rounded" style="border:1px solid var(--vanan-priority-border);"
+                         data-testid="priority-active-session">
+                        <strong>Phiên phục vụ ưu tiên</strong> — @sess.Status<br />
+                        <small style="color:var(--vanan-priority-text-secondary);">
+                            Check-in @sess.CheckedInAtUtc.ToLocalTime().ToString("HH:mm") —
+                            hiệu lực tới @sess.ExpiresAtUtc.ToLocalTime().ToString("HH:mm")
+                        </small>
+                    </div>
+                }
+                else
+                {
+                    <div class="mt-3 small" style="color:var(--vanan-priority-text-secondary);"
+                         data-testid="priority-no-session">
+                        Chưa có phiên phục vụ — ghé cửa hàng đối tác và xuất mã ưu tiên để được đón tiếp.
+                    </div>
+                }
+            </div>
+
+            @* T27: QR pass — render payload image + countdown; không persist localStorage. *@
+            @if (_pass is not null && _pass.ExpiresAtUtc > DateTime.UtcNow)
+            {
+                <div class="card p-4 mb-3 text-center" data-testid="priority-pass-card">
+                    <p style="color:var(--vanan-priority-text-secondary);">
+                        Đưa mã cho nhân viên để check-in ưu tiên
+                    </p>
+                    <img src="@_pass.QrImageDataUri" alt="Priority pass QR" style="width:220px;max-width:100%;"
+                         data-testid="priority-qr" />
+                    <div class="mt-2" data-testid="priority-pass-countdown">
+                        Còn hiệu lực @PassRemainingSeconds giây
+                    </div>
+                    <small class="d-block mt-1" style="color:var(--vanan-priority-text-secondary);">
+                        Mã tự hủy sau @_pass.TtlSeconds giây — không cần lưu lại.
+                    </small>
+                </div>
+            }
+            else if (_pass is not null)
+            {
+                @* T27b: hết hạn → QR ẩn + refresh CTA. *@
+                <div class="card p-4 mb-3 text-center" data-testid="priority-pass-expired">
+                    <p style="color:var(--vanan-priority-text-secondary);">Mã ưu tiên đã hết hạn.</p>
+                    <button class="btn btn-primary" @onclick="GeneratePassAsync" disabled="@_passBusy"
+                            data-testid="priority-pass-refresh">Tạo mã mới</button>
+                </div>
+            }
+
+            @* Benefits section — static positive-data MVP. *@
+            <div class="card p-4 mb-3" data-testid="priority-benefits">
+                <h5 class="vanan-priority-display">Đặc quyền của bạn</h5>
+                <ul class="list-unstyled mb-0" style="color:var(--vanan-priority-text-secondary);">
+                    <li>✦ Đón tiếp và phục vụ ưu tiên tại cửa hàng đối tác</li>
+                    <li>✦ Concierge trực tiếp — hỗ trợ trong phiên mua sắm</li>
+                    <li>✦ Ưu đãi thành viên Priority dành riêng</li>
+                </ul>
+            </div>
+
+            @* T29: concierge — active session tenant wins; không tenant → picker. *@
+            <div class="card p-4 mb-3" data-testid="priority-concierge-card">
+                <h5 class="vanan-priority-display">Concierge</h5>
+                @if (ConciergeTarget is { } target)
+                {
+                    if (!_conciergeOpen)
+                    {
+                        <button class="btn btn-outline-primary" @onclick="OpenConcierge"
+                                data-testid="priority-concierge-open">Trò chuyện với cửa hàng</button>
+                    }
+                    else
+                    {
+                        <div data-testid="priority-concierge-panel">
+                            <RealtimeChatPanel SubjectType="Shop"
+                                               SubjectId="target"
+                                               CurrentUserId="@(_self?.CustomerId ?? Guid.Empty)"
+                                               CustomerToken="@_customerToken"
+                                               VoiceCallEnabled="false"
+                                               HeaderTitle="Concierge ưu tiên" />
+                        </div>
+                    }
+                }
+                else
+                {
+                    <p class="small mb-2" style="color:var(--vanan-priority-text-secondary);">
+                        Chọn cửa hàng để bắt đầu trò chuyện.
+                    </p>
+                    <a class="btn btn-outline-primary" href="/stores" data-testid="priority-concierge-pick">Chọn cửa hàng</a>
+                }
+            </div>
+        }
+    </div>
+</PriorityElevationScope>
+</KhachLinkLayout>
+
+@code {
+    private bool _loading = true;
+    private bool _passBusy;
+    private bool _conciergeOpen;
+    private PriorityElevationInfo? _info;
+    private CustomerSelfModel? _self;
+    private PriorityPresentationPassModel? _pass;
+    private string? _customerToken;
+
+    /// <summary>T29: active session tenant wins → else tenant hiện tại → else picker.</summary>
+    private Guid? ConciergeTarget => PriorityConciergeTarget.Resolve(
+        _info?.Experience?.ActiveSession?.TenantId,
+        TenantService.GetCurrentTenantId());
+
+    private int PassRemainingSeconds => _pass is null ? 0
+        : Math.Max(0, (int)Math.Ceiling((_pass.ExpiresAtUtc - DateTime.UtcNow).TotalSeconds));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _customerToken = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            _info = await ElevationState.GetStateAsync(TenantService.GetCurrentTenantId());
+            if (_info.IsAuthenticated && _info.Experience?.IsPriority == true)
+                _self = await ExperienceHttp.GetSelfAsync(_customerToken);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Priority hub load failed");
+            _info = new PriorityElevationInfo(false, 0, null);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        ElevationState.Invalidate();
+        await LoadAsync();
+    }
+
+    private async Task GeneratePassAsync()
+    {
+        var tenant = TenantService.GetCurrentTenantId();
+        if (tenant == Guid.Empty || _passBusy)
+            return;
+        _passBusy = true;
+        try
+        {
+            var resp = await ExperienceHttp.CreatePresentationPassAsync(_customerToken, tenant);
+            if (resp.StatusCode == 200 && resp.Value is not null)
+                _pass = resp.Value;
+            // 403/transient → giữ nguyên UI (không crash, không PII).
+        }
+        finally
+        {
+            _passBusy = false;
+        }
+    }
+
+    private void OpenConcierge() => _conciergeOpen = true;
+}

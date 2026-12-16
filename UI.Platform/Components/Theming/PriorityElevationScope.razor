@@ -1,0 +1,38 @@
+@namespace VanAn.UI.Platform.Components.Theming
+@using VanAn.UI.Platform.Tokens
+
+@* PR2C §4.1: Premium elevation scope — wrap nội dung trong container set
+   --vanan-priority-* CSS variables từ PriorityElevationTokens (C# constants,
+   single source of truth). Scoped CSS consume var() + map Bootstrap vars cho
+   atomic components (VanAnButton/VanAnCard/VanAnAlert) bên trong scope.
+   KHÔNG wrap global layout — chỉ surface Priority dùng. *@
+
+<div class="vanan-priority-elevation" style="@BuildCssVariables()" @attributes="AdditionalAttributes">
+    @ChildContent
+</div>
+
+@code {
+    /// <summary>Nội dung được elevate.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Attribute dư (class/style merge do caller thêm nếu cần).</summary>
+    [Parameter(CaptureUnmatchedValues = true)]
+    public Dictionary<string, object>? AdditionalAttributes { get; set; }
+
+    /// <summary>Render CSS custom properties từ C# token constants — KHÔNG hardcode giá trị.</summary>
+    private static string BuildCssVariables() => string.Join(';',
+        $"--vanan-priority-bg:{PriorityElevationTokens.Background}",
+        $"--vanan-priority-surface:{PriorityElevationTokens.Surface}",
+        $"--vanan-priority-surface-raised:{PriorityElevationTokens.SurfaceRaised}",
+        $"--vanan-priority-border:{PriorityElevationTokens.Border}",
+        $"--vanan-priority-accent:{PriorityElevationTokens.Accent}",
+        $"--vanan-priority-accent-soft:{PriorityElevationTokens.AccentSoft}",
+        $"--vanan-priority-text-primary:{PriorityElevationTokens.TextPrimary}",
+        $"--vanan-priority-text-secondary:{PriorityElevationTokens.TextSecondary}",
+        $"--vanan-priority-success:{PriorityElevationTokens.Success}",
+        $"--vanan-priority-warning:{PriorityElevationTokens.Warning}",
+        $"--vanan-priority-error:{PriorityElevationTokens.Error}",
+        $"--vanan-priority-radius-card:{PriorityElevationTokens.RadiusCard}",
+        $"--vanan-priority-shadow-raised:{PriorityElevationTokens.ShadowRaised}",
+        $"--vanan-priority-font-display:{PriorityElevationTokens.FontDisplay}");
+}

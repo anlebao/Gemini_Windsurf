@@ -1,0 +1,45 @@
+@namespace VanAn.KhachLink.Components
+@using VanAn.KhachLink.Models
+@using VanAn.KhachLink.Services
+@using VanAn.UI.Platform.Components.Theming
+@inject IPriorityElevationState ElevationState
+
+@* PR2C §4.5 (T31): priority section trên trang /profile — chỉ render khi server
+   elevation = PriorityPremium; mass-market (non-priority/logged-out/fail) KHÔNG
+   render gì (regression an toàn). *@
+
+@if (_elevated)
+{
+    <PriorityElevationScope>
+        <div class="p-4 mb-3 rounded" data-testid="profile-priority-section"
+             style="background-color:var(--vanan-priority-surface-raised);border:1px solid var(--vanan-priority-border);box-shadow:var(--vanan-priority-shadow-raised);">
+            <h5 class="vanan-priority-display" style="color:var(--vanan-priority-text-primary);">
+                Vạn An Priority
+            </h5>
+            <p class="small mb-2" style="color:var(--vanan-priority-text-secondary);">
+                Bạn đang bật chế độ ưu tiên — xuất mã khi tới cửa hàng để được đón tiếp.
+            </p>
+            <a class="btn btn-primary btn-sm" href="/priority" data-testid="profile-priority-hub-link">
+                Mở Priority Hub
+            </a>
+        </div>
+    </PriorityElevationScope>
+}
+
+@code {
+    private bool _elevated;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var info = await ElevationState.GetStateAsync();
+            _elevated = info.IsAuthenticated
+                && info.Experience?.Elevation == "PriorityPremium";
+        }
+        catch
+        {
+            _elevated = false;
+        }
+    }
+}
