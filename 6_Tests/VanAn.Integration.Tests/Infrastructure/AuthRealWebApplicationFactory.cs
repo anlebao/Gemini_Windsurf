@@ -95,6 +95,19 @@ public class AuthRealWebApplicationFactory : WebApplicationFactory<Program>
             // a fake tenant DTO for the test tenant ID, 404 for unknown IDs.
             services.AddHttpClient("GatewayClient")
                 .ConfigurePrimaryHttpMessageHandler(() => new MockGatewayHandler());
+
+            // CI-flake fix (2026-12-17, see GatewayWebApplicationFactory comment):
+            // remove ALL hosted background workers — concurrent DB polling on the
+            // shared SqliteConnection races EF Core's per-context ef_* function
+            // registration (Error 5 'unable to delete/modify user-function').
+            // DynamicCorsCacheHostedService kept when present (CORS warmup tests).
+            foreach (var descriptor in services
+                .Where(d => d.ServiceType == typeof(IHostedService)
+                         && d.ImplementationType != typeof(CoreHub.Services.DynamicCorsCacheHostedService))
+                .ToList())
+            {
+                services.Remove(descriptor);
+            }
         });
     }
 

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Aggregates.PriorityConsentAggregate;
+using VanAn.Shared.Domain.Common;
 using VanAn.Shared.Services;
 
 namespace VanAn.CoreHub.Services.Priority;
@@ -17,6 +18,11 @@ namespace VanAn.CoreHub.Services.Priority;
 /// </summary>
 public class PriorityOnboardingService : IPriorityOnboardingService
 {
+    private static readonly System.Text.Json.JsonSerializerOptions EventJsonOptions = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+    };
+
     /// <summary>Required for Priority opt-in and for turning Priority Mode ON.</summary>
     public static readonly IReadOnlyList<ConsentPurposeKind> RequiredPurposes = new[]
     {
@@ -37,6 +43,7 @@ public class PriorityOnboardingService : IPriorityOnboardingService
     private readonly IConsentService _consents;
     private readonly ISharingGrantService _sharing;
     private readonly IShopFeatureSettingsService _features;
+    private readonly VanAn.CoreHub.Infrastructure.Messaging.IOutboxRepository? _outboxRepository;
     private readonly ILogger<PriorityOnboardingService>? _logger;
 
     public PriorityOnboardingService(
@@ -44,12 +51,14 @@ public class PriorityOnboardingService : IPriorityOnboardingService
         IConsentService consents,
         ISharingGrantService sharing,
         IShopFeatureSettingsService features,
+        VanAn.CoreHub.Infrastructure.Messaging.IOutboxRepository? outboxRepository = null,
         ILogger<PriorityOnboardingService>? logger = null)
     {
         _context = context;
         _consents = consents;
         _sharing = sharing;
         _features = features;
+        _outboxRepository = outboxRepository;
         _logger = logger;
     }
 
@@ -176,6 +185,31 @@ public class PriorityOnboardingService : IPriorityOnboardingService
         }
 
         customer.SetPriorityMode(enabled);
+
+        // PR2F (SRS AC-04/§7.3): mode OFF → enqueue PriorityModeOff so ShopERP
+        // PrioritySessionEndSubscriber cancels any open visit session for the customer.
+        // Enqueue BEFORE SaveChanges — event và flag flip commit cùng transaction
+        // (cùng pattern ConsentService ledger+event).
+        if (!enabled && _outboxRepository is not null)
+        {
+            var payload = new
+            {
+                eventId = Guid.NewGuid(),
+                customerId,
+                tenantId,
+                occurredAtUtc = DateTime.UtcNow
+            };
+            await _outboxRepository.EnqueueAsync(
+                new OutboxEvent(
+                    new TenantId(PlatformIds.PlatformTenant),
+                    new ElectronicInvoiceId(Guid.Empty),
+                    EventTypes.PriorityModeOff,
+                    System.Text.Json.JsonSerializer.Serialize(payload, EventJsonOptions),
+                    routingKey: null,
+                    correlationId: customerId),
+                ct);
+        }
+
         await _context.SaveChangesAsync(ct);
         return await GetStatusAsync(customerId, tenantId, ct);
     }

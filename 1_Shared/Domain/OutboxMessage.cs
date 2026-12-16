@@ -112,5 +112,10 @@ namespace VanAn.Shared.Domain
         // Payload: staffUserId/tenantId/sessionId/passNonceHash/occurredAtUtc — KHÔNG token.
         // BuildSubject → vanan.shoperp.priority.presentation.pass.scanned
         public const string PriorityPresentationPassScanned = "PriorityPresentationPassScanned";
+
+        // PR2F (SRS AC-04/§7.3): customer tắt Priority Mode → ShopERP đóng active sessions.
+        // Payload: customerId/tenantId/occurredAtUtc. Platform-level PG event (prefix "cloud").
+        // BuildSubject → vanan.cloud.priority.mode.off
+        public const string PriorityModeOff = "PriorityModeOff";
     }
 }

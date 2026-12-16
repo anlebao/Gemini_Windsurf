@@ -37,6 +37,8 @@ namespace VanAn.CoreHub.Services
             // PR2A (VanAn Priority): timeout worker đóng priority visit session quá hạn
             // (poll 60s, batch 100) — SQLite canonical trong ShopERP. Default ON.
             ("PrioritySessionTimeoutWorker", "Priority Session Timeout", "Polls 60s — expires priority visit sessions past ExpiresAt + emits PrioritySessionEnded", "ShopERP"),
+            // PR2F (SRS AC-04): đóng open session khi revoke Presence consent / tắt Priority Mode
+            ("PrioritySessionEndSubscriber", "Priority Session End Subscriber", "NATS consent.revoked + priority.mode.off → cancels open priority visit sessions", "ShopERP"),
         ];
 
         public BackgroundServiceToggleService(IServiceScopeFactory scopeFactory, IMemoryCache cache)

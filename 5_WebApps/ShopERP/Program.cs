@@ -856,6 +856,11 @@ namespace VanAn.ShopERP
             // GuardService.ClaimAsync → gắn CustomerId vào StoreVisitEvent (IVisitClaimHandler).
             _ = builder.Services.AddHostedService<VanAn.ShopERP.Services.VehicleClaimSyncSubscriber>();
 
+            // PR2F (SRS AC-04): Subscribe vanan.cloud.consent.revoked (purpose=Presence)
+            // + vanan.cloud.priority.mode.off → Cancel open PriorityVisitSession của customer
+            // + emit PrioritySessionEnded. Toggle: EnablePrioritySessionEndSubscriber (ON).
+            _ = builder.Services.AddHostedService<VanAn.ShopERP.Services.PrioritySessionEndSubscriber>();
+
             // Crawl-to-Onboard Pipeline (2026-08-25, Option A): Subscribe to NATS tenant events
             // from Gateway (vanan.cloud.tenant.verified + vanan.cloud.tenant.profile.updated)
             // → upsert Tenant row in SQLite with same Guid tenantId.

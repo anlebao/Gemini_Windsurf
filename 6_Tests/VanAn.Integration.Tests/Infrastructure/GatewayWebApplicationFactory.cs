@@ -96,6 +96,24 @@ public class GatewayWebApplicationFactory : WebApplicationFactory<VanAn.Gateway.
             // creation fails → by-domain endpoint returns 500 instead of 404 → KLI-1/KLI-2 fail.
             services.RemoveAll<CoreHub.Services.DomainRegistrar.IDomainRegistrarService>();
             services.AddScoped<CoreHub.Services.DomainRegistrar.IDomainRegistrarService, StubDomainRegistrarService>();
+
+            // CI-flake fix (2026-12-17, run 49908339995): remove ALL hosted background
+            // workers from the test host. They poll/write the DB on the shared in-memory
+            // SqliteConnection while EF Core registers ef_* functions per DbContext
+            // (SqliteRelationalConnection ctor → CreateFunction) — a concurrent active
+            // statement makes sqlite3_create_function fail with Error 5 'unable to
+            // delete/modify user-function due to active statements' → random request 500s
+            // (GuestCheckoutEndpointTests.Checkout_WithoutCustomerInfo_StillSucceeds).
+            // Keep DynamicCorsCacheHostedService — DynamicCorsIntegrationTests relies on
+            // its startup cache warmup. NATS subscribers are dead weight here anyway
+            // (no NATS server in tests) — they only touch the DB on delivered messages.
+            foreach (var descriptor in services
+                .Where(d => d.ServiceType == typeof(IHostedService)
+                         && d.ImplementationType != typeof(CoreHub.Services.DynamicCorsCacheHostedService))
+                .ToList())
+            {
+                services.Remove(descriptor);
+            }
         });
     }
 

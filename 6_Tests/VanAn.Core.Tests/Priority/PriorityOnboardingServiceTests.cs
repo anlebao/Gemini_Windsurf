@@ -60,7 +60,8 @@ public class PriorityOnboardingServiceTests
         var sharing = new SharingGrantService(scope.Context, outbox, NullLogger<SharingGrantService>.Instance);
         var features = new ShopFeatureSettingsService(scope.Context, NullLogger<ShopFeatureSettingsService>.Instance);
         var sut = new PriorityOnboardingService(
-            scope.Context, consents, sharing, features, NullLogger<PriorityOnboardingService>.Instance);
+            scope.Context, consents, sharing, features, outbox,
+            NullLogger<PriorityOnboardingService>.Instance);
         return new Fixture(scope, consents, sharing, features, sut);
     }
 
@@ -501,6 +502,53 @@ public class PriorityOnboardingServiceTests
 
             status.FeatureEnabled.Should().BeFalse();
             status.PriorityEnabled.Should().BeFalse();
+        }
+    }
+
+    // ── PR2F (SRS AC-04/§7.3): mode OFF → PriorityModeOff outbox event ───────
+
+    [Fact(DisplayName = "PR2F-T8: SetModeAsync(false) enqueues PriorityModeOff outbox event with customerId+tenantId")]
+    public async Task PR2F_T8_ModeOff_Enqueues_PriorityModeOff()
+    {
+        var f = CreateFixture();
+        using (f.Scope)
+        {
+            await SeedCatalogAsync(f);
+            await EnableFeatureAsync(f, TenantA);
+            var customer = await SeedCustomerAsync(f);
+            await f.Sut.OptInAsync(OptInCommand(customer.Id, TenantA, RequiredPurposes), CancellationToken.None);
+
+            var before = await f.Scope.Context.OutboxMessages.IgnoreQueryFilters()
+                .CountAsync(m => m.EventType == EventTypes.PriorityModeOff);
+
+            var status = await f.Sut.SetModeAsync(customer.Id, TenantA, false, null, CancellationToken.None);
+            status.PriorityMode.Should().BeFalse();
+
+            var rows = await f.Scope.Context.OutboxMessages.IgnoreQueryFilters()
+                .Where(m => m.EventType == EventTypes.PriorityModeOff).ToListAsync();
+            rows.Should().HaveCount(before + 1);
+            var payload = System.Text.Json.JsonDocument.Parse(rows.Last().EventData).RootElement;
+            payload.GetProperty("customerId").GetGuid().Should().Be(customer.Id);
+            payload.GetProperty("tenantId").GetGuid().Should().Be(TenantA);
+        }
+    }
+
+    [Fact(DisplayName = "PR2F-T9: SetModeAsync(true) does NOT enqueue PriorityModeOff")]
+    public async Task PR2F_T9_ModeOn_No_Event()
+    {
+        var f = CreateFixture();
+        using (f.Scope)
+        {
+            await SeedCatalogAsync(f);
+            await EnableFeatureAsync(f, TenantA);
+            var customer = await SeedCustomerAsync(f);
+            await f.Sut.OptInAsync(OptInCommand(customer.Id, TenantA, RequiredPurposes), CancellationToken.None);
+            await f.Sut.SetModeAsync(customer.Id, TenantA, false, null, CancellationToken.None);
+            await f.Sut.SetModeAsync(customer.Id, TenantA, true, null, CancellationToken.None);
+
+            var rows = await f.Scope.Context.OutboxMessages.IgnoreQueryFilters()
+                .Where(m => m.EventType == EventTypes.PriorityModeOff).ToListAsync();
+            rows.Should().HaveCount(1, "only the mode-OFF call enqueues the session-close trigger");
         }
     }
 }
