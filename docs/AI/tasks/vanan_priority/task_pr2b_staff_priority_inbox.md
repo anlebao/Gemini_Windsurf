@@ -1,6 +1,6 @@
 # TASK CARD PR2B — STAFF PRIORITY INBOX + NOTIFICATION FAN-OUT + MINI PROFILE THEO GRANT
 
-> Status: ✅ IMPLEMENTED (RV pending) — commit 8f29c018 · 71/71 ShopERP + 176/176 Core + 42/42 Integration + parity · SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §5.3/§6/§7.2/§9/AC-03/AC-04/AC-06/AC-07 · Master plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 2/PR2B + regression guards §2
+> Status: ✅ DONE — RV PROD PASS 2026-12-16 — commit 8f29c018 · 71/71 ShopERP + 176/176 Core + 42/42 Integration + parity · SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §5.3/§6/§7.2/§9/AC-03/AC-04/AC-06/AC-07 · Master plan `docs/AI/plans/vanan-priority-master-plan.md` Phase 2/PR2B + regression guards §2
 > Phạm vi: ShopERP Priority Inbox, realtime SignalR/push fan-out sau check-in, acknowledge/assign/complete, Shift+role gating, customer mini-profile server-side theo consent+sharing grant. KHÔNG session creation/timeout (PR2A), KHÔNG voice/video concierge (PR4A), KHÔNG contextual AI guidance (PR4B).
 >
 > **CARD NHẠY CẢM — privacy/security trước tiên:**

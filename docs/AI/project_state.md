@@ -159,7 +159,7 @@
 - Phase 1 GATE COMPLETE: PR1A/PR1B/PR1C/PR1D all IMPLEMENTED + RV PROD PASS
 - Phase 2 dang chay: PR2A visit session/check-in IMPLEMENTED `1d1d7150` (36/36 ShopERP + 7/7 Integration) — RV prod pending sau CD
 - AM-S24 test-defect fixed cung commit (assert sai tang Blazor shell -> assert /api/tenants SystemAdmin API; 25/25 AccessMatrix xanh)
-- Tiep: PR2B staff priority inbox (can session tu PR2A — da co) -> PR2C premium UX/hub/vanity (can DNS matbao) -> PR2D fee -> PR2E
+- PR2B staff priority inbox ✅ DONE 16/12 — RV PROD PASS (staff JWT + shift fixture tenant pilot; inbox/ack/assign/complete + push sub + owner notification Category=11 + mini-profile fail-closed verified). Tiep: PR2C premium UX/hub/vanity (can DNS matbao) -> PR2D fee -> PR2E
 - Open questions can chot trong tung card: Q2 session timeout 4h · Q3 ceiling phi 10% · Q4 theme elevation = Priority Mode ON · Q5 nginx server-block priority.khachvip.online (khachlink VPS)
 - Docs SRS+plan = LOCAL-ONLY commit, KHONG push (doc policy 2026-12-01)
 
