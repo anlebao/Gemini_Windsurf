@@ -538,3 +538,4 @@ docs/AI/tasks/federated_htx_scale/
 *.trx
 *.last-run.json
 *.cs.bak
+.env.demo
