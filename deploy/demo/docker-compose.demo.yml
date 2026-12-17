@@ -1,0 +1,391 @@
+# docker-compose.demo.yml — DEMO LAPTOP single-host stack (i3 / 4GB RAM / HDD / WiFi)
+#
+# Mục tiêu: demo 1–3 tenant qua Cloudflare Tunnel. KHÔNG phải prod.
+# - TLS terminate ở Cloudflare edge → nginx chạy HTTP-only (entrypoint tự chọn
+#   vanan.multivps.http.conf.template khi không có cert) → không cần certbot.
+# - Public duy nhất qua cloudflared (outbound-only) → KHÔNG publish port nào ra LAN/WAN.
+# - Accounting MONO mode: bảng accounting nằm trong cùng DB VanAnCoreHub
+#   (không tách accounting PG — tiết kiệm ~200MB).
+# - Đã cắt vs prod: seq, crawler, certbot, directory, atrs, tenantai, voice, live,
+#   wg-hub, accounting-pg riêng. Tổng mem cap ~2.5GB.
+#
+# Chạy (từ repo root):
+#   docker compose -f deploy/demo/docker-compose.demo.yml \
+#     --env-file deploy/demo/.env.demo up -d
+#
+# Env: copy deploy/demo/env.demo.example → deploy/demo/.env.demo và điền.
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    # Demo scale: giảm vs prod (300 conn/256MB buffers) — demo ≤3 tenant, 4GB RAM host.
+    command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=128MB", "-c", "work_mem=2MB"]
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-VanAnCoreHub}
+      - POSTGRES_USER=${POSTGRES_USER:-vanan_admin}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - vanan-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vanan_admin} -d ${POSTGRES_DB:-VanAnCoreHub}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  nats:
+    image: nats:2.10-alpine
+    # Tái dùng conf prod (leafnode :7422 listen-only trong container, không publish — cell không kết nối).
+    command: ["-c", "/etc/nats/nats-central.conf"]
+    ports:
+      - "127.0.0.1:8222:8222"   # /varz debug local-only
+    volumes:
+      - nats_data:/data/jetstream
+      - ../../deploy/gateway/nats-central.conf:/etc/nats/nats-central.conf:ro
+    networks:
+      - vanan-net
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8222/varz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru
+    networks:
+      - vanan-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 160m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  gateway:
+    image: ${IMAGE_PREFIX:-ghcr.io/anlebao}/vanan-gateway:${IMAGE_TAG:-latest}
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:80
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=${POSTGRES_DB:-VanAnCoreHub};Username=${POSTGRES_USER:-vanan_admin};Password=${POSTGRES_PASSWORD}
+      # MONO mode: same conn string → startup bỏ accounting migrate, bảng accounting
+      # dùng chung VanAnCoreHub (đúng hành vi pre-T3, hợp demo).
+      - ConnectionStrings__AccountingConnection=Host=postgres;Port=5432;Database=${POSTGRES_DB:-VanAnCoreHub};Username=${POSTGRES_USER:-vanan_admin};Password=${POSTGRES_PASSWORD}
+      - ConnectionStrings__Nats=nats://nats:4222
+      - Nats__Url=nats://nats:4222
+      - NATS__Url=nats://nats:4222
+      # Metering direct internal — tránh hairpin ra Cloudflare rồi quay lại.
+      - Metering__BaseUrl=http://metering:5050/
+      - Metering__CallerId=gateway
+      - Metering__CallerKey=${METERING_KEY_GATEWAY}
+      # Tingee: empty → provider self-disables (IsEnabled=false). Demo VietQR optional.
+      - Tingee__ClientId=${TINGEE_CLIENT_ID:-}
+      - Tingee__ClientSecret=${TINGEE_CLIENT_SECRET:-}
+      - Tingee__BaseUrl=${TINGEE_BASE_URL:-https://uat-open-api.tingee.vn}
+      - Tingee__WebhookSecret=${TINGEE_WEBHOOK_SECRET:-}
+      - Tingee__ReturnUrl=${TINGEE_RETURN_URL:-}
+      # TenantAI: KHÔNG set → forwarder self-disables (aiEnabled:false). Đã cắt vì RAM.
+      - AssistantLink__PublicBaseUrl=https://diemthuong2.${VANAN_DOMAIN}
+      - Authentication__JwtSettings__SecretKey=${JWT_SECRET_KEY}
+      - Jwt__Secret=${JWT_SECRET_KEY}
+      - EdgeCell__BackupSaJson=${EDGECELL_BACKUP_SA_JSON:-}
+      - Brevo__ApiKey=${BREVO_API_KEY:-not-configured}
+      - Brevo__SenderEmail=${BREVO_SENDER_EMAIL:-noreply@${VANAN_DOMAIN}}
+      # Không có Seq trên demo → logs qua `docker logs`.
+      - ShopERP__BaseUrl=http://shoperp:80/
+      - InternalLoyalty__ApiKey=${INTERNAL_LOYALTY_API_KEY:-vanan-demo-loyalty}
+      # ATRS không deploy → trỏ black-hole IP (connection-refused nhanh, route 502 khi gọi).
+      - Atrs__BaseUrl=http://127.0.0.1:9/
+      - Atrs__InternalApiKey=${ATRS_INTERNAL_API_KEY:-}
+      - Livestream__WebhookSecret=
+      - Livestream__MediamtxApiUrl=http://127.0.0.1:9
+      - BusinessLookup__ApiKey=${DOANHNGHIEP_API_KEY:-}
+      - BusinessLookup__DailyLimit=50
+      - BusinessLookup__CacheMinutes=1440
+      - Sync__PollIntervalMs=10000
+      - SEED_SHOP_INSTANCE_ID=${SHOP_INSTANCE_ID}
+      - Guard__QrVerifyEnabled=false
+      - Guard__OfflineFirstEnabled=false
+      - Delivery__EvidenceEnabled=false
+      - KhachLink__MultiProfileEnabled=false
+      - DomainRegistrar__GoDaddy__ApiKey=
+      - DomainRegistrar__GoDaddy__ApiUrl=https://api.godaddy.com
+      - OcrAssist__Provider=gemini
+      - OcrAssist__GeminiApiKey=${GEMINI_API_KEY:-}
+      - ReverseProxy__Clusters__shoperp-cluster__Destinations__destination1__Address=http://shoperp:80/
+      - ReverseProxy__Clusters__khachlink-cluster__Destinations__destination1__Address=http://khachlink:80/
+      - ReverseProxy__Clusters__atrs-cluster__Destinations__destination1__Address=http://127.0.0.1:9/
+      - ConnectionStrings__Redis=redis:6379
+    volumes:
+      - gateway_keys:/app/keys
+    networks:
+      - vanan-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512m   # demo ≤3 tenant — prod 1g cho 50+ concurrent
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  shoperp:
+    image: ${IMAGE_PREFIX:-ghcr.io/anlebao}/vanan-shoperp:${IMAGE_TAG:-latest}
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:80
+      - Nats__Url=nats://nats:4222
+      - ConnectionStrings__Nats=nats://nats:4222
+      - Sync__PollIntervalMs=10000
+      - Gateway__BaseUrl=http://gateway:80
+      - Gateway__PublicBaseUrl=https://api2.${VANAN_DOMAIN}
+      - Metering__BaseUrl=http://metering:5050/
+      - Metering__CallerId=shoperp-a
+      - Metering__CallerKey=${METERING_KEY_SHOPERP}
+      - Metering__AdminCallerId=sysadmin
+      - Metering__AdminKey=${METERING_KEY_SYSADMIN}
+      - SHOP_INSTANCE_ID=${SHOP_INSTANCE_ID}
+      - ShopInstance__Id=${SHOP_INSTANCE_ID}
+      - ConnectionStrings__DefaultConnection=Data Source=/app/keys/vanan_shoperp.db
+      # MONO: cả 2 conn trỏ cùng postgres (T3 yêu cầu BusinessConnection KHÔNG
+      # theo accounting repoint — mono thì cùng DB là đúng).
+      - ConnectionStrings__AccountingConnection=Host=postgres;Port=5432;Database=${POSTGRES_DB:-VanAnCoreHub};Username=${POSTGRES_USER:-vanan_admin};Password=${POSTGRES_PASSWORD}
+      - ConnectionStrings__BusinessConnection=Host=postgres;Port=5432;Database=${POSTGRES_DB:-VanAnCoreHub};Username=${POSTGRES_USER:-vanan_admin};Password=${POSTGRES_PASSWORD}
+      - Jwt__Secret=${JWT_SECRET_KEY}
+      - Authentication__Authority=https://api2.${VANAN_DOMAIN}
+      - ExternalUrls__KhachLink=https://diemthuong2.${VANAN_DOMAIN}
+      - Auth__CookieDomain=.${VANAN_DOMAIN}
+      - Seed__OwnerUsername=${SHOPERP_OWNER_USERNAME:-demo-owner}
+      - Seed__OwnerPassword=${SHOPERP_OWNER_PASSWORD}
+      - Seed__TenantId=${SHOPERP_TENANT_ID}
+      - Seed__SysAdminPassword=${SHOPERP_SYSADMIN_PASSWORD}
+      - DataProtection__KeyDirectory=/app/keys
+      - Brevo__ApiKey=${BREVO_API_KEY:-not-configured}
+      - Brevo__SenderEmail=${BREVO_SENDER_EMAIL:-noreply@${VANAN_DOMAIN}}
+      - Esms__ApiKey=not-configured
+      - Esms__SecretKey=not-configured
+      - Esms__BrandName=VanAn
+      - ConnectionStrings__Redis=redis:6379
+      - Authentication__ClientSecret=not-configured
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
+      - InternalLoyalty__ApiKey=${INTERNAL_LOYALTY_API_KEY:-vanan-demo-loyalty}
+      # Google OAuth không hoạt động trên demo domain (chưa đăng ký redirect URI)
+      # → login bằng username/password + DevToken khi cần.
+      - Google__ClientId=${GOOGLE_CLIENT_ID:-not-configured}
+      - Google__ClientSecret=${GOOGLE_CLIENT_SECRET:-not-configured}
+      - Google__CallbackBaseUrl=https://api2.${VANAN_DOMAIN}
+      - Google__KhachLinkLoginUrl=https://diemthuong2.${VANAN_DOMAIN}/login
+      # DevToken: CHỈ set trong demo window (governance dev-token-secret). Default = 404.
+      - DevToken__Secret=${DEV_TOKEN_SECRET:-}
+      - SmartEntryLlm__ApiKey=${SMART_ENTRY_LLM_API_KEY:-}
+    volumes:
+      - shoperp_data:/app/keys   # SQLite + DP keys — copy/khôi phục nguyên vẹn nếu đổi máy
+    networks:
+      - vanan-net
+    depends_on:
+      nats:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 768m   # giảm từ 1536m — demo ít Blazor circuit
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  khachlink:
+    image: ${IMAGE_PREFIX:-ghcr.io/anlebao}/vanan-khachlink:${IMAGE_TAG:-latest}
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:80
+      - Gateway__BaseUrl=http://gateway:80/
+      - Authentication__Google__ClientId=${GOOGLE_CLIENT_ID:-not-configured}
+      - Authentication__Google__ClientSecret=${GOOGLE_CLIENT_SECRET:-not-configured}
+      - VAPID__PrivateKey=${VAPID_PRIVATE_KEY:-}
+      - Cors__AllowedOrigins__0=https://${VANAN_DOMAIN}
+      - Cors__AllowedOrigins__1=https://diemthuong2.${VANAN_DOMAIN}
+    networks:
+      - vanan-net
+    depends_on:
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  metering:
+    image: ${IMAGE_PREFIX:-ghcr.io/anlebao}/vanan-metering:${IMAGE_TAG:-latest}
+    environment:
+      - Metering__DbPath=/app/data/metering.db
+      - Metering__BootstrapCaller=${METERING_CALLER}
+      - Metering__BootstrapAdmin=${METERING_ADMIN}
+      # Format: "gateway:<key>;shoperp-a:<key>;sysadmin:<key>" — DẤU ; (`,` không hoạt động)
+      - Metering__BootstrapCallers=${METERING_CALLERS}
+      - Tingee__ClientId=${TINGEE_CLIENT_ID:-}
+      - Tingee__ClientSecret=${TINGEE_CLIENT_SECRET:-}
+      - Tingee__BaseUrl=${TINGEE_BASE_URL:-https://uat-open-api.tingee.vn}
+      - Tingee__WebhookSecret=${TINGEE_WEBHOOK_SECRET:-}
+      - Tingee__ReturnUrl=${TINGEE_RETURN_URL:-}
+      - Tingee__VaAccountNumber=${TINGEE_VA_ACCOUNT_NUMBER:-VQRQANSQG9134}
+      - Tingee__VaBankBin=${TINGEE_VA_BANK_BIN:-970422}
+      - ASPNETCORE_URLS=http://+:5050
+    volumes:
+      - metering_data:/app/data
+    networks:
+      - vanan-net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:5050/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  nginx:
+    image: nginx:1.25-alpine
+    environment:
+      - VANAN_DOMAIN=${VANAN_DOMAIN}
+      - SHOPERP_REMOTE_HOST=shoperp      # container name (docker DNS)
+      - KHACHLINK_REMOTE_HOST=khachlink
+      - METERING_REMOTE_HOST=metering
+    ports:
+      # Debug local-only: curl -H 'Host: api2.<domain>' http://127.0.0.1:8080/health
+      # Traffic thật đi qua cloudflared trên cùng network — không cần port public.
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ../../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../../nginx/templates:/etc/nginx/templates:ro
+      - ../../nginx/html:/usr/share/nginx/html:ro
+      - ../../nginx/docker-entrypoint.multivps.sh:/docker-entrypoint.sh:ro
+      - certbot_www:/var/www/certbot:ro
+      - certbot_conf:/etc/letsencrypt:ro   # rỗng → entrypoint chọn HTTP-only template
+    entrypoint: ["/bin/sh", "/docker-entrypoint.sh"]
+    networks:
+      - vanan-net
+    depends_on:
+      - gateway
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    # Named tunnel: CF dashboard → Zero Trust → Networks → Tunnels → token.
+    # Ingress CF-side route wildcard: `*.${VANAN_DOMAIN}` + apex → http://nginx:80
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CF_TUNNEL_TOKEN}
+    networks:
+      - vanan-net
+    depends_on:
+      - nginx
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  postgres_data:
+  nats_data:
+  shoperp_data:
+  metering_data:
+  gateway_keys:
+  certbot_www:
+  certbot_conf:
+
+networks:
+  vanan-net:
+    driver: bridge
