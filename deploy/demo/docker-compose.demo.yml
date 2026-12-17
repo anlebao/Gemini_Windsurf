@@ -357,17 +357,15 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # OPTIONAL — chỉ dùng nếu demo domain nằm trên Cloudflare DNS (khachvip.online
-  # ở GoDaddy → path chính là edge VPS + WG, service này thuộc profile "cf").
-  # Quick-tunnel test nhanh:
-  #   docker run --rm --network deploy-demo_vanan-net cloudflare/cloudflared \
-  #     tunnel --url http://nginx:80
+  # Public path chính: timlathay.com DNS đã move sang Cloudflare
+  # (deploy/demo/cloudflare-migration.md) → named tunnel → nginx:80.
+  # TLS terminate ở CF edge. Edge-VPS/WG (deploy/demo/edge/) = path dự phòng
+  # khi demo trên domain GoDaddy (demo.khachvip.online).
   tunnel:
     image: cloudflare/cloudflared:latest
-    profiles: ["cf"]
     command: tunnel --no-autoupdate run
     environment:
-      - TUNNEL_TOKEN=${CF_TUNNEL_TOKEN:-}
+      - TUNNEL_TOKEN=${CF_TUNNEL_TOKEN}
     networks:
       - vanan-net
     depends_on:

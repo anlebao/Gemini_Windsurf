@@ -1,63 +1,57 @@
 # Demo Laptop Stack — Vạn An trên 1 máy yếu (i3/4GB/HDD/WiFi)
 
 > **Mục đích:** demo 1–3 tenant. KHÔNG phải prod — không migrate data thật, không chạy đủ 10 services.
-> Domain: `*.demo.khachvip.online` (GoDaddy DNS — prod `khachvip.online` trên GCP **không đụng**).
+> Domain: `*.demo.timlathay.com` — timlathay.com DNS move sang **Cloudflare**
+> (plan: `cloudflare-migration.md` — ⚠️ thao tác trên domain prod).
 
 ## Kiến trúc public (laptop sau CGNAT/WiFi → KHÔNG mở port)
 
 ```
-internet ──TLS──> edge VPS (GCP e2-micro, public IP tĩnh)
-   nginx :443 (certbot HTTP-01, 4 SANs) + WireGuard :51820/udp
-        │ WG tunnel 10.201.0.0/24 (laptop outbound-only — không cần IP tĩnh, không port-forward)
+internet ──HTTPS──> Cloudflare edge (TLS + *.demo.timlathay.com)
+        │ named tunnel (cloudflared outbound — không cần IP tĩnh/port-forward)
         ▼
 laptop nginx :80 (HTTP-only, template sẵn có) → vanan-net containers
 ```
 
-- **Tại sao không Cloudflare Tunnel:** `khachvip.online` DNS ở GoDaddy, không phải CF zone — CF tunnel chỉ route được domain trên CF. (Service `tunnel` trong compose vẫn giữ dưới profile `cf` phòng khi đổi sang domain khác.)
-- **TLS ở edge:** certbot HTTP-01 cho `api2/app2/www2/diemthuong2.demo.khachvip.online` — không cần wildcard, không cần GoDaddy plugin.
-- **DNS:** `demo` + `*.demo` A record → edge IP, tạo bằng `edge/godaddy-dns.sh`.
-- Tenant storefront phụ: dùng path `diemthuong2.demo.khachvip.online/store/{slug}` (wildcard cert HTTP-01 không issue được — thêm SANs sau nếu cần).
+- **$0 VPS** — cloudflared chạy trong compose, outbound-only.
+- TLS ở CF edge → laptop không cần certbot, không publish port public.
+- Path dự phòng: edge VPS + WireGuard (`edge/` — dành cho domain ở GoDaddy
+  như `demo.khachvip.online`, hoặc khi cần voice/RTMP public).
 
 ## Stack chạy gì / bỏ gì
 
-| Chạy (9 containers, ~2.5GB cap) | Bỏ |
+| Chạy (~2.5GB cap) | Bỏ |
 |---|---|
-| postgres (mono — chứa cả accounting tables) · nats · redis · gateway 512m · shoperp 768m · khachlink 256m · metering 256m · nginx · (cloudflared optional profile) | seq ~800m · crawler · atrs · tenantai+pgvector · voice/coturn · live/mediamtx · directory · certbot laptop · wg-hub · accounting-pg riêng |
+| postgres (mono — chứa cả accounting tables) · nats · redis · gateway 512m · shoperp 768m · khachlink 256m · metering 256m · nginx · cloudflared | seq ~800m · crawler · atrs · tenantai+pgvector · voice/coturn · live/mediamtx · directory · certbot · accounting-pg riêng |
 
-> **Bonus vs CF Tunnel:** edge VPS là VPS thật → nếu sau này cần demo voice/livestream, chạy coturn/mediamtx trên edge VPS là được (UDP/RTMP public OK). Cần nâng edge lên 2GB.
+> Voice/livestream cắt vì RAM — nếu demo cần: CF Tunnel không đi UDP/RTMP,
+> phải chuyển sang edge-VPS path (`edge/`) + chạy coturn/mediamtx trên VPS.
 
 ## Các bước dựng (thứ tự)
 
 ```bash
-# 0. EDGE VPS (GCP e2-micro / Oracle free — Debian 12, public IP tĩnh)
-sudo bash deploy/demo/edge/edge-setup.sh          # nginx + WG server + ufw
-sudo certbot --nginx -d api2.demo.khachvip.online -d app2.demo.khachvip.online \
-     -d www2.demo.khachvip.online -d diemthuong2.demo.khachvip.online \
-     --agree-tos -m <email> --redirect --non-interactive
+# 0. DNS migration (1 lần, trên domain prod — cẩn thận):
+#    follow deploy/demo/cloudflare-migration.md
+#    → timlathay.com về CF nameservers → tạo named tunnel → CF_TUNNEL_TOKEN
+#    → Public hostnames: *.demo.timlathay.com → http://nginx:80
 
-# 1. DNS — cần GODADDY_CREDS="<key>:<secret>" (GH secret GODADDY_API_KEY write-only)
-export GODADDY_CREDS="..." && bash deploy/demo/edge/godaddy-dns.sh <EDGE_PUBLIC_IP>
+# 1. LAPTOP (Debian 12 minimal, wipe OK)
+sudo bash deploy/demo/setup-host.sh               # docker,zram,ufw,lid-ignore
 
-# 2. LAPTOP (Debian 12 minimal, wipe OK)
-sudo bash deploy/demo/setup-host.sh               # docker,zram,ufw,WG client,lid-ignore
-# → điền /etc/wireguard/wg0.conf (edge pubkey + edge IP) → systemctl enable --now wg-quick@wg0
-# → đưa laptop pubkey cho edge → uncomment [Peer] trong edge wg0.conf → restart wg-quick@wg0
-
-# 3. Stack
+# 2. Stack
 docker login ghcr.io -u <github-user>
-cp deploy/demo/env.demo.example deploy/demo/.env.demo   # điền secrets (openssl rand -hex 24 / uuidgen)
+cp deploy/demo/env.demo.example deploy/demo/.env.demo   # điền CF_TUNNEL_TOKEN + secrets
 docker compose -f deploy/demo/docker-compose.demo.yml --env-file deploy/demo/.env.demo up -d
 ```
 
 ## Verify
 
 ```bash
-ping 10.201.0.1                                    # WG laptop→edge
-docker ps                                          # 9 containers healthy
-curl -H 'Host: api2.demo.khachvip.online' http://127.0.0.1/health
-curl https://api2.demo.khachvip.online/health      # end-to-end qua edge
-curl https://app2.demo.khachvip.online/            # ShopERP
-curl https://diemthuong2.demo.khachvip.online/     # KhachLink PWA
+docker ps                                             # 10 containers healthy
+curl -H 'Host: api2.demo.timlathay.com' http://127.0.0.1/health
+curl https://api2.demo.timlathay.com/health           # end-to-end qua CF
+curl https://app2.demo.timlathay.com/                 # ShopERP
+curl https://diemthuong2.demo.timlathay.com/          # KhachLink PWA
 ```
 
 ## Seed 1–3 tenant
@@ -71,12 +65,12 @@ curl https://diemthuong2.demo.khachvip.online/     # KhachLink PWA
 - **Update image:** `... pull && up -d` (laptop không vào cd-multivps.yml).
 - **Backup:** pg_dump + `tar` `shoperp_data` (DP keys — mất = toàn bộ customer login lại).
 - **Logs:** không có Seq → `docker logs <svc> -f`.
-- **Demo nội bộ khi mất internet:** laptop vẫn phục vụ LAN — truy cập `http://<laptop-LAN-IP>` kèm host phù hợp (hoặc sửa hosts file máy trình diễn trỏ api2./app2. → LAN IP).
+- **Mất internet giữa demo:** laptop vẫn phục vụ LAN — trỏ hosts file máy trình diễn `api2./app2./diemthuong2.demo.timlathay.com` → LAN IP laptop.
 
 ## Known limits (chấp nhận cho demo)
 
 - RAM 4GB + HDD → tránh >5 tab POS đồng thời (swap giật).
-- Không voice/video call, livestream, AI chat (đã cắt — edge VPS có thể bổ sung coturn/mediamtx nếu bắt buộc).
+- Không voice/video call, livestream, AI chat (đã cắt).
 - Email OTP off (Brevo trống) → dùng DevToken.
 - ATRS absent → `Atrs__BaseUrl` → `127.0.0.1:9`, lỗi sync trong log là benign.
-- Edge VPS ~$6–7/tháng (GCP e2-micro) hoặc $0 (Oracle Always Free); xóa sau khi hết nhu cầu.
+- Tunnel phụ thuộc WiFi nhà — WiFi rớt = public down (LAN fallback vẫn sống).

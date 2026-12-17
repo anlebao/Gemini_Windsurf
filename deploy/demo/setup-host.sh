@@ -69,9 +69,11 @@ ufw route allow in on wg0 comment 'edge VPS → laptop qua WG'
 ufw --force enable
 ufw status verbose
 
-echo "== [7b] WireGuard client → edge VPS (điền pubkey sau) =="
-mkdir -p /etc/wireguard && chmod 700 /etc/wireguard
-if [ ! -f /etc/wireguard/wg0.conf ]; then
+echo "== [7b] WireGuard client → edge VPS (OPTIONAL — chỉ khi demo qua edge VPS) =="
+# Path chính là CF Tunnel (không cần WG). Chỉ tạo wg0.conf khi EDGE_VPS_IP set:
+#   EDGE_VPS_IP=1.2.3.4 EDGE_PUBKEY=xxx bash setup-host.sh
+if [ -n "${EDGE_VPS_IP:-}" ] && [ ! -f /etc/wireguard/wg0.conf ]; then
+  mkdir -p /etc/wireguard && chmod 700 /etc/wireguard
   umask 077
   wg genkey | tee /etc/wireguard/laptop-private.key | wg pubkey > /etc/wireguard/laptop-public.key
   cat > /etc/wireguard/wg0.conf <<EOF
@@ -80,13 +82,15 @@ Address = 10.201.0.2/24
 PrivateKey = $(cat /etc/wireguard/laptop-private.key)
 
 [Peer]
-# Edge VPS pubkey — copy /etc/wireguard/edge-public.key từ edge sang
-PublicKey = EDGE_PUBKEY_HERE
-Endpoint = EDGE_VPS_IP_HERE:51820
+PublicKey = ${EDGE_PUBKEY:-EDGE_PUBKEY_HERE}
+Endpoint = ${EDGE_VPS_IP}:51820
 AllowedIPs = 10.201.0.0/24
 PersistentKeepalive = 25
 EOF
-  echo "  wg0.conf tạo xong — điền EDGE_PUBKEY_HERE + EDGE_VPS_IP_HERE rồi: systemctl enable --now wg-quick@wg0"
+  echo "  wg0.conf tạo xong → systemctl enable --now wg-quick@wg0"
+  echo "  Laptop pubkey (đưa cho edge): $(cat /etc/wireguard/laptop-public.key)"
+else
+  echo "  skip — EDGE_VPS_IP không set (dùng CF Tunnel)"
 fi
 
 echo "== [8/8] unattended-upgrades + workspace =="
@@ -97,8 +101,8 @@ chmod 755 /opt/vanan-demo
 cat <<DONE
 
 === DONE — next steps ===
-1. Điền wg0.conf (EDGE_PUBKEY_HERE + EDGE_VPS_IP_HERE) → systemctl enable --now wg-quick@wg0
-   Laptop pubkey (đưa cho edge): cat /etc/wireguard/laptop-public.key
+1. (CF Tunnel path — bỏ qua WG) Lấy CF_TUNNEL_TOKEN từ CF dashboard.
+   (Edge-VPS path — optional) EDGE_VPS_IP=x.x.x.x bash setup-host.sh → exchange pubkeys.
 2. GHCR login (PAT read:packages):   docker login ghcr.io -u <github-user>
 3. Clone repo:                       git clone https://github.com/anlebao/Gemini_Windsurf /opt/vanan-demo/repo
 4. Env:  cp deploy/demo/env.demo.example deploy/demo/.env.demo → điền secrets
