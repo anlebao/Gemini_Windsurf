@@ -59,13 +59,35 @@ wifi.powersave = 2
 EOF
 systemctl restart NetworkManager 2>/dev/null || true
 
-echo "== [7/8] ufw — deny-all inbound, chỉ SSH từ LAN (public qua CF Tunnel outbound) =="
+echo "== [7/8] ufw — deny-all inbound; SSH+HTTP từ LAN; WG vào từ edge VPS =="
 ufw --force reset
 ufw default deny incoming
 ufw default allow outgoing
 ufw allow from "$LAN_CIDR" to any port 22 proto tcp comment 'SSH LAN only'
+ufw allow from "$LAN_CIDR" to any port 80 proto tcp comment 'LAN demo fallback'
+ufw route allow in on wg0 comment 'edge VPS → laptop qua WG'
 ufw --force enable
 ufw status verbose
+
+echo "== [7b] WireGuard client → edge VPS (điền pubkey sau) =="
+mkdir -p /etc/wireguard && chmod 700 /etc/wireguard
+if [ ! -f /etc/wireguard/wg0.conf ]; then
+  umask 077
+  wg genkey | tee /etc/wireguard/laptop-private.key | wg pubkey > /etc/wireguard/laptop-public.key
+  cat > /etc/wireguard/wg0.conf <<EOF
+[Interface]
+Address = 10.201.0.2/24
+PrivateKey = $(cat /etc/wireguard/laptop-private.key)
+
+[Peer]
+# Edge VPS pubkey — copy /etc/wireguard/edge-public.key từ edge sang
+PublicKey = EDGE_PUBKEY_HERE
+Endpoint = EDGE_VPS_IP_HERE:51820
+AllowedIPs = 10.201.0.0/24
+PersistentKeepalive = 25
+EOF
+  echo "  wg0.conf tạo xong — điền EDGE_PUBKEY_HERE + EDGE_VPS_IP_HERE rồi: systemctl enable --now wg-quick@wg0"
+fi
 
 echo "== [8/8] unattended-upgrades + workspace =="
 apt-get install -y -qq unattended-upgrades
@@ -74,12 +96,13 @@ chmod 755 /opt/vanan-demo
 
 cat <<DONE
 
-=== DONE — next steps (manual) ===
-1. GHCR login (PAT read:packages):   docker login ghcr.io -u <github-user>
-2. Clone repo:                       git clone https://github.com/anlebao/Gemini_Windsurf /opt/vanan-demo/repo
-3. Env:  cp /opt/vanan-demo/repo/deploy/demo/env.demo.example /opt/vanan-demo/repo/deploy/demo/.env.demo
-         → điền CF_TUNNEL_TOKEN + sinh secrets (openssl rand -hex 24 / uuidgen)
-4. Up:   cd /opt/vanan-demo/repo && docker compose -f deploy/demo/docker-compose.demo.yml \\
+=== DONE — next steps ===
+1. Điền wg0.conf (EDGE_PUBKEY_HERE + EDGE_VPS_IP_HERE) → systemctl enable --now wg-quick@wg0
+   Laptop pubkey (đưa cho edge): cat /etc/wireguard/laptop-public.key
+2. GHCR login (PAT read:packages):   docker login ghcr.io -u <github-user>
+3. Clone repo:                       git clone https://github.com/anlebao/Gemini_Windsurf /opt/vanan-demo/repo
+4. Env:  cp deploy/demo/env.demo.example deploy/demo/.env.demo → điền secrets
+5. Up:   cd /opt/vanan-demo/repo && docker compose -f deploy/demo/docker-compose.demo.yml \\
            --env-file deploy/demo/.env.demo up -d
-5. Verify: xem deploy/demo/README.md §Verify
+6. Verify: xem deploy/demo/README.md §Verify
 DONE

@@ -535,9 +535,9 @@ Script tự làm: cài docker/ufw/WireGuard mesh `10.200.0.0/24` (tự sinh keys
 
 **Khi nào:** demo 1–3 tenant cho khách, máy yếu ở nhà/văn phòng (CGNAT, WiFi). Không liên quan D-MIG-0 — prod vẫn GCP.
 
-**Khác runbook chính:** không migrate data (seed mới) · cắt 60% services (seq/crawler/atrs/tenantai/voice/live/directory/accounting-pg riêng → accounting MONO mode) · public qua **Cloudflare Tunnel outbound** thay port-forward (voice/RTMP không qua được tunnel → cắt) · `*_REMOTE_HOST` → container names · accounting+kế toán chạy được bình thường.
+**Khác runbook chính:** không migrate data (seed mới) · cắt 60% services (seq/crawler/atrs/tenantai/voice/live/directory/accounting-pg riêng → accounting MONO mode) · public path = **edge VPS (GCP e2-micro) + WireGuard** tới laptop — `khachvip.online` ở GoDaddy DNS nên CF Tunnel không dùng được; domain demo `*.demo.khachvip.online` (A record qua GoDaddy API, prod không đụng) · `*_REMOTE_HOST` → container names.
 
-**Artifacts:** `deploy/demo/` — `docker-compose.demo.yml` (9 containers, ~2.5GB cap) · `env.demo.example` · `setup-host.sh` (Debian 12: docker+zram+ufw+lid-ignore) · `README.md` (tunnel setup, seed tenant, fallback quick-tunnel, known limits).
+**Artifacts:** `deploy/demo/` — `docker-compose.demo.yml` (9 containers, ~2.5GB cap) · `env.demo.example` · `setup-host.sh` (Debian 12: docker+zram+ufw+WG client+lid-ignore) · `edge/` (edge-setup.sh + edge-nginx.conf + godaddy-dns.sh) · `README.md`.
 
 ---
 

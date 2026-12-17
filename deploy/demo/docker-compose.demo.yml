@@ -1,8 +1,10 @@
 # docker-compose.demo.yml — DEMO LAPTOP single-host stack (i3 / 4GB RAM / HDD / WiFi)
 #
-# Mục tiêu: demo 1–3 tenant qua Cloudflare Tunnel. KHÔNG phải prod.
-# - TLS terminate ở Cloudflare edge → nginx chạy HTTP-only (entrypoint tự chọn
-#   vanan.multivps.http.conf.template khi không có cert) → không cần certbot.
+# Mục tiêu: demo 1–3 tenant, domain *.demo.khachvip.online. KHÔNG phải prod.
+# - Public path: edge VPS (nginx+TLS, deploy/demo/edge/) → WireGuard → laptop.
+#   Laptop KHÔNG mở port public — chỉ outbound WG :51820 tới edge VPS.
+# - nginx chạy HTTP-only (entrypoint tự chọn vanan.multivps.http.conf.template
+#   khi không có cert) — TLS terminate ở edge VPS, không cần certbot trên laptop.
 # - Public duy nhất qua cloudflared (outbound-only) → KHÔNG publish port nào ra LAN/WAN.
 # - Accounting MONO mode: bảng accounting nằm trong cùng DB VanAnCoreHub
 #   (không tách accounting PG — tiết kiệm ~200MB).
@@ -329,9 +331,9 @@ services:
       - KHACHLINK_REMOTE_HOST=khachlink
       - METERING_REMOTE_HOST=metering
     ports:
-      # Debug local-only: curl -H 'Host: api2.<domain>' http://127.0.0.1:8080/health
-      # Traffic thật đi qua cloudflared trên cùng network — không cần port public.
-      - "127.0.0.1:8080:80"
+      # :80 trên host — edge VPS proxy vào qua WG IP (10.201.0.2); LAN cũng vào
+      # được (ufw cho phép) → fallback demo nội bộ khi internet sập.
+      - "80:80"
     volumes:
       - ../../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ../../nginx/templates:/etc/nginx/templates:ro
@@ -355,13 +357,17 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # OPTIONAL — chỉ dùng nếu demo domain nằm trên Cloudflare DNS (khachvip.online
+  # ở GoDaddy → path chính là edge VPS + WG, service này thuộc profile "cf").
+  # Quick-tunnel test nhanh:
+  #   docker run --rm --network deploy-demo_vanan-net cloudflare/cloudflared \
+  #     tunnel --url http://nginx:80
   tunnel:
     image: cloudflare/cloudflared:latest
-    # Named tunnel: CF dashboard → Zero Trust → Networks → Tunnels → token.
-    # Ingress CF-side route wildcard: `*.${VANAN_DOMAIN}` + apex → http://nginx:80
+    profiles: ["cf"]
     command: tunnel --no-autoupdate run
     environment:
-      - TUNNEL_TOKEN=${CF_TUNNEL_TOKEN}
+      - TUNNEL_TOKEN=${CF_TUNNEL_TOKEN:-}
     networks:
       - vanan-net
     depends_on:
