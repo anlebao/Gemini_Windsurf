@@ -355,4 +355,64 @@ public class VenueSlotServiceTests : IDisposable
         var svc = NewService(out _);
         await Assert.ThrowsAsync<ArgumentException>(() => svc.MoveSlotOrdersAsync("B1", "  "));
     }
+
+    // ---------- VS4: auto-seed + pending-only ----------
+
+    [Fact]
+    public async Task Seed_CreatesNormalAndVip_WithCodesAndTiers()
+    {
+        var svc = NewService(out _);
+        var created = await svc.SeedSlotsAsync(3, 2);
+
+        Assert.Equal(5, created);
+        var slots = await svc.ListAsync();
+        Assert.Equal(new[] { "B1", "B2", "B3", "V1", "V2" }, slots.Select(s => s.Code));
+        Assert.All(slots.Where(s => s.Code.StartsWith('V')), s => Assert.Equal(VenueSlotTier.VIP, s.Tier));
+        Assert.All(slots.Where(s => s.Code.StartsWith('B')), s => Assert.Equal(VenueSlotTier.Normal, s.Tier));
+        // VIP sort sau block thường
+        Assert.True(slots.First(s => s.Code == "V1").SortOrder > slots.First(s => s.Code == "B3").SortOrder);
+    }
+
+    [Fact]
+    public async Task Seed_SkipsExistingCodes_FillsOnlyMissing()
+    {
+        var svc = NewService(out _);
+        await svc.CreateAsync("B1", "Đã có sẵn");
+        await svc.CreateAsync("B3");
+        await svc.SetActiveAsync((await svc.ListAsync()).First(s => s.Code == "B3").Id, false);
+
+        var created = await svc.SeedSlotsAsync(4, 0);
+
+        Assert.Equal(2, created); // chỉ B2 + B4 — B1/B3 (kể cả inactive) giữ nguyên
+        var slots = await svc.ListAsync(includeInactive: true);
+        Assert.Equal("Đã có sẵn", slots.First(s => s.Code == "B1").Label);
+        Assert.False(slots.First(s => s.Code == "B3").IsActive);
+        Assert.Equal(4, slots.Count(s => s.Code.StartsWith('B')));
+    }
+
+    [Fact]
+    public async Task Seed_TenantIsolation()
+    {
+        var svc = NewService(out _);
+        await svc.SeedSlotsAsync(2, 0);
+        _tenant.SetTenant(TenantB);
+        var created = await svc.SeedSlotsAsync(2, 0);
+
+        Assert.Equal(2, created); // tenant B có B1/B2 riêng
+        Assert.Equal(2, (await svc.ListAsync()).Count);
+    }
+
+    [Fact]
+    public async Task Board_OnlyPendingOrders_MarkedReserved()
+    {
+        var svc = NewService(out var db);
+        await svc.CreateAsync("B1");
+        await svc.CreateAsync("B2");
+        await SeedOrderAsync(db, TenantA, "B1", status: "pending");
+        await SeedOrderAsync(db, TenantA, "B2", status: "confirmed");
+
+        var board = await svc.GetStatusBoardAsync();
+        Assert.True(board.Slots.First(s => s.Slot.Code == "B1").HasOnlyPendingOrders);
+        Assert.False(board.Slots.First(s => s.Slot.Code == "B2").HasOnlyPendingOrders);
+    }
 }

@@ -69,6 +69,31 @@
         }
     </VanACard>
 
+    @* VS4: auto-seed — tạo nhanh bộ slot ban đầu (B1..Bn thường, V1..Vn VIP),
+       bỏ qua mã đã tồn tại; owner chỉnh lại label/thứ tự sau. *@
+    <VanACard Header="Tạo nhanh">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label">Số @_slotNounLower thường</label>
+                <input type="number" class="form-control" min="0" max="50" @bind="_seedNormal"
+                       data-testid="slot-seed-normal" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Số @_slotNounLower VIP</label>
+                <input type="number" class="form-control" min="0" max="50" @bind="_seedVip"
+                       data-testid="slot-seed-vip" />
+            </div>
+            <div class="col-md-3">
+                <VanAButton Variant="primary" OnClick="SeedAsync" Text="Tạo nhanh"
+                            data-testid="slot-seed-run" />
+            </div>
+        </div>
+        <p class="text-muted small mt-2 mb-0">
+            Tạo mã B1…B@_seedNormal (thường) và V1…V@_seedVip (VIP) — mã đã tồn tại được giữ nguyên.
+            Sau đó chỉnh tên/hạng/thứ tự trong danh sách bên dưới.
+        </p>
+    </VanACard>
+
     <VanACard Header="@($"Danh sách {_slotNounLower}")">
         @if (_slots == null)
         {
@@ -155,6 +180,10 @@
     private string? _formLabel;
     private VenueSlotTier _formTier = VenueSlotTier.Normal;
     private int _formSortOrder;
+    // VS4: auto-seed
+    private int _seedNormal = 10;
+    private int _seedVip = 5;
+    private bool _seeding;
 
     protected override async Task OnInitializedAsync()
     {
@@ -206,6 +235,31 @@
         catch (Exception ex)
         {
             _error = ex.Message;
+        }
+    }
+
+    private async Task SeedAsync()
+    {
+        if (_seeding) return;
+        _error = null;
+        _success = null;
+        _seeding = true;
+        try
+        {
+            var created = await VenueSlotService.SeedSlotsAsync(
+                Math.Clamp(_seedNormal, 0, 50), Math.Clamp(_seedVip, 0, 50));
+            _success = created > 0
+                ? $"Đã tạo {created} {_slotNounLower} mới — chỉnh tên/hạng/thứ tự bên dưới."
+                : "Không có mã mới nào — các mã trong dải đã tồn tại.";
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _seeding = false;
         }
     }
 

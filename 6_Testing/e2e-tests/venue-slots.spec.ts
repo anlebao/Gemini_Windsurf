@@ -95,6 +95,16 @@ test.describe('Venue Slots VS2 (Gate 4)', () => {
     await expect(page.getByTestId(`slot-card-${slotCode}`)).toBeVisible({ timeout: 15000 });
     await expect(page.getByTestId(`slot-unpaid-${slotCode}`)).toBeVisible({ timeout: 15000 });
 
+    // 3b) VS4: filter chips — "Trống" ẩn card đang dùng, "Chưa TT" hiện lại
+    await page.getByTestId('filter-free').click();
+    await expect(page.getByTestId(`slot-card-${slotCode}`)).toBeHidden({ timeout: 5000 });
+    await page.getByTestId('filter-unpaid').click();
+    await expect(page.getByTestId(`slot-card-${slotCode}`)).toBeVisible({ timeout: 5000 });
+    await page.getByTestId('filter-all').click();
+    // VS4: column chooser set grid class
+    await page.getByTestId('cols-4').click();
+    await expect(page.getByTestId('slot-board')).toHaveClass(/slot-grid--cols-4/);
+
     // 4) Free-text slot chưa đăng ký → nhóm "Chưa gán"
     await page.goto(`${SHOPERP}/pos`);
     await page.waitForLoadState('networkidle');

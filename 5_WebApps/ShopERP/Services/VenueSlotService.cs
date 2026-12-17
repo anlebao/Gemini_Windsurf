@@ -26,6 +26,11 @@ public interface IVenueSlotService
     Task<VenueSlot> UpdateAsync(Guid slotId, string? label, VenueSlotTier tier, int sortOrder,
         CancellationToken ct = default);
     Task<VenueSlot> SetActiveAsync(Guid slotId, bool isActive, CancellationToken ct = default);
+    /// <summary>VS4: tạo nhanh loạt slot ban đầu — "ensure N tồn tại": code {prefix}{i}
+    /// cho i = 1..count, bỏ qua mã đã có (kể cả inactive). Trả số slot mới tạo.
+    /// Prefix mặc định B (thường) / V (VIP); owner chỉnh tay sau.</summary>
+    Task<int> SeedSlotsAsync(int normalCount, int vipCount,
+        string normalPrefix = "B", string vipPrefix = "V", CancellationToken ct = default);
     Task<VenueSlotBoardResult> GetStatusBoardAsync(CancellationToken ct = default);
     /// <summary>Map SlotCode → Label để kitchen badge hiển thị tên slot; fail-open = SlotCode.</summary>
     Task<Dictionary<string, string>> GetLabelMapAsync(CancellationToken ct = default);
@@ -50,7 +55,9 @@ public record VenueSlotStatusDto(
     int OpenOrderCount,
     decimal OpenOrderTotal,
     bool HasUnpaidOrder,
-    DateTime? OldestOpenOrderAt);
+    DateTime? OldestOpenOrderAt,
+    /// <summary>VS4: mọi đơn mở đều còn "pending" (đặt trước/QR chưa xác nhận) — filter Đặt trước.</summary>
+    bool HasOnlyPendingOrders);
 
 public record VenueSlotBoardResult(
     IReadOnlyList<VenueSlotStatusDto> Slots,
@@ -125,7 +132,7 @@ public class VenueSlotService(
         var openOrders = await db.Orders.AsNoTracking()
             .Where(o => o.TenantId == tenantId && o.SlotCode != null
                         && o.Status != OrderStatusId.Completed && o.Status != OrderStatusId.Cancelled)
-            .Select(o => new { o.SlotCode, o.TotalPrice, o.PaymentStatus, o.CreatedAt })
+            .Select(o => new { o.SlotCode, o.TotalPrice, o.PaymentStatus, o.CreatedAt, o.Status })
             .ToListAsync(ct);
 
         var byCode = openOrders
@@ -135,7 +142,8 @@ public class VenueSlotService(
                 Count = g.Count(),
                 Total = g.Sum(o => o.TotalPrice),
                 Unpaid = g.Any(o => o.PaymentStatus != "Paid"),
-                Oldest = g.Min(o => o.CreatedAt)
+                Oldest = g.Min(o => o.CreatedAt),
+                PendingOnly = g.All(o => o.Status == OrderStatusId.Pending)
             }, StringComparer.OrdinalIgnoreCase);
 
         var slots = await ListAsync(includeInactive: false, ct);
@@ -143,7 +151,8 @@ public class VenueSlotService(
         {
             var found = byCode.TryGetValue(s.Code, out var agg);
             return new VenueSlotStatusDto(s, found, found ? agg!.Count : 0,
-                found ? agg!.Total : 0m, found && agg!.Unpaid, found ? agg!.Oldest : null);
+                found ? agg!.Total : 0m, found && agg!.Unpaid, found ? agg!.Oldest : null,
+                found && agg!.PendingOnly);
         }).ToList();
 
         var knownCodes = new HashSet<string>(slots.Select(s => s.Code), StringComparer.OrdinalIgnoreCase);
@@ -163,6 +172,40 @@ public class VenueSlotService(
             .Where(s => s.TenantId == CurrentTenant && s.IsActive)
             .ToDictionaryAsync(s => s.Code, s => s.Label ?? s.Code,
                 StringComparer.OrdinalIgnoreCase, ct);
+
+    // ==================== VS4: AUTO-SEED ====================
+
+    public async Task<int> SeedSlotsAsync(int normalCount, int vipCount,
+        string normalPrefix = "B", string vipPrefix = "V", CancellationToken ct = default)
+    {
+        if (normalCount < 0 || vipCount < 0)
+            throw new ArgumentException("Số lượng slot phải >= 0.");
+        var tenantId = CurrentTenant;
+        var existingCodes = await db.VenueSlots
+            .Where(s => s.TenantId == tenantId)
+            .Select(s => s.Code)
+            .ToListAsync(ct);
+        var existing = new HashSet<string>(existingCodes, StringComparer.OrdinalIgnoreCase);
+
+        var created = 0;
+        async Task AddRangeAsync(int count, string prefix, VenueSlotTier tier, int sortBase)
+        {
+            for (var i = 1; i <= count; i++)
+            {
+                var code = $"{prefix.Trim().ToUpperInvariant()}{i}";
+                if (!existing.Add(code)) continue; // đã có (kể cả inactive) — bỏ qua
+                db.VenueSlots.Add(VenueSlot.Create(tenantId, code, null, tier, sortBase + i));
+                created++;
+            }
+        }
+        // SortOrder: VIP sau block thường (sortBase 1000) để board nhóm tự nhiên.
+        await AddRangeAsync(normalCount, normalPrefix, VenueSlotTier.Normal, 0);
+        await AddRangeAsync(vipCount, vipPrefix, VenueSlotTier.VIP, 1000);
+
+        if (created > 0) await db.SaveChangesAsync(ct);
+        logger.LogInformation("VenueSlot seed: {Created} slot mới (tenant {TenantId})", created, tenantId.Value);
+        return created;
+    }
 
     // ==================== VS3: ĐỔI BÀN ====================
 

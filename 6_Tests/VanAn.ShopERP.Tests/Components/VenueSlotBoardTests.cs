@@ -25,9 +25,9 @@ public class VenueSlotBoardTests : ComponentTestBase
 
     private static VenueSlotStatusDto Dto(string code, string? label = null,
         VenueSlotTier tier = VenueSlotTier.Normal, bool occupied = false,
-        int count = 0, decimal total = 0m, bool unpaid = false)
+        int count = 0, decimal total = 0m, bool unpaid = false, bool pendingOnly = false)
         => new(VenueSlot.Create(T, code, label, tier), occupied, count, total, unpaid,
-               occupied ? DateTime.UtcNow.AddMinutes(-25) : null);
+               occupied ? DateTime.UtcNow.AddMinutes(-25) : null, pendingOnly);
 
     [Fact]
     public void Board_RendersFreeOccupiedUnpaidBadges()
@@ -62,5 +62,74 @@ public class VenueSlotBoardTests : ComponentTestBase
 
         cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='unassigned-ZZ9']")));
         Assert.Contains("Chưa gán", cut.Markup);
+    }
+
+    // ---------- VS4: filter chips + free-slot CTA ----------
+
+    [Fact]
+    public void Board_FreeSlot_RendersCreateOrderLink()
+    {
+        var board = new VenueSlotBoardResult([Dto("B1")], []);
+        RegisterBoard(board);
+
+        var cut = RenderComponent<Tables>();
+
+        cut.WaitForAssertion(() =>
+        {
+            var cta = cut.Find("[data-testid='slot-create-B1']");
+            Assert.Equal("/pos?slot=B1", cta.GetAttribute("href"));
+        });
+        // Slot trống không có toggle chi tiết
+        Assert.Empty(cut.FindAll("[data-testid='slot-move-toggle-B1']"));
+    }
+
+    [Fact]
+    public void Board_FilterChips_NarrowVisibleCards()
+    {
+        var board = new VenueSlotBoardResult(
+            [Dto("B1"),                                                     // trống
+             Dto("B2", occupied: true, count: 1, unpaid: true),             // chưa TT
+             Dto("B3", occupied: true, count: 1, unpaid: false),            // chờ dọn
+             Dto("B4", occupied: true, count: 1, unpaid: true, pendingOnly: true)], // đặt trước
+            []);
+        RegisterBoard(board);
+        var cut = RenderComponent<Tables>();
+
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='slot-card-B1']")));
+
+        cut.Find("[data-testid='filter-free']").Click();
+        Assert.NotEmpty(cut.FindAll("[data-testid='slot-card-B1']"));
+        Assert.Empty(cut.FindAll("[data-testid='slot-card-B2']"));
+
+        cut.Find("[data-testid='filter-unpaid']").Click();
+        Assert.NotEmpty(cut.FindAll("[data-testid='slot-card-B2']"));
+        Assert.NotEmpty(cut.FindAll("[data-testid='slot-card-B4']")); // đặt trước cũng chưa TT
+        Assert.Empty(cut.FindAll("[data-testid='slot-card-B3']"));
+
+        cut.Find("[data-testid='filter-cleanup']").Click();
+        Assert.NotEmpty(cut.FindAll("[data-testid='slot-card-B3']"));
+        Assert.Empty(cut.FindAll("[data-testid='slot-card-B2']"));
+
+        cut.Find("[data-testid='filter-reserved']").Click();
+        Assert.NotEmpty(cut.FindAll("[data-testid='slot-card-B4']"));
+        Assert.Empty(cut.FindAll("[data-testid='slot-card-B2']"));
+
+        cut.Find("[data-testid='filter-all']").Click();
+        Assert.Equal(4, cut.FindAll("[data-testid^='slot-card-']").Count);
+    }
+
+    [Fact]
+    public void Board_ColumnChooser_SetsGridClass()
+    {
+        var board = new VenueSlotBoardResult([Dto("B1")], []);
+        RegisterBoard(board);
+        var cut = RenderComponent<Tables>();
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-testid='slot-board']")));
+
+        cut.Find("[data-testid='cols-4']").Click();
+        Assert.Contains("slot-grid--cols-4", cut.Find("[data-testid='slot-board']").ClassName);
+
+        cut.Find("[data-testid='cols-auto']").Click();
+        Assert.DoesNotContain("slot-grid--cols-", cut.Find("[data-testid='slot-board']").ClassName);
     }
 }
