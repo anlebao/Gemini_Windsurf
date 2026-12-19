@@ -1,0 +1,92 @@
+{
+  "pass": 17,
+  "fail": 0,
+  "struct": 0,
+  "results": [
+    {
+      "name": "L3a platform/login sysadmin",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "name": "L3a /sitemap → 200",
+      "status": "PASS",
+      "detail": "got 200"
+    },
+    {
+      "name": "L3a sitemap renders links >0",
+      "status": "PASS",
+      "detail": "links=66"
+    },
+    {
+      "name": "L3a no Blazor fatal error",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "L3b diemthuong2 → 200",
+      "status": "PASS",
+      "detail": "got 200"
+    },
+    {
+      "name": "L3b KhachLink WASM boot (app render)",
+      "status": "PASS",
+      "detail": "pageerrors=0"
+    },
+    {
+      "name": "L3b store page loads (store-info render)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "L3b store renders seeded products (≥8 cards + seed names)",
+      "status": "PASS",
+      "detail": "cards=8 seed=true body=Shop AI\nVạn An\nTrang chủ\nMua sắm\nTích điểm\nTiện ích\nTài khoản\nVạn An Cafe (HKD G"
+    },
+    {
+      "name": "L3c apex demo. → 200",
+      "status": "PASS",
+      "detail": "got 200"
+    },
+    {
+      "name": "L3c apex WASM boot",
+      "status": "PASS",
+      "detail": "pageerrors=0"
+    },
+    {
+      "name": "L3c Directory profile: /cart nav ABSENT (browse-only)",
+      "status": "PASS",
+      "detail": "cartLinks=0"
+    },
+    {
+      "name": "L3d dir-demo → 200",
+      "status": "PASS",
+      "detail": "got 200"
+    },
+    {
+      "name": "L3d SSR renders tenant names",
+      "status": "PASS",
+      "detail": "Tìm cửa hàng gần bạn\n\nTên, sản phẩm hoặc vị trí\n\n Cửa hàng\n Sản phẩm\nTìm kiếm\n Dùng vị trí của tôi\n "
+    },
+    {
+      "name": "L3e /admin/khachlink-instances → 200",
+      "status": "PASS",
+      "detail": "got 200"
+    },
+    {
+      "name": "L3e 3 instance rows render",
+      "status": "PASS",
+      "detail": "rows=3 hasAll=true"
+    },
+    {
+      "name": "L4 add-to-cart → /cart has .cart-item ≥1 + checkout btn",
+      "status": "PASS",
+      "detail": "items=1 btn=2 body=Shop AI\nVạn An\nTrang chủ\nMua sắm\nGiỏ hàng\nĐơn hàng\nCửa hàng\nKhuyến mãi\nTích điểm\nTiện ích\nTài khoản\n"
+    },
+    {
+      "name": "L4 /checkout reachable",
+      "status": "PASS",
+      "detail": "got 200"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "Gateway": {
+    "BaseUrl": "https://api2-demo.timlathay.com"
+  },
+  "GoogleMaps": {
+    "EmbedKey": "",
+    "JsApiKey": ""
+  },
+  "Onboarding": {
+    "OwnerPortalUrl": "https://app2-demo.timlathay.com"
+  },
+  "Voice": {
+    "ServiceUrl": "https://voice-demo.timlathay.com",
+    "HubUrl": "https://voice-demo.timlathay.com/hubs/voice"
+  }
+}

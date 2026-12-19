@@ -272,6 +272,9 @@ services:
       # sẵn https://api2.khachvip.online = prod → manifest/head-meta/icons 504),
       # is_directory += demo.timlathay.com → directory:8080 (prod-parity SSR).
       - ./khachlink-nginx.demo.conf:/etc/nginx/conf.d/default.conf:ro
+      # appsettings.json bake sẵn prod URLs → WASM gọi api2.khachvip.online (chết)
+      # → mount bản demo trỏ tunnel hostnames.
+      - ./khachlink-appsettings.demo.json:/usr/share/nginx/html/appsettings.json:ro
     networks:
       - vanan-net
     depends_on:
