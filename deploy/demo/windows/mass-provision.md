@@ -30,6 +30,8 @@ Nguồn: phiên provisioning thực tế 2026-12-19→20 (HP desktop, Debian 13.
 | O16 | `Permission denied` SSH sau cài | Mặc định ssh thử key khác / chỉ có 1 key đúng | Luôn `ssh -i <key>` tường minh; preseed nhúng pubkey qua `late_command` (không phụ thuộc file ngoài) |
 | O17 | Menu "Access the installer using a braille display" | Dòng đầu menu advanced | User dễ chọn nhầm — hướng dẫn chọn đúng "Install" |
 | O18 | `Preconfiguring packages` + install chậm | HDD cũ + netinst tải package qua mạng | Bình thường ~20-30 phút; khuyến nghị mirror gần (`deb.debian.org` hoặc mirror VN) |
+| O20 | mediamtx mount `not a directory` | Host thiếu `config/mediamtx.yml` → Docker tự tạo **directory** rỗng tại mount source (root-owned) → scp file lên bị Permission denied | `sudo rm -rf` dir rỗng + `chown` lại rồi scp file. Bài học: kiểm tra file tồn tại TRƯỚC `compose up` (bind-mount file) |
+
 | O19 | Metering `/grants` → 403 "Admin caller required" | `METERING_ADMIN=sysadmin` (thiếu `:key`) — `SeedBootstrapCallerValue` parse `pair.IndexOf(':')`, không có `:` → skip → caller seed non-admin qua `METERING_CALLERS` | `.env.demo` phải ghi `METERING_ADMIN=sysadmin:<key>`; caller đã seed non-admin thì `UPDATE CallerKeys SET IsAdmin=1` hoặc xóa row + restart để reseed |
 
 ## 2. FLOW ĐÃ VERIFY (1 máy) — "v3"
@@ -136,3 +138,17 @@ read-only), pull compose, `up -d`, `curl -X POST https://api2-demo.../register`
 - [ ] Swap: `no_swap` + `zram PERCENT=50` đã đủ cho 4GB; máy ≥8GB có thể giữ swap
 - [ ] Serial/hostname unique: `vanan-demo-<dmidecode -s system-serial-number>`
       hoặc hash MAC eth0 — tránh trùng ShopInstance
+
+## 4. MIN-SPEC ĐO THỰC TẾ — FULL PROD-PARITY STACK (2026-12-19)
+
+16 containers (toàn bộ deploy_set prod trừ edge-specific) trên HP 4GB/70GB HDD/Debian 13:
+
+| Nhóm | Services | RAM working-set |
+|---|---|---|
+| .NET lõi | shoperp 338MB · gateway 259MB · metering 61MB · tenantai 79MB · atrs 89MB · voice 56MB · directory 34MB · crawler 26MB | ~940MB |
+| Infra | postgres 59MB · tenantai-pg 42MB · redis 9MB · nats 9MB · nginx×2 ~9MB · tunnel 23MB · mediamtx 8MB | ~160MB |
+| **Tổng** | **16 containers** | **~1.1GB idle** |
+
+`free -h` lúc full stack: used 1.7GB / available 2.0GB / zram 5.7GB chưa đụng.
+
+**Kết luận min-spec:** 4GB RAM chạy được FULL hệ thống ở idle+nhẹ; rủi ro duy nhất là **burst lúc start/migration** (.NET spike 400-500MB/service) → luôn stagger `compose up` hoặc chấp nhận vài container chậm healthy. 2GB RAM + zram lớn có thể chạy nhưng sẽ thrashing. Khuyến nghị thực địa: **4GB = min-spec demo full stack**; 8GB nếu muốn headroom cho load test.

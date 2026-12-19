@@ -128,11 +128,14 @@ services:
       # Không có Seq trên demo → logs qua `docker logs`.
       - ShopERP__BaseUrl=http://shoperp:80/
       - InternalLoyalty__ApiKey=${INTERNAL_LOYALTY_API_KEY:-vanan-demo-loyalty}
-      # ATRS không deploy → trỏ black-hole IP (connection-refused nhanh, route 502 khi gọi).
-      - Atrs__BaseUrl=http://127.0.0.1:9/
+      - Atrs__BaseUrl=http://atrs:5080/
       - Atrs__InternalApiKey=${ATRS_INTERNAL_API_KEY:-}
-      - Livestream__WebhookSecret=
-      - Livestream__MediamtxApiUrl=http://127.0.0.1:9
+      - Livestream__WebhookSecret=${LIVE_HOOK_SECRET:-}
+      - Livestream__MediamtxApiUrl=http://mediamtx:9997
+      # TenantAI forwarder (self-disables nếu thiếu BaseUrl/SigningSecret)
+      - TenantAi__BaseUrl=http://tenantai:5060/
+      - TenantAi__CallerId=gateway
+      - TenantAi__CtxSigningSecret=${TENANTAI_CTX_SIGNING_SECRET:-}
       - BusinessLookup__ApiKey=${DOANHNGHIEP_API_KEY:-}
       - BusinessLookup__DailyLimit=50
       - BusinessLookup__CacheMinutes=1440
@@ -148,7 +151,7 @@ services:
       - OcrAssist__GeminiApiKey=${GEMINI_API_KEY:-}
       - ReverseProxy__Clusters__shoperp-cluster__Destinations__destination1__Address=http://shoperp:80/
       - ReverseProxy__Clusters__khachlink-cluster__Destinations__destination1__Address=http://khachlink:80/
-      - ReverseProxy__Clusters__atrs-cluster__Destinations__destination1__Address=http://127.0.0.1:9/
+      - ReverseProxy__Clusters__atrs-cluster__Destinations__destination1__Address=http://atrs:5080/
       - ConnectionStrings__Redis=redis:6379
     volumes:
       - gateway_keys:/app/keys
@@ -323,6 +326,246 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # ============================================================
+  # PROD-PARITY services — full stack trên 1 host (min-spec probe).
+  # RAM budget: .NET ~200-400m/service → tổng commit vượt RAM vật lý,
+  # dựa vào idle-working-set + zram. Đo thực tế ở mass-provision.md.
+  # ============================================================
+
+  # Directory SSR — prod: timlathay.com apex; demo: internal :8080.
+  directory:
+    image: ${IMAGE_PREFIX:-ghcr.io/anlebao}/vanan-directory:${IMAGE_TAG:-latest}
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:8080
+      - Gateway__BaseUrl=http://gateway:80/
+      - KhachLink__DefaultDomain=demo.timlathay.com
+      - DataProtection__KeyDirectory=/app/keys
+    volumes:
+      - directory_keys:/app/keys
+    networks:
+      - vanan-net
+    depends_on:
+      - gateway
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # TenantAI — vanan-ai + PG/pgvector riêng (mirror docker-compose.tenantai.yml).
+  tenantai-pg:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: vanan_ai
+      POSTGRES_USER: vanan_ai
+      POSTGRES_PASSWORD: ${TENANTAI_PG_PASSWORD}
+    volumes:
+      - tenantai_pgdata:/var/lib/postgresql/data
+    networks:
+      - vanan-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vanan_ai -d vanan_ai"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 160m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  tenantai:
+    image: ${IMAGE_PREFIX:-ghcr.io/anlebao}/vanan-ai:${IMAGE_TAG:-latest}
+    environment:
+      - ASPNETCORE_URLS=http://+:5060
+      - ConnectionStrings__TenantAi=Host=tenantai-pg;Port=5432;Database=vanan_ai;Username=vanan_ai;Password=${TENANTAI_PG_PASSWORD}
+      - TenantAi__Enabled=true
+      - TenantAi__BootstrapCaller=${TENANTAI_BOOTSTRAP_CALLER:-gateway:DEMO-TAI-KEY}
+      - TenantAi__BootstrapIngest=${TENANTAI_BOOTSTRAP_INGEST:-}
+      - TenantAi__BootstrapPlatformIngest=${TENANTAI_BOOTSTRAP_PLATFORM_INGEST:-}
+      - TenantAi__CtxSigningSecret=${TENANTAI_CTX_SIGNING_SECRET}
+      - TenantAiLlm__ApiKey=${TENANTAI_LLM_APIKEY:-}
+      - TenantAiLlm__ChatModel=${TENANTAI_LLM_CHAT_MODEL:-gemini-3.5-flash-lite}
+      - TenantAiLlm__EmbeddingModel=${TENANTAI_LLM_EMBED_MODEL:-gemini-embedding-001}
+      - Metering__BaseUrl=http://metering:5050/
+      - Metering__CallerId=vanan-ai
+      - Metering__CallerKey=${METERING_KEY_TENANTAI}
+    networks:
+      - vanan-net
+    depends_on:
+      tenantai-pg:
+        condition: service_healthy
+      metering:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:5060/v1/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 384m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Voice — P2P call signaling + state machine (mirror deploy-voice job).
+  # TURN secrets để trống: demo LAN/tunnel không qua NAT relay.
+  voice:
+    image: ${IMAGE_PREFIX:-ghcr.io/anlebao}/vanan-voice:${IMAGE_TAG:-latest}
+    environment:
+      - Jwt__Secret=${JWT_SECRET_KEY}
+      - Jwt__Issuer=VanAnShopERP
+      - Jwt__Audience=VanAnApi
+      - Metering__BaseUrl=http://metering:5050/
+      - Metering__CallerId=voice
+      - Metering__CallerKey=${METERING_KEY_VOICE}
+      - Voice__DbPath=/app/data/voice.db
+      - Voice__GatewayDb=Host=postgres;Port=5432;Database=VanAnCoreHub;Username=vanan_admin;Password=${POSTGRES_PASSWORD}
+      - Voice__ShopErpBaseUrl=http://shoperp:80
+      - Voice__CorsOrigins=https://diemthuong2-demo.timlathay.com,https://app2-demo.timlathay.com
+    volumes:
+      - voice_data:/app/data
+    networks:
+      - vanan-net
+    depends_on:
+      - gateway
+      - metering
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:5070/v1/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ATRS — recovery/WebAuthn service; DB vanan_atrs trên postgres chung
+  # (CREATE DATABASE thủ công — postgres initdb chỉ tạo VanAnCoreHub).
+  atrs:
+    image: ${IMAGE_PREFIX:-ghcr.io/anlebao}/vanan-atrs:${IMAGE_TAG:-latest}
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:5080
+      - ConnectionStrings__Atrs=Host=postgres;Port=5432;Database=vanan_atrs;Username=vanan_admin;Password=${POSTGRES_PASSWORD}
+      - Jwt__Secret=${JWT_SECRET_KEY}
+      - Atrs__ShopErpBaseUrl=http://shoperp:80
+      - Atrs__GatewayBaseUrl=http://gateway:80
+      - Atrs__InternalApiKey=${ATRS_INTERNAL_API_KEY:-}
+    networks:
+      - vanan-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:5080/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Crawler — crawl-onboarding (mirror 7_Tooling/VanAn.Crawler).
+  crawler:
+    image: ${IMAGE_PREFIX:-ghcr.io/anlebao}/vanan-crawler:${IMAGE_TAG:-latest}
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:5010
+      - Crawler__GatewayBaseUrl=http://gateway:80
+      - Crawler__AuthBaseUrl=http://gateway:80
+      - Crawler__GatewayUsername=sysadmin@vanan.vn
+      - Crawler__GatewayPassword=${SHOPERP_SYSADMIN_PASSWORD:-Demo@2026}
+      - Crawler__ListenPort=5010
+      - Crawler__DoanhNghiepApiKey=${DOANHNGHIEP_API_KEY:-}
+    networks:
+      - vanan-net
+    depends_on:
+      - gateway
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:5010/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Livestream — MediaMTX (mirror docker-compose.livestream.yml).
+  # Ports KHÔNG publish: RTMP qua CF tunnel không được; demo LAN dùng
+  # docker network IP nếu cần test ingest.
+  mediamtx:
+    image: ${MEDIAMTX_IMAGE:-bluenviron/mediamtx:1.15.3-ffmpeg}
+    volumes:
+      - ../../config/mediamtx.yml:/mediamtx.yml:ro
+      - mediamtx_data:/data
+    environment:
+      - MTX_AUTHHTTPADDRESS=http://gateway:80/api/livestreams/hooks/auth?hook_secret=${LIVE_HOOK_SECRET:-}
+    networks:
+      - vanan-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -S -q -O /dev/null http://localhost:9997/v3/config/global/get 2>&1 | grep -q 'HTTP/'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 96m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   nginx:
     image: nginx:1.25-alpine
     environment:
@@ -397,6 +640,10 @@ volumes:
   gateway_keys:
   certbot_www:
   certbot_conf:
+  directory_keys:
+  tenantai_pgdata:
+  voice_data:
+  mediamtx_data:
 
 networks:
   vanan-net:
