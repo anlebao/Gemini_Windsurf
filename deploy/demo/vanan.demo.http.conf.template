@@ -4,10 +4,12 @@
 # All traffic on port 80 — no HTTPS redirect.
 # ============================================================
 
-# ${VANAN_DOMAIN} / www2.${VANAN_DOMAIN} — ShopERP (Blazor) on REMOTE VPS
+# demo.timlathay.com (apex) — KhachLink, prod-parity: record KhachLinkInstance
+# "demo-timlathay.com" (Profile=Directory) resolve qua by-domain API.
+# www2-demo.timlathay.com — ShopERP (Blazor staff portal, giữ như cũ).
 server {
     listen 80;
-    server_name demo.timlathay.com www2-demo.timlathay.com;
+    server_name www2-demo.timlathay.com;
 
     location /.well-known/acme-challenge/ {
         root /var/www/certbot;
@@ -27,6 +29,50 @@ server {
 
     location /_blazor {
         proxy_pass         http://${SHOPERP_REMOTE_HOST}:80;
+        proxy_http_version 1.1;
+        proxy_set_header   Upgrade $http_upgrade;
+        proxy_set_header   Connection "upgrade";
+        proxy_set_header   Host $host;
+        proxy_cache_bypass $http_upgrade;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}
+
+# Wildcard — prod-parity (vanan.multivps.conf.template): mọi hostname
+# *-demo.timlathay.com không khớp 4 block hệ thống → KhachLink → by-domain
+# resolve profile động. Thêm hostname mới chỉ cần tunnel ingress + DNS +
+# KhachLinkInstance row — KHÔNG sửa nginx.
+server {
+    listen 80;
+    server_name ~^(?!api2-demo\.|app2-demo\.|www2-demo\.|diemthuong2-demo\.).+\.timlathay\.com$;
+
+    location /_framework/ {
+        proxy_pass         http://${KHACHLINK_REMOTE_HOST}:80;
+        proxy_http_version 1.1;
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Real-IP $remote_addr;
+        proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_buffering    off;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+    }
+
+    location / {
+        proxy_pass         http://${KHACHLINK_REMOTE_HOST}:80;
+        proxy_http_version 1.1;
+        proxy_set_header   Upgrade $http_upgrade;
+        proxy_set_header   Connection "upgrade";
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Real-IP $remote_addr;
+        proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+
+    location /_blazor {
+        proxy_pass         http://${KHACHLINK_REMOTE_HOST}:80;
         proxy_http_version 1.1;
         proxy_set_header   Upgrade $http_upgrade;
         proxy_set_header   Connection "upgrade";

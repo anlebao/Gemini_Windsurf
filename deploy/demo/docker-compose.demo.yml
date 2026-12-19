@@ -141,7 +141,7 @@ services:
       - Guard__QrVerifyEnabled=false
       - Guard__OfflineFirstEnabled=false
       - Delivery__EvidenceEnabled=false
-      - KhachLink__MultiProfileEnabled=false
+      - KhachLink__MultiProfileEnabled=true
       - DomainRegistrar__GoDaddy__ApiKey=
       - DomainRegistrar__GoDaddy__ApiUrl=https://api.godaddy.com
       - OcrAssist__Provider=gemini
