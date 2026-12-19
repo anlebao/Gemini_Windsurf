@@ -267,6 +267,11 @@ services:
       - VAPID__PrivateKey=${VAPID_PRIVATE_KEY:-}
       - Cors__AllowedOrigins__0=https://demo.timlathay.com
       - Cors__AllowedOrigins__1=https://diemthuong2-demo.timlathay.com
+    volumes:
+      # Demo-patched khachlink nginx: $icon_gw → gateway:80 nội bộ (image bake
+      # sẵn https://api2.khachvip.online = prod → manifest/head-meta/icons 504),
+      # is_directory += demo.timlathay.com → directory:8080 (prod-parity SSR).
+      - ./khachlink-nginx.demo.conf:/etc/nginx/conf.d/default.conf:ro
     networks:
       - vanan-net
     depends_on:

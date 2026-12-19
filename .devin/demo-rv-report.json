@@ -1,0 +1,186 @@
+{
+  "ts": "2026-12-19T20:38:47.207Z",
+  "orderId": "01a29007-3f8e-7540-8d3d-62a60898bc4b",
+  "usedProduct": {
+    "productId": "2e6f1234-e70f-46b9-aad1-97ef8c854d1e",
+    "productName": "Bánh flan caramel",
+    "unitPrice": 28000
+  },
+  "device": "rv-sweep-1797712717353",
+  "summary": {
+    "pass": 26,
+    "fail": 0,
+    "struct": 2,
+    "total": 28
+  },
+  "results": [
+    {
+      "group": "A-public",
+      "name": "api2 /health 200",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "group": "A-public",
+      "name": "app2 → login (200/302)",
+      "status": "PASS",
+      "detail": "status=302"
+    },
+    {
+      "group": "A-public",
+      "name": "www2 → login (200/302)",
+      "status": "PASS",
+      "detail": "status=302"
+    },
+    {
+      "group": "A-public",
+      "name": "diemthuong2 200 + blazor marker",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "group": "A-public",
+      "name": "apex demo 200 + blazor marker",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "group": "A-public",
+      "name": "dir-demo 200",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "group": "A-public",
+      "name": "voice /v1/health 200",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "group": "A-public",
+      "name": "live-demo root 404 (no active stream — expected)",
+      "status": "PASS-STRUCT",
+      "detail": "404"
+    },
+    {
+      "group": "B-multiprofile",
+      "name": "by-domain diemthuong2-demo → FullCommerce+owner",
+      "status": "PASS",
+      "detail": "diemthuong2-demo.timlathay.com"
+    },
+    {
+      "group": "B-multiprofile",
+      "name": "by-domain demo. → Directory + browse-only nav",
+      "status": "PASS",
+      "detail": "cart=false"
+    },
+    {
+      "group": "B-multiprofile",
+      "name": "by-domain unknown → 404",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "group": "C-auth",
+      "name": "platform login sysadmin",
+      "status": "PASS",
+      "detail": "status=200"
+    },
+    {
+      "group": "C-auth",
+      "name": "login wrong password → reject",
+      "status": "PASS",
+      "detail": "status=401"
+    },
+    {
+      "group": "C-auth",
+      "name": "store-info anonymous → tenant name",
+      "status": "PASS",
+      "detail": "{\"id\":\"be8afcb1-bdd3-4f24-9147-c1568c90b9b9\",\"name\":\"Vạn An Cafe (HKD Group 1)\","
+    },
+    {
+      "group": "C-auth",
+      "name": "unauth khachlink-instances → 401/302",
+      "status": "PASS",
+      "detail": "status=401"
+    },
+    {
+      "group": "D-catalog",
+      "name": "tenants/search chứa 2 seeded tenants",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "group": "D-catalog",
+      "name": "catalog/recommended 200 []",
+      "status": "PASS-STRUCT",
+      "detail": "FeaturedProducts chưa seed — cần data"
+    },
+    {
+      "group": "D-catalog",
+      "name": "ShopERP products ≥9 seeded",
+      "status": "PASS",
+      "detail": "count=9"
+    },
+    {
+      "group": "E-order",
+      "name": "POST checkout tạo order",
+      "status": "PASS",
+      "detail": "orderId=01a29007-3f8e-7540-8d3d-62a60898bc4b tenant=Vạn An Cafe (HKD Group 1)"
+    },
+    {
+      "group": "E-order",
+      "name": "GET order by id (PG persisted)",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "group": "F-cors",
+      "name": "api2 ACAO header",
+      "status": "PASS",
+      "detail": "https://diemthuong2-demo.timlathay.com"
+    },
+    {
+      "group": "G-assets",
+      "name": "kl manifest.json có name",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "group": "G-assets",
+      "name": "kl service-worker.js",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "group": "G-assets",
+      "name": "kl blazor.webassembly.js",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "group": "G-assets",
+      "name": "apex manifest.json",
+      "status": "PASS",
+      "detail": "demo-timlathay.com"
+    },
+    {
+      "group": "G-assets",
+      "name": "dir-demo SSR HTML render",
+      "status": "PASS",
+      "detail": "bytes=19466"
+    },
+    {
+      "group": "H-services",
+      "name": "voice hub negotiate → SignalR token",
+      "status": "PASS",
+      "detail": "negotiate 200 (auth ở invocation)"
+    },
+    {
+      "group": "I-onboard",
+      "name": "merchant-signups validate → reject empty",
+      "status": "PASS",
+      "detail": "status=400"
+    }
+  ]
+}
