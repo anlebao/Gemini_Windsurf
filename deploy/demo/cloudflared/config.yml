@@ -1,13 +1,20 @@
 # CF Tunnel (lokalnie zarządzany) — vanan-demo
 # Tunnel id + credentials wygenerowane przez `cloudflared tunnel login/create`.
-# DNS routes (już dodane w CF): demo.timlathay.com + *.demo.timlathay.com
+#
+# Hostnames cấp-1 dưới timlathay.com — CF Free Universal SSL chỉ cover
+# *.timlathay.com (api2.demo.timlathay.com cấp-2 KHÔNG có cert).
 tunnel: b5233171-26ed-4218-91fa-b4fb9a55b850
 credentials-file: /etc/cloudflared/b5233171-26ed-4218-91fa-b4fb9a55b850.json
 
-# cloudflared bierze hostname z nagłówka Host i przepuszcza do nginx —
-# nginx sam rozróżni api2./app2./www2./diemthuong2.demo.timlathay.com
+# cloudflared forward nguyên Host header → nginx phân biệt service.
 ingress:
-  - hostname: "*.demo.timlathay.com"
+  - hostname: api2-demo.timlathay.com
+    service: http://nginx:80
+  - hostname: app2-demo.timlathay.com
+    service: http://nginx:80
+  - hostname: diemthuong2-demo.timlathay.com
+    service: http://nginx:80
+  - hostname: www2-demo.timlathay.com
     service: http://nginx:80
   - hostname: demo.timlathay.com
     service: http://nginx:80

@@ -41,17 +41,33 @@
 [ ] 2.6  Propagation ~5–30ph → verify từ ngoài:
          dig timlathay.com (NS = cloudflare) · api2 vẫn 136.85.94.119
          curl https://timlathay.com · test email (MX intact)
+[x] 2.5  Mắt Bão → NS đổi → adel + pete — PROPAGATION xong ngay (~2ph),
+         verified qua 8.8.8.8 + 1.1.1.1; prod records resolve đúng
+[x] 2.6  timlathay.com → 136.85.94.119 · live → 34.142.181.60 · MX intact
 [x] 2.7  Tunel: LOKALNIE zarządzany (bez Zero Trust — ZT Free wymaga karty).
          cloudflared tunnel login → tunnel create vanan-demo
          = b5233171-26ed-4218-91fa-b4fb9a55b850
          cert.pem + creds w ~/.cloudflared (kopia creds → deploy/demo/cloudflared/)
-[x] 2.8  DNS routes dodane (CNAME → <id>.cfargotunnel.com, proxied):
-         demo.timlathay.com + *.demo.timlathay.com → http://nginx:80
-         (ingress w deploy/demo/cloudflared/config.yml)
+[x] 2.8  DNS routes (CNAME → <id>.cfargotunnel.com, proxied):
+         ⚠️ PHÁT HIỆN: CF Free Universal SSL chỉ cover *.timlathay.com (1 cấp)
+         → api2.demo.timlathay.com (cấp-2) KHÔNG có cert (TLS handshake fail).
+         Đã bỏ *.demo → routes mới cấp-1:
+         api2-demo / app2-demo / www2-demo / diemthuong2-demo .timlathay.com
+         + demo.timlathay.com (apex, vào được vì khớp *.timlathay.com)
+         → tất cả → http://nginx:80 (ingress: cloudflared/config.yml)
+         Verify TLS: cả 4 names trả 530 = handshake OK, tunnel chưa connect ✓
 [ ] 2.9  Laptop: katalog deploy/demo/cloudflared/ (config.yml + <id>.json)
          → compose up -d → service 'tunnel' startuje sam
-[ ] 2.10 Verify demo: curl https://api2.demo.timlathay.com/health
+[ ] 2.10 Verify demo: curl https://api2-demo.timlathay.com/health
 ```
+
+## 2b. Quyết định naming (2026-12-19)
+
+`api2-demo.timlathay.com` thay `api2.demo.timlathay.com` — lý do:
+CF Free Universal SSL = `timlathay.com` + `*.timlathay.com` (1 cấp wildcard).
+Subdomain cấp-2 (`*.demo.timlathay.com`) cần Advanced Cert Manager ($10/th).
+Names mới là label duy nhất → khớp wildcard cert, $0, không đụng prod
+(prod wildcard *.timlathay.com → GCP vẫn intact; các name `*-demo` là mới, không collision).
 
 ## 3. Xung đột wildcard cần biết
 

@@ -1,13 +1,13 @@
 # Demo Laptop Stack — Vạn An trên 1 máy yếu (i3/4GB/HDD/WiFi)
 
 > **Mục đích:** demo 1–3 tenant. KHÔNG phải prod — không migrate data thật, không chạy đủ 10 services.
-> Domain: `*.demo.timlathay.com` — timlathay.com DNS move sang **Cloudflare**
+> Domain: `*-demo.timlathay.com` — timlathay.com DNS move sang **Cloudflare**
 > (plan: `cloudflare-migration.md` — ⚠️ thao tác trên domain prod).
 
 ## Kiến trúc public (laptop sau CGNAT/WiFi → KHÔNG mở port)
 
 ```
-internet ──HTTPS──> Cloudflare edge (TLS + *.demo.timlathay.com)
+internet ──HTTPS──> Cloudflare edge (TLS + *-demo.timlathay.com)
         │ named tunnel vanan-demo (cloudflared outbound, lokalnie zarządzany —
         │ config.yml + <id>.json w deploy/demo/cloudflared/, bez Zero Trust)
         ▼
@@ -51,10 +51,10 @@ docker compose -f deploy/demo/docker-compose.demo.yml --env-file deploy/demo/.en
 
 ```bash
 docker ps                                             # 10 containers healthy
-curl -H 'Host: api2.demo.timlathay.com' http://127.0.0.1/health
-curl https://api2.demo.timlathay.com/health           # end-to-end qua CF
-curl https://app2.demo.timlathay.com/                 # ShopERP
-curl https://diemthuong2.demo.timlathay.com/          # KhachLink PWA
+curl -H 'Host: api2-demo.timlathay.com' http://127.0.0.1/health
+curl https://api2-demo.timlathay.com/health           # end-to-end qua CF
+curl https://app2-demo.timlathay.com/                 # ShopERP
+curl https://diemthuong2-demo.timlathay.com/          # KhachLink PWA
 ```
 
 ## Seed 1–3 tenant
@@ -82,7 +82,7 @@ curl https://diemthuong2.demo.timlathay.com/          # KhachLink PWA
 
 **Phải làm tay (~15 phút, sau `compose up`):**
 
-1. **KhachLinkInstance** cho `diemthuong2.demo.timlathay.com` — admin API `KhachLinkInstanceController`. Thiếu → dynamic CORS + domain routing hỏng.
+1. **KhachLinkInstance** cho `diemthuong2-demo.timlathay.com` — admin API `KhachLinkInstanceController`. Thiếu → dynamic CORS + domain routing hỏng.
 2. **Metering**: rate cards + grant credits cho tenant (`POST /v1/wallets/{tenantId}/grants` caller `sysadmin`) — ví mới = 0, deny-gate chặn phí nếu bỏ qua.
 3. **Tenant 2–3**: self-serve `/onboard` trên khachlink (industry template tự seed products) hoặc admin tạo.
 
@@ -91,7 +91,7 @@ curl https://diemthuong2.demo.timlathay.com/          # KhachLink PWA
 - **Update image:** `... pull && up -d` (laptop không vào cd-multivps.yml).
 - **Backup:** pg_dump + `tar` `shoperp_data` (DP keys — mất = toàn bộ customer login lại).
 - **Logs:** không có Seq → `docker logs <svc> -f`.
-- **Mất internet giữa demo:** laptop vẫn phục vụ LAN — trỏ hosts file máy trình diễn `api2./app2./diemthuong2.demo.timlathay.com` → LAN IP laptop.
+- **Mất internet giữa demo:** laptop vẫn phục vụ LAN — trỏ hosts file máy trình diễn `api2-demo/app2-demo/diemthuong2-demo.timlathay.com` → LAN IP laptop.
 
 ## Known limits (chấp nhận cho demo)
 

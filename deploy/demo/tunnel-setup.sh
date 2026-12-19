@@ -39,13 +39,19 @@ echo "Tunnel: $TUNNEL_NAME = $TUNNEL_ID"
 # 3. credentials → CF_DIR (mount dla compose, gitignored)
 cp "$HOME/.cloudflared/$TUNNEL_ID.json" "$CF_DIR/"
 
-# 4. config.yml
+# 4. config.yml — hostnames cấp-1 (CF Free Universal SSL chỉ cover *.timlathay.com)
 cat > "$CF_DIR/config.yml" <<CFG
 tunnel: $TUNNEL_ID
 credentials-file: /etc/cloudflared/$TUNNEL_ID.json
 
 ingress:
-  - hostname: "*.demo.timlathay.com"
+  - hostname: api2-demo.timlathay.com
+    service: http://nginx:80
+  - hostname: app2-demo.timlathay.com
+    service: http://nginx:80
+  - hostname: diemthuong2-demo.timlathay.com
+    service: http://nginx:80
+  - hostname: www2-demo.timlathay.com
     service: http://nginx:80
   - hostname: demo.timlathay.com
     service: http://nginx:80
@@ -53,7 +59,8 @@ ingress:
 CFG
 
 # 5. DNS routes (idempotent — failuje jeśli CNAME już istnieje, wtedy OK)
-cloudflared tunnel route dns "$TUNNEL_NAME" demo.timlathay.com || true
-cloudflared tunnel route dns "$TUNNEL_NAME" "*.demo.timlathay.com" || true
+for h in api2-demo app2-demo diemthuong2-demo www2-demo demo; do
+  cloudflared tunnel route dns "$TUNNEL_NAME" "$h.timlathay.com" || true
+done
 
 echo "== DONE — pliki w $CF_DIR → compose up -d uruchomi service 'tunnel' =="
