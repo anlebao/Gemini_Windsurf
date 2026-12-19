@@ -18,4 +18,10 @@ ingress:
     service: http://nginx:80
   - hostname: demo.timlathay.com
     service: http://nginx:80
+  - hostname: dir-demo.timlathay.com
+    service: http://nginx:80
+  - hostname: voice-demo.timlathay.com
+    service: http://nginx:80
+  - hostname: live-demo.timlathay.com
+    service: http://nginx:80
   - service: http_status:404
