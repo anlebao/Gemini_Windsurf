@@ -60,6 +60,29 @@ curl https://diemthuong2.demo.timlathay.com/          # KhachLink PWA
 - `SHOP_INSTANCE_ID` cố định — gateway auto-tạo ShopInstance + gán tenant khi startup.
 - Login khách (customer): Google OAuth **không chạy** trên demo domain → username/password + DevToken (`DEV_TOKEN_SECRET` chỉ set trong demo window — governance).
 
+## Fresh-start seeding (đã khảo sát — kịch bản data mới 100%)
+
+**Auto-seed khi first-boot — không cần làm gì:**
+
+| Seed | Source | Ghi chú |
+|---|---|---|
+| DemoUsers ×5 (owner/kho/baove/staff/bep) | ShopERP startup | `Seed:OwnerPassword` **BẮT BUỘC — thiếu = app throw, không start** |
+| Platform SystemAdmin (`sysadmin@vanan.vn`) | ShopERP | `Seed:SysAdminPassword` bắt buộc tương tự |
+| Default tenant "Vạn An Cafe" (SQLite + PG) | ShopERP | `Seed:TenantId` |
+| Products mẫu KhachLink + "Sản phẩm dịch vụ" | ShopERP | auto |
+| **VAS Enterprise + sample accounting** (journals+entries) | `VasSampleDataSeeder` | demo sổ kế toán có data ngay |
+| AccountChart TT133+TT99 + MappingRules | `AccountChartSeeder`/`AccountMapSeeder` | reseed mỗi boot |
+| ShopInstance + gán tenants (NATS routing) | `SEED_SHOP_INSTANCE_ID` | order routing sống ngay |
+| OrderFlow defaults + BizReg templates ×23 | Gateway startup | fail-open |
+| Metering caller keys | `Metering:BootstrapCallers` | từ `.env.demo` |
+| Products theo ngành cho tenant mới | 8 `IIndustrySeedStrategy` (fnb/spa/hotel/…) | qua self-serve `/onboard` |
+
+**Phải làm tay (~15 phút, sau `compose up`):**
+
+1. **KhachLinkInstance** cho `diemthuong2.demo.timlathay.com` — admin API `KhachLinkInstanceController`. Thiếu → dynamic CORS + domain routing hỏng.
+2. **Metering**: rate cards + grant credits cho tenant (`POST /v1/wallets/{tenantId}/grants` caller `sysadmin`) — ví mới = 0, deny-gate chặn phí nếu bỏ qua.
+3. **Tenant 2–3**: self-serve `/onboard` trên khachlink (industry template tự seed products) hoặc admin tạo.
+
 ## Vận hành
 
 - **Update image:** `... pull && up -d` (laptop không vào cd-multivps.yml).
