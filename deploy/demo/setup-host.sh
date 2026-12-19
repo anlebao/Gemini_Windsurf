@@ -101,7 +101,8 @@ chmod 755 /opt/vanan-demo
 cat <<DONE
 
 === DONE — next steps ===
-1. (CF Tunnel path — bỏ qua WG) Lấy CF_TUNNEL_TOKEN từ CF dashboard.
+1. (CF Tunnel — już skonfigurowany) potrzebne pliki: deploy/demo/cloudflared/
+   config.yml + <id>.json — kopiuj z repo-sekretów lub: bash deploy/demo/tunnel-setup.sh
    (Edge-VPS path — optional) EDGE_VPS_IP=x.x.x.x bash setup-host.sh → exchange pubkeys.
 2. GHCR login (PAT read:packages):   docker login ghcr.io -u <github-user>
 3. Clone repo:                       git clone https://github.com/anlebao/Gemini_Windsurf /opt/vanan-demo/repo

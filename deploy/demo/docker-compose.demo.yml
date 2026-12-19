@@ -361,11 +361,15 @@ services:
   # (deploy/demo/cloudflare-migration.md) → named tunnel → nginx:80.
   # TLS terminate ở CF edge. Edge-VPS/WG (deploy/demo/edge/) = path dự phòng
   # khi demo trên domain GoDaddy (demo.khachvip.online).
+  #
+  # Tunel LOKALNIE zarządzany (bez Zero Trust dashboard — ZT Free wymaga karty):
+  # config + credentials w deploy/demo/cloudflared/ (config.yml + <id>.json),
+  # generowane przez deploy/demo/tunnel-setup.sh na laptopie.
   tunnel:
     image: cloudflare/cloudflared:latest
     command: tunnel --no-autoupdate run
-    environment:
-      - TUNNEL_TOKEN=${CF_TUNNEL_TOKEN}
+    volumes:
+      - ./cloudflared:/etc/cloudflared:ro
     networks:
       - vanan-net
     depends_on:

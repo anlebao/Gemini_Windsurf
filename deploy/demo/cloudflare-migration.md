@@ -26,26 +26,30 @@
 
 **Tất cả records phải để "DNS only" (grey cloud)** — KHÔNG bật proxy (orange). Lý do: GCP gateway tự terminate TLS bằng certbot; proxy CF sẽ đổi cert chain + phá RTMP/livestream + đổi source IP.
 
-## 2. Các bước thực hiện
+## 2. Các bước thực hiện — STAN 2026-12-19
 
 ```text
-[ ] 2.1  CF dashboard → Add site → timlathay.com (Free plan) → nhận 2 NS names
-         (dạng xxx.ns.cloudflare.com)
-[ ] 2.2  Import records bảng §1 vào CF (Add record tay hoặc API — mọi record grey-cloud)
-[ ] 2.3  Verify TRƯỚC khi đổi NS: dig @<cf-ns> timlathay.com + từng record —
-         CF trả đúng IP y như Mắt Bão
+[x] 2.1  CF dashboard → Add site → timlathay.com (Free plan)
+         → NS: adel.ns.cloudflare.com + pete.ns.cloudflare.com
+[x] 2.2  Import records → CF scan znalazł 11/11 (w tym wildcard * + SRV
+         _autodiscover._tcp + MX + SPF TXT). Wszystkie ustawione "DNS only"
+         (grey cloud) — zgodne z §1 (dodatkowo: autoconfig CNAME znalazł się w scan).
+[ ] 2.3  Verify TRƯỚC khi đổi NS: dig @adel.ns.cloudflare.com timlathay.com
+         + từny record — CF trả IP jak Mắt Bão
 [ ] 2.4  Hạ rủi ro: chụp màn hình / export zone Mắt Bão (backup evidence)
-[ ] 2.5  Mắt Bão panel → đổi nameserver timlathay.com → 2 CF nameservers
+[ ] 2.5  Mắt Bão panel → đổi nameserver timlathay.com → adel + pete   [USER]
 [ ] 2.6  Propagation ~5–30ph → verify từ ngoài:
          dig timlathay.com (NS = cloudflare) · api2 vẫn 136.85.94.119
-         curl https://timlathay.com · test gửi email nhận được (MX intact)
-[ ] 2.7  CF → Zero Trust → Networks → Tunnels → Create tunnel (cloudflared)
-         → copy token → CF_TUNNEL_TOKEN
-[ ] 2.8  Tunnel → Public Hostnames → thêm:
-         *.demo.timlathay.com  → http://nginx:80
-         demo.timlathay.com    → http://nginx:80   (apex demo, optional)
-         (CF tự tạo CNAME → <tunnel-id>.cfargotunnel.com — proxied)
-[ ] 2.9  Laptop: CF_TUNNEL_TOKEN vào .env.demo → compose up -d
+         curl https://timlathay.com · test email (MX intact)
+[x] 2.7  Tunel: LOKALNIE zarządzany (bez Zero Trust — ZT Free wymaga karty).
+         cloudflared tunnel login → tunnel create vanan-demo
+         = b5233171-26ed-4218-91fa-b4fb9a55b850
+         cert.pem + creds w ~/.cloudflared (kopia creds → deploy/demo/cloudflared/)
+[x] 2.8  DNS routes dodane (CNAME → <id>.cfargotunnel.com, proxied):
+         demo.timlathay.com + *.demo.timlathay.com → http://nginx:80
+         (ingress w deploy/demo/cloudflared/config.yml)
+[ ] 2.9  Laptop: katalog deploy/demo/cloudflared/ (config.yml + <id>.json)
+         → compose up -d → service 'tunnel' startuje sam
 [ ] 2.10 Verify demo: curl https://api2.demo.timlathay.com/health
 ```
 

@@ -8,7 +8,8 @@
 
 ```
 internet ──HTTPS──> Cloudflare edge (TLS + *.demo.timlathay.com)
-        │ named tunnel (cloudflared outbound — không cần IP tĩnh/port-forward)
+        │ named tunnel vanan-demo (cloudflared outbound, lokalnie zarządzany —
+        │ config.yml + <id>.json w deploy/demo/cloudflared/, bez Zero Trust)
         ▼
 laptop nginx :80 (HTTP-only, template sẵn có) → vanan-net containers
 ```
@@ -32,15 +33,17 @@ laptop nginx :80 (HTTP-only, template sẵn có) → vanan-net containers
 ```bash
 # 0. DNS migration (1 lần, trên domain prod — cẩn thận):
 #    follow deploy/demo/cloudflare-migration.md
-#    → timlathay.com về CF nameservers → tạo named tunnel → CF_TUNNEL_TOKEN
-#    → Public hostnames: *.demo.timlathay.com → http://nginx:80
+#    → timlathay.com NS: adel.ns.cloudflare.com + pete.ns.cloudflare.com
+#    Tunel już istnieje (vanan-demo) + DNS routes dodane — patrz cloudflared/
 
 # 1. LAPTOP (Debian 12 minimal, wipe OK)
 sudo bash deploy/demo/setup-host.sh               # docker,zram,ufw,lid-ignore
 
 # 2. Stack
 docker login ghcr.io -u <github-user>
-cp deploy/demo/env.demo.example deploy/demo/.env.demo   # điền CF_TUNNEL_TOKEN + secrets
+cp deploy/demo/env.demo.example deploy/demo/.env.demo   # điền secrets
+# deploy/demo/cloudflared/ musi zawierać config.yml + <id>.json
+# (brak? → bash deploy/demo/tunnel-setup.sh)
 docker compose -f deploy/demo/docker-compose.demo.yml --env-file deploy/demo/.env.demo up -d
 ```
 
