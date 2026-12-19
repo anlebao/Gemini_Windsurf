@@ -30,6 +30,7 @@ Nguồn: phiên provisioning thực tế 2026-12-19→20 (HP desktop, Debian 13.
 | O16 | `Permission denied` SSH sau cài | Mặc định ssh thử key khác / chỉ có 1 key đúng | Luôn `ssh -i <key>` tường minh; preseed nhúng pubkey qua `late_command` (không phụ thuộc file ngoài) |
 | O17 | Menu "Access the installer using a braille display" | Dòng đầu menu advanced | User dễ chọn nhầm — hướng dẫn chọn đúng "Install" |
 | O18 | `Preconfiguring packages` + install chậm | HDD cũ + netinst tải package qua mạng | Bình thường ~20-30 phút; khuyến nghị mirror gần (`deb.debian.org` hoặc mirror VN) |
+| O19 | Metering `/grants` → 403 "Admin caller required" | `METERING_ADMIN=sysadmin` (thiếu `:key`) — `SeedBootstrapCallerValue` parse `pair.IndexOf(':')`, không có `:` → skip → caller seed non-admin qua `METERING_CALLERS` | `.env.demo` phải ghi `METERING_ADMIN=sysadmin:<key>`; caller đã seed non-admin thì `UPDATE CallerKeys SET IsAdmin=1` hoặc xóa row + restart để reseed |
 
 ## 2. FLOW ĐÃ VERIFY (1 máy) — "v3"
 
