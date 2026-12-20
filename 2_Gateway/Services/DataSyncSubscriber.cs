@@ -1062,9 +1062,12 @@ namespace VanAn.Gateway.Services
             {
                 // Đóng row open có EffectiveFrom < new.EffectiveFrom (chain semantics) —
                 // giới hạn theo closedIds khi payload khai báo; else đóng tất cả open < from.
-                bool shouldClose = closedIds.Count > 0
+                // KHÔNG đóng row cùng version đang upsert: PG timestamptz giữ 6 digits
+                // (.921013) trong khi JSON payload giữ 7 (.9210134) → so sánh EffectiveFrom
+                // của CHÍNH row đó lệch 1 tick → self-close (RV PR3A 2026-12-20).
+                bool shouldClose = row.Version != version && (closedIds.Count > 0
                     ? closedIds.Contains(row.Id)
-                    : row.EffectiveFrom < effectiveFrom;
+                    : row.EffectiveFrom < effectiveFrom);
                 if (shouldClose)
                 {
                     row.ApplySyncedClose(effectiveFrom); // idempotent + drift-detect
