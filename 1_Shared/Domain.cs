@@ -2699,6 +2699,38 @@ namespace VanAn.Shared.Domain
             UpdateAudit();
         }
 
+        // PR2D (VanAn Priority service fee): snapshot phụ thu tại checkout — additive,
+        // nullable. Null = đơn không có phí ưu tiên (flag OFF / khách không opt-in /
+        // tenant chưa config) → totals giữ byte-identical với legacy path.
+        // PriorityServiceFee là surcharge VAT-inclusive (đã nằm trong TotalAmount):
+        // accounting tách -FEE (net = fee/1.1) + -FEE-VAT (3331) khi generate entries.
+        public decimal? PriorityServiceFee { get; protected set; }
+        public int? PriorityServiceFeeConfigVersion { get; protected set; }
+
+        /// <summary>PR2D: session priority gắn với đơn (nullable — khách opt-in qua session QR).</summary>
+        public Guid? PrioritySessionId { get; protected set; }
+
+        /// <summary>
+        /// PR2D: áp phụ thu priority — snapshot-only, KHÔNG recalc item lines.
+        /// Idempotent-guard: gọi 2 lần → InvalidOperationException (fee đã snapshot).
+        /// feeAmount là VAT-inclusive và được cộng thẳng vào TotalAmount.
+        /// </summary>
+        public void ApplyPriorityServiceFee(decimal feeAmount, int configVersion, Guid? sessionId)
+        {
+            if (feeAmount < 0m)
+                throw new ArgumentException("Fee amount cannot be negative.", nameof(feeAmount));
+            if (configVersion < 1)
+                throw new ArgumentException("ConfigVersion must be ≥ 1.", nameof(configVersion));
+            if (PriorityServiceFee.HasValue)
+                throw new InvalidOperationException(
+                    $"Priority service fee already applied ({PriorityServiceFee}) — cannot re-apply.");
+            PriorityServiceFee = feeAmount;
+            PriorityServiceFeeConfigVersion = configVersion;
+            PrioritySessionId = sessionId;
+            TotalAmount += feeAmount;
+            UpdateAudit();
+        }
+
         // Navigation Properties
         public Customer? Customer { get; protected set; }
         public virtual ICollection<OrderItem> Items { get; protected set; } = new List<OrderItem>();
@@ -7313,6 +7345,166 @@ namespace VanAn.Shared.Domain
             EndedAt = utcNow.ToUniversalTime();
             OpenSessionKey = null; // A5: release the unique key so a new session can open.
             UpdateAudit();
+        }
+    }
+
+    // ────────────────────────────────────────────────────────────────────────
+    // PR2D — VanAn Priority: per-tenant service fee config (append-only versions).
+    // Canonical store = ShopERP SQLite (tenant-scoped, SRS §5.4); PG replica on
+    // Gateway via "vanan.shoperp.priority.config.changed" up-sync (precedent:
+    // ShopFeatureSettingsChanged #185-3) — checkout resolves fee from PG replica.
+    // ────────────────────────────────────────────────────────────────────────
+
+    /// <summary>PR2D: business-key VO — Ignored in EF config (single-identity).</summary>
+    public record TenantPriorityConfigId(Guid Value);
+
+    /// <summary>
+    /// PR2D (SRS §5.4): cách tính phí dịch vụ ưu tiên trên đơn của khách opt-in.
+    /// FixedPerVisit: thu 1 lần / visit session (session-checkout level, không per-order).
+    /// </summary>
+    public enum ServiceFeeMode
+    {
+        None = 0,
+        PercentOfOrder = 1,
+        FixedPerVisit = 2,
+        FixedPerOrder = 3
+    }
+
+    /// <summary>
+    /// PR2D: config phí dịch vụ priority theo tenant — APPEND-ONLY versioned rows.
+    /// Mỗi lần owner đổi config → row mới (Version = max+1); row cũ chỉ được đóng
+    /// bằng <see cref="EffectiveTo"/>, giá trị gốc không sửa (audit + no-retroactive).
+    /// Resolve tại thời điểm t: row mới nhất có EffectiveFrom ≤ t &amp;&amp; (EffectiveTo null
+    /// hoặc &gt; t). FEE-CEILING-GUARD constants chặn cấu hình vượt trần pháp lý.
+    /// </summary>
+    public class TenantPriorityConfig : BaseEntity
+    {
+        /// <summary>Business key VO — EF Ignore; ctor syncs <see cref="BaseEntity.Id"/>.</summary>
+        public TenantPriorityConfigId TenantPriorityConfigId { get; protected set; } = new TenantPriorityConfigId(Guid.NewGuid());
+
+        // FEE-CEILING-GUARD — trần cấu hình (đừng đổi nếu chưa chốt pháp lý):
+        public const decimal MaxServiceFeePercent = 10m;       // ≤ 10% order value
+        public const decimal MaxServiceFeeFixedVnd = 1_000_000m; // ≤ 1.000.000đ
+
+        public ServiceFeeMode ServiceFeeMode { get; protected set; } = ServiceFeeMode.None;
+
+        /// <summary>% phí trên (subTotal − discount) khi Mode=PercentOfOrder. Range [0, MaxServiceFeePercent].</summary>
+        public decimal? ServiceFeePercent { get; protected set; }
+
+        /// <summary>Số tiền cố định (đ) khi Mode=FixedPerVisit/FixedPerOrder. Range [0, MaxServiceFeeFixedVnd].</summary>
+        public decimal? ServiceFeeFixedVnd { get; protected set; }
+
+        /// <summary>UTC — version có hiệu lực từ thời điểm này (inclusive).</summary>
+        public DateTime EffectiveFrom { get; protected set; }
+
+        /// <summary>UTC — version hết hiệu lực (exclusive). Null = đang hiệu lực.</summary>
+        public DateTime? EffectiveTo { get; protected set; }
+
+        /// <summary>Version chain per tenant — monotonic 1..N (UpsertConfig assigns max+1).</summary>
+        public int Version { get; protected set; }
+
+        /// <summary>Lý do thay đổi — audit trail hiển thị trên UI settings.</summary>
+        public string? Reason { get; protected set; }
+
+        /// <summary>Owner/staff user tạo version này — audit.</summary>
+        public Guid? ChangedByUserId { get; protected set; }
+
+        protected TenantPriorityConfig() { }
+
+        public static TenantPriorityConfig Create(
+            TenantId tenantId,
+            ServiceFeeMode mode,
+            decimal? serviceFeePercent,
+            decimal? serviceFeeFixedVnd,
+            DateTime effectiveFrom,
+            int version,
+            string? reason,
+            Guid? changedBy,
+            DateTime? effectiveTo = null)
+        {
+            if (tenantId.Value == Guid.Empty)
+                throw new ArgumentException("TenantId cannot be empty.", nameof(tenantId));
+            if (!Enum.IsDefined(mode))
+                throw new ArgumentException("Invalid service fee mode.", nameof(mode));
+            if (version < 1)
+                throw new ArgumentException("Version must be ≥ 1.", nameof(version));
+            if (effectiveTo.HasValue && effectiveTo.Value <= effectiveFrom)
+                throw new ArgumentException("EffectiveTo must be after EffectiveFrom.", nameof(effectiveTo));
+            if (reason is not null && reason.Length > 500)
+                throw new ArgumentException("Reason too long (max 500).", nameof(reason));
+
+            // FEE-CEILING-GUARD: mode-specific required/nullable params + range checks.
+            switch (mode)
+            {
+                case ServiceFeeMode.PercentOfOrder:
+                    if (serviceFeePercent is null)
+                        throw new ArgumentException("ServiceFeePercent is required for PercentOfOrder.", nameof(serviceFeePercent));
+                    if (serviceFeePercent < 0m || serviceFeePercent > MaxServiceFeePercent)
+                        throw new ArgumentException(
+                            $"ServiceFeePercent must be in [0, {MaxServiceFeePercent}] — ceiling guard.", nameof(serviceFeePercent));
+                    if (serviceFeeFixedVnd is not null)
+                        throw new ArgumentException("ServiceFeeFixedVnd must be null for PercentOfOrder.", nameof(serviceFeeFixedVnd));
+                    break;
+                case ServiceFeeMode.FixedPerVisit or ServiceFeeMode.FixedPerOrder:
+                    if (serviceFeeFixedVnd is null)
+                        throw new ArgumentException($"ServiceFeeFixedVnd is required for {mode}.", nameof(serviceFeeFixedVnd));
+                    if (serviceFeeFixedVnd < 0m || serviceFeeFixedVnd > MaxServiceFeeFixedVnd)
+                        throw new ArgumentException(
+                            $"ServiceFeeFixedVnd must be in [0, {MaxServiceFeeFixedVnd}] — ceiling guard.", nameof(serviceFeeFixedVnd));
+                    if (serviceFeePercent is not null)
+                        throw new ArgumentException($"ServiceFeePercent must be null for {mode}.", nameof(serviceFeePercent));
+                    break;
+                default: // None
+                    if (serviceFeePercent is not null || serviceFeeFixedVnd is not null)
+                        throw new ArgumentException("Fee params must be null when Mode=None.", nameof(serviceFeePercent));
+                    break;
+            }
+
+            var cfg = new TenantPriorityConfig
+            {
+                TenantId = tenantId,
+                ServiceFeeMode = mode,
+                ServiceFeePercent = serviceFeePercent,
+                ServiceFeeFixedVnd = serviceFeeFixedVnd,
+                EffectiveFrom = effectiveFrom.ToUniversalTime(),
+                EffectiveTo = effectiveTo?.ToUniversalTime(),
+                Version = version,
+                Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
+                ChangedByUserId = changedBy
+            };
+            cfg.Id = cfg.TenantPriorityConfigId.Value; // single-identity sync
+            return cfg;
+        }
+
+        /// <summary>Resolve predicate: version có hiệu lực tại thời điểm atUtc.</summary>
+        public bool IsEffectiveAt(DateTime atUtc)
+            => EffectiveFrom <= atUtc && (EffectiveTo is null || EffectiveTo > atUtc);
+
+        /// <summary>Đóng version khi row mới thay thế — KHÔNG sửa giá trị gốc (append-only).</summary>
+        public void CloseAt(DateTime effectiveToUtc)
+        {
+            if (EffectiveTo is not null)
+                throw new InvalidOperationException("Config version already closed.");
+            EffectiveTo = effectiveToUtc.ToUniversalTime();
+            UpdateAudit();
+        }
+
+        /// <summary>
+        /// PG replica path (DataSyncSubscriber): idempotent close — redelivery giá trị
+        /// khớp thì no-op; mismatch = drift → throw để subscriber log + reconcile.
+        /// </summary>
+        public void ApplySyncedClose(DateTime effectiveToUtc)
+        {
+            var at = effectiveToUtc.ToUniversalTime();
+            if (EffectiveTo is null)
+            {
+                EffectiveTo = at;
+                UpdateAudit();
+                return;
+            }
+            if (EffectiveTo.Value != at)
+                throw new InvalidOperationException(
+                    $"Replica drift: EffectiveTo already {EffectiveTo:o}, sync asked {at:o}.");
         }
     }
 

@@ -8868,6 +8868,15 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<decimal?>("PriorityServiceFee")
+                        .HasColumnType("numeric");
+
+                    b.Property<int?>("PriorityServiceFeeConfigVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("PrioritySessionId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("ReferralCode")
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
@@ -11033,6 +11042,67 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("TenantNotifications", (string)null);
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.TenantPriorityConfig", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ChangedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("EffectiveFrom")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime?>("EffectiveTo")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal?>("ServiceFeeFixedVnd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("ServiceFeeMode")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal?>("ServiceFeePercent")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("numeric(9,4)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "EffectiveFrom");
+
+                    b.HasIndex("TenantId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("TenantPriorityConfigs", (string)null);
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.TheoreticalConsumption", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12326,6 +12396,15 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Navigation("Ingredient");
 
                     b.Navigation("Shift");
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.TenantPriorityConfig", b =>
+                {
+                    b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.TheoreticalConsumption", b =>

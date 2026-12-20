@@ -42,7 +42,9 @@ namespace VanAn.CoreHub.Services
         // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ — sinh tại create cho TAKEAWAY orders
         IPickupCodeService? pickupCodeService = null,
         // PA-10 (FR-9): số biên lai local RC-<cellcode>-<seq> — chỉ có impl trên cell deploy.
-        ILocalReceiptNumberService? localReceiptNumberService = null) : IOrderService
+        ILocalReceiptNumberService? localReceiptNumberService = null,
+        // PR2D (VanAn Priority): resolve tenant fee config tại checkout — PG replica.
+        VanAn.CoreHub.Services.Priority.ITenantPriorityConfigService? priorityConfigService = null) : IOrderService
     {
         // EXISTING DEPENDENCIES (keep)
         private readonly IOrderRepository _orderRepository = orderRepository;
@@ -50,6 +52,8 @@ namespace VanAn.CoreHub.Services
         private readonly IHKDBookRepository _hkdBookRepository = hkdBookRepository;
         private readonly IAccountingEntryRepository _accountingEntryRepository = accountingEntryRepository;
         private readonly ILogger<OrderService> _logger = logger;
+        // PR2D: phí ưu tiên VAT-inclusive @10% → divisor tách net/VAT. FEE-VAT-RATE (card §4.3).
+        private const decimal PriorityFeeVatDivisor = 1.1m;
         // W2-T6: Shop feature settings — for accounting sync toggle bypass
         private readonly IShopFeatureSettingsService? _shopFeatureSettingsService = shopFeatureSettingsService;
 
@@ -81,6 +85,9 @@ namespace VanAn.CoreHub.Services
 
         // PA-10 (FR-9): local receipt numbering — null trên central/Gateway (không có impl).
         private readonly ILocalReceiptNumberService? _localReceiptNumberService = localReceiptNumberService;
+
+        // PR2D (VanAn Priority service fee): null → checkout không resolve fee (byte-identical legacy).
+        private readonly VanAn.CoreHub.Services.Priority.ITenantPriorityConfigService? _priorityConfigService = priorityConfigService;
 
         // Sprint 7: Commerce mode service — resolves Marketplace/Reseller at order creation + snapshots pricing
         private readonly ICommerceModeService? _commerceModeService = commerceModeService;
@@ -490,10 +497,13 @@ namespace VanAn.CoreHub.Services
 
                 decimal netRevenue = order.SubTotal - order.DiscountAmount;
                 decimal totalVat = order.TotalVatAmount;
+                // PR2D: phụ thu ưu tiên VAT-inclusive (đã nằm trong TotalAmount) — slice cuối
+                // của payment waterfall (sau VAT → net, trước trả thừa).
+                decimal feeOwed = order.PriorityServiceFee ?? 0m;
                 // Issue #195: cọc = tiền đã thu trước — payment đầu ghi offset Nợ 3387/Có 511,
                 // phần NET còn thu bằng tiền = netRevenue − cọc.
                 decimal depositOffset = order.DepositPaidAmount > 0 ? Math.Min(order.DepositPaidAmount, netRevenue) : 0m;
-                decimal cashOwed = netRevenue - depositOffset + totalVat;
+                decimal cashOwed = netRevenue - depositOffset + totalVat + feeOwed;
 
                 // C2: priorCash = Σ payments KHÁC của order (persisted; transient-scope → 0).
                 // Client-side Sum — SQLite không hỗ trợ Sum(decimal) server-side.
@@ -505,11 +515,15 @@ namespace VanAn.CoreHub.Services
                         .Sum()
                     : 0m;
 
-                // VAT trước → net sau → excess = trả thừa.
+                // VAT trước → net sau → priority fee → excess = trả thừa.
                 decimal amt = payment.Amount;
                 decimal vatThis = Math.Min(amt, Math.Max(0m, totalVat - Math.Min(priorCash, totalVat)));
                 decimal netThis = Math.Min(amt - vatThis, Math.Max(0m, netRevenue - depositOffset - Math.Max(0m, priorCash - totalVat)));
-                decimal excess = amt - vatThis - netThis;
+                // PR2D: fee đã trả trước đó = phần priorCash vượt quá (VAT + net còn lại sau cọc).
+                decimal priorFeePaid = Math.Min(feeOwed,
+                    Math.Max(0m, priorCash - totalVat - (netRevenue - depositOffset)));
+                decimal feeThis = Math.Min(amt - vatThis - netThis, Math.Max(0m, feeOwed - priorFeePaid));
+                decimal excess = amt - vatThis - netThis - feeThis;
                 bool isFirstPayment = priorCash <= 0m;
                 bool fulfillment = priorCash + amt >= cashOwed;
 
@@ -556,6 +570,33 @@ namespace VanAn.CoreHub.Services
                         paymentMethod: payment.Method);
                 }
 
+                // PR2D: phụ thu ưu tiên — VAT-inclusive, tách net (511) + VAT (3331) @ 10%.
+                // OQ-4 (HKD TT152 account mapping) pending → tạm map cùng revenueAccount của đơn.
+                if (feeThis > 0)
+                {
+                    decimal feeNet = Math.Round(feeThis / PriorityFeeVatDivisor, 0, MidpointRounding.AwayFromZero);
+                    decimal feeVat = feeThis - feeNet;
+                    if (feeNet > 0)
+                    {
+                        _ = await _accountingService.CreateRevenueEntryAsync(
+                            tenantId, period, feeNet,
+                            $"Phí dịch vụ ưu tiên #{order.Id}",
+                            accountCode: revenueAccount,
+                            reference: $"{paymentRef}-FEE",
+                            industrySector: sector,
+                            paymentMethod: payment.Method);
+                    }
+                    if (feeVat > 0)
+                    {
+                        _ = await _accountingService.CreateRevenueEntryAsync(
+                            tenantId, period, feeVat,
+                            $"Thuế GTGT phí ưu tiên #{order.Id}",
+                            accountCode: "3331",
+                            reference: $"{paymentRef}-FEE-VAT",
+                            industrySector: sector);
+                    }
+                }
+
                 // COGS 1 lần duy nhất khi order đủ fulfillment (ref cố định theo order → dedupe).
                 if (fulfillment && !await _accountingEntryRepository.ExistsByReferenceAsync(tenantId, $"{orderRef}-COGS"))
                 {
@@ -580,6 +621,81 @@ namespace VanAn.CoreHub.Services
                 _logger.LogError(ex, "Error generating entries for payment {PaymentId} of order {OrderId}", payment.Id, order.Id);
                 throw;
             }
+        }
+
+        /// <summary>
+        /// PR2D (AC-9): refund một payment → reversal entries cho TOÀN BỘ allocation của payment đó
+        /// (net/deposit-offset/VAT/fee/fee-VAT/excess) — Amount = −original, reference "{origRef}-REV".
+        /// Reversal-only: AccountingEntry immutable — KHÔNG sửa/xóa entry gốc.
+        /// Recompute cùng waterfall với GenerateForPaymentAsync (priorCash loại payment này → split y hệt).
+        /// </summary>
+        public async Task GenerateRefundForPaymentAsync(
+            Order order, VanAn.CoreHub.Infrastructure.Entities.OrderPaymentEntity payment, TenantId tenantId, string reason)
+        {
+            AccountingPeriod period = AccountingPeriod.Create(order.OrderDate.Year, order.OrderDate.Month);
+            string paymentRef = $"{order.Id}-PMT-{payment.Id:N}";
+
+            // Recompute identical allocation (deterministic waterfall — priorCash excludes this payment).
+            decimal netRevenue = order.SubTotal - order.DiscountAmount;
+            decimal totalVat = order.TotalVatAmount;
+            decimal feeOwed = order.PriorityServiceFee ?? 0m;
+            decimal depositOffset = order.DepositPaidAmount > 0 ? Math.Min(order.DepositPaidAmount, netRevenue) : 0m;
+
+            decimal priorCash = _accountingDbContext != null
+                ? (await _accountingDbContext.OrderPayments
+                    .Where(p => p.TenantId == tenantId && p.OrderId == order.Id && p.Id != payment.Id)
+                    .Select(p => p.Amount)
+                    .ToListAsync())
+                    .Sum()
+                : 0m;
+
+            decimal amt = payment.Amount;
+            decimal vatThis = Math.Min(amt, Math.Max(0m, totalVat - Math.Min(priorCash, totalVat)));
+            decimal netThis = Math.Min(amt - vatThis, Math.Max(0m, netRevenue - depositOffset - Math.Max(0m, priorCash - totalVat)));
+            decimal priorFeePaid = Math.Min(feeOwed, Math.Max(0m, priorCash - totalVat - (netRevenue - depositOffset)));
+            decimal feeThis = Math.Min(amt - vatThis - netThis, Math.Max(0m, feeOwed - priorFeePaid));
+            decimal excess = amt - vatThis - netThis - feeThis;
+
+            IndustrySector? sector = order.IndustrySector;
+            if (sector == null && _dbContext != null)
+            {
+                sector = await _dbContext.Tenants
+                    .Where(t => t.Id == tenantId)
+                    .Select(t => t.DefaultIndustrySector)
+                    .FirstOrDefaultAsync();
+            }
+            string revenueAccount = "511";
+            if (await IsHtxSellingTenantAsync(tenantId))
+            {
+                revenueAccount = order.IsInternalToHtx == true ? "512" : "511";
+            }
+
+            async Task ReverseAsync(decimal amount, string suffix, string description, string? account)
+            {
+                if (amount <= 0) return;
+                _ = await _accountingService.CreateRevenueEntryAsync(
+                    tenantId, period, -amount,
+                    $"Đảo: {description} ({reason})",
+                    accountCode: account,
+                    reference: $"{paymentRef}{suffix}-REV",
+                    industrySector: sector);
+            }
+
+            await ReverseAsync(netThis, "-NET", $"Doanh thu bán hàng (net) #{order.Id}", revenueAccount);
+            if (priorCash <= 0m && depositOffset > 0)
+                await ReverseAsync(depositOffset, "-DEPOSIT-OFFSET", $"Đối trừ cọc đã thu #{order.Id}", revenueAccount);
+            await ReverseAsync(vatThis, "-VAT", $"Thuế GTGT đầu ra #{order.Id}", "3331");
+            if (feeThis > 0)
+            {
+                decimal feeNet = Math.Round(feeThis / PriorityFeeVatDivisor, 0, MidpointRounding.AwayFromZero);
+                await ReverseAsync(feeNet, "-FEE", $"Phí dịch vụ ưu tiên #{order.Id}", revenueAccount);
+                await ReverseAsync(feeThis - feeNet, "-FEE-VAT", $"Thuế GTGT phí ưu tiên #{order.Id}", "3331");
+            }
+            await ReverseAsync(excess, "-ADVANCE", $"Thu thừa / trả trước #{order.Id}", "3387");
+
+            _logger.LogInformation(
+                "Refund reversal for payment {PaymentId} of order {OrderId}: net {Net} vat {Vat} fee {Fee} excess {Excess} ({Reason})",
+                payment.Id, order.Id, -netThis, -vatThis, -feeThis, -excess, reason);
         }
 
         /// <summary>
@@ -1250,6 +1366,10 @@ namespace VanAn.CoreHub.Services
                 // R2.2: Pass SourceDomain to look up KhachLinkInstance.OwnerTenantId (Reseller tenant).
                 await SnapshotCommerceModeAsync(order, tenantId, command.Items, command.SourceDomain);
 
+                // PR2D (VanAn Priority): phụ thu dịch vụ — flag ON + opt-in + config → snapshot fee.
+                // Fail-safe: bất kỳ lỗi resolve nào cũng KHÔNG chặn order (log + skip fee).
+                await ApplyPriorityServiceFeeIfEligibleAsync(order, tenantIdObj, command);
+
                 // Save order + Outbox event atomically (RC-1 fix: single transaction).
                 // Previously: AddAsync (SaveChangesAsync) then EnqueueAsync + SaveChangesAsync (2nd save).
                 // If 2nd save failed, order was committed but Outbox event was lost → sync never runs.
@@ -1583,6 +1703,62 @@ namespace VanAn.CoreHub.Services
                 // Non-fatal: if snapshot fails, order stays Marketplace (default) — financial flow degrades gracefully.
                 // Logged as Error so admin can investigate — but order creation should not fail due to commerce mode snapshot issue.
                 _logger.LogError(ex, "SnapshotCommerceModeAsync: Failed to snapshot commerce mode for order {OrderId} tenant {TenantId} — order stays Marketplace (default)", order.Id, tenantId);
+            }
+        }
+
+        /// <summary>
+        /// PR2D (VanAn Priority service fee): áp phụ thu khi ĐỦ 3 điều kiện —
+        /// (1) tenant flag Priority_Enabled ON, (2) khách opt-in (command signal hoặc
+        /// Customer.PriorityEnabled PR1D), (3) tenant có TenantPriorityConfig đang hiệu lực.
+        /// Thiếu bất kỳ điều nào → order totals byte-identical (không fee, không snapshot).
+        /// Fail-safe: mọi lỗi resolve đều catch + log — KHÔNG chặn order creation.
+        /// </summary>
+        private async Task ApplyPriorityServiceFeeIfEligibleAsync(Order order, TenantId tenantId, CreateOrderCommand command)
+        {
+            if (_priorityConfigService == null)
+            {
+                return; // service not wired (unit tests / legacy scope) — no fee path.
+            }
+
+            try
+            {
+                // Opt-in resolution (card §4.3 step 2): command flag hoặc Customer.PriorityEnabled.
+                // Fallback an toàn: không có signal priority → không phụ thu.
+                bool optedIn = command.CustomerPriorityOptIn;
+                if (!optedIn && order.CustomerId.HasValue && _dbContext != null)
+                {
+                    optedIn = await _dbContext.Customers
+                        .Where(c => c.Id == order.CustomerId.Value)
+                        .Select(c => c.PriorityEnabled == true)
+                        .FirstOrDefaultAsync();
+                }
+                if (!optedIn)
+                {
+                    return;
+                }
+
+                bool flagOn = _shopFeatureSettingsService != null
+                    && await _shopFeatureSettingsService.IsEnabledAsync(
+                        tenantId.Value, nameof(VanAn.Shared.Services.ShopFeatureSettingsDto.Priority_Enabled));
+
+                var resolution = await _priorityConfigService.ResolveAndComputeAsync(
+                    tenantId, order.OrderDate, order.SubTotal, order.DiscountAmount, flagOn);
+
+                if (resolution.Applies && resolution.ConfigVersion.HasValue)
+                {
+                    order.ApplyPriorityServiceFee(
+                        resolution.FeeAmount, resolution.ConfigVersion.Value, command.PrioritySessionId);
+                    _logger.LogInformation(
+                        "Priority service fee applied: order {OrderId} tenant {TenantId} fee={Fee} configV{Version} session={SessionId}",
+                        order.Id, tenantId.Value, resolution.FeeAmount, resolution.ConfigVersion, command.PrioritySessionId);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Fail-safe: fee resolve lỗi KHÔNG chặn tạo đơn (giống SnapshotCommerceModeAsync).
+                _logger.LogError(ex,
+                    "ApplyPriorityServiceFeeIfEligibleAsync: fee resolve failed for order {OrderId} tenant {TenantId} — order continues without fee",
+                    order.Id, tenantId.Value);
             }
         }
 

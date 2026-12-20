@@ -745,6 +745,9 @@ namespace VanAn.ShopERP
             // honor BackgroundServices:EnablePrioritySessionTimeoutWorker (default ON).
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPrioritySessionTimeoutProvider, VanAn.CoreHub.Services.Priority.PrioritySessionTimeoutProvider>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityVisitSessionService, VanAn.ShopERP.Modules.Priority.PriorityVisitSessionService>();
+            // PR2D (VanAn Priority service fee): canonical config trên SQLite — owner writes
+            // qua /settings/priority → UpsertConfigAsync + outbox up-sync sang Gateway PG.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.ITenantPriorityConfigService, VanAn.CoreHub.Services.Priority.TenantPriorityConfigService>();
             _ = builder.Services.AddHostedService<VanAn.ShopERP.Modules.Priority.PrioritySessionTimeoutWorker>();
 
             // PR2B (task card §4): Staff Priority Inbox — realtime token, eligibility,

@@ -1981,6 +1981,11 @@ namespace VanAn.Gateway
             // Priority=11), dedup via ProcessedSyncEvent, body không PII.
             _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityCheckInNotificationSubscriber>();
 
+            // PR2D (VanAn Priority service fee): resolve config từ PG replica (up-sync từ
+            // ShopERP canonical qua vanan.shoperp.priority.config.changed). Consumed by
+            // OrderService checkout + PublicOrdersController fee-preview.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.ITenantPriorityConfigService, VanAn.CoreHub.Services.Priority.TenantPriorityConfigService>();
+
             // PR2A (VanAn Priority): check-in orchestration — eligibility gate
             // (tenant flag + opt-in/mode + consent Presence) + multi-VPS routing
             // tới ShopERP internal endpoint. Dùng chung cho public API + booking hook.

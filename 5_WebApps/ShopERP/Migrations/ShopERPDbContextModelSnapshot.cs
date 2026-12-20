@@ -4254,6 +4254,15 @@ namespace VanAn.ShopERP.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal?>("PriorityServiceFee")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("PriorityServiceFeeConfigVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("PrioritySessionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ReferralCode")
                         .HasMaxLength(30)
                         .HasColumnType("TEXT");
@@ -6255,6 +6264,67 @@ namespace VanAn.ShopERP.Migrations
                     b.ToTable("TenantNotifications", (string)null);
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.TenantPriorityConfig", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ChangedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("EffectiveFrom")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("EffectiveTo")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("ServiceFeeFixedVnd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ServiceFeeMode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal?>("ServiceFeePercent")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "EffectiveFrom");
+
+                    b.HasIndex("TenantId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("TenantPriorityConfigs", (string)null);
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.TheoreticalConsumption", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7123,6 +7193,15 @@ namespace VanAn.ShopERP.Migrations
                     b.Navigation("Ingredient");
 
                     b.Navigation("Shift");
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.TenantPriorityConfig", b =>
+                {
+                    b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.TheoreticalConsumption", b =>

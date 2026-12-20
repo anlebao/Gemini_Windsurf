@@ -117,5 +117,11 @@ namespace VanAn.Shared.Domain
         // Payload: customerId/tenantId/occurredAtUtc. Platform-level PG event (prefix "cloud").
         // BuildSubject → vanan.cloud.priority.mode.off
         public const string PriorityModeOff = "PriorityModeOff";
+
+        // PR2D (service fee): ShopERP-canonical TenantPriorityConfig → up-sync PG replica
+        // cho Gateway checkout. Payload: { tenantId, config: {id,mode,percent,fixedVnd,
+        // effectiveFrom,effectiveTo,version,changedByUserId}, closedIds:[...] }.
+        // BuildSubject → vanan.shoperp.priority.config.changed
+        public const string PriorityConfigChanged = "PriorityConfigChanged";
     }
 }

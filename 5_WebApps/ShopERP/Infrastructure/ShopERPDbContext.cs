@@ -272,6 +272,10 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<TenantClaimRequest> TenantClaimRequests { get; set; }
         public DbSet<CrawlSource> CrawlSources { get; set; }
 
+        // PR2D (VanAn Priority service fee): CANONICAL store (owner writes qua
+        // /settings/priority). PG replica syncs up via "vanan.shoperp.priority.config.changed".
+        public DbSet<TenantPriorityConfig> TenantPriorityConfigs { get; set; }
+
         // Business Registration Automation (BR-1): PG-only (Gateway source of truth).
         // DbSets exist for IVanAnDbContext interface contract; entities are Ignored in OnModelCreating.
         public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.BusinessRegistrationCase> BusinessRegistrationCases { get; set; }

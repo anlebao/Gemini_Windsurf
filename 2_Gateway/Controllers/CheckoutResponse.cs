@@ -21,6 +21,9 @@ namespace VanAn.Gateway.Controllers
         public decimal Amount { get; set; }
         public decimal SubTotal { get; set; }
         public decimal TotalVatAmount { get; set; }
+
+        /// <summary>PR2D: phụ thu ưu tiên đã snapshot vào đơn (đã nằm trong Amount). Null = không áp.</summary>
+        public decimal? PriorityServiceFee { get; set; }
     }
 
     public class CheckoutErrorDto

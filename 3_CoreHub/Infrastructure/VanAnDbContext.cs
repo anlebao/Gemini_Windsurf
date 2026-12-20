@@ -257,6 +257,10 @@ namespace VanAn.CoreHub.Infrastructure
         // SysAdmin queue — reviewed + approved/rejected via TenantClaimController.
         public DbSet<TenantClaimRequest> TenantClaimRequests { get; set; }
 
+        // PR2D (VanAn Priority service fee): PG replica của ShopERP-canonical config —
+        // checkout resolves fee from here (up-sync "vanan.shoperp.priority.config.changed").
+        public DbSet<TenantPriorityConfig> TenantPriorityConfigs { get; set; }
+
         // Business Registration Automation (BR-1): case hồ sơ ĐKDN/HKD/HTX — PG-only, sysadmin console.
         public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.BusinessRegistrationCase> BusinessRegistrationCases { get; set; }
         public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseMember> BusinessRegistrationCaseMembers { get; set; }

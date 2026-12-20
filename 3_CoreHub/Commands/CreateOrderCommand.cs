@@ -76,6 +76,14 @@ namespace VanAn.CoreHub.Commands
         /// nullable pass-through vào Order.SlotCode. Null = đơn không gắn chỗ ngồi (takeaway/online).
         /// Normalize (trim/uppercase/max-32) nằm trong Order.SetSlotCode.</summary>
         public string? SlotCode { get; set; }
+
+        /// <summary>PR2D (VanAn Priority): session ưu tiên đang mở của khách — snapshot lên Order.PrioritySessionId.
+        /// Client KHÔNG gửi số tiền fee — Gateway resolve server-side từ TenantPriorityConfig replica.</summary>
+        public Guid? PrioritySessionId { get; set; }
+
+        /// <summary>PR2D: khách opt-in phụ thu ưu tiên tại checkout (checkbox/signal).
+        /// Server vẫn cross-check Customer.PriorityEnabled (PR1D) — không tin client hoàn toàn.</summary>
+        public bool CustomerPriorityOptIn { get; set; }
     }
 
     public class OrderItemRequest

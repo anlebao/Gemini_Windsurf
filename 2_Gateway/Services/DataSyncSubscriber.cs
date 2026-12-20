@@ -179,6 +179,10 @@ namespace VanAn.Gateway.Services
                     case "shopfeaturesettingschanged":
                         await SyncShopFeatureSettingsAsync(doc.RootElement, scopeSp, cancellationToken);
                         break;
+                    case "priority.config.changed":
+                    case "priorityconfigchanged":
+                        await SyncTenantPriorityConfigAsync(doc.RootElement, dbContext, scopeSp, cancellationToken);
+                        break;
                     case "order.eta.set":
                     case "orderetaset":
                         await SyncOrderEtaAsync(doc.RootElement, dbContext, cancellationToken);
@@ -986,6 +990,93 @@ namespace VanAn.Gateway.Services
             _logger.LogInformation(
                 "Synced ShopFeatureSettings for tenant {TenantId} → PostgreSQL (Loyalty={LoyaltyEnabled})",
                 tenantId, dto.Loyalty_Program_Enabled);
+        }
+
+        /// <summary>
+        /// PR2D: Sync PriorityConfigChanged event — upsert PG replica của TenantPriorityConfig.
+        /// Canonical ở ShopERP SQLite; replica này phục vụ checkout fee resolve trên Gateway.
+        /// Payload: { tenantId, closedIds:[guid...], config: {id,version,mode,serviceFeePercent,
+        /// serviceFeeFixedVnd,effectiveFrom,effectiveTo,changedByUserId} }.
+        /// Idempotent: unique (TenantId,Version) — redelivery insert-conflict → treat as done;
+        /// closed rows re-close no-op qua ApplySyncedClose.
+        /// </summary>
+        internal async Task SyncTenantPriorityConfigAsync(
+            JsonElement data, IVanAnDbContext dbContext, IServiceProvider scopeSp, CancellationToken ct)
+        {
+            Guid tenantId = data.TryGetProperty("tenantId", out var tidProp) && tidProp.ValueKind == JsonValueKind.String
+                ? tidProp.GetGuid()
+                : Guid.Empty;
+            if (tenantId == Guid.Empty)
+            {
+                _logger.LogWarning("SyncTenantPriorityConfigAsync: missing tenantId — refusing (fail-safe)");
+                return;
+            }
+            if (!data.TryGetProperty("config", out var cfgProp) || cfgProp.ValueKind != JsonValueKind.Object)
+            {
+                _logger.LogWarning("SyncTenantPriorityConfigAsync: missing config payload for tenant {TenantId}", tenantId);
+                return;
+            }
+
+            if (!Enum.TryParse<ServiceFeeMode>(cfgProp.GetProperty("mode").GetString(), ignoreCase: true, out var mode))
+            {
+                _logger.LogWarning("SyncTenantPriorityConfigAsync: invalid mode for tenant {TenantId}", tenantId);
+                return;
+            }
+            var version = cfgProp.GetProperty("version").GetInt32();
+            decimal? percent = cfgProp.TryGetProperty("serviceFeePercent", out var p) && p.ValueKind == JsonValueKind.Number
+                ? p.GetDecimal() : null;
+            decimal? fixedVnd = cfgProp.TryGetProperty("serviceFeeFixedVnd", out var f) && f.ValueKind == JsonValueKind.Number
+                ? f.GetDecimal() : null;
+            var effectiveFrom = cfgProp.GetProperty("effectiveFrom").GetDateTime();
+            DateTime? effectiveTo = cfgProp.TryGetProperty("effectiveTo", out var et) && et.ValueKind == JsonValueKind.String
+                ? et.GetDateTime() : null;
+            Guid? changedBy = cfgProp.TryGetProperty("changedByUserId", out var cb) && cb.ValueKind == JsonValueKind.String
+                ? cb.GetGuid() : null;
+
+            var tenantIdObj = new TenantId(tenantId);
+            var tenantProvider = scopeSp.GetRequiredService<ITenantProvider>();
+            tenantProvider.SetTenant(tenantId);
+
+            // 1) Đóng các open versions cũ (closedIds hoặc mọi row open trước effectiveFrom).
+            var closedIds = new HashSet<Guid>();
+            if (data.TryGetProperty("closedIds", out var closedProp) && closedProp.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in closedProp.EnumerateArray())
+                {
+                    if (el.ValueKind == JsonValueKind.String && el.TryGetGuid(out var g)) closedIds.Add(g);
+                }
+            }
+            var openRows = await dbContext.TenantPriorityConfigs
+                .Where(c => c.TenantId == tenantIdObj && c.EffectiveTo == null)
+                .ToListAsync(ct);
+            foreach (var row in openRows)
+            {
+                // Đóng row open có EffectiveFrom < new.EffectiveFrom (chain semantics) —
+                // giới hạn theo closedIds khi payload khai báo; else đóng tất cả open < from.
+                bool shouldClose = closedIds.Count > 0
+                    ? closedIds.Contains(row.Id)
+                    : row.EffectiveFrom < effectiveFrom;
+                if (shouldClose)
+                {
+                    row.ApplySyncedClose(effectiveFrom); // idempotent + drift-detect
+                }
+            }
+
+            // 2) Upsert version row — unique (TenantId,Version): conflict = redelivery → skip.
+            bool exists = await dbContext.TenantPriorityConfigs
+                .AnyAsync(c => c.TenantId == tenantIdObj && c.Version == version, ct);
+            if (!exists)
+            {
+                var entity = TenantPriorityConfig.Create(
+                    tenantIdObj, mode, percent, fixedVnd, effectiveFrom, version,
+                    reason: "synced-from-shoperp", changedBy, effectiveTo);
+                dbContext.TenantPriorityConfigs.Add(entity);
+            }
+
+            await dbContext.SaveChangesAsync(ct);
+            _logger.LogInformation(
+                "Synced TenantPriorityConfig for tenant {TenantId} → PG replica (v{Version}, mode={Mode})",
+                tenantId, version, mode);
         }
 
         public override void Dispose()

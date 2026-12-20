@@ -1,0 +1,290 @@
+@page "/settings/priority"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using VanAn.UI.Platform.Components
+@using VanAn.Shared.Services
+@using VanAn.Shared.Domain
+@using VanAn.Shared.Domain.Common
+@using VanAn.CoreHub.Services.Priority
+@using VanAn.ShopERP.Infrastructure
+@inject ITenantPriorityConfigService ConfigService
+@inject ShopERPDbContext Db
+@inject ITenantProvider TenantProvider
+@inject ILogger<PrioritySettings> Logger
+
+<PageTitle>Phí dịch vụ ưu tiên</PageTitle>
+
+<div class="priority-settings-page" data-testid="priority-settings-page">
+    <header class="page-header">
+        <h1>Phí dịch vụ ưu tiên</h1>
+        <p class="text-muted">
+            Phụ thu VAT-inclusive áp khi khách chọn ưu tiên lúc checkout. Mọi thay đổi tạo
+            <strong>version mới</strong> (không sửa version cũ) và chỉ áp cho đơn tạo sau thời điểm hiệu lực.
+            Giới hạn: percent ≤ 10%, cố định ≤ 1.000.000đ.
+        </p>
+    </header>
+
+    @if (!TenantProvider.HasTenant)
+    {
+        <VanAAlert Variant="warning" Message="Không tìm thấy thông tin tenant. Vui lòng đăng nhập lại." />
+    }
+    else if (_loading)
+    {
+        <VanAAlert Variant="info" Message="Đang tải cấu hình..." />
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <VanAAlert Variant="error" Message="@_error" data-testid="alert-error" />
+        }
+        @if (!string.IsNullOrEmpty(_saved))
+        {
+            <VanAAlert Variant="success" Message="@_saved" data-testid="alert-success" />
+        }
+
+        <VanACard Header="Cấu hình đang hiệu lực" data-testid="current-config-card">
+            @if (_current is null)
+            {
+                <p class="text-muted mb-0">Chưa cấu hình — checkout không thu phí ưu tiên.</p>
+            }
+            else
+            {
+                <p class="mb-0">
+                    <strong>v@_current.Version</strong> — @ModeLabel(_current.ServiceFeeMode)
+                    (@FeeSummary(_current)) · hiệu lực từ @_current.EffectiveFrom.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+                </p>
+            }
+        </VanACard>
+
+        <VanACard Header="Thiết lập version mới" data-testid="config-form-card">
+            <div class="row g-3">
+                <div class="col-md-5">
+                    <label class="form-label" for="fee-mode">Chế độ thu phí</label>
+                    <select id="fee-mode" class="form-select" @bind="_mode" data-testid="fee-mode-select">
+                        <option value="@ServiceFeeMode.None">Không thu phí</option>
+                        <option value="@ServiceFeeMode.PercentOfOrder">% theo giá trị đơn</option>
+                        <option value="@ServiceFeeMode.FixedPerOrder">Cố định mỗi đơn</option>
+                        <option value="@ServiceFeeMode.FixedPerVisit">Cố định mỗi lượt ưu tiên</option>
+                    </select>
+                </div>
+                @if (_mode == ServiceFeeMode.PercentOfOrder)
+                {
+                    <div class="col-md-3">
+                        <label class="form-label" for="fee-percent">Phần trăm (%)</label>
+                        <input id="fee-percent" type="number" class="form-control" min="0" max="10" step="0.1"
+                               @bind="_percent" data-testid="fee-percent-input" />
+                    </div>
+                }
+                @if (_mode is ServiceFeeMode.FixedPerOrder or ServiceFeeMode.FixedPerVisit)
+                {
+                    <div class="col-md-3">
+                        <label class="form-label" for="fee-fixed">Số tiền (đ)</label>
+                        <input id="fee-fixed" type="number" class="form-control" min="0" max="1000000" step="1000"
+                               @bind="_fixedVnd" data-testid="fee-fixed-input" />
+                    </div>
+                }
+                <div class="col-md-4">
+                    <label class="form-label" for="fee-reason">Lý do thay đổi</label>
+                    <input id="fee-reason" type="text" class="form-control" maxlength="200"
+                           placeholder="vd: pilot tháng 1" @bind="_reason" data-testid="fee-reason-input" />
+                </div>
+            </div>
+
+            @if (_mode != ServiceFeeMode.None)
+            {
+                <div class="row g-3 align-items-end mt-1">
+                    <div class="col-md-5">
+                        <label class="form-label" for="preview-subtotal">Xem thử trên đơn (đ, chưa VAT)</label>
+                        <input id="preview-subtotal" type="number" class="form-control" min="0" step="10000"
+                               @bind="_previewSubTotal" @bind:event="oninput" data-testid="fee-preview-input" />
+                    </div>
+                    <div class="col-md-7">
+                        <p class="mb-0" data-testid="fee-preview-result">
+                            Phí ưu tiên: <strong>@PreviewFee().ToString("N0")đ</strong>
+                        </p>
+                    </div>
+                </div>
+            }
+
+            <div class="mt-3">
+                <VanAButton Variant="primary" OnClick="OpenConfirm" IsLoading="@_saving"
+                            Disabled="@(!IsFormValid())" data-testid="btn-save-config">
+                    Lưu cấu hình mới
+                </VanAButton>
+            </div>
+        </VanACard>
+
+        <VanACard Header="Lịch sử version" data-testid="history-card">
+            @if (_history.Count == 0)
+            {
+                <p class="text-muted mb-0">Chưa có version nào.</p>
+            }
+            else
+            {
+                <table class="table table-sm mb-0" data-testid="history-table">
+                    <thead>
+                        <tr>
+                            <th>Ver</th><th>Chế độ</th><th>Mức phí</th><th>Hiệu lực từ</th><th>Đến</th><th>Lý do</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var h in _history)
+                        {
+                            <tr>
+                                <td>v@h.Version</td>
+                                <td>@ModeLabel(h.ServiceFeeMode)</td>
+                                <td>@FeeSummary(h)</td>
+                                <td>@h.EffectiveFrom.ToLocalTime().ToString("dd/MM/yy HH:mm")</td>
+                                <td>@(h.EffectiveTo?.ToLocalTime().ToString("dd/MM/yy HH:mm") ?? "—")</td>
+                                <td>@h.Reason</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </VanACard>
+    }
+</div>
+
+@if (_showConfirm)
+{
+    <VanAModal Title="Xác nhận đổi cấu hình phí ưu tiên"
+               IsVisible="true" OnClose="CloseConfirm" Size="small">
+        <Body>
+            <p>
+                Tạo version mới: <strong>@ModeLabel(_mode)</strong>
+                (@PendingSummary()) — hiệu lực ngay.
+            </p>
+            <p class="mb-0">
+                Đơn đã tạo trước đó giữ nguyên phí đã snapshot; chỉ đơn mới áp mức này.
+            </p>
+        </Body>
+        <Footer>
+            <VanAButton Variant="outline" OnClick="CloseConfirm">Huỷ</VanAButton>
+            <VanAButton Variant="danger" OnClick="SaveAsync" IsLoading="@_saving" data-testid="btn-confirm-save">
+                Xác nhận lưu
+            </VanAButton>
+        </Footer>
+    </VanAModal>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _saving;
+    private bool _showConfirm;
+    private string? _error;
+    private string? _saved;
+
+    private TenantPriorityConfig? _current;
+    private List<TenantPriorityConfig> _history = [];
+
+    private ServiceFeeMode _mode = ServiceFeeMode.None;
+    private decimal? _percent;
+    private decimal? _fixedVnd;
+    private string? _reason;
+    private decimal _previewSubTotal = 200_000m;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (TenantProvider.HasTenant)
+            await ReloadAsync();
+        _loading = false;
+    }
+
+    private TenantId Tid => new(TenantProvider.TenantId);
+
+    private async Task ReloadAsync()
+    {
+        var tid = Tid;
+        _current = await ConfigService.ResolveConfigAsync(tid, DateTime.UtcNow);
+        _history = await Db.TenantPriorityConfigs
+            .Where(c => c.TenantId == tid)
+            .OrderByDescending(c => c.Version)
+            .ToListAsync();
+        _mode = _current?.ServiceFeeMode ?? ServiceFeeMode.None;
+        _percent = _current?.ServiceFeePercent;
+        _fixedVnd = _current?.ServiceFeeFixedVnd;
+    }
+
+    private bool IsFormValid() => _mode switch
+    {
+        ServiceFeeMode.None => true,
+        ServiceFeeMode.PercentOfOrder => _percent is > 0 and <= 10m,
+        ServiceFeeMode.FixedPerOrder or ServiceFeeMode.FixedPerVisit => _fixedVnd is > 0 and <= 1_000_000m,
+        _ => false
+    };
+
+    private decimal PreviewFee()
+    {
+        var probe = new ProbeConfig(_mode, _percent, _fixedVnd);
+        return ConfigService.ComputeFee(probe, _previewSubTotal, 0m);
+    }
+
+    /// <summary>Config tạm cho preview — dùng ctor nội bộ tối thiểu, không persist.</summary>
+    private sealed class ProbeConfig : TenantPriorityConfig
+    {
+        public ProbeConfig(ServiceFeeMode mode, decimal? percent, decimal? fixedVnd)
+        {
+            ServiceFeeMode = mode;
+            ServiceFeePercent = percent;
+            ServiceFeeFixedVnd = fixedVnd;
+        }
+    }
+
+    private string PendingSummary() => _mode switch
+    {
+        ServiceFeeMode.None => "không thu phí",
+        ServiceFeeMode.PercentOfOrder => $"{_percent:0.##}% giá trị đơn",
+        _ => $"{(_fixedVnd ?? 0m):N0}đ/đơn"
+    };
+
+    private static string ModeLabel(ServiceFeeMode mode) => mode switch
+    {
+        ServiceFeeMode.None => "Không thu phí",
+        ServiceFeeMode.PercentOfOrder => "% theo đơn",
+        ServiceFeeMode.FixedPerOrder => "Cố định/đơn",
+        ServiceFeeMode.FixedPerVisit => "Cố định/lượt",
+        _ => mode.ToString()
+    };
+
+    private static string FeeSummary(TenantPriorityConfig c) => c.ServiceFeeMode switch
+    {
+        ServiceFeeMode.PercentOfOrder => $"{c.ServiceFeePercent:0.##}%",
+        ServiceFeeMode.FixedPerOrder or ServiceFeeMode.FixedPerVisit => $"{(c.ServiceFeeFixedVnd ?? 0m):N0}đ",
+        _ => "—"
+    };
+
+    private void OpenConfirm()
+    {
+        _error = null;
+        _showConfirm = true;
+    }
+
+    private void CloseConfirm() => _showConfirm = false;
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = null;
+        try
+        {
+            var next = await ConfigService.UpsertConfigAsync(
+                Tid, _mode, _mode == ServiceFeeMode.PercentOfOrder ? _percent : null,
+                _mode is ServiceFeeMode.FixedPerOrder or ServiceFeeMode.FixedPerVisit ? _fixedVnd : null,
+                DateTime.UtcNow, _reason, changedBy: null);
+            _saved = $"Đã lưu cấu hình v{next.Version} — hiệu lực ngay cho đơn mới.";
+            _showConfirm = false;
+            await ReloadAsync();
+        }
+        catch (ArgumentException ex) { _error = ex.Message; _showConfirm = false; }
+        catch (InvalidOperationException ex) { _error = ex.Message; _showConfirm = false; }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Priority config save failed for tenant {TenantId}", TenantProvider.TenantId);
+            _error = "Lưu cấu hình thất bại. Vui lòng thử lại.";
+            _showConfirm = false;
+        }
+        finally { _saving = false; }
+    }
+}

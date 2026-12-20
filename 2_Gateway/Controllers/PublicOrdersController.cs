@@ -32,6 +32,8 @@ namespace VanAn.Gateway.Controllers
         IPickupCodeService? pickupCodeService,
         // PU4 (FR-PU4.3): live-only deal enforce — session Live + giá live server-side.
         ILivestreamService? livestreamService,
+        // PR2D (VanAn Priority): fee preview — resolve TenantPriorityConfig replica (PG).
+        VanAn.CoreHub.Services.Priority.ITenantPriorityConfigService? priorityConfigService,
         ILogger<PublicOrdersController> logger) : ControllerBase
     {
         private readonly IOrderService _orderService = orderService;
@@ -44,6 +46,7 @@ namespace VanAn.Gateway.Controllers
         private readonly ILoyaltyPointLedgerService? _loyaltyLedgerService = loyaltyLedgerService;
         private readonly IPickupCodeService? _pickupCodeService = pickupCodeService;
         private readonly ILivestreamService? _livestreamService = livestreamService;
+        private readonly VanAn.CoreHub.Services.Priority.ITenantPriorityConfigService? _priorityConfigService = priorityConfigService;
         private readonly ILogger<PublicOrdersController> _logger = logger;
 
         [HttpPost]
@@ -435,6 +438,9 @@ namespace VanAn.Gateway.Controllers
                         SalesmanId = referralSalesmanId,
                         ReferralProductId = referralProductId,
                         ReferralCode = referralCode,
+                        // PR2D: priority opt-in + session → Gateway resolve fee server-side.
+                        PrioritySessionId = request.PrioritySessionId,
+                        CustomerPriorityOptIn = request.CustomerPriorityOptIn,
                         SourceType = "checkout" // Issue #195
                     };
 
@@ -449,7 +455,8 @@ namespace VanAn.Gateway.Controllers
                             TenantName = tenantNames.GetValueOrDefault(tenantId, string.Empty),
                             Amount = createdOrder.TotalAmount,
                             SubTotal = createdOrder.SubTotal,
-                            TotalVatAmount = createdOrder.TotalVatAmount
+                            TotalVatAmount = createdOrder.TotalVatAmount,
+                            PriorityServiceFee = createdOrder.PriorityServiceFee
                         });
                         response.SuccessCount++;
 
@@ -616,6 +623,56 @@ namespace VanAn.Gateway.Controllers
                 return true;
             }
         }
+
+        /// <summary>
+        /// PR2D (VanAn Priority): preview phụ thu ưu tiên trước khi checkout — client hiển thị
+        /// dòng "Phí dịch vụ ưu tiên" với số tiền server-computed (client KHÔNG tự tính).
+        /// Public endpoint — không auth (giống checkout); opt-in resolution giống order path:
+        /// command signal hoặc Customer.PriorityEnabled.
+        /// </summary>
+        [HttpPost("fee-preview")]
+        public async Task<ActionResult<object>> PreviewPriorityFee([FromBody] PriorityFeePreviewRequest request)
+        {
+            if (request == null || request.TenantId == Guid.Empty)
+                return BadRequest(new { error = "tenantId required" });
+            if (_priorityConfigService == null)
+                return Ok(new { applies = false, fee = 0m, mode = (string?)null, version = (int?)null });
+
+            try
+            {
+                bool optedIn = request.CustomerPriorityOptIn;
+                if (!optedIn && request.CustomerId.HasValue && _dbContext != null)
+                {
+                    var cid = request.CustomerId.Value;
+                    optedIn = await _dbContext.Customers
+                        .Where(c => c.Id == cid)
+                        .Select(c => c.PriorityEnabled == true)
+                        .FirstOrDefaultAsync();
+                }
+
+                bool flagOn = _shopFeatureSettingsService != null
+                    && await _shopFeatureSettingsService.IsEnabledAsync(
+                        request.TenantId, nameof(VanAn.Shared.Services.ShopFeatureSettingsDto.Priority_Enabled));
+
+                var resolution = await _priorityConfigService.ResolveAndComputeAsync(
+                    new TenantId(request.TenantId), DateTime.UtcNow,
+                    request.SubTotal, request.DiscountAmount, flagOn && optedIn);
+
+                return Ok(new
+                {
+                    applies = resolution.Applies,
+                    fee = resolution.FeeAmount,
+                    mode = resolution.Config?.ServiceFeeMode.ToString(),
+                    version = resolution.ConfigVersion
+                });
+            }
+            catch (Exception ex)
+            {
+                // Fail-safe: preview lỗi → trả no-fee (checkout path sẽ resolve lại server-side).
+                _logger.LogWarning(ex, "fee-preview failed for tenant {TenantId} — returning applies=false", request.TenantId);
+                return Ok(new { applies = false, fee = 0m, mode = (string?)null, version = (int?)null });
+            }
+        }
     }
 
     public class GuestOrderRequest
@@ -676,6 +733,25 @@ namespace VanAn.Gateway.Controllers
         /// Khi có → server enforce live-only deal: item liveOnly chỉ mua được khi session Live,
         /// livePrice override UnitPrice server-side.</summary>
         public Guid? LiveSessionId { get; set; }
+
+        /// <summary>PR2D (VanAn Priority): session ưu tiên đang mở của khách (từ QR check-in).
+        /// Snapshot lên Order.PrioritySessionId — client KHÔNG gửi số tiền fee.</summary>
+        public Guid? PrioritySessionId { get; set; }
+
+        /// <summary>PR2D: khách opt-in phụ thu ưu tiên tại checkout (checkbox).
+        /// Server vẫn cross-check Customer.PriorityEnabled — không tin client hoàn toàn.</summary>
+        public bool CustomerPriorityOptIn { get; set; }
+    }
+
+    /// <summary>PR2D: fee-preview request — client hỏi số tiền phí trước khi hiển thị dòng phụ thu.</summary>
+    public class PriorityFeePreviewRequest
+    {
+        public Guid TenantId { get; set; }
+        public Guid? PrioritySessionId { get; set; }
+        public bool CustomerPriorityOptIn { get; set; }
+        public decimal SubTotal { get; set; }
+        public decimal DiscountAmount { get; set; }
+        public Guid? CustomerId { get; set; }
     }
 
     public class CheckoutOrderItem
