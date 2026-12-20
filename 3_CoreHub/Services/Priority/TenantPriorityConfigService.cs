@@ -251,9 +251,18 @@ public class TenantPriorityConfigService(
                 accountantConfirm = new
                 {
                     configId = row.Id,
+                    row.Version,
                     row.AccountantConfirmedAt,
                     row.AccountantConfirmedByName,
                     row.AccountantConfirmedByUserId
+                },
+                // Full snapshot — replica PK khác canonical (Create() mint Id mới) nên
+                // confirm-only event phải tự upsert được khi NATS giao out-of-order.
+                config = new
+                {
+                    row.Id, row.Version, mode = row.ServiceFeeMode.ToString(),
+                    row.ServiceFeePercent, row.ServiceFeeFixedVnd,
+                    row.EffectiveFrom, row.EffectiveTo, row.ChangedByUserId
                 }
             }, SyncJsonOpts);
             await outbox.EnqueueAsync(new OutboxEvent(

@@ -1011,17 +1011,18 @@ namespace VanAn.Gateway.Services
                 _logger.LogWarning("SyncTenantPriorityConfigAsync: missing tenantId — refusing (fail-safe)");
                 return;
             }
-            // PR3A: confirm-only event (accountantConfirm, không kèm config upsert) —
-            // apply confirm-state lên row khớp configId, idempotent.
-            if (data.TryGetProperty("accountantConfirm", out var acProp) && acProp.ValueKind == JsonValueKind.Object)
-            {
-                await SyncAccountantConfirmAsync(acProp, tenantId, dbContext, scopeSp, ct);
-            }
+            // PR3A: confirm event kèm full config snapshot — upsert TRƯỚC rồi apply
+            // confirm-state (NATS at-least-once + out-of-order: confirm có thể tới trước
+            // upsert event; snapshot đủ để tạo row rồi apply luôn).
+            var hasAccountantConfirm = data.TryGetProperty("accountantConfirm", out var acProp)
+                && acProp.ValueKind == JsonValueKind.Object;
 
             if (!data.TryGetProperty("config", out var cfgProp) || cfgProp.ValueKind != JsonValueKind.Object)
             {
-                if (acProp.ValueKind == JsonValueKind.Undefined)
+                if (!hasAccountantConfirm)
                     _logger.LogWarning("SyncTenantPriorityConfigAsync: missing config payload for tenant {TenantId}", tenantId);
+                if (hasAccountantConfirm)
+                    await SyncAccountantConfirmAsync(acProp, tenantId, dbContext, scopeSp, ct);
                 return;
             }
 
@@ -1085,6 +1086,10 @@ namespace VanAn.Gateway.Services
             _logger.LogInformation(
                 "Synced TenantPriorityConfig for tenant {TenantId} → PG replica (v{Version}, mode={Mode})",
                 tenantId, version, mode);
+
+            // 3) Sau upsert — apply confirm-state (row vừa tạo/tồn tại sẵn).
+            if (hasAccountantConfirm)
+                await SyncAccountantConfirmAsync(acProp, tenantId, dbContext, scopeSp, ct);
         }
 
         /// <summary>PR3A: apply accountant confirm-state lên row khớp configId (idempotent).</summary>
@@ -1105,14 +1110,21 @@ namespace VanAn.Gateway.Services
             Guid? byUserId = acProp.TryGetProperty("accountantConfirmedByUserId", out var bu) && bu.ValueKind == JsonValueKind.String
                 ? bu.GetGuid() : null;
 
+            // Replica PK khác canonical (Create() mint Id mới) — match theo (TenantId,Version)
+            // khi payload khai báo version; configId giữ cho drift-log.
+            int? version = acProp.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.Number
+                ? v.GetInt32() : null;
+
             var tenantProvider = scopeSp.GetRequiredService<ITenantProvider>();
             tenantProvider.SetTenant(tenantId);
+            var tenantIdObj = new TenantId(tenantId);
             var row = await dbContext.TenantPriorityConfigs
-                .FirstOrDefaultAsync(c => c.Id == configId, ct);
+                .FirstOrDefaultAsync(c => c.Id == configId
+                    || (version != null && c.TenantId == tenantIdObj && c.Version == version.Value), ct);
             if (row is null)
             {
-                _logger.LogWarning("SyncAccountantConfirmAsync: config {ConfigId} not found in PG replica for tenant {TenantId} — lagged sync",
-                    configId, tenantId);
+                _logger.LogWarning("SyncAccountantConfirmAsync: config {ConfigId} v{Version} not found in PG replica for tenant {TenantId} — lagged sync",
+                    configId, version, tenantId);
                 return;
             }
             row.ApplySyncedAccountantConfirm(confirmedAt, byName, byUserId);
