@@ -283,6 +283,8 @@ public class PriorityServiceFeeTests
         var svc = NewService(scope);
         await svc.UpsertConfigAsync(new TenantId(TenantA), ServiceFeeMode.PercentOfOrder,
             5m, null, DateTime.UtcNow.AddHours(-1), "v1", OwnerUser);
+        // PR3A: fee chỉ thu sau khi kế toán trưởng xác nhận checklist.
+        await svc.ConfirmAccountantChecklistAsync(new TenantId(TenantA), "Người KT", OwnerUser);
         scope.Context.ChangeTracker.Clear();
 
         var at = DateTime.UtcNow;
@@ -491,6 +493,7 @@ public class PriorityServiceFeeTests
         var svc = NewService(scope);
         await svc.UpsertConfigAsync(new TenantId(TenantA), ServiceFeeMode.PercentOfOrder,
             5m, null, DateTime.UtcNow.AddHours(-2), "v1", OwnerUser);
+        await svc.ConfirmAccountantChecklistAsync(new TenantId(TenantA), "Người KT", OwnerUser);
 
         // Order tạo ở v1 → snapshot 5% của 200k = 10k.
         var r1 = await svc.ResolveAndComputeAsync(new TenantId(TenantA), DateTime.UtcNow,
@@ -498,9 +501,10 @@ public class PriorityServiceFeeTests
         var order = NewOrder(unitPrice: 200_000m);
         order.ApplyPriorityServiceFee(r1.FeeAmount, r1.ConfigVersion!.Value, sessionId: null);
 
-        // Owner đổi config → v2 8%.
+        // Owner đổi config → v2 8% (version mới phải confirm lại — mức phí mới cần ký mới).
         await svc.UpsertConfigAsync(new TenantId(TenantA), ServiceFeeMode.PercentOfOrder,
             8m, null, DateTime.UtcNow, "v2", OwnerUser);
+        await svc.ConfirmAccountantChecklistAsync(new TenantId(TenantA), "Người KT", OwnerUser);
         var r2 = await svc.ResolveAndComputeAsync(new TenantId(TenantA), DateTime.UtcNow,
             200_000m, 0m, tenantFlagOn: true);
         r2.ConfigVersion.Should().Be(2);
@@ -576,5 +580,110 @@ public class PriorityServiceFeeTests
         violations.Should().BeEmpty(
             "mức phí phải đọc từ TenantPriorityConfig — literals cần marker FEE-CEILING-GUARD:\n" +
             string.Join('\n', violations));
+    }
+
+    // ── PR3A (card §4.4 + §6 T12/T13): kế-toán-trưởng checklist — BLOCKING GATE ──
+    // Fee chỉ thu khi TenantPriorityConfig.AccountantConfirmedAt != null.
+    // Chưa confirm → ResolveAndComputeAsync Applies=false (checkout không thu).
+
+    [Fact(DisplayName = "T30 (card T12a): config chưa confirm → fee Applies=false dù mode hợp lệ")]
+    public async Task T30_Unconfirmed_FeeBlocked()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await SeedTenantAsync(scope, TenantA);
+        var svc = NewService(scope);
+        await svc.UpsertConfigAsync(new TenantId(TenantA), ServiceFeeMode.PercentOfOrder,
+            5m, null, DateTime.UtcNow.AddHours(-1), "v1", OwnerUser);
+
+        var r = await svc.ResolveAndComputeAsync(new TenantId(TenantA), DateTime.UtcNow,
+            200_000m, 0m, tenantFlagOn: true);
+
+        r.Applies.Should().BeFalse("kế toán trưởng chưa xác nhận — gate blocking");
+        r.FeeAmount.Should().Be(0m);
+        r.Config.Should().NotBeNull("UI cần Config để hiển thị cảnh báo 'chưa thu được phí'");
+    }
+
+    [Fact(DisplayName = "T31 (card T12b): confirm checklist → fee tính bình thường")]
+    public async Task T31_Confirmed_FeeApplies()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await SeedTenantAsync(scope, TenantA);
+        var svc = NewService(scope);
+        await svc.UpsertConfigAsync(new TenantId(TenantA), ServiceFeeMode.PercentOfOrder,
+            5m, null, DateTime.UtcNow.AddHours(-1), "v1", OwnerUser);
+        await svc.ConfirmAccountantChecklistAsync(new TenantId(TenantA), "Nguyễn Kế Toán", OwnerUser);
+
+        var r = await svc.ResolveAndComputeAsync(new TenantId(TenantA), DateTime.UtcNow,
+            200_000m, 0m, tenantFlagOn: true);
+
+        r.Applies.Should().BeTrue();
+        r.FeeAmount.Should().Be(10_000m);
+    }
+
+    [Fact(DisplayName = "T32 (card T12c): unconfirm → ngừng thu ngay order mới")]
+    public async Task T32_Unconfirm_StopsFee()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await SeedTenantAsync(scope, TenantA);
+        var svc = NewService(scope);
+        await svc.UpsertConfigAsync(new TenantId(TenantA), ServiceFeeMode.PercentOfOrder,
+            5m, null, DateTime.UtcNow.AddHours(-1), "v1", OwnerUser);
+        await svc.ConfirmAccountantChecklistAsync(new TenantId(TenantA), "Nguyễn Kế Toán", OwnerUser);
+        await svc.UnconfirmAccountantChecklistAsync(new TenantId(TenantA), OwnerUser);
+
+        var r = await svc.ResolveAndComputeAsync(new TenantId(TenantA), DateTime.UtcNow,
+            200_000m, 0m, tenantFlagOn: true);
+        r.Applies.Should().BeFalse();
+    }
+
+    [Fact(DisplayName = "T33 (card T13a): confirm/unconfirm → outbox PriorityConfigChanged để sync replica")]
+    public async Task T33_Confirm_EnqueuesSync()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await SeedTenantAsync(scope, TenantA);
+        var outbox = new Mock<VanAn.CoreHub.Infrastructure.Messaging.IOutboxRepository>();
+        var svc = new TenantPriorityConfigService(scope.Context, null, outbox.Object);
+        await svc.UpsertConfigAsync(new TenantId(TenantA), ServiceFeeMode.PercentOfOrder,
+            5m, null, DateTime.UtcNow.AddHours(-1), "v1", OwnerUser);
+        outbox.Invocations.Clear();
+
+        await svc.ConfirmAccountantChecklistAsync(new TenantId(TenantA), "Nguyễn Kế Toán", OwnerUser);
+        outbox.Verify(o => o.EnqueueAsync(
+            It.Is<OutboxEvent>(e => e.EventType == EventTypes.PriorityConfigChanged
+                && e.EventData.Contains("accountantConfirm")),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        outbox.Invocations.Clear();
+        await svc.UnconfirmAccountantChecklistAsync(new TenantId(TenantA), OwnerUser);
+        outbox.Verify(o => o.EnqueueAsync(
+            It.Is<OutboxEvent>(e => e.EventType == EventTypes.PriorityConfigChanged
+                && e.EventData.Contains("accountantConfirm")),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact(DisplayName = "T34 (card T13b): confirm thiếu tên → reject; tenant chưa config → not-found")]
+    public async Task T34_Confirm_Guards()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await SeedTenantAsync(scope, TenantA);
+        var svc = NewService(scope);
+        await svc.UpsertConfigAsync(new TenantId(TenantA), ServiceFeeMode.PercentOfOrder,
+            5m, null, DateTime.UtcNow.AddHours(-1), "v1", OwnerUser);
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            svc.ConfirmAccountantChecklistAsync(new TenantId(TenantA), "  ", OwnerUser));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            svc.ConfirmAccountantChecklistAsync(new TenantId(TenantB), "Người KT", OwnerUser));
+    }
+
+    [Fact(DisplayName = "T35: domain — confirm/unconfirm trên version đã đóng → throw")]
+    public void T35_Confirm_ClosedVersion_Throws()
+    {
+        var config = NewConfig(effectiveFrom: DateTime.UtcNow.AddHours(-2));
+        config.CloseAt(DateTime.UtcNow.AddHours(-1));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            config.ConfirmAccountantChecklist("Người KT", OwnerUser, DateTime.UtcNow));
+        Assert.Throws<InvalidOperationException>(() => config.UnconfirmAccountantChecklist());
     }
 }

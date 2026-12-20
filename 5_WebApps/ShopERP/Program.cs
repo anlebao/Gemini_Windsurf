@@ -748,6 +748,9 @@ namespace VanAn.ShopERP
             // PR2D (VanAn Priority service fee): canonical config trên SQLite — owner writes
             // qua /settings/priority → UpsertConfigAsync + outbox up-sync sang Gateway PG.
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.ITenantPriorityConfigService, VanAn.CoreHub.Services.Priority.TenantPriorityConfigService>();
+            // PR3A (tenant SaaS metering): usage ingest wrapper — fail-open G9 tuyệt đối,
+            // flag Metering:PriorityEnabled (default ON). Caller = Metering:CallerId env hiện có.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityUsageMeteringService, VanAn.CoreHub.Services.Priority.PriorityUsageMeteringService>();
             // PR2E (VanAn Priority VIP profile): thin rank snapshot trên loyalty Silo.
             // - Rank thresholds: LoyaltyTenantConfig là PG-only (ShopERP Ignore) → loader đọc qua
             //   LoyaltyConfigApiClient → Gateway platform API.
@@ -886,6 +889,11 @@ namespace VanAn.ShopERP
             // + vanan.cloud.priority.mode.off → Cancel open PriorityVisitSession của customer
             // + emit PrioritySessionEnded. Toggle: EnablePrioritySessionEndSubscriber (ON).
             _ = builder.Services.AddHostedService<VanAn.ShopERP.Services.PrioritySessionEndSubscriber>();
+
+            // PR3A: monthly ingest priority.membership (module-month) + priority.platform
+            // (check-in volume tháng trước) cho tenant SaaS billing.
+            // Toggle: EnablePriorityMonthlyMeteringJob (ON) + Metering:PriorityEnabled flag.
+            _ = builder.Services.AddHostedService<VanAn.ShopERP.Services.PriorityMonthlyMeteringJob>();
 
             // Crawl-to-Onboard Pipeline (2026-08-25, Option A): Subscribe to NATS tenant events
             // from Gateway (vanan.cloud.tenant.verified + vanan.cloud.tenant.profile.updated)

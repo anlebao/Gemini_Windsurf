@@ -33,6 +33,11 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.Reason).HasMaxLength(500);
             _ = builder.Property(e => e.ChangedByUserId);
 
+            // PR3A: kế-toán-trưởng checklist (blocking gate — nullable).
+            _ = builder.Property(e => e.AccountantConfirmedAt);
+            _ = builder.Property(e => e.AccountantConfirmedByName).HasMaxLength(200);
+            _ = builder.Property(e => e.AccountantConfirmedByUserId);
+
             _ = builder.Property(e => e.CreatedAt);
             _ = builder.Property(e => e.UpdatedAt);
 

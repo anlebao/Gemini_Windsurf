@@ -35,6 +35,18 @@ public interface ITenantPriorityConfigService
     Task<TenantPriorityConfig> UpsertConfigAsync(
         TenantId tenantId, ServiceFeeMode mode, decimal? percent, decimal? fixedVnd,
         DateTime effectiveFrom, string? reason, Guid? changedBy, CancellationToken ct = default);
+
+    /// <summary>
+    /// PR3A (D-FEE.2): owner xác nhận đã chốt cách trình bày phụ thu với kế toán trưởng.
+    /// Blocking gate — fee chỉ thu khi confirmed. Outbox PriorityConfigChanged
+    /// (payload accountantConfirm) sync state sang PG replica cho checkout.
+    /// </summary>
+    Task<TenantPriorityConfig> ConfirmAccountantChecklistAsync(
+        TenantId tenantId, string confirmedByName, Guid? userId, CancellationToken ct = default);
+
+    /// <summary>PR3A: rút xác nhận → fee ngừng thu trên order mới ngay (order cũ snapshot giữ nguyên).</summary>
+    Task<TenantPriorityConfig> UnconfirmAccountantChecklistAsync(
+        TenantId tenantId, Guid? userId, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -46,7 +58,8 @@ public interface ITenantPriorityConfigService
 public class TenantPriorityConfigService(
     IVanAnDbContext db,
     ILogger<TenantPriorityConfigService>? logger = null,
-    IOutboxRepository? outbox = null)
+    IOutboxRepository? outbox = null,
+    IAuditTrailService? audit = null)
     : ITenantPriorityConfigService
 {
     private static readonly JsonSerializerOptions SyncJsonOpts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -95,6 +108,11 @@ public class TenantPriorityConfigService(
         var config = await ResolveConfigAsync(tenantId, atUtc, ct);
         if (config is null || config.ServiceFeeMode == ServiceFeeMode.None)
             return new PriorityFeeResolution(false, 0m, null, config);
+
+        // PR3A (D-FEE.2 note — BLOCKING GATE): chưa xác nhận kế toán trưởng → không thu.
+        // Config trả về để UI/ops biết "configured nhưng unconfirmed".
+        if (config.AccountantConfirmedAt is null)
+            return new PriorityFeeResolution(false, 0m, config.Version, config);
 
         var fee = ComputeFee(config, subTotal, discountAmount);
         if (fee <= 0m)
@@ -180,5 +198,73 @@ public class TenantPriorityConfigService(
             "Priority config v{Version} upserted for tenant {TenantId}: mode={Mode} percent={Percent} fixed={Fixed} from={From}",
             next.Version, tenantId.Value, next.ServiceFeeMode, next.ServiceFeePercent, next.ServiceFeeFixedVnd, next.EffectiveFrom);
         return next;
+    }
+
+    public async Task<TenantPriorityConfig> ConfirmAccountantChecklistAsync(
+        TenantId tenantId, string confirmedByName, Guid? userId, CancellationToken ct = default)
+        => await ApplyAccountantConfirmAsync(tenantId, confirmedByName, userId, confirm: true, ct);
+
+    public async Task<TenantPriorityConfig> UnconfirmAccountantChecklistAsync(
+        TenantId tenantId, Guid? userId, CancellationToken ct = default)
+        => await ApplyAccountantConfirmAsync(tenantId, null, userId, confirm: false, ct);
+
+    /// <summary>
+    /// Confirm/unconfirm trên row đang hiệu lực → enqueue accountantConfirm payload
+    /// (cùng event PriorityConfigChanged — subscriber apply state lên row khớp Id).
+    /// </summary>
+    private async Task<TenantPriorityConfig> ApplyAccountantConfirmAsync(
+        TenantId tenantId, string? confirmedByName, Guid? userId, bool confirm, CancellationToken ct)
+    {
+        var row = await ResolveConfigAsync(tenantId, DateTime.UtcNow, ct);
+        if (row is null)
+            throw new InvalidOperationException($"Tenant {tenantId.Value} chưa có priority config — upsert fee trước khi confirm checklist.");
+
+        var oldState = row.AccountantConfirmedAt;
+        if (confirm)
+            row.ConfirmAccountantChecklist(confirmedByName!, userId, DateTime.UtcNow);
+        else
+            row.UnconfirmAccountantChecklist();
+
+        // Card T13: audit cùng transaction — confirm/unconfirm là hành động compliance
+        // (ai xác nhận, khi nào) nên phải trace được, không chỉ log.
+        if (audit is not null)
+        {
+            await audit.LogUpdateAsync(
+                VanAn.Shared.Domain.Audit.AuditableEntityType.TenantPriorityConfig, row.Id,
+                JsonSerializer.Serialize(new { accountantConfirmedAt = oldState }),
+                JsonSerializer.Serialize(new
+                {
+                    row.AccountantConfirmedAt,
+                    row.AccountantConfirmedByName,
+                    row.AccountantConfirmedByUserId
+                }),
+                correlationId: row.Id.ToString(), cancellationToken: ct);
+        }
+
+        if (outbox is not null)
+        {
+            var payload = JsonSerializer.Serialize(new
+            {
+                eventId = Guid.NewGuid(),
+                tenantId = tenantId.Value,
+                occurredAtUtc = DateTime.UtcNow,
+                accountantConfirm = new
+                {
+                    configId = row.Id,
+                    row.AccountantConfirmedAt,
+                    row.AccountantConfirmedByName,
+                    row.AccountantConfirmedByUserId
+                }
+            }, SyncJsonOpts);
+            await outbox.EnqueueAsync(new OutboxEvent(
+                tenantId, new ElectronicInvoiceId(Guid.Empty),
+                EventTypes.PriorityConfigChanged, payload, correlationId: row.Id), ct);
+        }
+
+        await db.SaveChangesAsync(ct);
+        logger?.LogInformation(
+            "Priority config v{Version} tenant {TenantId}: accountant checklist {Action} by {UserId}",
+            row.Version, tenantId.Value, confirm ? "confirmed" : "unconfirmed", userId);
+        return row;
     }
 }

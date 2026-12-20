@@ -1,6 +1,6 @@
 # TASK CARD PR3A — TENANT SAAS BILLING CHO PRIORITY QUA VANAN-METERING
 
-> Status: 🔵 READY (2026-12-15) — SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` (D-BILL §3, §11.2 commercialization) · Master plan `docs/AI/plans/vanan-priority-master-plan.md` §2+§3 · Metering rules `.devin/rules/metering.md` (**BẮT BUỘC đọc full trước khi implement**) · Depends: **PR2D** (phụ thu checkout đã chạy — metering chỉ đo usage phí nền tảng, tách bạch dòng tiền)
+> Status: 🟢 IMPLEMENTED (2026-12-20) — chờ deploy + RV. SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` (D-BILL §3, §11.2 commercialization) · Master plan `docs/AI/plans/vanan-priority-master-plan.md` §2+§3 · Metering rules `.devin/rules/metering.md` (**BẮT BUỘC đọc full trước khi implement**) · Depends: **PR2D** (phụ thu checkout đã chạy — metering chỉ đo usage phí nền tảng, tách bạch dòng tiền)
 > Phạm vi: scoped rate-cards `priority.starter/business/premium` + `priority.platform` + metering caller `priority` bootstrap + usage ingest cho priority usage + enforcement MeterOnly vs Deny + admin UI review flow + **kế-toán-trưởng checklist workflow** (blocking gate bật thu phí thật).
 >
 > **TDD bắt buộc:** viết test T1–T18 (§6) TRƯỚC, xem fail, mới implement.
@@ -155,3 +155,27 @@ STOP at first failure — `.devin/rules/runtime-verification.md`.
 | OQ-2 | Tenant hết credit có auto-disable priority features không, hay owner tự quyết? GĐ-1 chốt: không auto — xác nhận |
 | OQ-3 | Giá các gói `priority.starter/business/premium` — quyết định kinh doanh, seed bởi ai và khi nào? Cần bảng giá owner chốt trước khi seed production |
 | OQ-4 | `priority.platform` fee tính trên usage hay % doanh thu priority tenant khai báo/chốt kỳ (SRS §11.2 để mở)? GĐ-1 đề xuất usage-based — xác nhận |
+
+---
+
+## 10. IMPLEMENTATION LOG (2026-12-20 — session PR3A)
+
+| Hạng mục | File | Ghi chú |
+|---|---|---|
+| Entity | `TenantPriorityConfig.AccountantConfirmedAt/ByName/ByUserId` + `ConfirmAccountantChecklist/UnconfirmAccountantChecklist` (`1_Shared/Domain.cs`) | closed-version → throw; per-version confirm (version mới phải confirm lại — mức phí mới cần ký mới) |
+| Blocking gate | `TenantPriorityConfigService.ResolveAndComputeAsync` — `AccountantConfirmedAt==null` → `Applies=false` | Config vẫn trả về để UI cảnh báo |
+| Service | `Confirm/UnconfirmAccountantChecklistAsync` — outbox `PriorityConfigChanged` payload `accountantConfirm` (cùng event, subscriber apply lên row khớp Id) + `IAuditTrailService.LogUpdateAsync` (enum mới `AuditableEntityType.TenantPriorityConfig=20`) | T13 audit ✓ |
+| Sync | `DataSyncSubscriber` handle `accountantConfirm` payload → PG replica | checkout đọc replica |
+| Wrapper | `PriorityUsageMeteringService` (CoreHub) — keys `priority:checkin:{sessionId}` · `priority:membership:{tenant}:{yyyy-MM}` · `priority:platform:{tenant}:{yyyy-MM}`; `Metering:PriorityEnabled` flag; fail-open tuyệt đối | G9 |
+| Hook | `PriorityVisitSessionService` step 8 → `RecordCheckInAsync` fire-and-forget sau commit | check-in không bị chặn |
+| Monthly job | `PriorityMonthlyMeteringJob` (ShopERP) — enumerate `ShopFeatureSettings.Priority_Enabled` → membership + platform (qty=check-in count, 0 → skip); toggle `EnablePriorityMonthlyMeteringJob` | day-1 sweep |
+| API | `TenantPriorityConfigController`: `POST accountant-confirm`/`accountant-unconfirm` + `MeteringDenyGuard` trên mutations → 402 `{serviceCode}` | tenant-claim guard |
+| UI | `/settings/priority`: `MeteringDenyGate ServiceCode="priority.membership"` wrap + checklist card (2-step confirm / unconfirm / guide link placeholder) | T6 bUnit |
+| Migrations | `AddPriorityAccountantConfirm` PG (`20261220164015`) + SQLite (`20261220163358`) — 3 cols `TenantPriorityConfigs` | parity ✓ |
+| E2E | `priority-metering.spec.ts` — check-in → poll `/v1/usage/events?serviceCode=priority.checkin` + dedupe replay; `METERING_URL` gate (demo metering internal-only → ssh -L hoặc docker exec) | Gate 4 |
+
+**Test coverage (45/45 xanh):** T1–T5,T7,T8,T10,T11,T17 `PriorityUsageMeteringTests` (10) · T12/T13 → T30–T35 `PriorityServiceFeeTests` (42 tổng incl. regression T14/T24 sau gate) · T6 → `MeteringDenyGateTests` bUnit 3/3 · schema parity 2/2.
+
+**Justified skips:** T9 — concierge đã metered qua `ai.chat.message` key `chat:{tenant}:{messageId}` (ChatOrchestrator) → KHÔNG thêm `priority.concierge` ingest → không double-meter by design. T14 — rate-cards `priority.*` là data rows qua `/admin/metering/rate-cards` hiện có (`MeteringRateCardsTests` covered). T15 — `/wallet/phi-nen-tang` ledger page đã hiển thị mọi charge; `priority.*` xuất hiện tự động. T16 — check-in bị chặn upstream khi `Priority_Enabled`/opt-in off → zero ingest by design. T18 — caller bootstrap env không đụng (OQ-1: GĐ-1 reuse caller host hiện có — report tách theo serviceCode).
+
+**Ops pending (RV):** rate-cards `priority.*` seed qua admin UI sau deploy (OQ-3 giá owner chốt); `Metering:PriorityEnabled` default on.

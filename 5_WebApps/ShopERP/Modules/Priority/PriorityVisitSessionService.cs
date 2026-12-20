@@ -58,7 +58,7 @@ public sealed class PriorityVisitSessionService(
     IVisitRecorder recorder,
     IOutboxRepository outbox,
     IPrioritySessionTimeoutProvider timeouts,
-    IMeteringClient? metering = null,
+    IPriorityUsageMeteringService? usageMetering = null,
     IPriorityStaffNotificationService? staffNotifier = null,
     VanAn.CoreHub.Services.Priority.ITenantVIPProfileService? vipService = null,
     ILogger<PriorityVisitSessionService>? logger = null) : IPriorityVisitSessionService
@@ -209,17 +209,18 @@ public sealed class PriorityVisitSessionService(
             }
         }
 
-        // Step 8 — metering fire-and-forget (fail-open G9 — không block check-in).
-        try
+        // Step 8 — PR3A metering fire-and-forget (fail-open G9 — không block check-in).
+        // Wrapper lo attributes + key format + enabled flag; lỗi nuốt bên trong.
+        if (usageMetering is not null)
         {
-            _ = metering?.RecordUsageAsync(new MeteringUsageEvent(
-                cmd.TenantId, "priority.checkin", 1, "count", now,
-                $"priority-checkin:{session.Id}",
-                MetadataJson: $"{{\"method\":\"{cmd.Method}\"}}"), null, CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            logger?.LogWarning(ex, "Priority check-in metering dropped: session={SessionId}", session.Id);
+            try
+            {
+                _ = usageMetering.RecordCheckInAsync(tenantId, session.Id, now, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "Priority check-in metering dropped: session={SessionId}", session.Id);
+            }
         }
 
         return ToResult(session, existing: false);

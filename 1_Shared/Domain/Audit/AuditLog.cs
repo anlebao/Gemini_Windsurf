@@ -49,7 +49,8 @@ public enum AuditableEntityType
     TenantAccountChart = 16,  // SRS v1.2 W2 (FR-COA-006) — COA per-tenant thêm/sửa/deactivate
     AccountMappingRule = 17,  // SRS v1.2 W2 (FR-RULE-007 nền) — rule map sự kiện→TK
     ParkingCamera = 18,       // A4 — camera config audit (create/update/delete)
-    BusinessRegistrationCase = 19  // BR-1 — case ĐKDN lifecycle audit (bổ sung CaseStatusHistory)
+    BusinessRegistrationCase = 19, // BR-1 — case ĐKDN lifecycle audit (bổ sung CaseStatusHistory)
+    TenantPriorityConfig = 20      // PR3A — accountant checklist confirm/unconfirm (blocking gate phụ thu)
 }
 
 /// <summary>

@@ -7455,6 +7455,14 @@ namespace VanAn.Shared.Domain
         /// <summary>Owner/staff user tạo version này — audit.</summary>
         public Guid? ChangedByUserId { get; protected set; }
 
+        // ── PR3A (D-FEE.2 note): kế-toán-trưởng checklist — BLOCKING GATE.
+        // Fee chỉ thu khi AccountantConfirmedAt != null (owner đã xác nhận cách
+        // trình bày phụ thu trên hóa đơn với kế toán trưởng/đại lý thuế).
+        // Per-version: row mới bắt đầu unconfirmed → thu ngừng tới khi re-confirm.
+        public DateTime? AccountantConfirmedAt { get; protected set; }
+        public string? AccountantConfirmedByName { get; protected set; }
+        public Guid? AccountantConfirmedByUserId { get; protected set; }
+
         protected TenantPriorityConfig() { }
 
         public static TenantPriorityConfig Create(
@@ -7551,6 +7559,55 @@ namespace VanAn.Shared.Domain
             if (EffectiveTo.Value != at)
                 throw new InvalidOperationException(
                     $"Replica drift: EffectiveTo already {EffectiveTo:o}, sync asked {at:o}.");
+        }
+
+        /// <summary>
+        /// PR3A: owner xác nhận checklist kế toán trưởng trên version đang hiệu lực.
+        /// Chỉ được confirm row OPEN (closed = immutable history).
+        /// </summary>
+        public void ConfirmAccountantChecklist(string confirmedByName, Guid? confirmedByUserId, DateTime atUtc)
+        {
+            if (EffectiveTo is not null)
+                throw new InvalidOperationException("Cannot confirm a closed config version.");
+            if (string.IsNullOrWhiteSpace(confirmedByName))
+                throw new ArgumentException("Tên người xác nhận là bắt buộc.", nameof(confirmedByName));
+            if (confirmedByName.Length > 200)
+                throw new ArgumentException("Tên người xác nhận quá dài (max 200).", nameof(confirmedByName));
+            AccountantConfirmedAt = atUtc.ToUniversalTime();
+            AccountantConfirmedByName = confirmedByName.Trim();
+            AccountantConfirmedByUserId = confirmedByUserId;
+            UpdateAudit();
+        }
+
+        /// <summary>PR3A: rút xác nhận — fee ngừng thu trên order mới ngay lập tức.</summary>
+        public void UnconfirmAccountantChecklist()
+        {
+            if (EffectiveTo is not null)
+                throw new InvalidOperationException("Cannot unconfirm a closed config version.");
+            AccountantConfirmedAt = null;
+            AccountantConfirmedByName = null;
+            AccountantConfirmedByUserId = null;
+            UpdateAudit();
+        }
+
+        /// <summary>
+        /// PG replica path (DataSyncSubscriber): idempotent confirm-state apply —
+        /// redelivery giá trị khớp thì no-op. Chỉ mutate metadata, không đụng fee params.
+        /// </summary>
+        public void ApplySyncedAccountantConfirm(DateTime? confirmedAt, string? confirmedByName, Guid? confirmedByUserId)
+        {
+            if (AccountantConfirmedAt == confirmedAt
+                && AccountantConfirmedByName == confirmedByName
+                && AccountantConfirmedByUserId == confirmedByUserId)
+            {
+                return; // redelivery — no-op
+            }
+            if (EffectiveTo is not null)
+                return; // closed row = immutable — drift an toàn bỏ qua (replica mới hơn canonical là bất thường nhưng không sửa history)
+            AccountantConfirmedAt = confirmedAt;
+            AccountantConfirmedByName = confirmedByName;
+            AccountantConfirmedByUserId = confirmedByUserId;
+            UpdateAudit();
         }
     }
 

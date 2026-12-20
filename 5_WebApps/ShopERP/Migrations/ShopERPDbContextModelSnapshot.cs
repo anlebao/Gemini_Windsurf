@@ -6270,6 +6270,16 @@ namespace VanAn.ShopERP.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("AccountantConfirmedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AccountantConfirmedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("AccountantConfirmedByUserId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("ChangedByUserId")
                         .HasColumnType("TEXT");
 

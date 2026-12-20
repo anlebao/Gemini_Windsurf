@@ -11060,6 +11060,16 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("AccountantConfirmedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("AccountantConfirmedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("AccountantConfirmedByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("ChangedByUserId")
                         .HasColumnType("uuid");
 

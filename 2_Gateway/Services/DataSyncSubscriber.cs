@@ -1011,9 +1011,17 @@ namespace VanAn.Gateway.Services
                 _logger.LogWarning("SyncTenantPriorityConfigAsync: missing tenantId — refusing (fail-safe)");
                 return;
             }
+            // PR3A: confirm-only event (accountantConfirm, không kèm config upsert) —
+            // apply confirm-state lên row khớp configId, idempotent.
+            if (data.TryGetProperty("accountantConfirm", out var acProp) && acProp.ValueKind == JsonValueKind.Object)
+            {
+                await SyncAccountantConfirmAsync(acProp, tenantId, dbContext, scopeSp, ct);
+            }
+
             if (!data.TryGetProperty("config", out var cfgProp) || cfgProp.ValueKind != JsonValueKind.Object)
             {
-                _logger.LogWarning("SyncTenantPriorityConfigAsync: missing config payload for tenant {TenantId}", tenantId);
+                if (acProp.ValueKind == JsonValueKind.Undefined)
+                    _logger.LogWarning("SyncTenantPriorityConfigAsync: missing config payload for tenant {TenantId}", tenantId);
                 return;
             }
 
@@ -1077,6 +1085,40 @@ namespace VanAn.Gateway.Services
             _logger.LogInformation(
                 "Synced TenantPriorityConfig for tenant {TenantId} → PG replica (v{Version}, mode={Mode})",
                 tenantId, version, mode);
+        }
+
+        /// <summary>PR3A: apply accountant confirm-state lên row khớp configId (idempotent).</summary>
+        private async Task SyncAccountantConfirmAsync(
+            JsonElement acProp, Guid tenantId, IVanAnDbContext dbContext, IServiceProvider scopeSp, CancellationToken ct)
+        {
+            Guid configId = acProp.TryGetProperty("configId", out var cid) && cid.ValueKind == JsonValueKind.String
+                ? cid.GetGuid() : Guid.Empty;
+            if (configId == Guid.Empty)
+            {
+                _logger.LogWarning("SyncAccountantConfirmAsync: missing configId for tenant {TenantId}", tenantId);
+                return;
+            }
+            DateTime? confirmedAt = acProp.TryGetProperty("accountantConfirmedAt", out var ca) && ca.ValueKind == JsonValueKind.String
+                ? ca.GetDateTime() : null;
+            string? byName = acProp.TryGetProperty("accountantConfirmedByName", out var bn) && bn.ValueKind == JsonValueKind.String
+                ? bn.GetString() : null;
+            Guid? byUserId = acProp.TryGetProperty("accountantConfirmedByUserId", out var bu) && bu.ValueKind == JsonValueKind.String
+                ? bu.GetGuid() : null;
+
+            var tenantProvider = scopeSp.GetRequiredService<ITenantProvider>();
+            tenantProvider.SetTenant(tenantId);
+            var row = await dbContext.TenantPriorityConfigs
+                .FirstOrDefaultAsync(c => c.Id == configId, ct);
+            if (row is null)
+            {
+                _logger.LogWarning("SyncAccountantConfirmAsync: config {ConfigId} not found in PG replica for tenant {TenantId} — lagged sync",
+                    configId, tenantId);
+                return;
+            }
+            row.ApplySyncedAccountantConfirm(confirmedAt, byName, byUserId);
+            await dbContext.SaveChangesAsync(ct);
+            _logger.LogInformation("Synced accountant confirm-state for config {ConfigId} tenant {TenantId} (confirmed={Confirmed})",
+                configId, tenantId, confirmedAt is not null);
         }
 
         public override void Dispose()

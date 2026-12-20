@@ -39,6 +39,7 @@ namespace VanAn.CoreHub.Services
             ("PrioritySessionTimeoutWorker", "Priority Session Timeout", "Polls 60s — expires priority visit sessions past ExpiresAt + emits PrioritySessionEnded", "ShopERP"),
             // PR2F (SRS AC-04): đóng open session khi revoke Presence consent / tắt Priority Mode
             ("PrioritySessionEndSubscriber", "Priority Session End Subscriber", "NATS consent.revoked + priority.mode.off → cancels open priority visit sessions", "ShopERP"),
+            ("PriorityMonthlyMeteringJob", "Priority Monthly Metering Job", "day-1 sweep → priority.membership + priority.platform usage ingest (tenant SaaS billing)", "ShopERP"),
         ];
 
         public BackgroundServiceToggleService(IServiceScopeFactory scopeFactory, IMemoryCache cache)
