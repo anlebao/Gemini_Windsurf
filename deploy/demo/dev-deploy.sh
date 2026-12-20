@@ -56,7 +56,10 @@ if [ "$SVC" = khachlink ]; then
     [ -d \$ART/html/guard ] || docker cp $CTR:/usr/share/nginx/html/guard \$ART/html/guard; \
     # clear html trừ guard, rồi copy stage vào
     find \$ART/html -mindepth 1 -maxdepth 1 ! -name guard -exec rm -rf {} + ; \
-    cp -r \$ART/stage/. \$ART/html/"
+    cp -r \$ART/stage/. \$ART/html/; \
+    # mount-order fix: dir mount (artifacts.yml) shadow file-mount appsettings.demo.json
+    # → publish bản prod URL ghi đè; ép về demo appsettings sau mỗi deploy.
+    cp deploy/demo/khachlink-appsettings.demo.json \$ART/html/appsettings.json"
 else
   echo "==> promote stage → live"
   $SSH "cd $REPO_REMOTE && \
