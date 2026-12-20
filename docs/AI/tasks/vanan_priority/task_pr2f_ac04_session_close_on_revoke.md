@@ -1,6 +1,6 @@
 # TASK CARD PR2F — AC-04 SESSION CLOSE ON REVOKE / MODE-OFF
 
-> Status: 🟡 IMPLEMENTED — tests 10/10 xanh (8 subscriber + 2 service), chờ deploy + RV §4 (2026-12-17) — gap phát hiện trong SRS audit sau PR2C · SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` **AC-04** ("revoke → API deny + cache invalidate + **session đóng** + không notification mới" — release gate bắt buộc) + §7.3 ("tắt Priority Mode → session đóng ngay") · Master plan Phase 2 · Depends: PR1A (ConsentRevoked event), PR2A (`PriorityVisitSession` + `PrioritySessionEndReason.ConsentRevoked=4`/`PriorityModeOff=3` đã có sẵn trong enum — thiết kế đã dự kiến, chỉ thiếu wiring)
+> Status: ✅ DONE — tests xanh (8/8 subscriber + 3/3 service), **RV demo host 2026-12-20 **: opt-in+check-in→Active → mode off→~13s Cancelled/PriorityModeOff → mode on+check-in→ Active → opt-out→~9s Cancelled/ConsentRevoked → gateway check-in→403 `priority_checkin_denied` → 3× PrioritySessionEnded outbox published+processed (code  `686867df`， `cca69e84` artifact ) · SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` **AC-04** ("revoke → API deny + cache invalidate + **session đóng** + không notification mới" — release gate bắt buộc) + §7.3 ("tắt Priority Mode → session đóng ngay") · Master plan Phase 2 · Depends: PR1A (ConsentRevoked event), PR2A (`PriorityVisitSession` + `PrioritySessionEndReason.ConsentRevoked=4`/`PriorityModeOff=3` đã có sẵn trong enum — thiết kế đã dự kiến, chỉ thiếu wiring)
 
 ## 1. GAP — evidence đã verify
 
