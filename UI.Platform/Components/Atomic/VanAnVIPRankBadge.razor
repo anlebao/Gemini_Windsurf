@@ -1,0 +1,36 @@
+@* PR2E (VanAn Priority VIP): rank badge — Silver/Gold/Platinum.
+   Dùng trên KhachLink Profile + Priority Hub member card + staff surface.
+   Tenant chưa cấu hình / rank None → render ẩn (RenderFragment trống). *@
+@inherits VanAn.UI.Platform.Components.Base.VanAnComponentBase
+
+@if (!string.IsNullOrEmpty(NormalizedRank))
+{
+    <span class="vanan-vip-badge vanan-vip-badge--@NormalizedRank.ToLowerInvariant()"
+          data-testid="vip-rank-badge"
+          @attributes="AdditionalAttributes">
+        @GetLabel()
+    </span>
+}
+
+@code {
+    /// <summary>Rank value: "Silver" | "Gold" | "Platinum" (None/empty → hidden).</summary>
+    [Parameter]
+    public string? Rank { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)]
+    public Dictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private string? NormalizedRank => Rank?.Trim() switch
+    {
+        "Silver" or "Gold" or "Platinum" => Rank!.Trim(),
+        _ => null
+    };
+
+    private string GetLabel() => NormalizedRank switch
+    {
+        "Silver" => "VIP Bạc",
+        "Gold" => "VIP Vàng",
+        "Platinum" => "VIP Bạch Kim",
+        _ => NormalizedRank ?? ""
+    };
+}

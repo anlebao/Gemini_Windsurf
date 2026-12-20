@@ -12,6 +12,7 @@
 @inject PWAService PWA
 @inject CommunityHttpService CommunityHttp
 @inject MyStoresHttpService MyStoresHttp
+@inject VipHttpService VipHttp
 
 <PageTitle>Tài khoản của tôi</PageTitle>
 
@@ -122,6 +123,30 @@
                         }
                     </div>
                 </div>
+                @* PR2E (VanAn Priority VIP): rank section — chỉ render khi tenant hiện tại
+                   có cấu hình thresholds (server trả configured=true). Rank per tenant,
+                   KHÔNG aggregate xuyên tenant (SRS AC-07). *@
+                @if (_vip is { Configured: true })
+                {
+                    <div class="px-2 pb-2 border-top pt-2" data-testid="vip-section">
+                        <div class="d-flex align-items-center gap-2">
+                            <VanAnVIPRankBadge Rank="@_vip.Rank" />
+                            <span class="text-muted small">tại @_vipTenantName</span>
+                        </div>
+                        @if (_vip.NextThresholdPoints.HasValue && _vip.NextThresholdPoints.Value > _vip.Points)
+                        {
+                            <div class="text-muted small mt-1" data-testid="vip-next-rank">
+                                còn @(_vip.NextThresholdPoints.Value - _vip.Points) điểm lên hạng kế
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_vip.Benefits))
+                        {
+                            <div class="small mt-1" data-testid="vip-benefits">
+                                <i class="bi bi-stars me-1"></i>Đặc quyền: @_vip.Benefits
+                            </div>
+                        }
+                    </div>
+                }
             </VanAnCard>
 
             @* === PR1D: Priority opt-in intro/status — fail-open (ẩn khi feature OFF/chưa login/không rõ tenant) === *@
@@ -529,6 +554,11 @@
     // Loyalty hero: /api/loyalty/my progress data (null → ẩn progress bar, fail-open)
     private LoyaltyProgressDto? _loyaltyProgress;
 
+    // PR2E VIP: stores cache + rank display (null → ẩn section)
+    private IReadOnlyList<MyStoresHttpService.MyStoreItem>? _myStores;
+    private VipHttpService.VipMeDto? _vip;
+    private string? _vipTenantName;
+
     // Settings section collapse state (Zone 4)
     private bool _settingsOpen;
 
@@ -684,7 +714,8 @@
                         var prefsTask = LoadNotificationPrefsAsync();
                         var communityTask = LoadCommunityAsync(token);
                         var loyaltyTask = LoadLoyaltyProgressAsync(client, token);
-                        var storesTask = LoadStoresSummaryAsync(token);
+                        var storesTask = LoadStoresSummaryAsync(token)
+                            .ContinueWith(_ => LoadVipAsync(token));
                         var ctx = await TryLoadContextAsync(client, token);
                         if (ctx != null)
                         {
@@ -751,6 +782,7 @@
         try
         {
             var result = await MyStoresHttp.GetMyStoresAsync(token, _customerDeviceId);
+            _myStores = result.Stores;
             if (result.TotalPointBalance > _pointBalance)
             {
                 _pointBalance = result.TotalPointBalance;
@@ -771,6 +803,29 @@
             }
         }
         catch { /* non-critical — giữ số per-tenant */ }
+    }
+
+    /// <summary>
+    /// PR2E (VanAn Priority VIP): vip/me per-tenant — duyệt các store khách có ví,
+    /// lấy tenant đầu tiên trả configured=true (≤3 calls, fail-open). Rank là
+    /// per-tenant — KHÔNG aggregate (SRS AC-07).
+    /// </summary>
+    private async Task LoadVipAsync(string token)
+    {
+        try
+        {
+            foreach (var store in (_myStores ?? []).Take(3))
+            {
+                var vip = await VipHttp.GetVipAsync(store.TenantId, token);
+                if (vip is { Configured: true })
+                {
+                    _vip = vip;
+                    _vipTenantName = store.Name;
+                    return;
+                }
+            }
+        }
+        catch { /* non-critical — ẩn section */ }
     }
 
     /// <summary>Tier ladder — giữ đồng bộ LoyaltyController.CalcTier +

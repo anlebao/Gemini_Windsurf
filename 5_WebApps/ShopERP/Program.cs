@@ -748,6 +748,29 @@ namespace VanAn.ShopERP
             // PR2D (VanAn Priority service fee): canonical config trên SQLite — owner writes
             // qua /settings/priority → UpsertConfigAsync + outbox up-sync sang Gateway PG.
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.ITenantPriorityConfigService, VanAn.CoreHub.Services.Priority.TenantPriorityConfigService>();
+            // PR2E (VanAn Priority VIP profile): thin rank snapshot trên loyalty Silo.
+            // - Rank thresholds: LoyaltyTenantConfig là PG-only (ShopERP Ignore) → loader đọc qua
+            //   LoyaltyConfigApiClient → Gateway platform API.
+            // - Points award: ILoyaltyPointLedgerService (HTTP proxy → PG ledger, idempotency key).
+            // - Rank-up notify: NotificationCenterService + PushNotificationService hiện có (SRS §6).
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IVIPRankNotificationSink, VanAn.CoreHub.Services.Priority.VIPRankNotificationSink>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.ITenantVIPProfileService>(sp =>
+                new VanAn.CoreHub.Services.Priority.TenantVIPProfileService(
+                    sp.GetRequiredService<VanAn.CoreHub.Infrastructure.IVanAnDbContext>(),
+                    sp.GetService<ILogger<VanAn.CoreHub.Services.Priority.TenantVIPProfileService>>(),
+                    outbox: sp.GetService<VanAn.CoreHub.Infrastructure.Messaging.IOutboxRepository>(),
+                    notificationSink: sp.GetService<VanAn.CoreHub.Services.Priority.IVIPRankNotificationSink>(),
+                    flagProvider: (t, ct) => sp.GetRequiredService<VanAn.Shared.Services.IShopFeatureSettingsService>()
+                        .IsEnabledAsync(t.Value, "Priority_Enabled", ct),
+                    ledger: sp.GetService<VanAn.CoreHub.Services.ILoyaltyPointLedgerService>(),
+                    rankConfigLoader: async (t, ct) =>
+                    {
+                        var dto = await sp.GetRequiredService<Services.LoyaltyConfigApiClient>()
+                            .GetTenantConfigAsync(t.Value, ct);
+                        return new VanAn.CoreHub.Services.Priority.RankThresholdConfig(
+                            dto.RankSilverThreshold, dto.RankGoldThreshold,
+                            dto.RankPlatinumThreshold, dto.RankConfigVersion);
+                    }));
             _ = builder.Services.AddHostedService<VanAn.ShopERP.Modules.Priority.PrioritySessionTimeoutWorker>();
 
             // PR2B (task card §4): Staff Priority Inbox — realtime token, eligibility,

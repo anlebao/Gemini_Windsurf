@@ -60,6 +60,7 @@ public sealed class PriorityVisitSessionService(
     IPrioritySessionTimeoutProvider timeouts,
     IMeteringClient? metering = null,
     IPriorityStaffNotificationService? staffNotifier = null,
+    VanAn.CoreHub.Services.Priority.ITenantVIPProfileService? vipService = null,
     ILogger<PriorityVisitSessionService>? logger = null) : IPriorityVisitSessionService
 {
     private static readonly JsonSerializerOptions PayloadJson = new()
@@ -175,6 +176,23 @@ public sealed class PriorityVisitSessionService(
                 ?? throw new InvalidOperationException(
                     "Check-in unique constraint violated but no winning session found."); // lỗi thật — bubble up
             return ToResult(winner, existing: true);
+        }
+
+        // Step 7.4 — PR2E mission hook AFTER commit (fail-open): PriorityCheckIn mission
+        // award + rank recompute. Lỗi không làm hỏng check-in (precedent staffNotifier B10).
+        // eventKey = sessionId → consumer replay/retry dedupe (card §3.3 idempotency key).
+        if (vipService is not null)
+        {
+            try
+            {
+                await vipService.TryAwardMissionEventAsync(
+                    tenantId, cmd.CustomerId, MissionType.PriorityCheckIn,
+                    $"session-{session.Id}", CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "VIP mission hook failed: session={SessionId}", session.Id);
+            }
         }
 
         // Step 7.5 — PR2B fan-out AFTER commit (card §4.3 step 7): không trong

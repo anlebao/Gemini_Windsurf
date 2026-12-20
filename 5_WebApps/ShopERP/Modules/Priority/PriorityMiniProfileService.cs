@@ -27,7 +27,10 @@ public sealed record PriorityMiniProfile(
     int? VisitCount,
     DateTime? LastVisitAt,
     [property: System.Text.Json.Serialization.JsonIgnore]
-    IReadOnlyList<string> CategoriesReturned);
+    IReadOnlyList<string> CategoriesReturned,
+    // PR2E: rank VIP snapshot tại tenant này — chỉ trả khi LoyaltySummary được grant
+    // (rank derive từ loyalty → cùng category). Null = chưa có profile / tenant chưa cấu hình.
+    string? VipRank = null);
 
 /// <summary>
 /// PR2B (task card §4.5, B8, B10): server-side mini-profile composer.
@@ -101,10 +104,23 @@ public sealed class PriorityMiniProfileService(
         // ── tier/points (LoyaltySummary) ────────────────────────────────
         string? loyaltyTier = null;
         int? loyaltyPoints = null;
-        if (Granted("LoyaltySummary") && shared?.LoyaltySummary is { } ls)
+        string? vipRank = null;
+        if (Granted("LoyaltySummary"))
         {
-            loyaltyTier = ls.Tier;
-            loyaltyPoints = ls.Points;
+            if (shared?.LoyaltySummary is { } ls)
+            {
+                loyaltyTier = ls.Tier;
+                loyaltyPoints = ls.Points;
+            }
+            // PR2E: rank snapshot tại tenant này — thin read từ TenantVIPProfiles
+            // (rank thuộc LoyaltySummary grant: derive từ loyalty, không category riêng).
+            var rank = await db.TenantVIPProfiles
+                .IgnoreQueryFilters()
+                .Where(p => p.TenantId == tenant && p.CustomerId == session.CustomerId)
+                .Select(p => (VIPRank?)p.CurrentRank)
+                .FirstOrDefaultAsync(ct);
+            if (rank is { } r && r != VIPRank.None)
+                vipRank = r.ToString();
         }
 
         // ── preferences (Preferences grant → local Confirmed labels) ────
@@ -177,6 +193,6 @@ public sealed class PriorityMiniProfileService(
 
         return new PriorityMiniProfile(
             sessionId, displayName, salutation, loyaltyTier, loyaltyPoints,
-            preferences, visitCount, lastVisitAt, allowed);
+            preferences, visitCount, lastVisitAt, allowed, vipRank);
     }
 }

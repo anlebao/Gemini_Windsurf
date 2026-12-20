@@ -183,6 +183,10 @@ namespace VanAn.CoreHub.Infrastructure
         // Gateway checkout resolve (up-sync "vanan.shoperp.priority.config.changed").
         DbSet<TenantPriorityConfig> TenantPriorityConfigs { get; }
 
+        // PR2E (VanAn Priority VIP profile): thin rank snapshot per (tenant, customer).
+        // Canonical trên ShopERP SQLite (loyalty Silo); PG mirror for schema parity.
+        DbSet<TenantVIPProfile> TenantVIPProfiles { get; }
+
         // Business Registration Automation (BR-1): case hồ sơ ĐKDN/HKD/HTX — sysadmin console.
         // PG-only (Gateway). NOT mirrored to ShopERP SQLite.
         DbSet<BusinessRegistrationCase> BusinessRegistrationCases { get; }

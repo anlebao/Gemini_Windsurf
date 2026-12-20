@@ -1,0 +1,24 @@
+.vanan-vip-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.vanan-vip-badge--silver {
+    background: #e5e7eb;
+    color: #4b5563;
+}
+
+.vanan-vip-badge--gold {
+    background: #fef3c7;
+    color: #b45309;
+}
+
+.vanan-vip-badge--platinum {
+    background: #e0e7ff;
+    color: #4338ca;
+}

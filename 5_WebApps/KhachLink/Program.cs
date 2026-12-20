@@ -110,6 +110,9 @@ namespace VanAn.KhachLink
             // BREAKFAST COMBO BC2: combo API client → ShopERP qua /shoperp/ YARP route.
             _ = builder.Services.AddScoped<Services.Http.ComboHttpService>();
 
+            // PR2E (VanAn Priority VIP): vip/me client → ShopERP qua /shoperp/ YARP route.
+            _ = builder.Services.AddScoped<Services.Http.VipHttpService>();
+
             // LIVESTREAM W2 (SRS G2): public playback info + storefront badge "ĐANG LIVE"
             _ = builder.Services.AddScoped<Services.Http.LivestreamHttpService>();
 

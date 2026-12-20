@@ -58,6 +58,16 @@ namespace VanAn.ShopERP.Services
 
         // === Per-Tenant Config ===
 
+        /// <summary>PR2E: set VIP rank thresholds (null cả 3 = tắt). Domain 400 nếu vi phạm Silver&lt;Gold&lt;Platinum.</summary>
+        public async Task<TenantConfigDto> UpdateRankThresholdsAsync(
+            Guid tenantId, int? silver, int? gold, int? platinum, CancellationToken ct = default)
+        {
+            var body = new VipThresholdsRequest { Silver = silver, Gold = gold, Platinum = platinum };
+            var req = await CreateRequestAsync(HttpMethod.Put, $"api/platform/loyalty/tenant/{tenantId}/vip-thresholds", body);
+            return await SendAndReadAsync<TenantConfigDto>(HttpClient, req, ct)
+                ?? throw new InvalidOperationException("Gateway returned an empty vip-thresholds response.");
+        }
+
         public async Task<TenantConfigDto> GetTenantConfigAsync(Guid tenantId, CancellationToken ct = default)
         {
             var req = await CreateRequestAsync(HttpMethod.Get, $"api/platform/loyalty/tenant/{tenantId}/config");
@@ -195,8 +205,21 @@ namespace VanAn.ShopERP.Services
         // Batch 3 — runtime counters
         public int PointsIssuedThisMonth { get; set; }
         public int PointsIssuedToday { get; set; }
+        // PR2E — VIP rank thresholds (null cả 3 = chưa opt-in)
+        public int? RankSilverThreshold { get; set; }
+        public int? RankGoldThreshold { get; set; }
+        public int? RankPlatinumThreshold { get; set; }
+        public int RankConfigVersion { get; set; }
         public DateTime? LastChangedAt { get; set; }
         public string? LastChangedBy { get; set; }
+    }
+
+    /// <summary>PR2E: body cho PUT vip-thresholds — null cả 3 = tắt rank.</summary>
+    public sealed class VipThresholdsRequest
+    {
+        public int? Silver { get; set; }
+        public int? Gold { get; set; }
+        public int? Platinum { get; set; }
     }
 
     public sealed class UpdateTenantConfigRequest

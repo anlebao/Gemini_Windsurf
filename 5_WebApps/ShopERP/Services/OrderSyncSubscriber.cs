@@ -583,6 +583,31 @@ namespace VanAn.ShopERP.Services
                     {
                         order.MarkAsCompleted();
 
+                        // PR2E (MissionType.BookingCompleted): đơn nguồn booking hoàn tất →
+                        // mission event trên tenant scope này (fail-open, dedupe theo orderId).
+                        if (order.SourceType == "booking"
+                            && order.CustomerId.HasValue && order.CustomerId.Value != Guid.Empty)
+                        {
+                            try
+                            {
+                                var vip = scope.ServiceProvider
+                                    .GetService<VanAn.CoreHub.Services.Priority.ITenantVIPProfileService>();
+                                if (vip is not null)
+                                {
+                                    await vip.TryAwardMissionEventAsync(
+                                        order.TenantId, order.CustomerId.Value,
+                                        MissionType.BookingCompleted,
+                                        $"booking-order-{order.Id}", cancellationToken);
+                                }
+                            }
+                            catch (Exception vipEx)
+                            {
+                                _logger.LogWarning(vipEx,
+                                    "OrderSyncSubscriber: VIP booking-completed hook failed for order {OrderId}", orderId);
+                            }
+                        }
+
+
                         // Fix: Update customer stats (LastOrderDate + TotalSpent) in SQLite when
                         // order is completed via Gateway (PG). Without this, the SQLite customer
                         // record never gets stats updated — admin/customers shows TotalSpent=0

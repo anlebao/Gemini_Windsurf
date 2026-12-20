@@ -6325,6 +6325,57 @@ namespace VanAn.ShopERP.Migrations
                     b.ToTable("TenantPriorityConfigs", (string)null);
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.TenantVIPProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BenefitOverridesJson")
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CurrentRank")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("LastMissionEventAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RankComputedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("RankConfigVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CustomerId")
+                        .IsUnique();
+
+                    b.ToTable("TenantVIPProfiles", (string)null);
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.TheoreticalConsumption", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7196,6 +7247,15 @@ namespace VanAn.ShopERP.Migrations
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.TenantPriorityConfig", b =>
+                {
+                    b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.TenantVIPProfile", b =>
                 {
                     b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
                         .WithMany()

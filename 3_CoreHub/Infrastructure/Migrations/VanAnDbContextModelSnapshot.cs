@@ -8557,6 +8557,18 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<int>("PointsIssuedToday")
                         .HasColumnType("integer");
 
+                    b.Property<int>("RankConfigVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("RankGoldThreshold")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("RankPlatinumThreshold")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("RankSilverThreshold")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -11103,6 +11115,57 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("TenantPriorityConfigs", (string)null);
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.TenantVIPProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BenefitOverridesJson")
+                        .HasMaxLength(4096)
+                        .HasColumnType("character varying(4096)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<int>("CurrentRank")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("LastMissionEventAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime>("RankComputedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int?>("RankConfigVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CustomerId")
+                        .IsUnique();
+
+                    b.ToTable("TenantVIPProfiles", (string)null);
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.TheoreticalConsumption", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12399,6 +12462,15 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.TenantPriorityConfig", b =>
+                {
+                    b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.TenantVIPProfile", b =>
                 {
                     b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
                         .WithMany()

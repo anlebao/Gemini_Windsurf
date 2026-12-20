@@ -141,6 +141,48 @@ namespace VanAn.Gateway.Controllers
         }
 
         /// <summary>
+        /// PUT /api/platform/loyalty/tenant/{tenantId}/vip-thresholds — PR2E: set rank thresholds
+        /// (Silver &lt; Gold &lt; Platinum strict ascending, ≥0). Body: { silver, gold, platinum }.
+        /// Null cả 3 = tắt rank (tenant chưa opt-in). Domain validation → 400.
+        /// </summary>
+        [HttpPut("tenant/{tenantId}/vip-thresholds")]
+        public async Task<IActionResult> UpdateVipThresholds(Guid tenantId, [FromBody] VipThresholdsRequest body)
+        {
+            if (tenantId == Guid.Empty)
+                return BadRequest(new { error = "TenantId không hợp lệ." });
+            if (body == null)
+                return BadRequest(new { error = "Body không được để trống." });
+
+            string changedBy = GetChangedBy();
+            var tenantIdValue = new TenantId(tenantId);
+
+            var config = await _dbContext.LoyaltyTenantConfigs
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(c => c.TenantId == tenantIdValue);
+            if (config == null)
+            {
+                config = new LoyaltyTenantConfig(tenantIdValue);
+                _ = _dbContext.LoyaltyTenantConfigs.Add(config);
+            }
+
+            try
+            {
+                config.SetRankThresholds(body.Silver, body.Gold, body.Platinum, changedBy);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+
+            _ = await _dbContext.SaveChangesAsync();
+            _logger.LogInformation(
+                "LoyaltyConfig: tenant {TenantId} VIP thresholds updated by {User} — silver={S}, gold={G}, platinum={P}, rankConfigVersion={V}",
+                tenantId, changedBy, body.Silver, body.Gold, body.Platinum, config.RankConfigVersion);
+
+            return Ok(TenantConfigDto.From(config));
+        }
+
+        /// <summary>
         /// PUT /api/platform/loyalty/tenant/{tenantId}/config — updates or creates per-tenant override.
         /// Body: { mode, isAllianceMember, maxWalletPoints, monthlyPointsBudget, dailyPointsBudget,
         ///        perCustomerDailyLimit, perOrderRateCap }
@@ -475,6 +517,11 @@ namespace VanAn.Gateway.Controllers
         // Batch 3 — runtime counters (used for display in LoyaltyConfigAdmin)
         public int PointsIssuedThisMonth { get; set; }
         public int PointsIssuedToday { get; set; }
+        // PR2E — VIP rank thresholds (null cả 3 = tenant chưa opt-in rank)
+        public int? RankSilverThreshold { get; set; }
+        public int? RankGoldThreshold { get; set; }
+        public int? RankPlatinumThreshold { get; set; }
+        public int RankConfigVersion { get; set; }
         public DateTime? LastChangedAt { get; set; }
         public string? LastChangedBy { get; set; }
 
@@ -490,9 +537,21 @@ namespace VanAn.Gateway.Controllers
             PerOrderRateCap = c.PerOrderRateCap,
             PointsIssuedThisMonth = c.PointsIssuedThisMonth,
             PointsIssuedToday = c.PointsIssuedToday,
+            RankSilverThreshold = c.RankSilverThreshold,
+            RankGoldThreshold = c.RankGoldThreshold,
+            RankPlatinumThreshold = c.RankPlatinumThreshold,
+            RankConfigVersion = c.RankConfigVersion,
             LastChangedAt = c.LastChangedAt,
             LastChangedBy = c.LastChangedBy
         };
+    }
+
+    /// <summary>PR2E: body cho PUT tenant/{id}/vip-thresholds — null cả 3 = tắt rank.</summary>
+    public class VipThresholdsRequest
+    {
+        public int? Silver { get; set; }
+        public int? Gold { get; set; }
+        public int? Platinum { get; set; }
     }
 
     public class UpdateTenantConfigRequest

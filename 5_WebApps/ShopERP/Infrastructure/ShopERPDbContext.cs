@@ -276,6 +276,10 @@ namespace VanAn.ShopERP.Infrastructure
         // /settings/priority). PG replica syncs up via "vanan.shoperp.priority.config.changed".
         public DbSet<TenantPriorityConfig> TenantPriorityConfigs { get; set; }
 
+        // PR2E (VanAn Priority VIP profile): CANONICAL store — thin rank snapshot over
+        // loyalty (Silo per-tenant). 1 row per (TenantId, CustomerId).
+        public DbSet<TenantVIPProfile> TenantVIPProfiles { get; set; }
+
         // Business Registration Automation (BR-1): PG-only (Gateway source of truth).
         // DbSets exist for IVanAnDbContext interface contract; entities are Ignored in OnModelCreating.
         public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.BusinessRegistrationCase> BusinessRegistrationCases { get; set; }

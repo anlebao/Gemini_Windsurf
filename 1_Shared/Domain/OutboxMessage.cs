@@ -123,5 +123,11 @@ namespace VanAn.Shared.Domain
         // effectiveFrom,effectiveTo,version,changedByUserId}, closedIds:[...] }.
         // BuildSubject → vanan.shoperp.priority.config.changed
         public const string PriorityConfigChanged = "PriorityConfigChanged";
+
+        // PR2E (VIP rank): rank đổi sau recompute → notify + audit trail.
+        // Payload: { eventId, tenantId, customerId, oldRank, newRank,
+        // rankConfigVersion, points, occurredAtUtc }.
+        // BuildSubject → vanan.shoperp.vip.rank.changed
+        public const string VIPRankChanged = "VIPRankChanged";
     }
 }

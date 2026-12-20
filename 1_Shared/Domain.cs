@@ -1372,6 +1372,9 @@ namespace VanAn.Shared.Domain
         BirthdayEntry = 2,
         FacebookShare = 3,
         TikTokShare = 4,
+        // PR2E — additive; không đổi giá trị cũ (DB compat).
+        PriorityCheckIn = 5,
+        BookingCompleted = 6,
         Custom = 99
     }
 
@@ -3755,6 +3758,49 @@ namespace VanAn.Shared.Domain
         public decimal? PerOrderRateCap { get; protected set; }      // null = no cap, e.g. 0.03m = 3%
         public int PointsIssuedThisMonth { get; protected set; }     // runtime counter, default 0
         public int PointsIssuedToday { get; protected set; }         // runtime counter, default 0
+
+        // PR2E (D-VIP1): per-tenant VIP rank thresholds — additive nullable.
+        // Null = tenant chưa opt-in rank (loyalty flow hiện tại không đổi — T18 regression).
+        public int? RankSilverThreshold { get; protected set; }
+        public int? RankGoldThreshold { get; protected set; }
+        public int? RankPlatinumThreshold { get; protected set; }
+        /// <summary>Version thresholds — tăng mỗi SetRankThresholds; snapshot vào TenantVIPProfile.RankConfigVersion.</summary>
+        public int RankConfigVersion { get; protected set; } = 0;
+
+        /// <summary>True khi tenant đã cấu hình đủ 3 ngưỡng.</summary>
+        public bool HasRankThresholds
+            => RankSilverThreshold.HasValue && RankGoldThreshold.HasValue && RankPlatinumThreshold.HasValue;
+
+        /// <summary>
+        /// PR2E: set rank thresholds — strict ascending Silver &lt; Gold &lt; Platinum, không âm.
+        /// Null cả 3 = tắt rank (reset); null lẻ → reject (tránh ladder khuyết).
+        /// </summary>
+        public void SetRankThresholds(int? silver, int? gold, int? platinum, string changedBy)
+        {
+            if (silver is null && gold is null && platinum is null)
+            {
+                RankSilverThreshold = RankGoldThreshold = RankPlatinumThreshold = null;
+                RankConfigVersion++;
+                LastChangedAt = DateTime.UtcNow;
+                LastChangedBy = changedBy;
+                UpdateAudit();
+                return;
+            }
+            if (silver is null || gold is null || platinum is null)
+                throw new ArgumentException("Rank thresholds phải đủ cả 3 (Silver, Gold, Platinum) hoặc null cả 3 để tắt.");
+            if (silver < 0 || gold < 0 || platinum < 0)
+                throw new ArgumentException("Rank thresholds không được âm.");
+            if (!(silver < gold && gold < platinum))
+                throw new ArgumentException("Rank thresholds phải tăng dần nghiêm ngặt: Silver < Gold < Platinum.");
+
+            RankSilverThreshold = silver;
+            RankGoldThreshold = gold;
+            RankPlatinumThreshold = platinum;
+            RankConfigVersion++;
+            LastChangedAt = DateTime.UtcNow;
+            LastChangedBy = changedBy;
+            UpdateAudit();
+        }
 
         protected LoyaltyTenantConfig() { }
 
@@ -7505,6 +7551,111 @@ namespace VanAn.Shared.Domain
             if (EffectiveTo.Value != at)
                 throw new InvalidOperationException(
                     $"Replica drift: EffectiveTo already {EffectiveTo:o}, sync asked {at:o}.");
+        }
+    }
+
+    // ====================================================================
+    // PR2E — Tenant VIP Profile (thin rank snapshot over Loyalty, D-VIP1)
+    // ====================================================================
+
+    /// <summary>
+    /// PR2E rank tiers — reuse tên tier loyalty hiện có (OQ-1 chốt: Silver/Gold/Platinum).
+    /// None = chưa đạt hạng / tenant chưa cấu hình rank (KHÔNG dùng "Bronze" — rank là
+    /// opt-in surface, khách không thuộc chương trình thì không có hạng).
+    /// </summary>
+    public enum VIPRank { None = 0, Silver = 1, Gold = 2, Platinum = 3 }
+
+    /// <summary>Business key VO — EF Ignore (single-identity pattern).</summary>
+    public record TenantVIPProfileId(Guid Value);
+
+    /// <summary>
+    /// PR2E: snapshot rank VIP per-tenant — THIN layer trên Loyalty hiện có (D-VIP1).
+    /// KHÔNG chứa điểm (đọc từ LoyaltyRewards), không ledger mới, không global rank (SRS AC-07:
+    /// rank hiển thị per current tenant only). Unique (TenantId, CustomerId).
+    /// Snapshot có thể stale → mọi read kèm RankComputedAt + RankConfigVersion (AC-05).
+    /// </summary>
+    public class TenantVIPProfile : BaseEntity, IMustHaveTenant
+    {
+        public TenantVIPProfileId TenantVIPProfileId { get; protected set; } = new TenantVIPProfileId(Guid.NewGuid());
+
+        /// <summary>FK mềm → Customer.Id — per-tenant scope.</summary>
+        public Guid CustomerId { get; protected set; }
+
+        /// <summary>Rank snapshot — recompute từ điểm hiện tại + thresholds config hiện tại.</summary>
+        public VIPRank CurrentRank { get; protected set; } = VIPRank.None;
+
+        /// <summary>UTC — thời điểm snapshot rank.</summary>
+        public DateTime RankComputedAt { get; protected set; }
+
+        /// <summary>Version thresholds (LoyaltyTenantConfig.RankConfigVersion) đã áp — bằng chứng rank đúng rule.</summary>
+        public int? RankConfigVersion { get; protected set; }
+
+        /// <summary>JSON benefit override per-tenant (owner shop set). Null = benefit mặc định. Max 4KB, valid JSON.</summary>
+        public string? BenefitOverridesJson { get; protected set; }
+
+        /// <summary>UTC — mission event gần nhất đã xử lý (chống replay recompute).</summary>
+        public DateTime? LastMissionEventAt { get; protected set; }
+
+        protected TenantVIPProfile() { }
+
+        public static TenantVIPProfile Create(TenantId tenantId, Guid customerId)
+        {
+            if (tenantId.Value == Guid.Empty)
+                throw new ArgumentException("TenantId cannot be empty.", nameof(tenantId));
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            var p = new TenantVIPProfile
+            {
+                TenantId = tenantId,
+                TenantVIPProfileId = new TenantVIPProfileId(Guid.NewGuid()),
+                CustomerId = customerId,
+                CurrentRank = VIPRank.None,
+                RankComputedAt = DateTime.UtcNow
+            };
+            p.Id = p.TenantVIPProfileId.Value; // single-identity sync
+            return p;
+        }
+
+        /// <summary>Snapshot rank mới — caller chỉ gọi khi rank THAY ĐỔI (không đổi → không bump audit/event).</summary>
+        public void ApplyRank(VIPRank rank, DateTime atUtc, int? rankConfigVersion)
+        {
+            CurrentRank = rank;
+            RankComputedAt = atUtc.ToUniversalTime();
+            RankConfigVersion = rankConfigVersion;
+            UpdateAudit();
+        }
+
+        /// <summary>UTC marker cho mission event gần nhất.</summary>
+        public void MarkMissionEvent(DateTime atUtc)
+        {
+            LastMissionEventAt = atUtc.ToUniversalTime();
+            UpdateAudit();
+        }
+
+        /// <summary>Owner benefit override — null/empty = xóa override; phải là JSON object hợp lệ ≤ 4KB.</summary>
+        public void SetBenefitOverrides(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                BenefitOverridesJson = null;
+                UpdateAudit();
+                return;
+            }
+            var trimmed = json.Trim();
+            if (trimmed.Length > 4096)
+                throw new ArgumentException("BenefitOverridesJson vượt 4KB.", nameof(json));
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(trimmed);
+                if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object)
+                    throw new ArgumentException("BenefitOverridesJson phải là JSON object.", nameof(json));
+            }
+            catch (System.Text.Json.JsonException ex)
+            {
+                throw new ArgumentException($"BenefitOverridesJson không phải JSON hợp lệ: {ex.Message}", nameof(json));
+            }
+            BenefitOverridesJson = trimmed;
+            UpdateAudit();
         }
     }
 
