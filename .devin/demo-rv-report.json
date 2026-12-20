@@ -1,17 +1,17 @@
 {
-  "ts": "2026-12-19T20:38:47.207Z",
-  "orderId": "01a29007-3f8e-7540-8d3d-62a60898bc4b",
+  "ts": "2026-12-20T03:42:36.558Z",
+  "orderId": "01a2918b-399e-75bb-80c8-eec1d19fd727",
   "usedProduct": {
     "productId": "2e6f1234-e70f-46b9-aad1-97ef8c854d1e",
     "productName": "Bánh flan caramel",
     "unitPrice": 28000
   },
-  "device": "rv-sweep-1797712717353",
+  "device": "rv-sweep-1797738142732",
   "summary": {
-    "pass": 26,
+    "pass": 35,
     "fail": 0,
     "struct": 2,
-    "total": 28
+    "total": 37
   },
   "results": [
     {
@@ -81,6 +81,12 @@
       "detail": ""
     },
     {
+      "group": "B-multiprofile",
+      "name": "by-domain trading-demo → FullCommerce+Vạn An Trading",
+      "status": "PASS",
+      "detail": "trading-demo.timlathay.com"
+    },
+    {
       "group": "C-auth",
       "name": "platform login sysadmin",
       "status": "PASS",
@@ -126,7 +132,7 @@
       "group": "E-order",
       "name": "POST checkout tạo order",
       "status": "PASS",
-      "detail": "orderId=01a29007-3f8e-7540-8d3d-62a60898bc4b tenant=Vạn An Cafe (HKD Group 1)"
+      "detail": "orderId=01a2918b-399e-75bb-80c8-eec1d19fd727 tenant=Vạn An Cafe (HKD Group 1)"
     },
     {
       "group": "E-order",
@@ -168,13 +174,61 @@
       "group": "G-assets",
       "name": "dir-demo SSR HTML render",
       "status": "PASS",
-      "detail": "bytes=19466"
+      "detail": "bytes=20163"
     },
     {
       "group": "H-services",
       "name": "voice hub negotiate → SignalR token",
       "status": "PASS",
       "detail": "negotiate 200 (auth ở invocation)"
+    },
+    {
+      "group": "J-links",
+      "name": "/go → trading-demo/store/van-an-trading",
+      "status": "PASS",
+      "detail": "https://trading-demo.timlathay.com/store/van-an-trading"
+    },
+    {
+      "group": "J-links",
+      "name": "/store/van-an-trading @ trading-demo.timlathay.com",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "group": "J-links",
+      "name": "/store/van-an-trading @ diemthuong2-demo.timlathay.com",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "group": "J-links",
+      "name": "/store/van-an-cafe @ diemthuong2-demo.timlathay.com",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "group": "J-links",
+      "name": "/store/van-an-cafe @ trading-demo.timlathay.com",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "group": "J-links",
+      "name": "store-info Vạn An Cafe",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "group": "J-links",
+      "name": "store-info Vạn An Trading",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "group": "J-links",
+      "name": "favicon.ico ≤204",
+      "status": "PASS",
+      "detail": "status=204"
     },
     {
       "group": "I-onboard",

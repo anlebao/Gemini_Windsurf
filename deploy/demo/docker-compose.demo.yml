@@ -145,6 +145,10 @@ services:
       - Guard__OfflineFirstEnabled=false
       - Delivery__EvidenceEnabled=false
       - KhachLink__MultiProfileEnabled=true
+      # Link-generation (Concierge/PublicBooking/TenantBooking) fallback —
+      # code đọc KhachLink:BaseUrl → ExternalUrls:KhachLink → hardcode prod.
+      - KhachLink__BaseUrl=https://diemthuong2-demo.timlathay.com
+      - ExternalUrls__KhachLink=https://diemthuong2-demo.timlathay.com
       - DomainRegistrar__GoDaddy__ApiKey=
       - DomainRegistrar__GoDaddy__ApiUrl=https://api.godaddy.com
       - OcrAssist__Provider=gemini
@@ -347,7 +351,9 @@ services:
       - ASPNETCORE_ENVIRONMENT=Production
       - ASPNETCORE_URLS=http://+:8080
       - Gateway__BaseUrl=http://gateway:80/
-      - KhachLink__DefaultDomain=demo.timlathay.com
+      # Fallback domain cho tenant chưa có KhachLinkInstance — phải là Commerce
+      # host (WASM có /store route), KHÔNG phải apex Directory SSR → /go link 404.
+      - KhachLink__DefaultDomain=diemthuong2-demo.timlathay.com
       - DataProtection__KeyDirectory=/app/keys
     volumes:
       - directory_keys:/app/keys

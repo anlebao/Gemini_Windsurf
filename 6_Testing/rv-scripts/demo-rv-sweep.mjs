@@ -91,6 +91,16 @@ function expect(cond) { return cond ? true : false; }
 
   const r3 = await get(`${API2}/api/v1/khachlink-instances/by-domain/notexist-demo.timlathay.com`);
   r3.status === 404 ? PASS(g, 'by-domain unknown → 404', '') : FAIL(g, 'by-domain unknown', `status=${r3.status}`);
+
+  const r4 = await get(`${API2}/api/v1/khachlink-instances/by-domain/trading-demo.timlathay.com`);
+  if (r4.status === 200) {
+    try {
+      const j = JSON.parse(r4.text);
+      (j.profile === 'FullCommerce' && j.ownerTenantId === 'a5b6c7d8-1234-5678-9abc-def012345678')
+        ? PASS(g, 'by-domain trading-demo → FullCommerce+Vạn An Trading', j.customDomain)
+        : FAIL(g, 'by-domain trading-demo', `profile=${j.profile} owner=${j.ownerTenantId}`);
+    } catch { FAIL(g, 'by-domain trading-demo', 'json parse fail'); }
+  } else FAIL(g, 'by-domain trading-demo', `status=${r4.status}`);
 }
 
 // ============ C. AuthN/Z ============
@@ -263,6 +273,34 @@ let orderId = null, usedProduct = null;
     ? PASS(g, 'voice hub negotiate → SignalR token', 'negotiate 200 (auth ở invocation)')
     : [400, 401, 403].includes(voiceNeg.status) ? PASS(g, 'voice hub negotiate', `status=${voiceNeg.status}`)
     : FAIL(g, 'voice hub negotiate', `status=${voiceNeg.status}`);
+}
+
+// ============ J. Link-chain (no-404 regression) ============
+{
+  const g = 'J-links';
+  const TRADING = 'https://trading-demo.timlathay.com';
+  // /go redirect trên Directory → Commerce host (không 404 vòng tròn)
+  const go1 = await get(`${DIR}/go?to=${encodeURIComponent(`${TRADING}/store/van-an-trading`)}&t=rv`);
+  go1.status === 302 && go1.headers.get('location')?.includes('trading-demo')
+    ? PASS(g, '/go → trading-demo/store/van-an-trading', go1.headers.get('location'))
+    : FAIL(g, '/go trading', `status=${go1.status} loc=${go1.headers.get('location')}`);
+  // Store slug render trên domain riêng (case a) + domain share (case b)
+  for (const [host, slug] of [[`${TRADING}`, 'van-an-trading'], [`${KL}`, 'van-an-trading'], [`${KL}`, 'van-an-cafe'], [`${TRADING}`, 'van-an-cafe']]) {
+    const s = await get(`${host}/store/${slug}`);
+    s.status === 200 && /blazor|_framework/i.test(s.text)
+      ? PASS(g, `/store/${slug} @ ${new URL(host).hostname}`, '')
+      : FAIL(g, `/store/${slug} @ ${new URL(host).hostname}`, `status=${s.status}`);
+  }
+  // store-info theo slug cho 2 tenants (positive-data — slug phải resolve tenant thật)
+  for (const [tid, name] of [[TENANT_CAFE, 'Vạn An Cafe'], ['a5b6c7d8-1234-5678-9abc-def012345678', 'Vạn An Trading']]) {
+    const si = await get(`${API2}/api/tenants/${tid}/store-info`);
+    si.status === 200 && si.text.includes(name)
+      ? PASS(g, `store-info ${name}`, '')
+      : FAIL(g, `store-info ${name}`, `status=${si.status}`);
+  }
+  // favicon 204 (không còn console 404 noise)
+  const fv = await get(`${KL}/favicon.ico`);
+  [200, 204].includes(fv.status) ? PASS(g, 'favicon.ico ≤204', `status=${fv.status}`) : FAIL(g, 'favicon.ico', `status=${fv.status}`);
 }
 
 // ============ I. Onboard (structure — Brevo OTP off) ============
