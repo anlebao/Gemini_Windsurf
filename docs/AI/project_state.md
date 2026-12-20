@@ -35,7 +35,7 @@
 
 **🔴 VANAN DEMO → DEV ENVIRONMENT (session 2026-12-20 — IN PROGRESS).** Demo host HP giờ làm luôn dev environment. **Core inner-loop DONE:** `deploy/demo/dev-deploy.sh` (artifact-deploy <4 phút thay vì CI 15–25 phút: publish → scp → mount → restart) + `docker-compose.artifacts.yml` (mount override opt-in) + `dev-backup.sh` (pg_dump ×2 + shoperp keys, cron 02:00 rotate 7d). Plan `docs/AI/plans/dev-environment-plan.md` (`c03ed9e9`) — Phase 2 done, Phase 3 partial (backup), còn lại deferred. **Deferred:** `develop` branch + `cd-dev.yml` (build tag `dev`, pull-based `dev-watch` timer), dev-snapshot/restore, reset-seed, Dozzle logs, PG forward, `dev-otp-window` script, host hardening (cloudflared restart, repo sync guard, disk monitor).
 
-**🔴 VANAN PRIORITY — SRS v2.0 + plan + 15 cards `docs/AI/tasks/vanan_priority/`.** Phase 1 (PR1A consent engine/PR1B enforcement/PR1C/PR1D) + PR2A/PR2B/PR2C ✅ RV prod. **Next: PR2D fee → PR2E.** Open: token portability multi-VPS · Q2 session timeout 4h · Q3 ceiling phí 10% · Q4 theme elevation · Q5 nginx priority.khachvip.online. Ops: `Customers.PhoneNumber` encrypted at-rest — cấm UPDATE plaintext.
+**🔴 VANAN PRIORITY — SRS v2.0 + plan + 15 cards `docs/AI/tasks/vanan_priority/`.** Phase 1 (PR1A consent engine/PR1B enforcement/PR1C/PR1D) + PR2A/PR2B/PR2C ✅ RV prod. **PR2D service fee ✅ (`162f0c95`) + PR2E VIP profile ✅ (`cca69e84` + RV demo `e17b6ebd`)** — deployed demo host, verified end-to-end (thresholds→vip/me→rank Silver→outbox→badge "VIP Bạc"). **Next: PR2F+** per cards. Open: token portability multi-VPS · Q2 session timeout 4h · Q3 ceiling phí 10% · Q4 theme elevation · Q5 nginx priority.khachvip.online. Ops: `Customers.PhoneNumber` encrypted at-rest — cấm UPDATE plaintext.
 
 **🔵 BREAKFAST COMBO — ✅ BC0–BC2 deployed + fixes live → ▶ BC3 PILOT.** SRS `docs/specs/SRS_Breakfast_Combo_MVP_v1.0.md`. Còn: full purchase→redeem E2E trên tenant thật + **Tingee merchant account (ops prerequisite)** + manual test quét QR combo-buy trên camera thật (fix `acd73419` deployed chưa verify). ⚠️ `.env.test` `KHACHLINK_URL` vẫn trỏ `diemthuong2.khachvip.online` (instance DISABLED) — đổi sang `commienphi.timlathay.com`/`shopai.timlathay.com`.
 
@@ -56,7 +56,7 @@
 ## 3. Current Status
 
 - **✅ VANAN DEMO HOST LIVE + DEV-ENV READY (2026-12-20).** Full chain `*-demo.timlathay.com` qua CF tunnel → 16 containers healthy. RV sweep 26+17 PASS 0 FAIL. **Session fixes:** O22 env inline-comment pollution (DevToken was LIVE — fixed `92d42837` + fail-closed verified) · O23 khachlink-nginx thiếu `/api/`+`/hubs/` → SignalR 405, order-status sync chỉ 1 chiều (fixed `5bda3f71`, negotiate 200) · cart badge MainLayout `5c697111` (deployed + badge=1 verified) · O24 ATRS WebAuthn Origins thiếu demo domains → passkey login 400 (fixed `e50fb22d`, 5 origins allowlisted, evil.example.com vẫn 400) · **Brevo mail live end-to-end**: account mới `dkkd.vanan@gmail.com` free tier 300/ngày, restricted key `vanan-demo-smtp`, domain `mail.timlathay.com` authenticated (7 DNS records Cloudflare), sender `noreply@mail.timlathay.com` verified, smoke mail vào inbox thật — `BREVO_API_KEY`+`BREVO_SENDER_EMAIL` trong `.env.demo` host (key cũ truncated đã delete). **Seeded:** KhachLinkInstance diemthuong2-demo + metering 100k credits + 2 tenants/5 users/9 products.
-- **⚠️ Demo gotchas:** scripts host cần `sed -i 's/\r$//'` sau scp (CRLF) · health check cần retry loop · `~/repo` phải `git pull` trước dev-deploy · `demo-khachlink-1` đang artifact-mount — revert = compose up không `-f artifacts.yml` · `DevToken__Secret` trống (governance — dev-token 404).
+- **⚠️ Demo gotchas:** scripts host cần `sed -i 's/\r$//'` sau scp (CRLF) · health check cần retry loop · `~/repo` phải `git pull` trước dev-deploy · `demo-khachlink-1` đang artifact-mount — revert = compose up không `-f artifacts.yml` · `DevToken__Secret` trống (governance — dev-token 404) · **artifact dir mount shadow file-mount `appsettings.demo.json`** — dev-deploy giờ tự overwrite (fix `e17b6ebd`) · bcrypt phải `$2b$` (BCrypt.Net reject `$2a$` → SaltParse 500) · sqlite3 UPDATE qua 2-shell quoting ăn `$` — pipe SQL qua stdin file · demo sysadmin pass đã reset → `RvDemo2026!x` (RV-only, KHÔNG commit) · demo tenant `be8afcb1-bdd3-4f24-9147-c1568c90b9b9` Priority_Enabled=1 + VIP thresholds 100/500/2000 (pilot) · PG `Customers.DeviceId` cần set cho my-stores (dev-token mint trước khi gán → re-resolve ok).
 - **✅ ATRS — Waves 1–5 + Wave 16 guest device identity ALL DEPLOYED + RV PASS.** Wave 5d notifications + metrics, W5c security policy maker-checker, guest recovery cap 3/day. Next: Wave 5 phần còn lại → Wave 6 (ATRS-14 hardening + ATRS-15 rollout).
 - **✅ ENTRY POINTS RETENTION — W1+W2+W3 100% done + deployed + RV pass.** `hoptacxa.timlathay.com` live. M1 sàn việc + M2 mua chung ⏸ deferred (user 2026-11-15). Ops còn: hoptacxa icon/branding.
 - **✅ CAFE TAKEAWAY — W0–W5 code done + deployed; pivot multi-storefront `/store/{slug}/order`.** Next: L4 RV pilot thật (flag ON, place-order e2e) · FR-PM8 KPI events · W6 dashboard · gates D11/D2/PM7 theo data pilot.
@@ -73,7 +73,7 @@
 
 | # | Việc | Context |
 |---|---|---|
-| 1 | **VANAN PRIORITY PR2D → PR2E** | cards `docs/AI/tasks/vanan_priority/` |
+| 1 | **VANAN PRIORITY PR2F+** | cards `docs/AI/tasks/vanan_priority/` — PR2D/PR2E done + RV demo |
 | 2 | **BC3 combo pilot** | Tingee merchant + purchase→redeem e2e + QR camera test; đổi `.env.test` KHACHLINK_URL |
 | 3 | **Dev-env deferred items** | theo `docs/AI/plans/dev-environment-plan.md` Phase 3–4 khi cần |
 | 4 | **Identity roadmap** | ID-P1 → MFA-1 → P4 → AF1 → ID-P2 (cards approved) |
@@ -145,7 +145,7 @@ Demo:  CF tunnel → nginx → demo-* containers (gateway, shoperp, khachlink,
 ## 9. AI Health Check
 
 - **Assumptions:** 0
-- **Verified Facts:** Branch `main` @ `082247b2` · demo host dev-env live · Brevo verified · order-sync regression fixed · passkey demo allowed
+- **Verified Facts:** Branch `main` @ `e17b6ebd` · demo host dev-env live · Brevo verified · order-sync regression fixed · passkey demo allowed
 - **Open Questions:** 4 (metering/voice health prod · token portability multi-VPS · Turnstile keys chưa config · PlatformAccountingTenantId chưa config)
 - **Gate 6:** ✅ CLEAR
 
@@ -159,4 +159,4 @@ Demo:  CF tunnel → nginx → demo-* containers (gateway, shoperp, khachlink,
 * **2026-12-19 (VANAN DEMO HOST LIVE):** Debian 13 unattended trên HP 4GB + CF tunnel · mass-provision + firstboot + make-demo-usb v3 · RV sweep 26+17 PASS · seeding done (instance + metering 100k + tenants).
 * **2026-12-15 (PRIORITY SRS v2.0 + 13 cards):** consent engine PR1A–D implemented + RV prod; PR2A/B/C done 16/12.
 
-> **Last Updated:** 2026-12-20 · **Current Branch:** `main` @ `082247b2`
+> **Last Updated:** 2026-12-20 · **Current Branch:** `main` @ `e17b6ebd`
