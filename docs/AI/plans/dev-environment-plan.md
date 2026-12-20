@@ -1,6 +1,9 @@
 # Dev Environment Plan — HP Demo Host as Development Environment
 
-> Created: 2026-12-20 · Status: APPROVED for implementation
+> Created: 2026-12-20 · Status: **CORE IMPLEMENTED** (scope cut 2026-12-20)
+> **Scope quyết định:** chỉ làm lõi §4 (artifact-deploy) + §5 (backup) — 80% benefit
+> cho ~20% công. Phần còn lại (develop branch + cd-dev.yml + dev-watch + Dozzle…)
+> giữ trong plan, implement khi thấy đau thực sự.
 > Goal: dùng HP demo host (4GB, 16 containers, Cloudflare Tunnel `*-demo.timlathay.com`)
 > làm môi trường development chính — vòng lặp nhanh, an toàn dữ liệu, CI/CD song song main.
 
@@ -47,7 +50,7 @@
   - Tham số: service name (khachlink|gateway|shoperp|directory|atrs...).
   - Local: `dotnet publish -c Release` project tương ứng → tarball → scp lên `~/dev-artifacts/<svc>/` trên host.
   - Host: extract + `docker compose up -d --no-deps <svc>` với mount override.
-- Mount override: `deploy/demo/docker-compose.dev.yml` (compose file thứ 2, `-f demo -f dev`):
+- Mount override: `deploy/demo/docker-compose.artifacts.yml` (compose file thứ 2, `-f demo -f dev`):
   - khachlink: `./dev-artifacts/khachlink/wwwroot:/usr/share/nginx/html:ro` (WASM publish output).
   - gateway/shoperp/directory/atrs/metering/tenantai: `./dev-artifacts/<svc>:/app:ro` (publish output, cần entrypoint `dotnet <Svc>.dll` — kiểm từng Dockerfile).
 - Lưu ý WASM publish: output là `bin/Release/net8.0/publish/wwwroot` — copy nguyên gồm `_framework`.
@@ -89,7 +92,7 @@
 
 ## 11. Implementation checklist (đánh dấu khi xong)
 
-### Phase 1 — CD/branch (deploy tự động)
+### Phase 1 — CD/branch (deploy tự động) — DEFERRED
 - [ ] Tạo branch `develop` từ main
 - [ ] `.github/workflows/cd-dev.yml` (build → GHCR `:dev` + `:dev-<sha>`, no deploy job)
 - [ ] `deploy/demo/dev-watch.sh` + `dev-watch.service/timer` trên host
@@ -97,19 +100,23 @@
 - [ ] Test: push 1 commit nhỏ lên develop → host tự pull trong ≤2 phút
 - [ ] mass-provision O25/O26
 
-### Phase 2 — inner loop
-- [ ] `docker-compose.dev.yml` (artifact mounts)
-- [ ] `deploy/demo/dev-deploy.sh` (publish → scp → mount → restart)
-- [ ] Verify: sửa 1 dòng KhachLink → publish → scp → thấy thay đổi <60s
+### Phase 2 — inner loop — ✅ DONE 2026-12-20
+- [x] `docker-compose.artifacts.yml` (artifact mounts khachlink/gateway/shoperp/directory/atrs)
+- [x] `deploy/demo/dev-deploy.sh` (publish → scp → mount → restart; khachlink 0 restart)
+- [x] Verify: khachlink artifact-deploy end-to-end OK (publish ~3min local + deploy ~20s;
+      thay đổi code → live <4 phút vs 15–25 phút qua CI image)
+- Ghi chú: `dev-artifacts/khachlink/html` giữ `guard/` (copy từ image lần init);
+  `appsettings.json` file-mount vẫn override được vì mount point chỉ tồn tại trong
+  container namespace — host-side cp/rm an toàn.
 
-### Phase 3 — safety + observability
-- [ ] `dev-backup.sh` + cron daily
+### Phase 3 — safety + observability — PARTIAL
+- [x] `dev-backup.sh` + cron daily 02:00 trên host (PG ×2 + shoperp keys, rotate 7d — verified 3.0MB)
 - [ ] `dev-snapshot.sh` + `dev-restore.sh`
 - [ ] `dev-reset-seed.sh`
 - [ ] Dozzle service + `logs-demo` tunnel + auth
 - [ ] `dev-status.sh`
 
-### Phase 4 — tiện ích
+### Phase 4 — tiện ích — DEFERRED
 - [ ] PG forward (socat service + doc)
 - [ ] `dev-otp-window.sh`
 - [ ] Hardening: cloudflared restart, repo sync guard, disk prune

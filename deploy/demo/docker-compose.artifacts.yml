@@ -1,0 +1,39 @@
+# DEV-MODE artifact mounts — inner loop <60s, bỏ qua CI build image.
+#
+# Usage (trên host, tại ~/repo):
+#   docker compose -f deploy/demo/docker-compose.demo.yml \
+#                  -f deploy/demo/docker-compose.dev.yml \
+#                  --env-file deploy/demo/.env.demo up -d --no-deps <svc>
+#
+# Cặp file demo+dev merge: giữ nguyên env/healthcheck/volumes gốc,
+# chỉ thêm mount publish-artifacts. Bỏ -f dev.yml → quay lại image path
+# (demo khách phải chạy image CI, không chạy artifact-mount).
+#
+# Artifacts do deploy/demo/dev-deploy.sh đẩy lên ./dev-artifacts/<svc>/.
+services:
+
+  # KhachLink = nginx + static WASM → mount wwwroot; nginx đọc file mỗi request
+  # nên KHÔNG cần restart — deploy tức thì. html/ giữ sẵn guard/ (copy từ image
+  # lần init đầu bởi dev-deploy.sh) vì publish wwwroot không chứa GuardApp.
+  khachlink:
+    volumes:
+      - ./dev-artifacts/khachlink/html:/usr/share/nginx/html:ro
+
+  # .NET services: publish output → /app (entrypoint dotnet <Svc>.dll trong
+  # image đọc /app — mount thay dll xong docker restart). :ro KHÔNG được —
+  # một số service ghi vào /app subdirs (vd keys/ là named volume lồng trong).
+  gateway:
+    volumes:
+      - ./dev-artifacts/gateway:/app
+
+  shoperp:
+    volumes:
+      - ./dev-artifacts/shoperp:/app
+
+  directory:
+    volumes:
+      - ./dev-artifacts/directory:/app
+
+  atrs:
+    volumes:
+      - ./dev-artifacts/atrs:/app

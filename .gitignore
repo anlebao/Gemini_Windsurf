@@ -543,3 +543,6 @@ docs/AI/tasks/federated_htx_scale/
 # Demo tunnel credentials (cloudflared) — NIGDY nie commitować
 deploy/demo/cloudflared/*.json
 deploy/demo/cloudflared/cert.pem
+
+# dev-deploy publish staging (local artifacts — never commit)
+.devin/dev-publish/
