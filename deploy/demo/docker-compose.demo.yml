@@ -496,6 +496,14 @@ services:
       - Atrs__ShopErpBaseUrl=http://shoperp:80
       - Atrs__GatewayBaseUrl=http://gateway:80
       - Atrs__InternalApiKey=${ATRS_INTERNAL_API_KEY:-}
+      # O24: WebAuthn origin allowlist (bind section Atrs:WebAuthn — Program.cs:34)
+      # — appsettings chỉ có prod origins; passkey login trên demo hostnames cần
+      # được allow (RpId=timlathay.com khớp DeriveRpId phía client).
+      - Atrs__WebAuthn__Origins__0=https://diemthuong2-demo.timlathay.com
+      - Atrs__WebAuthn__Origins__1=https://trading-demo.timlathay.com
+      - Atrs__WebAuthn__Origins__2=https://demo.timlathay.com
+      - Atrs__WebAuthn__Origins__3=https://dir-demo.timlathay.com
+      - Atrs__WebAuthn__Origins__4=https://app2-demo.timlathay.com
     networks:
       - vanan-net
     depends_on:
