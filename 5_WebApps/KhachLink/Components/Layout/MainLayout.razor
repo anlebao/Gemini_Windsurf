@@ -8,6 +8,7 @@
 @inject CustomerAuthHttpService CustomerAuth
 @inject ITenantService TenantService
 @inject ShopConfigHttpService ShopConfigService
+@inject VanAn.KhachLink.Services.CartService CartService
 @inject IJSRuntime JSRuntime
 @implements IDisposable
 @inherits LayoutComponentBase
@@ -38,8 +39,12 @@ else
             <div class="d-flex gap-2">
                 @if (_navFlags.ShowCart)
                 {
-                    <a href="/cart" class="app-header-btn" aria-label="Giỏ hàng">
+                    <a href="/cart" class="app-header-btn cart-btn" aria-label="Giỏ hàng">
                         <i class="bi bi-cart3"></i>
+                        @if (_cartItemCount > 0)
+                        {
+                            <span class="cart-badge" data-testid="cart-badge">@(_cartItemCount > 99 ? "99+" : _cartItemCount.ToString())</span>
+                        }
                     </a>
                 }
                 @if (!string.IsNullOrEmpty(_customerToken))
@@ -139,6 +144,12 @@ else
         font-size: 0.62rem; font-weight: 700; min-width: 16px; height: 16px; line-height: 16px;
         text-align: center; border-radius: 8px; padding: 0 4px;
     }
+    .cart-btn { position: relative; }
+    .cart-badge {
+        position: absolute; top: -3px; right: -3px; background: #dc3545; color: white;
+        font-size: 0.62rem; font-weight: 700; min-width: 16px; height: 16px; line-height: 16px;
+        text-align: center; border-radius: 8px; padding: 0 4px;
+    }
 
     /* Body: sidebar + main side-by-side on desktop, stacked on mobile */
     .khachlink-body {
@@ -222,6 +233,11 @@ else
     private bool _disposed;
     private System.Threading.Timer? _notifTimer;
 
+    // Cart badge: số lượng item trong giỏ trên icon giỏ hàng — cập nhật realtime
+    // qua CartService.OnCartChanged (Store.razor render dưới MainLayout, không qua
+    // KhachLinkLayout nên badge layout kia không phủ trang storefront).
+    private int _cartItemCount;
+
     protected override async Task OnInitializedAsync()
     {
         // #134: Fetch instance config first — if disabled, skip everything else
@@ -275,6 +291,16 @@ else
             // Default to showing nav if fetch fails — don't break UX
         }
 
+        // Cart badge — hydrate từ localStorage rồi subscribe thay đổi (add/remove ở
+        // bất kỳ page nào). Non-fatal: badge chỉ là enhancement trên header icon.
+        try
+        {
+            CartService.OnCartChanged += OnCartChanged;
+            await CartService.LoadCartFromStorageAsync();
+            UpdateCartItemCount();
+        }
+        catch { /* badge bỏ qua — giỏ vẫn hoạt động trong page */ }
+
         // Notification badge — chỉ khi có customer token (đã đăng nhập).
         try
         {
@@ -313,6 +339,14 @@ else
         }
     }
 
+    private void UpdateCartItemCount() => _cartItemCount = CartService.GetCartState().GetTotalItems();
+
+    private void OnCartChanged()
+    {
+        UpdateCartItemCount();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
     private async Task RefreshUnreadAsync()
     {
         if (_disposed || string.IsNullOrEmpty(_customerToken)) return;
@@ -337,5 +371,6 @@ else
     {
         _disposed = true;
         _notifTimer?.Dispose();
+        CartService.OnCartChanged -= OnCartChanged;
     }
 }
