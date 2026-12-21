@@ -467,6 +467,8 @@ services:
       - Voice__GatewayDb=Host=postgres;Port=5432;Database=VanAnCoreHub;Username=vanan_admin;Password=${POSTGRES_PASSWORD}
       - Voice__ShopErpBaseUrl=http://shoperp:80
       - Voice__CorsOrigins=https://diemthuong2-demo.timlathay.com,https://app2-demo.timlathay.com
+      # PR4A: priority call-grant context verifier (grant → conversation join, fail-closed).
+      - Voice__ContextVerifySql__priority=SELECT c."TenantId" FROM "PriorityConciergeCallGrants" g JOIN "Conversations" c ON c."Id" = g."ConversationId" WHERE g."Id" = CAST(@contextRef AS uuid) AND g."CallerUserId" = @caller AND g."TargetUserId" = @target AND g."Status" = 1 AND g."ExpiresAt" > now() AND c."TenantId" = g."TenantId" AND c."IsDeleted" = false AND EXISTS (SELECT 1 FROM "ConversationParticipants" cp WHERE cp."ConversationId" = c."Id" AND cp."ParticipantId" = @caller AND cp."IsActive" = true) AND EXISTS (SELECT 1 FROM "ConversationParticipants" tp WHERE tp."ConversationId" = c."Id" AND tp."ParticipantId" = @target AND tp."IsActive" = true) LIMIT 1
     volumes:
       - voice_data:/app/data
     networks:
