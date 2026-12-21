@@ -4010,6 +4010,155 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("MembershipDocuments", (string)null);
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.PartnerNetwork", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ActivatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("ManagingHtxTenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RegionCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("RegionName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("StatusReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PartnerNetworks_Code");
+
+                    b.HasIndex("Status", "RegionCode")
+                        .HasDatabaseName("IX_PartnerNetworks_Status_Region");
+
+                    b.ToTable("PartnerNetworks", (string)null);
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.PartnerNetworkTenant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("JoinedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid>("NetworkId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RemovedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("StatusReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantIdValue")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("TrustBusinessLicenseCredentials")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("TrustHtxMemberCredentials")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("TrustPlatformCredentials")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NetworkId", "TenantIdValue")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PartnerNetworkTenants_Active_Network_Tenant")
+                        .HasFilter("\"Status\" IN (1, 2, 3)");
+
+                    b.HasIndex("TenantIdValue", "Status")
+                        .HasDatabaseName("IX_PartnerNetworkTenants_Tenant_Status");
+
+                    b.ToTable("PartnerNetworkTenants", (string)null);
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.PaymentAggregate.GatewayPayment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4929,6 +5078,10 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text");
 
+                    b.Property<string>("DesiredNetworkCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("Industry")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -4942,6 +5095,15 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
 
                     b.Property<Guid?>("OnboardedTenantId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("PartnerType")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<string>("RegionCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<string>("RejectionReason")
                         .HasMaxLength(500)

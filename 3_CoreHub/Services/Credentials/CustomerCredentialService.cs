@@ -210,7 +210,7 @@ public class CustomerCredentialService : ICustomerCredentialService
             cred.IssuedAt,
             cred.ExpiresAt);
 
-        return new CredentialValidationResult(true, null, summary);
+        return new CredentialValidationResult(true, null, summary, issuer.TenantIdValue);
     }
 
     public async Task<int> ReconcileHtxMemberCredentialsAsync(int batchSize, CancellationToken ct)

@@ -42,6 +42,10 @@ public class ComponentTestBase : TestContext
         Services.AddSingleton<IAccountingService>(sp => new Mock<IAccountingService>().Object);
         Services.AddSingleton<VanAn.ShopERP.Modules.Priority.IPartnerCredentialVerifyService>(
             sp => new Mock<VanAn.ShopERP.Modules.Priority.IPartnerCredentialVerifyService>().Object);
+        Services.AddSingleton<ITenantRegistrationApiClient>(
+            sp => new Mock<ITenantRegistrationApiClient>().Object);
+        Services.AddSingleton<IPartnerNetworkApiClient>(
+            sp => new Mock<IPartnerNetworkApiClient>().Object);
         
         // Register ITenantProvider mock — required by Blazor components with [Inject] ITenantProvider
         var mockTenantProvider = new Mock<ITenantProvider>();

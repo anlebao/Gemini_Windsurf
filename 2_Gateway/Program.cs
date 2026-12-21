@@ -2063,6 +2063,12 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Credentials.ICredentialPresentationService, VanAn.CoreHub.Services.Credentials.CredentialPresentationService>();
             _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.Credentials.CredentialReconciliationWorker>();
 
+            // PR5B (VanAn Priority): HTX + Partner Expansion — regional PartnerNetwork governance,
+            // tenant trust-policy resolution, and post-onboarding partner completion.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.PartnerNetworks.IPartnerNetworkService, VanAn.CoreHub.Services.PartnerNetworks.PartnerNetworkService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.PartnerNetworks.IPartnerNetworkTrustService, VanAn.CoreHub.Services.PartnerNetworks.PartnerNetworkTrustService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Registrations.IPartnerOnboardingCompletionService, VanAn.CoreHub.Services.Registrations.PartnerOnboardingCompletionService>();
+
             _ = builder.Services.AddHostedService<NatsSyncWorker>();
 
 

@@ -1,3 +1,4 @@
+using VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate;
 using VanAn.Shared.Domain.Common;
 
 namespace VanAn.Shared.Domain.Aggregates.TenantAggregate
@@ -56,6 +57,11 @@ namespace VanAn.Shared.Domain.Aggregates.TenantAggregate
         // ── Onboarding result (set when admin creates tenant from this registration) ──
         public Guid? OnboardedTenantId { get; private set; }
 
+        // ── PR5B: Optional external partner / HTX intake metadata (additive) ────────
+        public RegistrationPartnerType PartnerType { get; private set; } = RegistrationPartnerType.StandardMerchant;
+        public string? RegionCode { get; private set; }
+        public string? DesiredNetworkCode { get; private set; }
+
         // EF Core requires parameterless constructor
         private TenantRegistration() { }
 
@@ -70,6 +76,9 @@ namespace VanAn.Shared.Domain.Aggregates.TenantAggregate
         /// <param name="industry">Optional industry/category from demo.</param>
         /// <param name="logoUrl">Optional logo URL from demo upload.</param>
         /// <param name="contactEmail">Optional contact email.</param>
+        /// <param name="partnerType">Optional PR5B partner type (defaults to StandardMerchant).</param>
+        /// <param name="regionCode">Optional PR5B platform-defined rollout region code (max 32 chars).</param>
+        /// <param name="desiredNetworkCode">Optional PR5B desired network slug (required for NetworkPartner).</param>
         public static TenantRegistration Create(
             string shopName,
             string contactName,
@@ -78,12 +87,35 @@ namespace VanAn.Shared.Domain.Aggregates.TenantAggregate
             bool turnstileVerified,
             string? industry = null,
             string? logoUrl = null,
-            string? contactEmail = null)
+            string? contactEmail = null,
+            RegistrationPartnerType partnerType = RegistrationPartnerType.StandardMerchant,
+            string? regionCode = null,
+            string? desiredNetworkCode = null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(shopName);
             ArgumentException.ThrowIfNullOrWhiteSpace(contactName);
             ArgumentException.ThrowIfNullOrWhiteSpace(contactPhone);
             ArgumentException.ThrowIfNullOrWhiteSpace(source);
+
+            if (!Enum.IsDefined(partnerType))
+                throw new ArgumentException($"Invalid RegistrationPartnerType: {partnerType}.", nameof(partnerType));
+
+            string? normalizedRegion = null;
+            if (!string.IsNullOrWhiteSpace(regionCode))
+            {
+                normalizedRegion = regionCode.Trim();
+                if (normalizedRegion.Length > 32)
+                    throw new ArgumentException("RegionCode cannot exceed 32 characters.", nameof(regionCode));
+            }
+
+            string? normalizedNetworkCode = null;
+            if (!string.IsNullOrWhiteSpace(desiredNetworkCode))
+            {
+                normalizedNetworkCode = PartnerNetworkSlug.NormalizeAndValidate(desiredNetworkCode, nameof(desiredNetworkCode));
+            }
+
+            if (partnerType == RegistrationPartnerType.NetworkPartner && string.IsNullOrWhiteSpace(normalizedNetworkCode))
+                throw new ArgumentException("DesiredNetworkCode is required when PartnerType is NetworkPartner.", nameof(desiredNetworkCode));
 
             var registration = new TenantRegistration
             {
@@ -95,6 +127,9 @@ namespace VanAn.Shared.Domain.Aggregates.TenantAggregate
                 Industry = industry,
                 LogoUrl = logoUrl,
                 ContactEmail = contactEmail,
+                PartnerType = partnerType,
+                RegionCode = normalizedRegion,
+                DesiredNetworkCode = normalizedNetworkCode,
                 Status = RegistrationStatus.Submitted,
                 SubmittedAt = DateTime.UtcNow
             };
