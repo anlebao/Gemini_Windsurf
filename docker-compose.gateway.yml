@@ -138,6 +138,10 @@ services:
       # Multi-VPS: ShopERP BaseUrl points to REMOTE VPS via VPC internal IP
       - ShopERP__BaseUrl=http://${SHOPERP_REMOTE_HOST}:80/
       - InternalLoyalty__ApiKey=${INTERNAL_LOYALTY_API_KEY:-vanan-internal-loyalty-prod-2026}
+      # PR3B OQ-1: membership subscription — default OFF cho tới khi product validation
+      # chốt thu thật; bật bằng PRIORITY_SUBSCRIPTION_ENABLED=true trong .env khi go-live.
+      - PrioritySubscription__Enabled=${PRIORITY_SUBSCRIPTION_ENABLED:-false}
+      - PrioritySubscription__RenewalJobEnabled=${PRIORITY_SUBSCRIPTION_JOB_ENABLED:-false}
       # ATRS-17 (FR-001): Gateway → atrs internal account-status sync.
       - Atrs__BaseUrl=${ATRS_BASE_URL:-http://${ATRS_REMOTE_HOST:-atrs}:5080/}
       - Atrs__InternalApiKey=${ATRS_INTERNAL_API_KEY:-}

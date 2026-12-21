@@ -128,6 +128,9 @@ services:
       # Không có Seq trên demo → logs qua `docker logs`.
       - ShopERP__BaseUrl=http://shoperp:80/
       - InternalLoyalty__ApiKey=${INTERNAL_LOYALTY_API_KEY:-vanan-demo-loyalty}
+      # PR3B OQ-1: membership subscription — thu thật chờ product validation → flag OFF trên demo.
+      - PrioritySubscription__Enabled=${PRIORITY_SUBSCRIPTION_ENABLED:-false}
+      - PrioritySubscription__RenewalJobEnabled=${PRIORITY_SUBSCRIPTION_JOB_ENABLED:-false}
       - Atrs__BaseUrl=http://atrs:5080/
       - Atrs__InternalApiKey=${ATRS_INTERNAL_API_KEY:-}
       - Livestream__WebhookSecret=${LIVE_HOOK_SECRET:-}

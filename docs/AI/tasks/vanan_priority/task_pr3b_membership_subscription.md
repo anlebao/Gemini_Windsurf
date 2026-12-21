@@ -1,6 +1,6 @@
 # TASK CARD PR3B — PRIORITY MEMBERSHIP + SUBSCRIPTION (RECURRING BILLING)
 
-> Status: 🔵 READY (2026-12-15) — SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` (M4 §1.3, P2 §1.2, D-BILL §3, §11.2 commercialization) · Master plan `docs/AI/plans/vanan-priority-master-plan.md` §2+§3 · Depends: **PR3A** (metering caller + rate-cards priority đã hoạt động)
+> Status: 🟡 IMPLEMENTED (2026-12-21) — domain+service+payment+job+API+UI+tests xong, push `49a448e7`; chờ deploy demo + RV (flag `PrioritySubscription:Enabled=false` mặc định — OQ-1 chưa chốt thu thật). SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` (M4 §1.3, P2 §1.2, D-BILL §3, §11.2 commercialization) · Master plan `docs/AI/plans/vanan-priority-master-plan.md` §2+§3 · Depends: **PR3A** (metering caller + rate-cards priority đã hoạt động)
 > Phạm vi: `PriorityMembership` + `PrioritySubscription` entities + renewal job + payment Tingee/VietQR qua pipeline hiện có + hóa đơn VAT qua e-invoice pipeline hiện có + grace period + downgrade + cancel end-of-period + notification trước renewal.
 >
 > **SRS warning:** "chỉ triển khai sau khi xác định rõ khách nhận giá trị gì từ platform (không phải từ shop)" — **product validation là điều kiện tiên quyết** (OQ-1). Card này spec kỹ thuật đầy đủ nhưng KHÔNG deploy bật thu thật khi product chưa chốt giá trị membership.
