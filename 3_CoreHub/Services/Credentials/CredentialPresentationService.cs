@@ -102,36 +102,40 @@ public class CredentialPresentationService : ICredentialPresentationService
         var codeHash = HashCode(rawCode);
         var now = DateTime.UtcNow;
 
-        var manageTx = _context.Database.CurrentTransaction is null;
-        await using var tx = manageTx ? await _context.Database.BeginTransactionAsync(ct) : null;
+        var strategy = _context.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            var manageTx = _context.Database.CurrentTransaction is null;
+            await using var tx = manageTx ? await _context.Database.BeginTransactionAsync(ct) : null;
 
-        var consent = await _consentService.GrantAsync(new GrantConsentCommand(
-            CustomerId: customerId,
-            Purpose: ConsentPurposeKind.CredentialSharing,
-            TenantScopeId: request.TargetTenantId,
-            Source: ConsentSource.Api,
-            EvidenceReference: presentationId.ToString()), ct);
+            var consent = await _consentService.GrantAsync(new GrantConsentCommand(
+                CustomerId: customerId,
+                Purpose: ConsentPurposeKind.CredentialSharing,
+                TenantScopeId: request.TargetTenantId,
+                Source: ConsentSource.Api,
+                EvidenceReference: presentationId.ToString()), ct);
 
-        if (consent.ConsentId is null || consent.ConsentId == Guid.Empty)
-            throw new InvalidOperationException("Failed to record CredentialSharing consent.");
+            if (consent.ConsentId is null || consent.ConsentId == Guid.Empty)
+                throw new InvalidOperationException("Failed to record CredentialSharing consent.");
 
-        var presentation = CredentialPresentation.Create(
-            presentationId,
-            customerId,
-            request.TargetTenantId,
-            codeHash,
-            distinctIds,
-            now,
-            ttlMinutes,
-            consent.ConsentId.Value.ToString());
+            var presentation = CredentialPresentation.Create(
+                presentationId,
+                customerId,
+                request.TargetTenantId,
+                codeHash,
+                distinctIds,
+                now,
+                ttlMinutes,
+                consent.ConsentId.Value.ToString());
 
-        _context.CredentialPresentations.Add(presentation);
-        await _context.SaveChangesAsync(ct);
+            _context.CredentialPresentations.Add(presentation);
+            await _context.SaveChangesAsync(ct);
 
-        if (tx is not null)
-            await tx.CommitAsync(ct);
+            if (tx is not null)
+                await tx.CommitAsync(ct);
 
-        return new CreateCredentialPresentationResult(presentation.Id, rawCode, presentation.ExpiresAt);
+            return new CreateCredentialPresentationResult(presentation.Id, rawCode, presentation.ExpiresAt);
+        });
     }
 
     public async Task<VerifyCredentialPresentationResult> VerifyAsync(
