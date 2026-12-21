@@ -1,6 +1,6 @@
 # TASK CARD PR3B — PRIORITY MEMBERSHIP + SUBSCRIPTION (RECURRING BILLING)
 
-> Status: 🟡 IMPLEMENTED (2026-12-21) — domain+service+payment+job+API+UI+tests xong, push `49a448e7`; chờ deploy demo + RV (flag `PrioritySubscription:Enabled=false` mặc định — OQ-1 chưa chốt thu thật). SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` (M4 §1.3, P2 §1.2, D-BILL §3, §11.2 commercialization) · Master plan `docs/AI/plans/vanan-priority-master-plan.md` §2+§3 · Depends: **PR3A** (metering caller + rate-cards priority đã hoạt động)
+> Status: ✅ IMPLEMENTED + DEPLOYED FLAG-OFF (2026-12-21) — code `49a448e7`/`a0200074`/`44a7750b`, 30/30 tests xanh, PG migration applied demo, RV kill-switch pass (§10). **Thu thật chờ OQ-1/OQ-4.** SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` (M4 §1.3, P2 §1.2, D-BILL §3, §11.2 commercialization) · Master plan `docs/AI/plans/vanan-priority-master-plan.md` §2+§3 · Depends: **PR3A** (metering caller + rate-cards priority đã hoạt động)
 > Phạm vi: `PriorityMembership` + `PrioritySubscription` entities + renewal job + payment Tingee/VietQR qua pipeline hiện có + hóa đơn VAT qua e-invoice pipeline hiện có + grace period + downgrade + cancel end-of-period + notification trước renewal.
 >
 > **SRS warning:** "chỉ triển khai sau khi xác định rõ khách nhận giá trị gì từ platform (không phải từ shop)" — **product validation là điều kiện tiên quyết** (OQ-1). Card này spec kỹ thuật đầy đủ nhưng KHÔNG deploy bật thu thật khi product chưa chốt giá trị membership.
@@ -203,7 +203,54 @@ STOP at first failure — `.devin/rules/runtime-verification.md`. RV thu tiền 
 | # | Open question — BLOCKING trước khi bật thu thật |
 |---|---|
 | OQ-1 | **Product validation (SRS yêu cầu):** khách nhận giá trị gì từ membership platform-level (không phải từ shop)? Giá monthly/annual cụ thể? — chưa chốt thì chỉ deploy code với flag OFF |
-| OQ-2 | Renewal job host ở Gateway hay service hiện có nào — verify precedent background jobs ở Gateway trước khi quyết |
-| OQ-3 | `CreateLinkAsync` hiện có gắn cứng Order không — cần mở rộng reference type thế nào (additive) — verify signature khi bắt đầu; manual confirm path có cần không GĐ-1 |
-| OQ-4 | Mẫu hóa đơn VAT cho membership (bán lẻ cá nhân vs B2B) — kế toán platform xác nhận trước khi thu thật (D-LEGAL.4) |
-| OQ-5 | Grace 7 ngày + nhắc T-7/T-3/T-1 — owner confirm hay muốn khác? |
+| OQ-2 | ✅ RESOLVED 12-21: host ở **Gateway** — precedent `LoyaltyBudgetMonthlyResetJob` cùng CoreHub, `IBackgroundServiceToggleService` runtime toggle + config `PrioritySubscription:RenewalJobEnabled` |
+| OQ-3 | ✅ RESOLVED 12-21: `GatewayPayment` mở rộng additive `ReferenceType`/`ReferenceId` + `CreateForSubscription`; `CreateSubscriptionLinkAsync` dùng platform-level `PaymentProviderConfig` (TenantId.Empty); webhook branch theo `IsSubscriptionPayment` → `ConfirmPaymentAsync`; manual confirm path KHÔNG cần GĐ-1 (Tingee webhook đủ) |
+| OQ-4 | Mẫu hóa đơn VAT cho membership (bán lẻ cá nhân vs B2B) — kế toán platform xác nhận trước khi thu thật (D-LEGAL.4). **Hook sẵn:** `EmitPaidAsync` enqueue `PrioritySubscriptionPaid` outbox event — consumer e-invoice nối vào đây khi OQ-4 chốt |
+| OQ-5 | Grace 7 ngày + nhắc T-7/T-3/T-1 — owner confirm hay muốn khác? (config `PriorityMembership:GraceDays`/`ReminderOffsetsDays` — đổi được không cần code) |
+
+---
+
+## 10. IMPLEMENTATION RESULTS (2026-12-21)
+
+### Files delivered
+- `1_Shared/Domain.cs` — `PriorityMembership` + `PrioritySubscription` + enums (`Level`/`MembershipStatus`/`SubscriptionPeriod`/`SubscriptionStatus`) ~L7726; `GatewayPayment` + `ReferenceType`/`ReferenceId`/`CreateForSubscription`/`IsSubscriptionPayment`; `OutboxMessage.EventTypes` + `PrioritySubscriptionPaid`/`PriorityMembershipChanged`
+- `3_CoreHub/Infrastructure/Configurations/PrioritySubscriptionConfiguration.cs` + `PaymentGatewayConfiguration.cs` (ReferenceType max 40, ReferenceId index); `IVanAnDbContext`/`VanAnDbContext` DbSets; `ShopERPDbContext` DbSets + `Ignore` (PG-only — no SQLite migration)
+- `3_CoreHub/Services/Priority/PrioritySubscriptionService.cs` — subscribe (pending dedupe T1c, re-subscribe expired → new row), `HandlePaymentConfirmedAsync` (idempotent, pending→Activate / active-grace-cancelled→Renew nối từ `CurrentPeriodEnd` cũ), `CancelAsync` end-of-period, `GetMyMembershipAsync` lazy-expiry; emit `PrioritySubscriptionPaid` + `PriorityMembershipChanged` qua `IOutboxRepository`
+- `3_CoreHub/Services/Priority/PrioritySubscriptionRenewalService.cs` + `PrioritySubscriptionRenewalJob.cs` — hourly cycle: pending TTL sweep → cancelled-past-end expire → grace expire+downgrade+notify → active quá hạn → Grace+GraceUntil+notify → AutoRenew: link (PendingGatewayPaymentId guard) + reminders T-7/T-3/T-1 dedupe `priority-renewal-d{N}-{yyyyMMdd}`; kill switches `PrioritySubscription:RenewalJobEnabled` + toggle service
+- `3_CoreHub/Services/Payments/PaymentGatewayService.cs` — `CreateSubscriptionLinkAsync` (platform `PaymentProviderConfig` TenantId.Empty) + webhook branch `IsSubscriptionPayment` → `IPrioritySubscriptionService.ConfirmPaymentAsync` (order path untouched)
+- `2_Gateway/Controllers/PriorityMembershipController.cs` — `GET me` / `POST subscribe` / `POST cancel`, X-Customer-Token boundary, `priority-write` rate limit, flag-off → 404/503 `membership_disabled`; DI Program.cs
+- `5_WebApps/KhachLink/` — `Components/PriorityMembershipCard.razor` (level/hạn/pay-pending/subscribe/cancel modal end-of-period text) + `Services/Http/PriorityMembershipHttpService.cs` + nhúng `Pages/PriorityHub.razor` (cả nhánh eligible lẫn acquisition)
+- `docker-compose.gateway.yml` + `deploy/demo/docker-compose.demo.yml` — `PrioritySubscription__Enabled`/`RenewalJobEnabled` env, **default `false`** (OQ-1)
+
+### Migration
+`20261221035703_AddPrioritySubscription` — additive: `PriorityMemberships` (unique CustomerId), `PrioritySubscriptions` (partial unique MembershipId WHERE Status IN 0,1,2), `GatewayPayments` + `ReferenceType`/`ReferenceId` + index. Applied demo PG 12-21.
+
+### Test status — 30/30 xanh
+- `PrioritySubscriptionTests` **25/25**: T1a–T19b — subscribe/pending-dedupe/reject/re-subscribe, price snapshot, activate period monthly+annual, lazy expiry 72h, cancel end-of-period + idempotent, webhook replay no double-extend, job idempotent link, cancel→no-link, grace→paid keeps days (kỳ nối `CurrentPeriodEnd`), grace→expired→downgrade+outbox event, reminders dedupe T-7/T-3/T-1, VN content, unknown payment graceful, customer isolation, both kill-switches, privacy-never-gated scan, no-`priority.membership`-ingest assert
+- `PriorityMembershipCardTests` (bUnit) **5/5**: T22 render level/hạn, cancel modal end-of-period date, pending-payment hides renew, free→subscribe CTA, null→fail-open
+- Regression: `Priority|PaymentGateway` suites **340/340** xanh
+- E2E spec `priority-membership.spec.ts` — dev-token gated, self-skip ngoài RV window
+
+### Bugs found & fixed in-session
+1. `Renew()` tính kỳ mới `max(now, oldEnd)` → mất grace days → sửa nối từ `CurrentPeriodEnd` cũ (card T11 literal)
+2. `ShopERPDbContext` thiếu `DbSet` impl cho `IVanAnDbContext` member mới (CS0535) → DbSet + `Ignore` PG-only precedent
+3. `PriorityMembershipCard` thiếu `@using Composite` → RZ10012 `VanAnModal` render raw markup (bUnit pass giả) → `44a7750b`
+4. Kill-switch key lệch card (`PriorityMembership:Enabled` → `PrioritySubscription:Enabled`) + `me` chưa ẩn khi flag off → controller check trả 404
+5. `PriorityMembershipController` rate-limit policy `priority-sensitive` không tồn tại → `priority-write` (precedent `PriorityOnboardingController`)
+
+### RV demo 12-21 (flag OFF per OQ-1)
+| Check | Result |
+|---|---|
+| Migration applied | `PriorityMemberships`/`PrioritySubscriptions` + `ReferenceType`/`ReferenceId` cols ✓ |
+| `PrioritySubscription__Enabled=false` env | ✓ (compose scp'ed — host `/home/vanan/repo` KHÔNG phải git checkout, phải scp file) |
+| `GET me` + customer token | **404** `membership_disabled` ✓ |
+| `POST subscribe` | **503** `membership_disabled` ✓ |
+| No token | reject ✓ |
+| dev-token window | open/close đúng governance — log `task_card_04_dev_otp_gate.md` |
+
+### Go-live checklist (khi OQ-1/OQ-4 chốt)
+1. Set giá `PriorityMembership:MonthlyPriceVnd`/`AnnualPriceVnd` (appsettings gateway + prod compose env)
+2. Seed `PaymentProviderConfig` row `TenantId.Empty` (platform Tingee config — Vạn An là payee)
+3. `PRIORITY_SUBSCRIPTION_ENABLED=true` + `PRIORITY_SUBSCRIPTION_JOB_ENABLED=true` trong `.env` (prod + demo)
+4. E-invoice consumer subscribe `PrioritySubscriptionPaid` outbox event (hook `EmitPaidAsync` đã sẵn)
+5. RV §7 đầy đủ: subscribe → link thật → webhook → active → cancel UI → reminder notification
