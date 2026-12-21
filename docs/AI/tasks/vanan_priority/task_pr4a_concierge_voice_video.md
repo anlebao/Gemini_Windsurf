@@ -1,6 +1,6 @@
 # TASK CARD PR4A — CONCIERGE VOICE/VIDEO CHO PRIORITY (Call Grant + Escalation Routing + Voice Integration)
 
-> Status: 🔵 READY (2026-12-15) — SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` (D-COMM §3, AC-07/AC-08 §12) · Master plan `docs/AI/plans/vanan-priority-master-plan.md` §2 anti-regression + §3 Phase 4 · Depends: **PR2B + PR2C đã merge** (Priority Inbox + Priority Hub tồn tại thật); PR1B consent enforcement đã hoạt động
+> Status: ✅ DONE + RV DEMO PASS (2026-12-21) — commits `c960261e` + `e4629fad` · SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` (D-COMM §3, AC-07/AC-08 §12) · Master plan `docs/AI/plans/vanan-priority-master-plan.md` §2 anti-regression + §3 Phase 4 · Depends: **PR2B + PR2C đã merge** (Priority Inbox + Priority Hub tồn tại thật); PR1B consent enforcement đã hoạt động
 > Phạm vi: wire `vanan-voice` production vào Priority Hub/Inbox bằng **server-issued call grant**; escalation routing theo routing service của PR2B; context verify `Conversation.TenantId` trong vanan-voice; UI KhachLink/ShopERP dùng `VoiceCallPanel` hiện có. KHÔNG xây WebRTC/signaling mới.
 >
 > **TDD bắt buộc:** viết test T1–T30 (§7) TRƯỚC, xem fail, mới implement. Không implement endpoint/service/UI chưa có test.
@@ -329,3 +329,47 @@ STOP at first failure. Rollback: tắt `Priority_Enabled` hoặc remove `priorit
 | OQ-2 | Video call có cần opt-in riêng ở tenant config ngoài `Voice_Call_Enabled` không? Hiện voice/video cùng flag; nếu owner muốn tách, thêm flag ở task riêng trước. |
 | OQ-3 | TTL grant 10 phút có phù hợp pilot? Có thể config 2–30 phút; không hardcode ngoài default. |
 | OQ-4 | Có cần hiển thị tên staff cho khách trước khi gọi không? Card mặc định chỉ opaque target id; nếu UX cần display name phải đi qua sharing/permission policy riêng. |
+
+---
+
+## 11. IMPLEMENTATION + RV EVIDENCE (2026-12-21)
+
+### File map (commit `c960261e` + `e4629fad`)
+
+| Layer | File | Ghi chú |
+|---|---|---|
+| Domain | `1_Shared/Domain.cs` (~7387) | `PriorityConciergeCallGrant` + enums `Direction`/`Media`/`Status`; `Create`/`Revoke`/`MarkExpired`/`IsUsable`; TTL 2–30 phút |
+| EF | `3_CoreHub/Infrastructure/Configurations/PriorityConciergeCallGrantConfiguration.cs` + migration `20261221113120_AddPriorityConciergeCallGrants` | Partial unique idx (session,caller,direction,media,escalation) WHERE Status=1 — idempotency ở DB level |
+| Service | `3_CoreHub/Services/Priority/PriorityConciergeCallService.cs` | Customer/staff intents; consent Presence/ProactiveCommunications fail-closed; reuse sớm (không lặp route/ensure); lazy-expire nhả unique slot |
+| Routing | `5_WebApps/ShopERP/Modules/Priority/PriorityStaffRoutingService.cs` | **PR2B gap closed** — `ResolveConciergeTargetAsync`: level 0 → AssignedToStaffUserId nếu eligible else on-shift Staff/Owner; ≥1 → Owner |
+| Internal API | `InternalPrioritySessionController.sessions/{id}/concierge-route` (GET, X-Internal-Api-Key) | Session validate + route decision, `{staffUserId,reason,isManagerEscalation}` |
+| Gateway | `PriorityConciergeCallsController` + `PriorityConciergeShopClient` (`IPriorityShopInternalClient`) + `PriorityConciergeRateLimiter` + `PriorityConciergeGrantRevocationSubscriber` | X-Customer-Token + staff JWT (tenant từ claim, không body); NATS `priority.session.ended` + `consent.revoked` dedupe ProcessedSyncEvent |
+| Voice | `vanan-voice appsettings.json` `Voice:ContextVerifySql:priority` | grant→conversation join, trả `c."TenantId"`, fail-closed (status/expiry/participants) |
+| UI | KhachLink `PriorityConciergeCallPanel` + `PriorityConciergeHttpService` + wire `PriorityHub`; ShopERP `PriorityConciergeCallbackPanel` + `PriorityConciergeShopClient` + wire `PriorityInbox` | Media acquire sau explicit click (AC-08); consent-denied → disabled reason |
+
+### Test results
+
+- **T1–T16** domain+service: 35/35 `VanAn.Core.Tests` concierge tests xanh (incl. T10 idempotent-no-dup, T11 consent-revoke fail-closed)
+- **T17–T20** voice context routing: 5/5 `PriorityContextTests` xanh
+- **T21–T25** real-PG verifier: Testcontainers — CI-gated (Docker off local, tenantai precedent)
+- **T26–T27** controller: auth/error-map/rate-limit/no-PII — trong 35 Core tests
+- **T28** KhachLink bUnit: pass; **T29/T30** ShopERP callback bUnit: 3/3 xanh
+
+### RV demo evidence (host vanan@192.168.1.146)
+
+1. Migration `PriorityConciergeCallGrants` applied trên demo PG (20 cols + 3 idx + partial unique).
+2. `concierge-route` internal: 401 no-key; 200 `{found,active,targetStaffUserId,on_shift}` với session thật + seeded shift.
+3. Customer intent E2E: X-Customer-Token (dev-token window) → **200 grantId `3051f37c`**, `voiceContextType=priority`, `voiceContextReference=grantId`, expiresAt +10min, target=on-shift staff.
+4. Consent fail-closed: chưa grant `Presence` → **403**; sau `POST /consents` 201 → intent 200.
+5. Idempotent: retry cùng key → cùng grantId, không dup row.
+6. Revoke: `POST /{grantId}/revoke` → 200, PG Status=3 `rv_done`.
+7. Verifier SQL trên PG thật: active grant → trả `TenantId`; revoked grant → 0 rows (fail-closed).
+8. Voice container: `Voice__ContextVerifySql__priority` env wired (compose `e4629fad`), `/v1/health` ok.
+9. Dev-token window mở/đóng đúng governance — endpoint 404 sau đóng.
+
+### Còn lại khi go-live (non-blocking)
+
+- Playwright Hub/Inbox browser pass (media prompt timing) — layer 3–4 RV.
+- OQ-1 (manager = Owner role — hiện dùng Owner), OQ-2 (video share `Voice_Call_Enabled`), OQ-3 (TTL 10min default), OQ-4 (opaque id, không display name) — product decisions, ghi lại để owner chốt.
+- Prod compose cần `Voice__ContextVerifySql__priority` (hoặc image mới có appsettings đã commit).
+- `voice_calls` metadata link (`contextReferenceId = grantId`) assert qua cuộc gọi thật — cần 2 browser + TURN.

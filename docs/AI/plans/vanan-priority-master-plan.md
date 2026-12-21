@@ -82,7 +82,7 @@ Mỗi task card PHẢI tuân thủ — review reject nếu thiếu:
 
 | Card | Nội dung | Depends |
 |---|---|---|
-| **PR4A** `task_pr4a_concierge_voice_video.md` | Wire vanan-voice vào priority flow (gọi nhân viên/quản lý từ Hub + từ Priority Inbox) + escalation routing theo Shift/permission + context verify `Conversation.TenantId` | PR2B, PR2C |
+| **PR4A** `task_pr4a_concierge_voice_video.md` | Wire vanan-voice vào priority flow (gọi nhân viên/quản lý từ Hub + từ Priority Inbox) + escalation routing theo Shift/permission + context verify `Conversation.TenantId` | PR2B, PR2C — ✅ **DONE + RV DEMO PASS 21/12** (`c960261e`/`e4629fad` — 43 tests xanh, grant E2E 200 + revoke + fail-closed consent/verifier SQL live trên demo; Playwright call-flow + T21–T25 CI còn lại) |
 | **PR4B** `task_pr4b_contextual_guidance.md` | Rule-based guidance từ `CustomerPreferenceLabel` + templates tiếng Việt + dismiss-able; TenantAI assist (opt-in, chỉ trên data được consent) | PR2B — ✅ **DONE + RV DEMO PASS 21/12** (`e9c5f966`/`70283cc9` — 32/32 tests, rule cards live + revoke→403 no-cache, AI degrade an toàn no-persistence; AI flag OFF mặc định, Playwright/browser RV + go-live LLM key còn lại) |
 
 ### PHASE 5 — CROSS-TENANT EXPANSION
