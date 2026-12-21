@@ -102,6 +102,10 @@ var app = builder.Build();
     SeedCaller(db, app.Configuration["TenantAi:BootstrapPlatformIngest"],
         scopesJson: "[\"ingest\"]",
         tenantScopeJson: ParseGuidScope(VanAn.TenantAi.Contracts.PlatformIds.PlatformTenant.ToString()));
+    // PR4B: gateway-priority caller — scope "priority-guidance" ONLY (no-persistence
+    // assist; không chat/ingest). Tenant scope null = mọi tenant có signed ctx hợp lệ.
+    SeedCaller(db, app.Configuration["TenantAi:BootstrapPriorityGuidance"],
+        scopesJson: "[\"priority-guidance\"]", tenantScopeJson: null);
 
     // task_ai_p3 — policy-as-data system defaults (FR-3 matrix + [G15] matrix).
     // Runtime seed (not migration) so defaults can evolve without schema churn.

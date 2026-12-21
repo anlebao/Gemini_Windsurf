@@ -139,6 +139,9 @@ services:
       - TenantAi__BaseUrl=http://tenantai:5060/
       - TenantAi__CallerId=gateway
       - TenantAi__CtxSigningSecret=${TENANTAI_CTX_SIGNING_SECRET:-}
+      # PR4B: priority-guidance caller riêng (scope priority-guidance, KHÔNG public-chat)
+      - TenantAi__PriorityGuidanceCallerId=gateway-priority
+      - TenantAi__PriorityGuidanceCallerKey=${TENANTAI_PRIORITY_KEY:-DEMO-PG-KEY}
       - BusinessLookup__ApiKey=${DOANHNGHIEP_API_KEY:-}
       - BusinessLookup__DailyLimit=50
       - BusinessLookup__CacheMinutes=1440
@@ -415,6 +418,7 @@ services:
       - ConnectionStrings__TenantAi=Host=tenantai-pg;Port=5432;Database=vanan_ai;Username=vanan_ai;Password=${TENANTAI_PG_PASSWORD}
       - TenantAi__Enabled=true
       - TenantAi__BootstrapCaller=${TENANTAI_BOOTSTRAP_CALLER:-gateway:DEMO-TAI-KEY}
+      - TenantAi__BootstrapPriorityGuidance=${TENANTAI_BOOTSTRAP_PRIORITY:-gateway-priority:DEMO-PG-KEY}
       - TenantAi__BootstrapIngest=${TENANTAI_BOOTSTRAP_INGEST:-}
       - TenantAi__BootstrapPlatformIngest=${TENANTAI_BOOTSTRAP_PLATFORM_INGEST:-}
       - TenantAi__CtxSigningSecret=${TENANTAI_CTX_SIGNING_SECRET}

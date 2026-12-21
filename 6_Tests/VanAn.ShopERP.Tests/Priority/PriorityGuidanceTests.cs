@@ -401,6 +401,25 @@ public class PriorityGuidanceTests : IDisposable
         Assert.Equal("missing_personalization", after.DenyReason);
     }
 
+    [Fact(DisplayName = "T31: IsAiGuidanceEnabled — ambient tenant ≠ config tenant vẫn đọc được (internal call, no JWT claim)")]
+    public async Task T31_AiGuidanceFlag_AmbientTenantEmpty()
+    {
+        // Gateway internal endpoint (InternalApiKey, không JWT) → ambient tenant rỗng/khác
+        // → global filter ẩn config nếu thiếu IgnoreQueryFilters (bug fee-preview ab7de6b4).
+        using var scope = _sp.CreateScope();
+        var db = Db(scope);
+        var cfg = TenantPriorityConfig.Create(
+            new TenantId(TenantB), ServiceFeeMode.None, null, null,
+            DateTime.UtcNow.AddMinutes(-5), 1, null, null);
+        cfg.SetAiGuidanceEnabled(true, null);
+        db.TenantPriorityConfigs.Add(cfg);
+        await db.SaveChangesAsync();
+
+        var svc = scope.ServiceProvider.GetRequiredService<IPriorityGuidanceConsentService>();
+        Assert.True(await svc.IsAiGuidanceEnabledAsync(TenantB, CancellationToken.None));
+        Assert.False(await svc.IsAiGuidanceEnabledAsync(TenantA, CancellationToken.None));
+    }
+
     // ── T15–T19: guidance service orchestration ──────────────────────────────
 
     private async Task<Guid> SeedSessionAsync(Guid tenantId = default, Guid? customerId = null, bool open = true)

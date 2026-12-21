@@ -47,7 +47,11 @@ public sealed class PriorityGuidanceConsentService(
     {
         if (tenantId == Guid.Empty) return false;
         var at = DateTime.UtcNow;
+        // PLATFORM-LEVEL: replica rows dùng cho internal checks — ambient tenant rỗng
+        // trên Gateway (InternalApiKey, không JWT claim) nên phải IgnoreQueryFilters
+        // + lọc tường minh bằng tenantId (cùng pattern ConsentService.CheckAsync).
         var current = await db.TenantPriorityConfigs
+            .IgnoreQueryFilters()
             .Where(c => c.TenantId == new TenantId(tenantId)
                         && c.EffectiveFrom <= at
                         && (c.EffectiveTo == null || c.EffectiveTo > at))
