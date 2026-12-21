@@ -1,0 +1,88 @@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.UI.Platform.Components.Realtime
+@using VanAn.KhachLink.Services.Http
+@inject IPriorityConciergeHttpService ConciergeHttp
+
+@* PR4A §5.1: concierge voice/video call — server-issued grant; client KHÔNG chọn target.
+   Media (mic/camera) chỉ acquire SAU explicit click trên nút call của VoiceCallPanel
+   (AC-08) — component này chỉ mint grant, không tự start call, không auto acquire. *@
+
+@if (_intent is not null)
+{
+    <div data-testid="concierge-voice-panel">
+        <VoiceCallPanel Enabled="true"
+                        SubjectType="Shop"
+                        SubjectId="TenantId"
+                        CurrentUserId="CustomerId"
+                        PeerId="_intent.PeerId"
+                        Token="CustomerToken"
+                        ContextType="@(_intent.VoiceContextType ?? "priority")"
+                        ContextReference="@_intent.VoiceContextReference" />
+    </div>
+}
+else if (_noStaff)
+{
+    <div class="p-3 rounded" style="border:1px solid var(--vanan-priority-border);"
+         data-testid="concierge-no-staff">
+        <small>Hiện chưa có nhân viên trực phù hợp — bạn có thể để lại tin nhắn.</small>
+    </div>
+}
+else if (_error is not null)
+{
+    <div class="p-3 rounded" style="border:1px solid var(--vanan-priority-border);"
+         data-testid="concierge-call-error">
+        <small>Không kết nối được cuộc gọi — vui lòng thử lại sau.</small>
+    </div>
+}
+else
+{
+    <div class="d-flex flex-wrap gap-2" data-testid="concierge-call-buttons">
+        <button class="btn btn-outline-primary" @onclick='() => StartIntentAsync("audio")'
+                disabled="@_busy" data-testid="concierge-call-audio">Gọi thoại</button>
+        <button class="btn btn-outline-primary" @onclick='() => StartIntentAsync("video")'
+                disabled="@_busy" data-testid="concierge-call-video">Gọi video</button>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid TenantId { get; set; }
+    [Parameter] public Guid SessionId { get; set; }
+    [Parameter] public Guid CustomerId { get; set; }
+    [Parameter] public string? CustomerToken { get; set; }
+    [Parameter] public int EscalationLevel { get; set; }
+
+    private PriorityConciergeIntentModel? _intent;
+    private bool _busy;
+    private bool _noStaff;
+    private string? _error;
+
+    private async Task StartIntentAsync(string media)
+    {
+        if (_busy) return;
+        _busy = true;
+        _noStaff = false;
+        _error = null;
+        try
+        {
+            var result = await ConciergeHttp.CreateIntentAsync(
+                TenantId, SessionId, media, EscalationLevel,
+                idempotencyKey: null, customerToken: CustomerToken);
+            if (result.Success && result.GrantId is not null)
+            {
+                _intent = result;
+            }
+            else if (result.Error is "no_eligible_staff")
+            {
+                _noStaff = true;
+            }
+            else
+            {
+                _error = result.Error ?? "error";
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

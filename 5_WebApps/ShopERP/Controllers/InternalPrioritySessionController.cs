@@ -27,7 +27,9 @@ public class InternalPrioritySessionController(
     IPriorityVisitSessionService sessions,
     ShopERPDbContext db,
     IPriorityPresentationPassService presentationPasses,
-    IPriorityPassRateLimiter passRateLimiter) : ControllerBase
+    IPriorityPassRateLimiter passRateLimiter,
+    IPriorityStaffRoutingService routing,
+    IPriorityStaffEligibilityService eligibility) : ControllerBase
 {
     /// <summary>POST /api/internal/priority/check-in — tạo hoặc trả session open hiện có.</summary>
     [HttpPost("check-in")]
@@ -115,6 +117,66 @@ public class InternalPrioritySessionController(
                 checkedInAt = session.CheckedInAt,
                 expiresAt = session.ExpiresAt
             }
+        });
+    }
+
+    /// <summary>
+    /// PR4A: GET /api/internal/priority/sessions/{sessionId}/concierge-route — validate
+    /// session + trả route decision cho concierge call. direction=customer → target staff
+    /// qua routing service; direction=staff → target=customer + check staff eligible.
+    /// Response KHÔNG PII (ids + timestamps); customerId ok vì đây là internal boundary
+    /// (Gateway cần nó để set grant.CustomerId server-side).
+    /// </summary>
+    [HttpGet("sessions/{sessionId:guid}/concierge-route")]
+    public async Task<IActionResult> ConciergeRoute(
+        Guid sessionId,
+        [FromQuery] Guid tenantId,
+        [FromQuery] Guid? customerId,
+        [FromQuery] Guid? staffUserId,
+        [FromQuery] int escalationLevel,
+        [FromQuery] string direction,
+        CancellationToken ct)
+    {
+        if (tenantId == Guid.Empty || escalationLevel < 0)
+            return BadRequest(new { error = "tenantId and escalationLevel >= 0 are required." });
+
+        var session = await db.PriorityVisitSessions
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Id == sessionId && s.TenantId == new TenantId(tenantId), ct);
+        if (session is null)
+            return Ok(new { found = false, active = false });
+
+        var active = session.IsOpen() && !session.IsExpiredAt(DateTime.UtcNow);
+        var staffEligible = staffUserId is Guid sid
+            && await eligibility.IsEligibleAsync(tenantId, sid, ct);
+
+        Guid? targetStaffUserId = null;
+        string? routeReason = null;
+        var managerEscalation = false;
+
+        if (active && !string.Equals(direction, "staff", StringComparison.OrdinalIgnoreCase))
+        {
+            // Customer-initiated: ownership check — session phải của customer này.
+            if (customerId is not Guid cid || session.CustomerId != cid)
+                return Ok(new { found = true, active, ownerMismatch = true });
+
+            var route = await routing.ResolveConciergeTargetAsync(tenantId, sessionId, escalationLevel, ct);
+            targetStaffUserId = route?.StaffUserId;
+            routeReason = route?.Reason;
+            managerEscalation = route?.IsManagerEscalation ?? false;
+        }
+
+        return Ok(new
+        {
+            found = true,
+            active,
+            ownerMismatch = false,
+            customerId = session.CustomerId,
+            targetStaffUserId,
+            routeReason,
+            isManagerEscalation = managerEscalation,
+            staffEligible
         });
     }
 

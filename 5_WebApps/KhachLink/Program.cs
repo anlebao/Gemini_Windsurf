@@ -157,6 +157,9 @@ namespace VanAn.KhachLink
             // PR3B: Priority membership/subscription (me | subscribe | cancel) via Gateway.
             _ = builder.Services.AddScoped<Services.Http.PriorityMembershipHttpService>();
 
+            // PR4A: concierge call intents (voice/video grant) via Gateway.
+            _ = builder.Services.AddScoped<Services.Http.IPriorityConciergeHttpService, Services.Http.PriorityConciergeHttpService>();
+
             // PR2C: Priority hub experience + scoped elevation cache (30–60s).
             _ = builder.Services.AddScoped<Services.Http.PriorityExperienceHttpService>();
             _ = builder.Services.AddScoped<Services.IPriorityElevationState, Services.PriorityElevationState>();

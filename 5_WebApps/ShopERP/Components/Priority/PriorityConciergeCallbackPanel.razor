@@ -1,0 +1,78 @@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.UI.Platform.Components.Realtime
+@inject VanAn.ShopERP.Services.IPriorityConciergeShopClient ConciergeClient
+
+@* PR4A §5.2: staff callback — call lại customer trong session đang mở.
+   Chỉ server-side grant (consent ProactiveCommunications enforce ở Gateway);
+   media acquire sau explicit click (AC-08). Không hiển thị PII ngoài sharing grant. *@
+
+@if (_intent is not null)
+{
+    <div data-testid="concierge-callback-panel">
+        <VoiceCallPanel Enabled="true"
+                        SubjectType="Shop"
+                        SubjectId="TenantId"
+                        CurrentUserId="StaffUserId"
+                        PeerId="_intent.TargetUserId"
+                        Token="@_intent.StaffToken"
+                        ContextType="@(_intent.VoiceContextType ?? "priority")"
+                        ContextReference="@_intent.VoiceContextReference" />
+    </div>
+}
+else
+{
+    <div class="d-flex flex-wrap gap-2 align-items-center" data-testid="concierge-callback-buttons">
+        <button class="btn btn-outline-primary btn-sm" @onclick='() => StartIntentAsync("audio")'
+                disabled="@(Disabled || _busy)" data-testid="concierge-callback-audio">Gọi lại</button>
+        <button class="btn btn-outline-primary btn-sm" @onclick='() => StartIntentAsync("video")'
+                disabled="@(Disabled || _busy)" data-testid="concierge-callback-video">Video</button>
+        @if (Disabled && !string.IsNullOrEmpty(DisabledReason))
+        {
+            <small class="text-muted" data-testid="concierge-callback-disabled">@DisabledReason</small>
+        }
+        else if (_error is not null)
+        {
+            <small class="text-muted" data-testid="concierge-callback-disabled">@_error</small>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public Guid TenantId { get; set; }
+    [Parameter] public Guid SessionId { get; set; }
+    [Parameter] public Guid StaffUserId { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string? DisabledReason { get; set; }
+
+    private VanAn.ShopERP.Services.PriorityStaffIntentResult? _intent;
+    private bool _busy;
+    private string? _error;
+
+    private async Task StartIntentAsync(string media)
+    {
+        if (_busy || Disabled) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await ConciergeClient.CreateStaffIntentAsync(TenantId, SessionId, media, null);
+            if (result.Success && result.GrantId is not null)
+            {
+                _intent = result;
+            }
+            else
+            {
+                _error = result.Error switch
+                {
+                    "forbidden" or "consent_denied" => "Khách chưa cho phép liên hệ chủ động",
+                    "session_inactive" or "session_not_found" => "Phiên phục vụ đã kết thúc",
+                    _ => "Không kết nối được — thử lại sau"
+                };
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

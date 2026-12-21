@@ -67,12 +67,16 @@ public class PriorityHubTests : TestContext
         Services.AddSingleton(endpoints.Object);
         // KhachLinkLayout injects (page renders inside layout under bUnit).
         Services.AddSingleton<IThemeProvider>(new ThemeProvider());
+        Services.AddSingleton<VanAn.UI.Platform.Components.Realtime.VoiceCallCoordinator>();
         Services.AddSingleton(new ShopConfigHttpService(
             factory.Object, NullLogger<ShopConfigHttpService>.Instance));
         Services.AddSingleton(new KhachLinkInstanceHttpService(
             factory.Object, JSInterop.JSRuntime, NullLogger<KhachLinkInstanceHttpService>.Instance));
         Services.AddSingleton(new CommunityHttpService(
             factory.Object, NullLogger<CommunityHttpService>.Instance));
+        Services.AddSingleton(new PriorityMembershipHttpService(
+            factory.Object, NullLogger<PriorityMembershipHttpService>.Instance));
+        Services.AddSingleton(new Mock<VanAn.KhachLink.Services.Http.IPriorityConciergeHttpService>().Object);
         Services.AddSingleton(sp => new PWAService(
             JSInterop.JSRuntime,
             sp.GetRequiredService<NavigationManager>(),

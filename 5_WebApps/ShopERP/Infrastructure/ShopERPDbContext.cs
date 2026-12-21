@@ -186,6 +186,7 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<VanAn.Shared.Domain.Aggregates.PaymentAggregate.GatewayPayment> GatewayPayments { get; set; } // A3 — PG-only, Ignored below
         public DbSet<PriorityMembership> PriorityMemberships { get; set; } // PR3B — PG-only (customer-global), Ignored below
         public DbSet<PrioritySubscription> PrioritySubscriptions { get; set; } // PR3B — PG-only, Ignored below
+        public DbSet<PriorityConciergeCallGrant> PriorityConciergeCallGrants { get; set; } // PR4A — PG-only, Ignored below
         public DbSet<VanAn.Shared.Domain.Aggregates.DocumentAggregate.DocumentTemplate> DocumentTemplates { get; set; } // B4 — PG-only, Ignored below
         public DbSet<VanAn.Shared.Domain.Aggregates.DocumentAggregate.GeneratedDocument> GeneratedDocuments { get; set; } // B4 — PG-only, Ignored below
         public DbSet<ProductReferralConfig> ProductReferralConfigs { get; set; }
@@ -597,6 +598,7 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.PaymentAggregate.GatewayPayment>(); // A3 — payment links are PG-only
             _ = modelBuilder.Ignore<PriorityMembership>(); // PR3B — membership/subscription is PG-only
             _ = modelBuilder.Ignore<PrioritySubscription>(); // PR3B — membership/subscription is PG-only
+            _ = modelBuilder.Ignore<PriorityConciergeCallGrant>(); // PR4A — call grants are Gateway PG-only
             _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.DocumentAggregate.DocumentTemplate>(); // B4 — PG-only
             _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.DocumentAggregate.GeneratedDocument>(); // B4 — PG-only
             _ = modelBuilder.Ignore<ProductReferralConfig>();

@@ -2004,6 +2004,13 @@ namespace VanAn.Gateway
             // PR4B: guidance consent gate — Gateway-authoritative check (PR1B purposes)
             // cho internal endpoint; AI assist opt-in qua TenantAiForwarder priority caller.
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityGuidanceConsentService, VanAn.CoreHub.Services.Priority.PriorityGuidanceConsentService>();
+
+            // PR4A (concierge call grants): server-issued grants + ShopERP route forward +
+            // revocation consumer (session.ended + consent.revoked). Fail-closed everywhere.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityConciergeCallService, VanAn.CoreHub.Services.Priority.PriorityConciergeCallService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityShopInternalClient, VanAn.Gateway.Services.Priority.PriorityConciergeShopClient>();
+            _ = builder.Services.AddSingleton<VanAn.Gateway.Services.Priority.PriorityConciergeRateLimiter>();
+            _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityConciergeGrantRevocationSubscriber>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.PrioritySubscriptionRenewalService>();
             _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.Priority.PrioritySubscriptionRenewalJob>();
 

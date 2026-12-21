@@ -7395,6 +7395,108 @@ namespace VanAn.Shared.Domain
     }
 
     // ────────────────────────────────────────────────────────────────────────
+    // PR4A — VanAn Priority: server-issued concierge call grant (Gateway PG).
+    // Grant là authorization artifact ngắn hạn — voice verify grantId → caller/
+    // target/conversation/tenant/expiry; client KHÔNG tự chọn target. Không PII.
+    // ────────────────────────────────────────────────────────────────────────
+
+    public enum PriorityConciergeCallDirection { CustomerToStaff = 1, StaffToCustomer = 2 }
+    public enum PriorityConciergeCallMedia { Audio = 1, Video = 2 }
+    public enum PriorityConciergeCallGrantStatus { Active = 1, Expired = 2, Revoked = 3 }
+
+    /// <summary>
+    /// PR4A (AC-08): call grant — server cấp caller+target cố định, TTL ngắn.
+    /// vanan-voice verify grant trước khi ring (context type "priority", ref=grant Id).
+    /// TenantId = tenant của session/conversation (IMustHaveTenant qua BaseEntity).
+    /// </summary>
+    public class PriorityConciergeCallGrant : BaseEntity
+    {
+        public const int MinTtlMinutes = 2;
+        public const int MaxTtlMinutes = 30;
+
+        public Guid PrioritySessionId { get; private set; }
+        public Guid ConversationId { get; private set; }
+        public Guid CustomerId { get; private set; }
+        public Guid CallerUserId { get; private set; }
+        public Guid TargetUserId { get; private set; }
+        public PriorityConciergeCallDirection Direction { get; private set; }
+        public PriorityConciergeCallMedia Media { get; private set; }
+        public int EscalationLevel { get; private set; }
+        public string RouteReason { get; private set; } = "";
+        public PriorityConciergeCallGrantStatus Status { get; private set; }
+        public DateTime ExpiresAt { get; private set; }
+        public DateTime? RevokedAt { get; private set; }
+        public string? RevokeReason { get; private set; }
+
+        protected PriorityConciergeCallGrant() { }
+
+        public static PriorityConciergeCallGrant Create(
+            TenantId tenantId,
+            Guid prioritySessionId,
+            Guid conversationId,
+            Guid customerId,
+            Guid callerUserId,
+            Guid targetUserId,
+            PriorityConciergeCallDirection direction,
+            PriorityConciergeCallMedia media,
+            int escalationLevel,
+            string? routeReason,
+            int ttlMinutes,
+            DateTime utcNow)
+        {
+            if (prioritySessionId == Guid.Empty) throw new ArgumentException("PrioritySessionId cannot be empty.", nameof(prioritySessionId));
+            if (conversationId == Guid.Empty) throw new ArgumentException("ConversationId cannot be empty.", nameof(conversationId));
+            if (customerId == Guid.Empty) throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            if (callerUserId == Guid.Empty) throw new ArgumentException("CallerUserId cannot be empty.", nameof(callerUserId));
+            if (targetUserId == Guid.Empty) throw new ArgumentException("TargetUserId cannot be empty.", nameof(targetUserId));
+            if (ttlMinutes < MinTtlMinutes || ttlMinutes > MaxTtlMinutes)
+                throw new ArgumentOutOfRangeException(nameof(ttlMinutes), $"TTL must be {MinTtlMinutes}..{MaxTtlMinutes} minutes.");
+            if (escalationLevel < 0) throw new ArgumentOutOfRangeException(nameof(escalationLevel));
+
+            var reason = (routeReason ?? string.Empty).Trim();
+            if (reason.Length > 64) reason = reason[..64];
+
+            return new PriorityConciergeCallGrant
+            {
+                TenantId = tenantId,
+                PrioritySessionId = prioritySessionId,
+                ConversationId = conversationId,
+                CustomerId = customerId,
+                CallerUserId = callerUserId,
+                TargetUserId = targetUserId,
+                Direction = direction,
+                Media = media,
+                EscalationLevel = escalationLevel,
+                RouteReason = reason,
+                Status = PriorityConciergeCallGrantStatus.Active,
+                ExpiresAt = utcNow.ToUniversalTime().AddMinutes(ttlMinutes)
+            };
+        }
+
+        /// <summary>Grant usable = Active + chưa hết hạn tại utcNow.</summary>
+        public bool IsUsable(DateTime utcNow)
+            => Status == PriorityConciergeCallGrantStatus.Active && ExpiresAt > utcNow;
+
+        /// <summary>Revoke idempotent — revoke lần 2 giữ nguyên reason/at đầu.</summary>
+        public void Revoke(string? reason, DateTime utcNow)
+        {
+            if (Status != PriorityConciergeCallGrantStatus.Active) return;
+            Status = PriorityConciergeCallGrantStatus.Revoked;
+            RevokedAt = utcNow.ToUniversalTime();
+            RevokeReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()[..Math.Min(64, reason.Trim().Length)];
+            UpdateAudit();
+        }
+
+        /// <summary>Lazy expire — chỉ chuyển từ Active.</summary>
+        public void MarkExpired(DateTime utcNow)
+        {
+            if (Status != PriorityConciergeCallGrantStatus.Active) return;
+            Status = PriorityConciergeCallGrantStatus.Expired;
+            UpdateAudit();
+        }
+    }
+
+    // ────────────────────────────────────────────────────────────────────────
     // PR2D — VanAn Priority: per-tenant service fee config (append-only versions).
     // Canonical store = ShopERP SQLite (tenant-scoped, SRS §5.4); PG replica on
     // Gateway via "vanan.shoperp.priority.config.changed" up-sync (precedent:

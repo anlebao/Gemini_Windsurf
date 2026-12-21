@@ -205,6 +205,15 @@
                                                HeaderTitle="Concierge ưu tiên" />
                         </div>
                     }
+                    @* PR4A: voice/video concierge — chỉ khi có ACTIVE session (grant cần session). *@
+                    @if (_info.Experience?.ActiveSession is { } session)
+                    {
+                        <VanAn.KhachLink.Components.Priority.PriorityConciergeCallPanel
+                            TenantId="session.TenantId"
+                            SessionId="session.SessionId"
+                            CustomerId="@(_self?.CustomerId ?? Guid.Empty)"
+                            CustomerToken="@_customerToken" />
+                    }
                 }
                 else
                 {

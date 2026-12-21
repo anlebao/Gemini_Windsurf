@@ -114,6 +114,12 @@
                     }
                     <VanAn.ShopERP.Components.Priority.PriorityGuidancePanel
                         SessionId="item.SessionId" TenantId="_tenantId" StaffUserId="_staffUserId" />
+                    @* PR4A: staff callback voice/video — session mở mới gọi được. *@
+                    @if (item.Status is "Active" or "Acknowledged" or "Assigned")
+                    {
+                        <VanAn.ShopERP.Components.Priority.PriorityConciergeCallbackPanel
+                            TenantId="_tenantId" SessionId="item.SessionId" StaffUserId="_staffUserId" />
+                    }
                     <div class="d-flex flex-wrap gap-2">
                         @if (item.Status is "Active" or "Acknowledged" or "Assigned")
                         {

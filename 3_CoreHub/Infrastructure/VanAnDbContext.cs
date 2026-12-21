@@ -268,6 +268,9 @@ namespace VanAn.CoreHub.Infrastructure
         public DbSet<PriorityMembership> PriorityMemberships { get; set; }
         public DbSet<PrioritySubscription> PrioritySubscriptions { get; set; }
 
+        // PR4A (VanAn Priority concierge call): server-issued call grants — PG source of truth.
+        public DbSet<PriorityConciergeCallGrant> PriorityConciergeCallGrants { get; set; }
+
         // Business Registration Automation (BR-1): case hồ sơ ĐKDN/HKD/HTX — PG-only, sysadmin console.
         public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.BusinessRegistrationCase> BusinessRegistrationCases { get; set; }
         public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseMember> BusinessRegistrationCaseMembers { get; set; }

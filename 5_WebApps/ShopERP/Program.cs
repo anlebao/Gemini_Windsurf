@@ -795,6 +795,11 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityAiGuidanceClient, VanAn.ShopERP.Modules.Priority.PriorityAiGuidanceClient>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityGuidanceService, VanAn.ShopERP.Modules.Priority.PriorityGuidanceService>();
 
+            // PR4A (concierge call): routing contract — level 0 assigned/eligible staff,
+            // level ≥1 Owner escalation. ShopERP-side staff intent client → Gateway.
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityStaffRoutingService, VanAn.ShopERP.Modules.Priority.PriorityStaffRoutingService>();
+            _ = builder.Services.AddScoped<Services.IPriorityConciergeShopClient, Services.PriorityConciergeShopClient>();
+
             // PR2C: presentation pass (IDataProtection "PriorityPresentationPass.v1", TTL 120s)
             // + staff presentation-checkin + in-process rate guard.
             _ = builder.Services.AddSingleton(TimeProvider.System);

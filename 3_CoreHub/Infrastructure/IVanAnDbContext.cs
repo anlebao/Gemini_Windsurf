@@ -193,6 +193,11 @@ namespace VanAn.CoreHub.Infrastructure
         DbSet<PriorityMembership> PriorityMemberships { get; }
         DbSet<PrioritySubscription> PrioritySubscriptions { get; }
 
+        // PR4A (VanAn Priority concierge call): grant authorization artifacts — PG-only.
+        // TenantId = session/conversation tenant (NOT TenantId.Empty) — caller passes explicit
+        // tenant scope hoặc IgnoreQueryFilters() cho system lookups.
+        DbSet<PriorityConciergeCallGrant> PriorityConciergeCallGrants { get; }
+
         // Business Registration Automation (BR-1): case hồ sơ ĐKDN/HKD/HTX — sysadmin console.
         // PG-only (Gateway). NOT mirrored to ShopERP SQLite.
         DbSet<BusinessRegistrationCase> BusinessRegistrationCases { get; }

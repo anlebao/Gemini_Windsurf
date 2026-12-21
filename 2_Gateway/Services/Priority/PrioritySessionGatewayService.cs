@@ -61,6 +61,10 @@ public interface IPrioritySessionGatewayService
     /// <summary>PR2C §3.5: forward mint presentation-pass tới ShopERP internal endpoint.</summary>
     Task<HttpResponseMessage> ForwardCreatePresentationPassAsync(Guid tenantId, Guid customerId, CancellationToken ct);
 
+    /// <summary>PR4A: forward concierge route resolve — session validate + staff target.</summary>
+    Task<HttpResponseMessage> ForwardConciergeRouteAsync(
+        Guid tenantId, Guid sessionId, Guid? customerId, Guid? staffUserId, int escalationLevel, CancellationToken ct);
+
     /// <summary>Booking hook (§4.5): eligibility no-op khi fail; method Booking + idempotency booking-checkin:{id}.</summary>
     Task CheckInFromBookingAsync(TenantId tenantId, Guid bookingId, Guid customerId, CancellationToken ct);
 }
@@ -195,6 +199,20 @@ public sealed class PrioritySessionGatewayService : IPrioritySessionGatewayServi
         using var req = new HttpRequestMessage(HttpMethod.Post, prefix + "api/internal/priority/presentation-pass");
         req.Headers.Add("X-Internal-Api-Key", InternalKey());
         req.Content = JsonContent.Create(new { tenantId, customerId }, options: WireJson);
+        return await client.SendAsync(req, ct);
+    }
+
+    public async Task<HttpResponseMessage> ForwardConciergeRouteAsync(
+        Guid tenantId, Guid sessionId, Guid? customerId, Guid? staffUserId, int escalationLevel, CancellationToken ct)
+    {
+        var (client, prefix) = await ResolveShopAsync(tenantId, ct);
+        var direction = staffUserId is not null ? "staff" : "customer";
+        var url = prefix + $"api/internal/priority/sessions/{sessionId}/concierge-route"
+            + $"?tenantId={tenantId}&escalationLevel={escalationLevel}&direction={direction}"
+            + (customerId is Guid c ? $"&customerId={c}" : string.Empty)
+            + (staffUserId is Guid s ? $"&staffUserId={s}" : string.Empty);
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        req.Headers.Add("X-Internal-Api-Key", InternalKey());
         return await client.SendAsync(req, ct);
     }
 
