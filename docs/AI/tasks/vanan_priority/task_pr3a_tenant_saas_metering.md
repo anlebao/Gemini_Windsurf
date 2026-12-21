@@ -1,6 +1,6 @@
 # TASK CARD PR3A — TENANT SAAS BILLING CHO PRIORITY QUA VANAN-METERING
 
-> Status: 🟢 IMPLEMENTED (2026-12-20) — chờ deploy + RV. SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` (D-BILL §3, §11.2 commercialization) · Master plan `docs/AI/plans/vanan-priority-master-plan.md` §2+§3 · Metering rules `.devin/rules/metering.md` (**BẮT BUỘC đọc full trước khi implement**) · Depends: **PR2D** (phụ thu checkout đã chạy — metering chỉ đo usage phí nền tảng, tách bạch dòng tiền)
+> Status: ✅ DONE (2026-12-21) — implemented + deployed + RV pass trên demo (2 sync/preview bugs fixed: 66631f32, ab7de6b4). SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` (D-BILL §3, §11.2 commercialization) · Master plan `docs/AI/plans/vanan-priority-master-plan.md` §2+§3 · Metering rules `.devin/rules/metering.md` (**BẮT BUỘC đọc full trước khi implement**) · Depends: **PR2D** (phụ thu checkout đã chạy — metering chỉ đo usage phí nền tảng, tách bạch dòng tiền)
 > Phạm vi: scoped rate-cards `priority.starter/business/premium` + `priority.platform` + metering caller `priority` bootstrap + usage ingest cho priority usage + enforcement MeterOnly vs Deny + admin UI review flow + **kế-toán-trưởng checklist workflow** (blocking gate bật thu phí thật).
 >
 > **TDD bắt buộc:** viết test T1–T18 (§6) TRƯỚC, xem fail, mới implement.
@@ -179,3 +179,26 @@ STOP at first failure — `.devin/rules/runtime-verification.md`.
 **Justified skips:** T9 — concierge đã metered qua `ai.chat.message` key `chat:{tenant}:{messageId}` (ChatOrchestrator) → KHÔNG thêm `priority.concierge` ingest → không double-meter by design. T14 — rate-cards `priority.*` là data rows qua `/admin/metering/rate-cards` hiện có (`MeteringRateCardsTests` covered). T15 — `/wallet/phi-nen-tang` ledger page đã hiển thị mọi charge; `priority.*` xuất hiện tự động. T16 — check-in bị chặn upstream khi `Priority_Enabled`/opt-in off → zero ingest by design. T18 — caller bootstrap env không đụng (OQ-1: GĐ-1 reuse caller host hiện có — report tách theo serviceCode).
 
 **Ops pending (RV):** rate-cards `priority.*` seed qua admin UI sau deploy (OQ-3 giá owner chốt); `Metering:PriorityEnabled` default on.
+
+---
+
+## 11. DEMO RV RESULTS (2026-12-21 — host vanan@192.168.1.146)
+
+Tenant `be8afcb1` "Vạn An Cafe", config canonical `6d4eb975` v1 (PercentOfOrder 5%), PG replica `aede15d2`.
+
+| Bước | Kết quả |
+|---|---|
+| Unconfirmed → `POST /api/public/orders/fee-preview` | `applies:false, fee:0` (gate chặn) ✓ |
+| `POST accountant-confirm` (owner, confirmedByName) | 200, `accountantConfirmedAt` set → NATS → replica `AccountantConfirmedAt` + `ByName` landed ✓ |
+| fee-preview sau confirm | `applies:true, fee:10000` (200k × 5%) ✓ |
+| `POST accountant-unconfirm` → fee-preview | `applies:false` (mode/version vẫn trả — UI biết configured-but-unconfirmed) ✓ |
+| Check-in → metering ledger | `priority.checkin` key `priority:checkin:{sessionId}` unit `checkin` ✓ |
+| Monthly membership ingest | `priority.membership` key `priority:membership:{tenant}:2026-12` unit `module-month` ✓ |
+| `/settings/priority` (impersonated owner) | 200, accountant checklist markup render ✓ |
+| Deny banner (402) | Chưa ép được wallet-deny trên demo — covered bởi bUnit T6 |
+
+**2 bug thật tìm được trong RV (đã fix + pushed):**
+1. `66631f32` — `DataSyncSubscriber` self-close: PG `timestamptz` 6 digits vs JSON payload 7 digits → `row.EffectiveFrom < effectiveFrom` lệch 1 tick → row đang upsert tự đóng (`EffectiveTo=EffectiveFrom`) → `ApplySyncedAccountantConfirm` early-return. Fix: close-loop guard `row.Version != version` (cũng fix latent upsert-redelivery self-close).
+2. `ab7de6b4` — fee-preview thiếu `_tenantProvider.SetTenant(request.TenantId)`: public endpoint không có JWT claim → EF global tenant filter ẩn hết rows → luôn `applies:false`. Fix giống checkout path.
+
+Plus earlier `93c2fcde` — confirm event giờ kèm full `config` snapshot (self-heal lagged upsert) + lookup fallback `(TenantId,Version)`.
