@@ -10056,4 +10056,474 @@ namespace VanAn.Shared.Domain
     public record ComboTemplateId(Guid Value);
     public record CustomerComboId(Guid Value);
     public record ComboRedemptionId(Guid Value);
+
+    // =========================================================================
+    // PR5A — PORTABLE CREDENTIALS & ISSUER TRUST REGISTRY (Phase 5)
+    // =========================================================================
+
+    public record CredentialIssuerId(Guid Value);
+    public record CustomerCredentialId(Guid Value);
+    public record CustomerCredentialEvidenceId(Guid Value);
+    public record CustomerCredentialEventId(Guid Value);
+    public record CredentialPresentationId(Guid Value);
+
+    public enum CredentialIssuerType { Platform = 1, Htx = 2, TenantPartner = 3 }
+    public enum CredentialIssuerTrustLevel { Self = 1, Tenant = 2, Partner = 3, Official = 4 }
+    public enum CredentialIssuerStatus { PendingReview = 1, Active = 2, Suspended = 3, Revoked = 4 }
+
+    public enum CustomerCredentialType { IdentityVerified = 1, BusinessLicenseVerified = 2, HtxMemberActive = 3 }
+    public enum CustomerCredentialStatus { Active = 1, Suspended = 2, Revoked = 3, Expired = 4, Superseded = 5 }
+
+    public enum CredentialEventType { Issued = 1, Suspended = 2, Reactivated = 3, Revoked = 4, Expired = 5, Superseded = 6 }
+
+    public enum CredentialPresentationStatus { Active = 1, Consumed = 2, Expired = 3, Revoked = 4 }
+
+    public class CredentialIssuer : BaseEntity
+    {
+        public CredentialIssuerId CredentialIssuerId { get; private set; } = new CredentialIssuerId(Guid.NewGuid());
+        public CredentialIssuerType IssuerType { get; private set; }
+        public CredentialIssuerTrustLevel TrustLevel { get; private set; }
+        public Guid? TenantIdValue { get; private set; }
+        public string DisplayName { get; private set; } = string.Empty;
+        public string? LegalName { get; private set; }
+        public CredentialIssuerStatus Status { get; private set; } = CredentialIssuerStatus.PendingReview;
+        public Guid CreatedByUserId { get; private set; }
+        public Guid? ReviewedByUserId { get; private set; }
+        public DateTime? ReviewedAt { get; private set; }
+        public string? ReviewNote { get; private set; }
+
+        private CredentialIssuer() : base(new TenantId(PlatformIds.PlatformTenant)) { }
+
+        public static CredentialIssuer Create(
+            CredentialIssuerType issuerType,
+            Guid? tenantIdValue,
+            string displayName,
+            string? legalName,
+            Guid createdByUserId,
+            CredentialIssuerTrustLevel? trustLevel = null)
+        {
+            if (!Enum.IsDefined(issuerType))
+                throw new ArgumentException($"Unknown issuer type: {issuerType}.", nameof(issuerType));
+            if (createdByUserId == Guid.Empty)
+                throw new ArgumentException("CreatedByUserId cannot be empty.", nameof(createdByUserId));
+
+            var trimmedDisplay = (displayName ?? string.Empty).Trim();
+            if (trimmedDisplay.Length < 3 || trimmedDisplay.Length > 120)
+                throw new ArgumentException("DisplayName must be between 3 and 120 characters.", nameof(displayName));
+
+            var trimmedLegal = string.IsNullOrWhiteSpace(legalName) ? null : legalName.Trim();
+            if (trimmedLegal is { Length: > 200 })
+                throw new ArgumentException("LegalName must be at most 200 characters.", nameof(legalName));
+
+            CredentialIssuerTrustLevel expectedTrust;
+            switch (issuerType)
+            {
+                case CredentialIssuerType.Platform:
+                    if (tenantIdValue.HasValue)
+                        throw new ArgumentException("Platform issuer must not specify a TenantIdValue.", nameof(tenantIdValue));
+                    expectedTrust = CredentialIssuerTrustLevel.Official;
+                    break;
+                case CredentialIssuerType.Htx:
+                    if (!tenantIdValue.HasValue || tenantIdValue.Value == Guid.Empty)
+                        throw new ArgumentException("HTX issuer requires a non-empty TenantIdValue.", nameof(tenantIdValue));
+                    expectedTrust = CredentialIssuerTrustLevel.Tenant;
+                    break;
+                case CredentialIssuerType.TenantPartner:
+                    if (!tenantIdValue.HasValue || tenantIdValue.Value == Guid.Empty)
+                        throw new ArgumentException("TenantPartner issuer requires a non-empty TenantIdValue.", nameof(tenantIdValue));
+                    expectedTrust = CredentialIssuerTrustLevel.Partner;
+                    break;
+                default:
+                    throw new ArgumentException($"Unsupported issuer type: {issuerType}.", nameof(issuerType));
+            }
+
+            if (trustLevel.HasValue)
+            {
+                if (!Enum.IsDefined(trustLevel.Value) || trustLevel.Value == CredentialIssuerTrustLevel.Self)
+                    throw new ArgumentException("TrustLevel Self is reserved and not allowed in v1.", nameof(trustLevel));
+                if (trustLevel.Value != expectedTrust)
+                    throw new ArgumentException($"Issuer type {issuerType} requires trust level {expectedTrust}.", nameof(trustLevel));
+            }
+
+            var key = new CredentialIssuerId(Guid.NewGuid());
+            var entity = new CredentialIssuer
+            {
+                Id = key.Value,
+                CredentialIssuerId = key,
+                IssuerType = issuerType,
+                TrustLevel = expectedTrust,
+                TenantIdValue = tenantIdValue,
+                DisplayName = trimmedDisplay,
+                LegalName = trimmedLegal,
+                Status = CredentialIssuerStatus.PendingReview,
+                CreatedByUserId = createdByUserId
+            };
+            entity.SetTenantId(new TenantId(PlatformIds.PlatformTenant));
+            return entity;
+        }
+
+        public void Activate(Guid reviewerUserId, string? note = null)
+        {
+            if (reviewerUserId == Guid.Empty)
+                throw new ArgumentException("ReviewerUserId cannot be empty.", nameof(reviewerUserId));
+            if (Status is not (CredentialIssuerStatus.PendingReview or CredentialIssuerStatus.Suspended))
+                throw new InvalidOperationException($"Cannot activate issuer in status {Status}.");
+            if (note is { Length: > 300 })
+                throw new ArgumentException("ReviewNote must be at most 300 characters.", nameof(note));
+
+            Status = CredentialIssuerStatus.Active;
+            ReviewedByUserId = reviewerUserId;
+            ReviewedAt = DateTime.UtcNow;
+            ReviewNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+            UpdateAudit();
+        }
+
+        public void Suspend(Guid actorUserId, string reason)
+        {
+            if (actorUserId == Guid.Empty)
+                throw new ArgumentException("ActorUserId cannot be empty.", nameof(actorUserId));
+            ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+            if (reason.Trim().Length > 300)
+                throw new ArgumentException("Reason must be at most 300 characters.", nameof(reason));
+            if (Status is not (CredentialIssuerStatus.PendingReview or CredentialIssuerStatus.Active))
+                throw new InvalidOperationException($"Cannot suspend issuer in status {Status}.");
+
+            Status = CredentialIssuerStatus.Suspended;
+            ReviewedByUserId = actorUserId;
+            ReviewedAt = DateTime.UtcNow;
+            ReviewNote = reason.Trim();
+            UpdateAudit();
+        }
+
+        public void Revoke(Guid actorUserId, string reason)
+        {
+            if (actorUserId == Guid.Empty)
+                throw new ArgumentException("ActorUserId cannot be empty.", nameof(actorUserId));
+            ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+            if (reason.Trim().Length > 300)
+                throw new ArgumentException("Reason must be at most 300 characters.", nameof(reason));
+            if (Status == CredentialIssuerStatus.Revoked)
+                throw new InvalidOperationException("Issuer is already revoked (terminal).");
+
+            Status = CredentialIssuerStatus.Revoked;
+            ReviewedByUserId = actorUserId;
+            ReviewedAt = DateTime.UtcNow;
+            ReviewNote = reason.Trim();
+            UpdateAudit();
+        }
+    }
+
+    public class CustomerCredential : BaseEntity
+    {
+        public CustomerCredentialId CustomerCredentialId { get; private set; } = new CustomerCredentialId(Guid.NewGuid());
+        public Guid CustomerId { get; private set; }
+        public Guid IssuerId { get; private set; }
+        public CustomerCredentialType CredentialType { get; private set; }
+        public CustomerCredentialStatus Status { get; private set; } = CustomerCredentialStatus.Active;
+        public DateTime IssuedAt { get; private set; }
+        public DateTime? ExpiresAt { get; private set; }
+        public Guid? SourceMemberId { get; private set; }
+        public string? MetadataJson { get; private set; }
+
+        private CustomerCredential() : base(new TenantId(PlatformIds.PlatformTenant)) { }
+
+        public static CustomerCredential Issue(
+            Guid customerId,
+            Guid issuerId,
+            CustomerCredentialType credentialType,
+            DateTime issuedAtUtc,
+            DateTime? expiresAtUtc = null,
+            Guid? sourceMemberId = null,
+            string? metadataJson = null)
+        {
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            if (issuerId == Guid.Empty)
+                throw new ArgumentException("IssuerId cannot be empty.", nameof(issuerId));
+            if (!Enum.IsDefined(credentialType))
+                throw new ArgumentException($"Unknown credential type: {credentialType}.", nameof(credentialType));
+
+            var issuedUtc = issuedAtUtc.Kind == DateTimeKind.Utc ? issuedAtUtc : issuedAtUtc.ToUniversalTime();
+            DateTime? expiresUtc = expiresAtUtc.HasValue
+                ? (expiresAtUtc.Value.Kind == DateTimeKind.Utc ? expiresAtUtc.Value : expiresAtUtc.Value.ToUniversalTime())
+                : null;
+            if (expiresUtc.HasValue && expiresUtc.Value <= issuedUtc)
+                throw new ArgumentException("ExpiresAt must be after IssuedAt.", nameof(expiresAtUtc));
+
+            if (credentialType == CustomerCredentialType.HtxMemberActive)
+            {
+                if (!sourceMemberId.HasValue || sourceMemberId.Value == Guid.Empty)
+                    throw new ArgumentException("HtxMemberActive credential requires SourceMemberId.", nameof(sourceMemberId));
+            }
+            else if (sourceMemberId.HasValue)
+            {
+                throw new ArgumentException("SourceMemberId is only valid for HtxMemberActive credentials.", nameof(sourceMemberId));
+            }
+
+            if (metadataJson is { Length: > 1000 })
+                throw new ArgumentException("MetadataJson must be at most 1000 characters.", nameof(metadataJson));
+
+            var key = new CustomerCredentialId(Guid.NewGuid());
+            var entity = new CustomerCredential
+            {
+                Id = key.Value,
+                CustomerCredentialId = key,
+                CustomerId = customerId,
+                IssuerId = issuerId,
+                CredentialType = credentialType,
+                Status = CustomerCredentialStatus.Active,
+                IssuedAt = issuedUtc,
+                ExpiresAt = expiresUtc,
+                SourceMemberId = sourceMemberId,
+                MetadataJson = string.IsNullOrWhiteSpace(metadataJson) ? null : metadataJson.Trim()
+            };
+            entity.SetTenantId(new TenantId(PlatformIds.PlatformTenant));
+            return entity;
+        }
+
+        public bool IsActiveAt(DateTime utcNow)
+            => Status == CustomerCredentialStatus.Active && (!ExpiresAt.HasValue || ExpiresAt.Value > utcNow);
+
+        public CustomerCredentialEvent Suspend(Guid? actorUserId, string reason, string? metadataJson = null)
+        {
+            if (Status != CustomerCredentialStatus.Active)
+                throw new InvalidOperationException($"Cannot suspend credential in status {Status}.");
+            ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+            Status = CustomerCredentialStatus.Suspended;
+            UpdateAudit();
+            return CustomerCredentialEvent.Create(Id, CredentialEventType.Suspended, actorUserId, reason, metadataJson);
+        }
+
+        public CustomerCredentialEvent Reactivate(Guid? actorUserId, string? reason = null, string? metadataJson = null)
+        {
+            if (Status != CustomerCredentialStatus.Suspended)
+                throw new InvalidOperationException($"Cannot reactivate credential in status {Status}.");
+
+            Status = CustomerCredentialStatus.Active;
+            UpdateAudit();
+            return CustomerCredentialEvent.Create(Id, CredentialEventType.Reactivated, actorUserId, reason, metadataJson);
+        }
+
+        public CustomerCredentialEvent Revoke(Guid? actorUserId, string reason, string? metadataJson = null)
+        {
+            if (Status is not (CustomerCredentialStatus.Active or CustomerCredentialStatus.Suspended))
+                throw new InvalidOperationException($"Cannot revoke credential in status {Status}.");
+            ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+            Status = CustomerCredentialStatus.Revoked;
+            UpdateAudit();
+            return CustomerCredentialEvent.Create(Id, CredentialEventType.Revoked, actorUserId, reason, metadataJson);
+        }
+
+        public CustomerCredentialEvent Expire(Guid? actorUserId = null, string? reason = null, string? metadataJson = null)
+        {
+            if (Status is not (CustomerCredentialStatus.Active or CustomerCredentialStatus.Suspended))
+                throw new InvalidOperationException($"Cannot expire credential in status {Status}.");
+
+            Status = CustomerCredentialStatus.Expired;
+            UpdateAudit();
+            return CustomerCredentialEvent.Create(Id, CredentialEventType.Expired, actorUserId, reason, metadataJson);
+        }
+
+        public CustomerCredentialEvent Supersede(Guid? actorUserId = null, string? reason = null, string? metadataJson = null)
+        {
+            if (Status is not (CustomerCredentialStatus.Active or CustomerCredentialStatus.Suspended))
+                throw new InvalidOperationException($"Cannot supersede credential in status {Status}.");
+
+            Status = CustomerCredentialStatus.Superseded;
+            UpdateAudit();
+            return CustomerCredentialEvent.Create(Id, CredentialEventType.Superseded, actorUserId, reason, metadataJson);
+        }
+    }
+
+    public class CustomerCredentialEvidence : BaseEntity
+    {
+        public CustomerCredentialEvidenceId CustomerCredentialEvidenceId { get; private set; } = new CustomerCredentialEvidenceId(Guid.NewGuid());
+        public Guid CredentialId { get; private set; }
+        public Guid VaultDocumentId { get; private set; }
+
+        private CustomerCredentialEvidence() : base(new TenantId(PlatformIds.PlatformTenant)) { }
+
+        public static CustomerCredentialEvidence Create(Guid credentialId, Guid vaultDocumentId)
+        {
+            if (credentialId == Guid.Empty)
+                throw new ArgumentException("CredentialId cannot be empty.", nameof(credentialId));
+            if (vaultDocumentId == Guid.Empty)
+                throw new ArgumentException("VaultDocumentId cannot be empty.", nameof(vaultDocumentId));
+
+            var key = new CustomerCredentialEvidenceId(Guid.NewGuid());
+            var entity = new CustomerCredentialEvidence
+            {
+                Id = key.Value,
+                CustomerCredentialEvidenceId = key,
+                CredentialId = credentialId,
+                VaultDocumentId = vaultDocumentId
+            };
+            entity.SetTenantId(new TenantId(PlatformIds.PlatformTenant));
+            return entity;
+        }
+    }
+
+    public class CustomerCredentialEvent : BaseEntity
+    {
+        public CustomerCredentialEventId CustomerCredentialEventId { get; private set; } = new CustomerCredentialEventId(Guid.NewGuid());
+        public Guid CredentialId { get; private set; }
+        public CredentialEventType EventType { get; private set; }
+        public Guid? ActorUserId { get; private set; }
+        public string? Reason { get; private set; }
+        public string? MetadataJson { get; private set; }
+
+        private CustomerCredentialEvent() : base(new TenantId(PlatformIds.PlatformTenant)) { }
+
+        public static CustomerCredentialEvent Create(
+            Guid credentialId,
+            CredentialEventType eventType,
+            Guid? actorUserId = null,
+            string? reason = null,
+            string? metadataJson = null)
+        {
+            if (credentialId == Guid.Empty)
+                throw new ArgumentException("CredentialId cannot be empty.", nameof(credentialId));
+            if (!Enum.IsDefined(eventType))
+                throw new ArgumentException($"Unknown credential event type: {eventType}.", nameof(eventType));
+            if (actorUserId == Guid.Empty)
+                throw new ArgumentException("ActorUserId cannot be empty; use null for system events.", nameof(actorUserId));
+            if (reason is { Length: > 300 })
+                throw new ArgumentException("Reason must be at most 300 characters.", nameof(reason));
+            if (metadataJson is { Length: > 1000 })
+                throw new ArgumentException("MetadataJson must be at most 1000 characters.", nameof(metadataJson));
+
+            var key = new CustomerCredentialEventId(Guid.NewGuid());
+            var entity = new CustomerCredentialEvent
+            {
+                Id = key.Value,
+                CustomerCredentialEventId = key,
+                CredentialId = credentialId,
+                EventType = eventType,
+                ActorUserId = actorUserId,
+                Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
+                MetadataJson = string.IsNullOrWhiteSpace(metadataJson) ? null : metadataJson.Trim()
+            };
+            entity.SetTenantId(new TenantId(PlatformIds.PlatformTenant));
+            return entity;
+        }
+    }
+
+    public class CredentialPresentation : BaseEntity
+    {
+        public const int MinTtlMinutes = 2;
+        public const int MaxTtlMinutes = 30;
+        public const int DefaultTtlMinutes = 10;
+        public const int MaxCredentialCount = 20;
+
+        public CredentialPresentationId CredentialPresentationId { get; private set; } = new CredentialPresentationId(Guid.NewGuid());
+        public Guid CustomerId { get; private set; }
+        public Guid TargetTenantId { get; private set; }
+        public string CodeHash { get; private set; } = string.Empty;
+        public string CredentialIdsJson { get; private set; } = "[]";
+        public CredentialPresentationStatus Status { get; private set; } = CredentialPresentationStatus.Active;
+        public DateTime ExpiresAt { get; private set; }
+        public DateTime? ConsumedAt { get; private set; }
+        public Guid? ConsumedByUserId { get; private set; }
+        public string ConsentEvidenceReference { get; private set; } = string.Empty;
+
+        private CredentialPresentation() : base(new TenantId(PlatformIds.PlatformTenant)) { }
+
+        public static CredentialPresentation Create(
+            Guid id,
+            Guid customerId,
+            Guid targetTenantId,
+            string codeHash,
+            IReadOnlyCollection<Guid> credentialIds,
+            DateTime createdAtUtc,
+            int ttlMinutes,
+            string consentEvidenceReference)
+        {
+            if (id == Guid.Empty)
+                throw new ArgumentException("Presentation Id cannot be empty.", nameof(id));
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            if (targetTenantId == Guid.Empty)
+                throw new ArgumentException("TargetTenantId cannot be empty.", nameof(targetTenantId));
+            ArgumentException.ThrowIfNullOrWhiteSpace(codeHash);
+            var trimmedHash = codeHash.Trim();
+            if (trimmedHash.StartsWith("VPC-", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("CodeHash must be a SHA256 hash, never a raw presentation code.", nameof(codeHash));
+            if (trimmedHash.Length < 32 || trimmedHash.Length > 128)
+                throw new ArgumentException("CodeHash length is invalid.", nameof(codeHash));
+
+            ArgumentNullException.ThrowIfNull(credentialIds);
+            var distinctIds = credentialIds.Where(g => g != Guid.Empty).Distinct().ToList();
+            if (distinctIds.Count == 0 || distinctIds.Count != credentialIds.Count)
+                throw new ArgumentException("CredentialIds must be non-empty and contain valid unique GUIDs.", nameof(credentialIds));
+            if (distinctIds.Count > MaxCredentialCount)
+                throw new ArgumentException($"At most {MaxCredentialCount} credentials may be presented at once.", nameof(credentialIds));
+
+            if (ttlMinutes < MinTtlMinutes || ttlMinutes > MaxTtlMinutes)
+                throw new ArgumentOutOfRangeException(nameof(ttlMinutes), $"TTL must be between {MinTtlMinutes} and {MaxTtlMinutes} minutes.");
+
+            ArgumentException.ThrowIfNullOrWhiteSpace(consentEvidenceReference);
+            if (consentEvidenceReference.Trim().Length > 100)
+                throw new ArgumentException("ConsentEvidenceReference must be at most 100 characters.", nameof(consentEvidenceReference));
+
+            var idsJson = System.Text.Json.JsonSerializer.Serialize(distinctIds);
+            if (idsJson.Length > 2000)
+                throw new ArgumentException("CredentialIdsJson exceeds 2000 characters.", nameof(credentialIds));
+
+            var createdUtc = createdAtUtc.Kind == DateTimeKind.Utc ? createdAtUtc : createdAtUtc.ToUniversalTime();
+            var key = new CredentialPresentationId(id);
+            var entity = new CredentialPresentation
+            {
+                Id = key.Value,
+                CredentialPresentationId = key,
+                CustomerId = customerId,
+                TargetTenantId = targetTenantId,
+                CodeHash = trimmedHash,
+                CredentialIdsJson = idsJson,
+                Status = CredentialPresentationStatus.Active,
+                ExpiresAt = createdUtc.AddMinutes(ttlMinutes),
+                ConsentEvidenceReference = consentEvidenceReference.Trim()
+            };
+            entity.SetTenantId(new TenantId(PlatformIds.PlatformTenant));
+            return entity;
+        }
+
+        public IReadOnlyList<Guid> GetCredentialIds()
+            => System.Text.Json.JsonSerializer.Deserialize<List<Guid>>(CredentialIdsJson) ?? new List<Guid>();
+
+        public void Consume(Guid staffUserId, DateTime consumedAtUtc)
+        {
+            if (staffUserId == Guid.Empty)
+                throw new ArgumentException("StaffUserId cannot be empty.", nameof(staffUserId));
+            if (Status != CredentialPresentationStatus.Active)
+                throw new InvalidOperationException($"Cannot consume presentation in status {Status}.");
+            var utc = consumedAtUtc.Kind == DateTimeKind.Utc ? consumedAtUtc : consumedAtUtc.ToUniversalTime();
+            if (ExpiresAt <= utc)
+                throw new InvalidOperationException("Presentation has expired.");
+
+            Status = CredentialPresentationStatus.Consumed;
+            ConsumedAt = utc;
+            ConsumedByUserId = staffUserId;
+            UpdateAudit();
+        }
+
+        public void Revoke(DateTime utcNow)
+        {
+            if (Status != CredentialPresentationStatus.Active)
+                throw new InvalidOperationException($"Cannot revoke presentation in status {Status}.");
+
+            Status = CredentialPresentationStatus.Revoked;
+            UpdateAudit();
+        }
+
+        public void MarkExpired()
+        {
+            if (Status != CredentialPresentationStatus.Active)
+                throw new InvalidOperationException($"Cannot expire presentation in status {Status}.");
+
+            Status = CredentialPresentationStatus.Expired;
+            UpdateAudit();
+        }
+    }
 }
