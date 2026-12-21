@@ -89,6 +89,12 @@ curl https://diemthuong2-demo.timlathay.com/          # KhachLink PWA
 ## Vận hành
 
 - **Update image:** `... pull && up -d` (laptop không vào cd-multivps.yml).
+- **Dev environment (pull-based CD):** `docs/AI/plans/dev-environment-plan.md` —
+  push `develop` → `.github/workflows/cd-dev.yml` build `:dev`+`:dev-<sha>` → GHCR →
+  `dev-watch.timer` (systemd, `deploy/demo/systemd/`) trên host poll digest mỗi 2 phút
+  → pull + `up -d --no-deps` (`deploy/demo/dev-watch.sh`, log `~/dev-deploy.log`).
+  Inner-loop nhanh hơn: `dev-deploy.sh` (artifact-mount, <4 phút, bỏ qua image).
+  DevToken RV window: `dev-otp-window.sh <minutes>` (auto close + verify 404).
 - **Backup:** pg_dump + `tar` `shoperp_data` (DP keys — mất = toàn bộ customer login lại).
 - **Logs:** không có Seq → `docker logs <svc> -f`.
 - **Mất internet giữa demo:** laptop vẫn phục vụ LAN — trỏ hosts file máy trình diễn `api2-demo/app2-demo/diemthuong2-demo.timlathay.com` → LAN IP laptop.

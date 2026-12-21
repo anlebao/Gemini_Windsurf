@@ -92,13 +92,13 @@
 
 ## 11. Implementation checklist (đánh dấu khi xong)
 
-### Phase 1 — CD/branch (deploy tự động) — DEFERRED
-- [ ] Tạo branch `develop` từ main
-- [ ] `.github/workflows/cd-dev.yml` (build → GHCR `:dev` + `:dev-<sha>`, no deploy job)
-- [ ] `deploy/demo/dev-watch.sh` + `dev-watch.service/timer` trên host
-- [ ] GHCR pull auth trên host (nếu private)
-- [ ] Test: push 1 commit nhỏ lên develop → host tự pull trong ≤2 phút
-- [ ] mass-provision O25/O26
+### Phase 1 — CD/branch (deploy tự động) — ✅ DONE 2026-12-21
+- [x] Tạo branch `develop` từ main (pushed origin)
+- [x] `.github/workflows/cd-dev.yml` (build → GHCR `:dev` + `:dev-<sha>`, no deploy job)
+- [x] `deploy/demo/dev-watch.sh` + `dev-watch.service/timer` trên host (`~/repo/deploy/demo/` + systemd)
+- [x] GHCR pull auth trên host (`~/.docker/config.json` đã có — `imagetools inspect` verified)
+- [ ] Test: push 1 commit nhỏ lên develop → host tự pull trong ≤2 phút (verifying lần merge đầu)
+- [x] mass-provision O25/O26
 
 ### Phase 2 — inner loop — ✅ DONE 2026-12-20
 - [x] `docker-compose.artifacts.yml` (artifact mounts khachlink/gateway/shoperp/directory/atrs)
@@ -118,7 +118,7 @@
 
 ### Phase 4 — tiện ích — DEFERRED
 - [ ] PG forward (socat service + doc)
-- [ ] `dev-otp-window.sh`
+- [x] `dev-otp-window.sh` (2026-12-21 — inline env, auto-close, verify 401→404, gate log)
 - [ ] Hardening: cloudflared restart, repo sync guard, disk prune
 
 ## 12. Verification cuối

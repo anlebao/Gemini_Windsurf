@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll GHCR :dev image digests every 2 min (pull-based dev deploy)
+
+[Timer]
+OnUnitActiveSec=2min
+OnBootSec=2min
+AccuracySec=15s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

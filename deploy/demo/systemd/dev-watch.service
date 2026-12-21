@@ -1,0 +1,13 @@
+[Unit]
+Description=Dev-watch: pull :dev images to demo host (pull-based CD, dev-environment-plan §3)
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=vanan
+# Script lives in the repo-deployed tree; canonical copy: deploy/demo/dev-watch.sh
+ExecStart=/bin/bash /home/vanan/repo/deploy/demo/dev-watch.sh
+TimeoutStartSec=600
+Nice=10

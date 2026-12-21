@@ -1,0 +1,166 @@
+name: CD Dev (Demo Host)
+
+# Pull-based dev deployment — dev-environment-plan.md §2.
+# GitHub runners CANNOT reach the demo host (192.168.1.146, LAN-only) → this workflow
+# only BUILDS images and pushes GHCR tags `:dev` + `:dev-<sha>`; the host's
+# dev-watch.timer (deploy/demo/systemd/) polls digests and pulls (outbound only).
+# Prod path untouched: cd-multivps.yml on `main` still owns `:latest` + SHA tags —
+# this workflow must NEVER tag `:latest`.
+
+on:
+  push:
+    branches: [ develop ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.devin/**'
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Mutable tag to publish (default: dev)'
+        required: false
+        default: 'dev'
+
+concurrency:
+  group: cd-dev-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  DEV_TAG: ${{ github.event.inputs.image_tag || 'dev' }}
+
+jobs:
+  # ============================================================
+  # Job 0: Impact analysis — same pattern as cd-multivps (fail-closed FULL).
+  # ============================================================
+  impact-analysis:
+    name: Impact Analysis
+    runs-on: ubuntu-latest
+    outputs:
+      deploy_action: ${{ steps.impact.outputs.deploy_action }}
+      deploy_set: ${{ steps.impact.outputs.deploy_set }}
+    steps:
+      - name: Checkout (full history for diff base)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute impact set
+        id: impact
+        shell: pwsh
+        run: |
+          $BASE = "${{ github.event.before }}"
+          $result = $null
+          try {
+            if ($env:GITHUB_EVENT_NAME -eq "push" -and $BASE -and $BASE -ne "0000000000000000000000000000000000000000") {
+              $result = ./scripts/impact-analysis.ps1 -DiffBase $BASE -Json | ConvertFrom-Json
+            } else {
+              Write-Host "Manual dispatch or no diff base -> fail-closed FULL"
+            }
+          } catch {
+            Write-Host "::warning::Impact analysis failed: $($_.Exception.Message) -> fail-closed FULL"
+          }
+          if (-not $result) {
+            $result = [PSCustomObject]@{
+              deploy_action    = "full"
+              deploy_set       = @("gateway", "khachlink", "shoperp", "directory", "crawler", "metering", "tenantai", "voice", "atrs")
+              nginx_changed    = $false
+              verification_set = @()
+            }
+          }
+          "deploy_action=$($result.deploy_action)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "deploy_set=$($result.deploy_set -join ',')" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "deploy_action=$($result.deploy_action) deploy_set=[$($result.deploy_set -join ',')]"
+
+  # ============================================================
+  # Job 1: Build & push :dev + :dev-<sha> to GHCR (scoped by impact set).
+  # NO :latest tag — prod images untouched.
+  # ============================================================
+  build-and-push:
+    name: Build & Push dev (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    needs: impact-analysis
+    if: ${{ needs.impact-analysis.outputs.deploy_action != 'noop' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: gateway
+            file: 2_Gateway/Dockerfile
+            image: vanan-gateway
+          - app: shoperp
+            file: 5_WebApps/ShopERP/Dockerfile
+            image: vanan-shoperp
+          - app: khachlink
+            file: 5_WebApps/KhachLink/Dockerfile
+            image: vanan-khachlink
+          - app: directory
+            file: 5_WebApps/Directory/Dockerfile
+            image: vanan-directory
+          - app: crawler
+            file: 7_Tooling/VanAn.Crawler/Dockerfile
+            image: vanan-crawler
+          - app: metering
+            file: 8_Metering/vanan-metering/Dockerfile
+            image: vanan-metering
+          - app: tenantai
+            file: 9_TenantAI/vanan-ai/Dockerfile
+            image: vanan-ai
+          - app: voice
+            file: 10_Voice/vanan-voice/Dockerfile
+            image: vanan-voice
+          - app: atrs
+            file: 11_Atrs/vanan-atrs/Dockerfile
+            image: vanan-atrs
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build & push ${{ matrix.app }} (:${{ env.DEV_TAG }})
+        if: ${{ contains(needs.impact-analysis.outputs.deploy_set, matrix.app) }}
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          push: true
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}:cache
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}:cache,mode=max
+          tags: |
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}:${{ env.DEV_TAG }}
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}:${{ env.DEV_TAG }}-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.ref.name=${{ github.ref_name }}
+
+  # ============================================================
+  # Job 2: Compose sanity — demo compose must parse (no .env.demo on runner;
+  # defaults resolve). Cheap guard against shipping a broken compose to host.
+  # ============================================================
+  validate-compose:
+    name: Validate Demo Compose
+    runs-on: ubuntu-latest
+    needs: impact-analysis
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker compose -f deploy/demo/docker-compose.demo.yml config > /dev/null \
+            && echo "docker-compose.demo.yml OK"
+          docker compose -f deploy/demo/docker-compose.demo.yml \
+            -f deploy/demo/docker-compose.artifacts.yml config > /dev/null \
+            && echo "docker-compose.artifacts.yml OK"
