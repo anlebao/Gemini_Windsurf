@@ -308,7 +308,20 @@ public class AuthorizationEnforcementTests
             // webhook. Auth = HMAC-SHA512 x-signature verify trong PaymentGatewayService
             // (platform secret env); idempotent (Provider,ProviderOrderRef) unique; mọi
             // endpoint [AllowAnonymous] theo webhook convention. Same pattern as WebhookController.
-            "PaymentsWebhookController"
+            "PaymentsWebhookController",
+            // PR4B (VanAn Priority): InternalPriorityConsentController — internal
+            // service-to-service surface ([AllowAnonymous] + [InternalApiKey] shared-secret
+            // header, ShopERP→Gateway only). Same pattern as webhook/internal controllers.
+            "InternalPriorityConsentController",
+            // PR4A (VanAn Priority): PriorityConciergeCallsController — customer intents via
+            // X-Customer-Token (customerId server-side, never body) + staff via ShopERP-issued
+            // JWT validated in-service; "priority-write" rate-limit. Same pattern as
+            // PriorityCheckInController.
+            "PriorityConciergeCallsController",
+            // PR3B (VanAn Priority): PriorityMembershipController — customer-facing membership
+            // display/purchase via X-Customer-Token boundary (validated per request, IDOR-safe
+            // in service). Same pattern as MemberStatementController.
+            "PriorityMembershipController"
         };
 
         var controllers = GetControllers(GatewayAssembly)
