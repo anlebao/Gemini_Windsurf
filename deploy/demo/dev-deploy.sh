@@ -4,13 +4,13 @@
 #
 # Chạy từ repo root trên Windows Git Bash:
 #   ./deploy/demo/dev-deploy.sh khachlink
-#   ./deploy/demo/dev-deploy.sh gateway|shoperp|directory|atrs
+#   ./deploy/demo/dev-deploy.sh gateway|shoperp|directory|atrs|tenantai
 #
 # Lần đầu cho service: script init artifact dir + recreate container với
 # compose.artifacts.yml mount. Các lần sau: chỉ scp + restart (khachlink: 0 restart).
 set -euo pipefail
 
-SVC="${1:?usage: dev-deploy.sh <khachlink|gateway|shoperp|directory|atrs>}"
+SVC="${1:?usage: dev-deploy.sh <khachlink|gateway|shoperp|directory|atrs|tenantai>}"
 HOST="${VANAN_HOST:-vanan@192.168.1.146}"
 KEY="${VANAN_KEY:-$HOME/.ssh/vanan_demo_key}"
 REPO_REMOTE="~/repo"
@@ -25,6 +25,7 @@ case "$SVC" in
   shoperp)   PROJ="5_WebApps/ShopERP/VanAn.ShopERP.csproj";   CTR="demo-shoperp-1";   RESTART=1 ;;
   directory) PROJ="5_WebApps/Directory/VanAn.Directory.csproj"; CTR="demo-directory-1"; RESTART=1 ;;
   atrs)      PROJ="11_Atrs/vanan-atrs/src/VanAn.Atrs.Api/VanAn.Atrs.Api.csproj"; CTR="demo-atrs-1"; RESTART=1 ;;
+  tenantai)  PROJ="9_TenantAI/vanan-ai/src/VanAn.TenantAi.Api/VanAn.TenantAi.Api.csproj"; CTR="demo-tenantai-1"; RESTART=1 ;;
   *) echo "unknown service: $SVC"; exit 1 ;;
 esac
 
