@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using RichardSzalay.MockHttp;
@@ -66,6 +67,39 @@ public class RealtimeUiPlatformP4Tests
 
         Assert.Equal("https://timlathay.com/hubs/messaging", provider.GetMessagingHubUrl());
         Assert.Equal("https://timlathay.com/hubs/tracking", provider.GetTrackingHubUrl());
+    }
+
+    // === T13-T14: configured Gateway base URL wins over origin derivation (chat bug 2026-12-21) ===
+
+    [Fact(DisplayName = "T13: Gateway:BaseUrl config wins over same-origin derivation (ShopERP fix)")]
+    public void EndpointProvider_GatewayBaseUrlConfig_OverridesDerivation()
+    {
+        // ShopERP on app2-demo.timlathay.com — same-origin would hit ShopERP itself (404),
+        // so the configured internal/public gateway URL must win.
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Gateway:BaseUrl"] = "http://gateway:80" })
+            .Build();
+        var nav = new FakeNavigationManager("https://app2-demo.timlathay.com/");
+        var provider = new NavigationRealtimeEndpointProvider(nav, config);
+
+        Assert.Equal("http://gateway:80", provider.GetGatewayBaseUrl());
+        Assert.Equal("http://gateway:80/hubs/messaging", provider.GetMessagingHubUrl());
+    }
+
+    [Fact(DisplayName = "T14: Realtime:GatewayBaseUrl is an explicit override over Gateway:BaseUrl")]
+    public void EndpointProvider_RealtimeGatewayBaseUrl_IsExplicitOverride()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Gateway:BaseUrl"] = "http://gateway:80",
+                ["Realtime:GatewayBaseUrl"] = "https://api2-demo.timlathay.com/",
+            })
+            .Build();
+        var nav = new FakeNavigationManager("https://app2-demo.timlathay.com/");
+        var provider = new NavigationRealtimeEndpointProvider(nav, config);
+
+        Assert.Equal("https://api2-demo.timlathay.com", provider.GetGatewayBaseUrl());
     }
 
     // === T6-T11: RealtimeHttpAdapter (UI-4) ===
