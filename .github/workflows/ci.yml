@@ -25,7 +25,7 @@ jobs:
   # Job 1: Build và Unit Tests
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25  # suite đã vượt 15' (killed mid-run 2026-12-21)
     
     steps:
       - name: Checkout
