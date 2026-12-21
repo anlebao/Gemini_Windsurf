@@ -58,6 +58,9 @@ public class InternalPrioritySessionControllerTests : IDisposable
         services.AddScoped<IQrCodeService, QrCodeService>();
         services.AddScoped<IPriorityPresentationPassService, PriorityPresentationPassService>();
         services.AddSingleton<IPriorityPassRateLimiter, PriorityPassRateLimiter>();
+        // PR4A: controller ctor deps — route resolution không nằm trong phạm vi T27–T31.
+        services.AddScoped<IPriorityStaffRoutingService, NullPriorityStaffRoutingService>();
+        services.AddScoped<IPriorityStaffEligibilityService, PriorityStaffEligibilityService>();
         services.AddScoped<InternalPrioritySessionController>();
         _sp = services.BuildServiceProvider();
         using var scope = _sp.CreateScope();
@@ -74,6 +77,13 @@ public class InternalPrioritySessionControllerTests : IDisposable
     {
         _sp.Dispose();
         _connection.Dispose();
+    }
+
+    private sealed class NullPriorityStaffRoutingService : IPriorityStaffRoutingService
+    {
+        public Task<PriorityStaffRouteDecision?> ResolveConciergeTargetAsync(
+            Guid tenantId, Guid prioritySessionId, int escalationLevel, CancellationToken ct = default)
+            => Task.FromResult<PriorityStaffRouteDecision?>(null);
     }
 
     private sealed class TestTenantProvider : ITenantProvider
