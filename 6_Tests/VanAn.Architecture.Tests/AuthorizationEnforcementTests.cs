@@ -274,6 +274,20 @@ public class AuthorizationEnforcementTests
             // [AllowAnonymous] + X-Customer-Token header auth via CustomerTokenValidationHelper
             // (same pattern as PriorityCheckInController). Token validated before every service access.
             "PriorityExperienceController",
+            // PR3B (VanAn Priority): membership/subscription customer endpoints
+            // (/api/v1/priority/membership/*) — X-Customer-Token header auth validated via
+            // ShopERP /me forward; customerId never from body/path. Same pattern as
+            // PriorityConsentsController.
+            "PriorityMembershipController",
+            // PR4A (VanAn Priority): concierge call grants — customer intents use
+            // X-Customer-Token header auth; staff-intents use method-level [Authorize]
+            // (ShopERP staff JWT). Same mixed-auth pattern as IdentityDocumentsController.
+            "PriorityConciergeCallsController",
+            // PR4B (VanAn Priority): internal consent-check endpoints
+            // (/api/internal/priority/consents/*) — [AllowAnonymous] + [InternalApiKey]
+            // (X-Internal-Api-Key header) service-to-service only. Same pattern as
+            // PriorityPrivacyInternalController. Never public-anonymous.
+            "InternalPriorityConsentController",
             // Self-Serve Onboarding (2026-11-09): PlatformOnboardingFlagsController — GET is
             // public ([AllowAnonymous], Directory SSR + KhachLink đọc entry-point toggles);
             // PUT is method-level [Authorize(Policy="SystemAdmin")]. Same mixed-auth pattern
