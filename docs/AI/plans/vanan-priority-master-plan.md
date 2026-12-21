@@ -73,8 +73,8 @@ Mỗi task card PHẢI tuân thủ — review reject nếu thiếu:
 
 | Card | Nội dung | Depends |
 |---|---|---|
-| **PR3A** `task_pr3a_tenant_saas_metering.md` | Scoped rate-cards `priority.*` cho tenant SaaS + `priority.platform` fee + metering caller `priority` + admin UI review + kế-toán-trưởng checklist workflow (D-FEE.2 note) | PR2D |
-| **PR3B** `task_pr3b_membership_subscription.md` | `PriorityMembership` + `PrioritySubscription` + renewal job + grace/cancel + hóa đơn VAT pipeline | PR3A |
+| **PR3A** `task_pr3a_tenant_saas_metering.md` | Scoped rate-cards `priority.*` cho tenant SaaS + `priority.platform` fee + metering caller `priority` + admin UI review + kế-toán-trưởng checklist workflow (D-FEE.2 note) | PR2D — ✅ **DONE + RV DEMO PASS 21/12** (`8eb1baf6`/`93c2fcde`/`66631f32`/`ab7de6b4` — gate block↔unblock cả 2 chiều, metering ledger `priority.checkin`+`priority.membership` live; rate-cards chờ owner chốt giá OQ-3) |
+| **PR3B** `task_pr3b_membership_subscription.md` | `PriorityMembership` + `PrioritySubscription` + renewal job + grace/cancel + hóa đơn VAT pipeline | PR3A — ✅ **IMPLEMENTED + DEPLOYED FLAG-OFF 21/12** (`49a448e7`/`a0200074`/`44a7750b` — 30/30 tests, migration applied demo, RV kill-switch pass; **thu thật chờ OQ-1/OQ-4** → go-live checklist §10 task card) |
 
 **Gate P3→P4:** billing chạy thật trên pilot, không double charge (AC-10), hóa đơn VAT phát sinh đúng.
 
