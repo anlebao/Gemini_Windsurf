@@ -149,6 +149,17 @@ public class ComponentTestBase : TestContext
         // Default returns null (no alert); tests needing alerts override before render.
         Services.AddSingleton<IBalanceAlertService>(_ => new Mock<IBalanceAlertService>().Object);
 
+        // PR4B (task_pr4b): IPriorityGuidanceService — mock by default. PriorityInbox
+        // renders PriorityGuidancePanel which injects it; default = denied/no-cards.
+        // Tests needing real guidance data override before render (T2).
+        var mockGuidance = new Mock<VanAn.ShopERP.Modules.Priority.IPriorityGuidanceService>();
+        mockGuidance.Setup(g => g.GetForStaffAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new VanAn.ShopERP.Modules.Priority.PriorityGuidanceResult(
+                false, "missing_personalization", null));
+        Services.AddSingleton(mockGuidance.Object);
+
         // SRS v1.2 W3/D (2026-10-31): IBankAccountService + IAuditTrailService — mock by default
         // (ExpenseEntry injects for cash-account resolve + FR-PAY-006 override audit).
         var mockBankAccounts = new Mock<IBankAccountService>();
@@ -255,6 +266,17 @@ public class ComponentTestBase : TestContext
             _ => new Mock<VanAn.CoreHub.Services.Priority.IPriorityRealtimeTokenService>().Object);
         Services.AddSingleton<VanAn.ShopERP.Modules.Priority.IStaffPushSubscriptionService>(
             _ => new Mock<VanAn.ShopERP.Modules.Priority.IStaffPushSubscriptionService>().Object);
+
+        // PR4A (task_pr4a): IPriorityConciergeShopClient — mock by default.
+        // PriorityInbox renders PriorityConciergeCallbackPanel which injects it (T2).
+        // Default = failed intent (no call created); button-click tests override.
+        var mockConcierge = new Mock<VanAn.ShopERP.Services.IPriorityConciergeShopClient>();
+        mockConcierge.Setup(c => c.CreateStaffIntentAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(),
+                It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new VanAn.ShopERP.Services.PriorityStaffIntentResult(
+                false, "mock_default", null, null, null, null, null, null, null, null));
+        Services.AddSingleton(mockConcierge.Object);
 
         // Bunit automatically discovers components from referenced assemblies
         // UI.Platform is already referenced in the project, so components should be discoverable
