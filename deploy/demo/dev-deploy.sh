@@ -14,7 +14,9 @@ SVC="${1:?usage: dev-deploy.sh <khachlink|gateway|shoperp|directory|atrs|tenanta
 HOST="${VANAN_HOST:-vanan@192.168.1.146}"
 KEY="${VANAN_KEY:-$HOME/.ssh/vanan_demo_key}"
 REPO_REMOTE="~/repo"
-COMPOSE="docker compose -f deploy/demo/docker-compose.demo.yml -f deploy/demo/docker-compose.artifacts.yml --env-file deploy/demo/.env.demo"
+# IMAGE_TAG=dev: env file defaults to :latest; dev environment pins :dev
+# (same tag dev-watch manages). Override with IMAGE_TAG env.
+COMPOSE="IMAGE_TAG=${IMAGE_TAG:-dev} docker compose -f deploy/demo/docker-compose.demo.yml -f deploy/demo/docker-compose.artifacts.yml --env-file deploy/demo/.env.demo"
 SSH="ssh -i $KEY -o StrictHostKeyChecking=no $HOST"
 SCP="scp -i $KEY -o StrictHostKeyChecking=no"
 

@@ -65,7 +65,7 @@ wait_up() { # wait demo-shoperp-1 running+healthy (or no-healthcheck running) up
 SECRET="$(openssl rand -hex 24)"
 
 stamp "OPEN dev-token window ${MIN}m (secret: <redacted>)"
-DEV_TOKEN_SECRET="$SECRET" docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" \
+IMAGE_TAG="${IMAGE_TAG:-dev}" DEV_TOKEN_SECRET="$SECRET" docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" \
     up -d --no-deps shoperp >> "$GATE_LOG" 2>&1
 
 nginx_reload
@@ -73,7 +73,7 @@ wait_up || { stamp "WARN shoperp not healthy after 120s — probing anyway"; }
 code="$(probe_ready)"
 if [ "$code" != "401" ]; then
     stamp "OPEN VERIFY unexpected HTTP $code (expected 401) — aborting window early"
-    docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --no-deps shoperp >> "$GATE_LOG" 2>&1
+    IMAGE_TAG="${IMAGE_TAG:-dev}" docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --no-deps shoperp >> "$GATE_LOG" 2>&1
     exit 1
 fi
 stamp "OPEN verified (POST dev-token -> 401 without X-Dev-Secret = endpoint live, gated)"
@@ -81,7 +81,7 @@ stamp "OPEN verified (POST dev-token -> 401 without X-Dev-Secret = endpoint live
 stamp "window active — sleeping ${MIN}m"
 sleep "$((MIN * 60))"
 
-docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --no-deps shoperp >> "$GATE_LOG" 2>&1
+IMAGE_TAG="${IMAGE_TAG:-dev}" docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --no-deps shoperp >> "$GATE_LOG" 2>&1
 nginx_reload
 wait_up || { stamp "WARN shoperp not healthy after 120s on close — probing anyway"; }
 code="$(probe_ready)"
