@@ -78,6 +78,10 @@ if [ "$RESTART" = 1 ]; then
   $SSH "docker restart $CTR"
 fi
 
+# O27: demo nginx resolve proxy_pass host 1 lần lúc start — recreate/restart đổi IP → 502
+echo "==> nginx reload (O27 stale-IP fix)"
+$SSH "docker exec demo-nginx-1 nginx -s reload" || echo "WARN: nginx reload failed"
+
 # Smoke: health endpoint — retry tới 30s (container có thể chưa listen ngay)
 echo "==> health check"
 ok=0

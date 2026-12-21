@@ -107,5 +107,15 @@ for pair in $PAIRS; do
     fi
 done
 
+if [ "$updated" -gt 0 ]; then
+    # Demo nginx resolves proxy_pass hostnames once at start (O27) — recreated
+    # containers get new IPs → 502 until reload. One reload covers all updates.
+    if docker exec demo-nginx-1 nginx -s reload >> "$LOG_FILE" 2>&1; then
+        log "nginx reloaded after $updated update(s)"
+    else
+        log "WARN nginx reload failed"
+    fi
+fi
+
 log "done (updated=$updated)"
 exit 0
