@@ -36,7 +36,9 @@ public class PriorityStaffControllerTests : IDisposable
     private static readonly Guid StaffU2 = Guid.Parse("33333333-3333-3333-3333-333333333302");
     private static readonly Guid OwnerU = Guid.Parse("33333333-3333-3333-3333-333333333399");
     private static readonly Guid CustomerX = Guid.Parse("11111111-1111-1111-1111-111111111111");
-    private static readonly DateTime T0 = new(2026, 12, 17, 9, 0, 0, DateTimeKind.Utc);
+    // Relative to test-run time: sessions default to a 4h timeout, so a fixed
+    // date would silently expire every seeded session once the date passes.
+    private static readonly DateTime T0 = DateTime.UtcNow;
 
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _sp;
