@@ -79,8 +79,15 @@ public enum GatewayPaymentStatus
 public class GatewayPayment : BaseEntity, IMustHaveTenant
 {
     public Guid OrderId { get; private set; }
+    /// <summary>
+    /// PR3B (additive): loại chủ thể thanh toán — null/"order" = reseller order (legacy rows);
+    /// "priority-subscription" = membership payment (OrderId=Empty, ReferenceId=subscriptionId).
+    /// </summary>
+    public string? ReferenceType { get; private set; }
+    /// <summary>PR3B: subscription id khi ReferenceType=priority-subscription.</summary>
+    public Guid? ReferenceId { get; private set; }
     public string Provider { get; private set; } = string.Empty;
-    /// <summary>orderId gửi Tingee khi tạo link — webhook match key (string, dạng "GP{orderId:N}").</summary>
+    /// <summary>orderId gửi Tingee khi tạo link — webhook match key (string, dạng "GP{orderId:N}" hoặc "PS{subscriptionId:N}").</summary>
     public string ProviderOrderRef { get; private set; } = string.Empty;
     public decimal Amount { get; private set; }
     public string CheckoutUrl { get; private set; } = string.Empty;
@@ -120,6 +127,40 @@ public class GatewayPayment : BaseEntity, IMustHaveTenant
         return new GatewayPayment(tenantId, orderId, provider, providerOrderRef,
             amount, checkoutUrl, qrCodeContent);
     }
+
+    /// <summary>ReferenceType constants — "priority-subscription" cho membership payment (PR3B).</summary>
+    public static class ReferenceTypes
+    {
+        public const string PrioritySubscription = "priority-subscription";
+    }
+
+    /// <summary>
+    /// PR3B: payment link cho subscription — cùng pipeline webhook/idempotency nhưng
+    /// ReferenceType đánh dấu đây KHÔNG phải order; OrderId=Empty (không phải reseller order).
+    /// tenantId = TenantId.Empty (platform-level — Vạn An là bên thu, xem card §4.4).
+    /// </summary>
+    public static GatewayPayment CreateForSubscription(
+        TenantId tenantId, Guid subscriptionId, string provider, string providerOrderRef,
+        decimal amount, string checkoutUrl, string? qrCodeContent = null)
+    {
+        if (subscriptionId == Guid.Empty)
+            throw new ArgumentException("SubscriptionId cannot be empty", nameof(subscriptionId));
+        ArgumentException.ThrowIfNullOrWhiteSpace(provider);
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerOrderRef);
+        ArgumentException.ThrowIfNullOrWhiteSpace(checkoutUrl);
+        if (amount <= 0)
+            throw new ArgumentOutOfRangeException(nameof(amount), "Amount must be positive");
+        var gp = new GatewayPayment(tenantId, Guid.Empty, provider, providerOrderRef,
+            amount, checkoutUrl, qrCodeContent)
+        {
+            ReferenceType = ReferenceTypes.PrioritySubscription,
+            ReferenceId = subscriptionId,
+        };
+        return gp;
+    }
+
+    /// <summary>Order link legacy → OrderId = guid thật; subscription link → OrderId = Empty.</summary>
+    public bool IsSubscriptionPayment => ReferenceType == ReferenceTypes.PrioritySubscription;
 
     public void MarkPaid(string? providerReference)
     {

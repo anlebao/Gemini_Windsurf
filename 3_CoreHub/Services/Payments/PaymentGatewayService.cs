@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Services.Providers.Payments;
@@ -37,6 +38,8 @@ public sealed class PaymentGatewayService
     private readonly ILogger<PaymentGatewayService> _logger;
     private readonly IMeteringClient? _metering;
     private readonly INotificationCenterService? _notify;
+    /// <summary>PR3B: lazy-resolve IPrioritySubscriptionService — tránh circular DI.</summary>
+    private readonly IServiceProvider? _serviceProvider;
 
     public PaymentGatewayService(
         IVanAnDbContext db,
@@ -44,7 +47,8 @@ public sealed class PaymentGatewayService
         IWalletService wallet,
         ILogger<PaymentGatewayService> logger,
         IMeteringClient? metering = null,
-        INotificationCenterService? notify = null)
+        INotificationCenterService? notify = null,
+        IServiceProvider? serviceProvider = null)
     {
         _db = db;
         _providers = providers;
@@ -52,6 +56,7 @@ public sealed class PaymentGatewayService
         _logger = logger;
         _metering = metering;
         _notify = notify;
+        _serviceProvider = serviceProvider;
     }
 
     /// <summary>
@@ -121,6 +126,48 @@ public sealed class PaymentGatewayService
     }
 
     /// <summary>
+    /// PR3B (additive — card §4.4): payment link cho Priority subscription. Tiền về
+    /// PLATFORM (Vạn An thu) — provider config tra theo TenantId.Empty (platform-level
+    /// PaymentProviderConfig, sub-merchant của Vạn An). Ref "PS{subscriptionId:N}" để
+    /// webhook phân biệt order ("GP…") vs subscription. OrderId = Empty (không phải
+    /// reseller order) + ReferenceType/ReferenceId đánh dấu cho webhook branch.
+    /// </summary>
+    public async Task<GatewayPayment> CreateSubscriptionLinkAsync(
+        Guid subscriptionId, decimal amountVnd, string description,
+        string? returnUrl = null, CancellationToken ct = default)
+    {
+        if (amountVnd <= 0)
+            throw new ArgumentOutOfRangeException(nameof(amountVnd), "Amount must be positive.");
+
+        // Platform-level config: TenantId.Empty — Vạn An là bên thu (không phải tenant shop).
+        var cfg = await _db.PaymentProviderConfigs.IgnoreQueryFilters()
+            .Where(c => c.TenantId == TenantId.Empty && c.IsActive)
+            .FirstOrDefaultAsync(ct)
+            ?? throw new InvalidOperationException(
+                "No platform-level payment provider config (TenantId.Empty) — " +
+                "seed Tingee config for Vạn An platform trước khi bán membership.");
+
+        var subRef = $"PS{subscriptionId:N}";
+        var existing = await _db.GatewayPayments.IgnoreQueryFilters()
+            .Where(g => g.Provider == cfg.Provider && g.ProviderOrderRef == subRef
+                && g.Status == GatewayPaymentStatus.Pending && g.Amount == amountVnd)
+            .FirstOrDefaultAsync(ct);
+        if (existing != null) return existing;
+
+        var paymentProvider = ResolveProvider(cfg.Provider);
+        var link = await paymentProvider.CreatePaymentLinkAsync(
+            cfg, subRef, amountVnd, description, returnUrl, ct);
+        if (!link.Success || string.IsNullOrWhiteSpace(link.CheckoutUrl))
+            throw new InvalidOperationException($"Payment provider error: {link.ErrorCode} {link.ErrorMessage}");
+
+        var gp = GatewayPayment.CreateForSubscription(TenantId.Empty, subscriptionId,
+            cfg.Provider, subRef, amountVnd, link.CheckoutUrl, link.QrContent);
+        _db.GatewayPayments.Add(gp);
+        await _db.SaveChangesAsync(ct);
+        return gp;
+    }
+
+    /// <summary>
     /// Xử lý webhook bất kỳ provider nào (route /api/payments/{provider}/webhook).
     /// providerId từ route — quyết định adapter nào verify+parse và lọc
     /// GatewayPayment theo cùng provider (2 provider cùng ref không đụng nhau).
@@ -158,6 +205,34 @@ public sealed class PaymentGatewayService
             _logger.LogWarning("{Provider} webhook amount mismatch: ref={Ref} paid={Paid} expected={Exp}",
                 pid, evt.OrderRef, evt.PaidAmount, gp.Amount);
             return WebhookResult.AmountMismatch;
+        }
+
+        // PR3B: subscription payment → subscription handler activate/gia hạn,
+        // KHÔNG đi reseller wallet confirm (gp.OrderId=Empty).
+        if (gp.IsSubscriptionPayment)
+        {
+            try
+            {
+                var subHandler = _serviceProvider?
+                    .GetService<VanAn.CoreHub.Services.Priority.IPrioritySubscriptionService>();
+                if (subHandler == null)
+                {
+                    _logger.LogWarning(
+                        "Subscription payment {Id} confirmed nhưng không có IPrioritySubscriptionService — skip activation", gp.Id);
+                    return WebhookResult.Ignored;
+                }
+                gp.MarkPaid(evt.ProviderTransactionCode);
+                var confirm = await subHandler.HandlePaymentConfirmedAsync(gp.Id, ct: ct);
+                if (confirm == VanAn.CoreHub.Services.Priority.PaymentConfirmResult.AlreadyProcessed)
+                    return WebhookResult.AlreadyProcessed;
+                await _db.SaveChangesAsync(ct);
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogWarning(ex, "{Provider} webhook subscription confirm failed for ref={Ref}", pid, evt.OrderRef);
+                return WebhookResult.AlreadyProcessed;
+            }
+            return WebhookResult.Success;
         }
 
         try

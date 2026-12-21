@@ -33,6 +33,8 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.HasKey(e => e.Id);
             _ = builder.Property(e => e.TenantId).IsRequired();
             _ = builder.Property(e => e.OrderId).IsRequired();
+            _ = builder.Property(e => e.ReferenceType).HasMaxLength(40);
+            _ = builder.HasIndex(e => e.ReferenceId);
             _ = builder.Property(e => e.Provider).IsRequired().HasMaxLength(30);
             _ = builder.Property(e => e.ProviderOrderRef).IsRequired().HasMaxLength(64);
             _ = builder.Property(e => e.Amount).HasPrecision(18, 2).IsRequired();

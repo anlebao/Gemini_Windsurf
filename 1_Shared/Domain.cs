@@ -7716,6 +7716,249 @@ namespace VanAn.Shared.Domain
         }
     }
 
+    /// <summary>PR3B: business key VO cho PriorityMembership — EF Ignore (single-identity).</summary>
+    public record PriorityMembershipId(Guid Value);
+
+    /// <summary>PR3B: business key VO cho PrioritySubscription — EF Ignore (single-identity).</summary>
+    public record PrioritySubscriptionId(Guid Value);
+
+    /// <summary>PR3B: cấp membership platform-level của khách (SRS §4.2 — Customer × global level).</summary>
+    public enum PriorityMembershipLevel { Free = 0, Premium = 1 }
+
+    /// <summary>PR3B: trạng thái membership — None = chưa từng có (view-side only, không lưu DB).</summary>
+    public enum PriorityMembershipStatus { None = 0, Active = 1, Grace = 2, Expired = 3, Cancelled = 4 }
+
+    /// <summary>PR3B: chu kỳ thu phí subscription.</summary>
+    public enum SubscriptionPeriod { Monthly = 1, Annual = 2 }
+
+    /// <summary>PR3B: vòng đời subscription (card §3.3 — state machine chốt).</summary>
+    public enum PrioritySubscriptionStatus { PendingPayment = 0, Active = 1, Grace = 2, Expired = 3, Cancelled = 4 }
+
+    /// <summary>
+    /// PR3B (task card §3.1): membership platform-level của khách — GLOBAL identity
+    /// (Customer × global membership level, SRS §4.2) nên KHÔNG IMustHaveTenant; lưu
+    /// TenantId.Empty như precedent LoyaltyGlobalConfig. Source of truth ở Gateway PG.
+    /// Quyền lợi chỉ gate theo Level — tính năng privacy KHÔNG BAO GIỜ gate (SRS §11.3).
+    /// </summary>
+    public class PriorityMembership : BaseEntity
+    {
+        public PriorityMembershipId PriorityMembershipId { get; protected set; } = new PriorityMembershipId(Guid.NewGuid());
+
+        /// <summary>FK mềm → customer identity toàn cục. Unique — 1 membership/customer.</summary>
+        public Guid CustomerId { get; protected set; }
+
+        /// <summary>Gate quyền lợi — vẫn Premium trong cửa sổ cancel-pending đến hết kỳ.</summary>
+        public PriorityMembershipLevel Level { get; protected set; } = PriorityMembershipLevel.Free;
+
+        /// <summary>Lifecycle trung thực: Active → Grace/Cancelled → Expired.</summary>
+        public PriorityMembershipStatus Status { get; protected set; } = PriorityMembershipStatus.Active;
+
+        public DateTime StartedAt { get; protected set; }
+        public DateTime LastLevelChangedAt { get; protected set; }
+
+        protected PriorityMembership() { }
+
+        public static PriorityMembership Create(Guid customerId, DateTime nowUtc)
+        {
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            var m = new PriorityMembership
+            {
+                TenantId = TenantId.Empty,
+                PriorityMembershipId = new PriorityMembershipId(Guid.NewGuid()),
+                CustomerId = customerId,
+                Level = PriorityMembershipLevel.Free,
+                Status = PriorityMembershipStatus.Active,
+                StartedAt = nowUtc.ToUniversalTime(),
+                LastLevelChangedAt = nowUtc.ToUniversalTime(),
+            };
+            m.Id = m.PriorityMembershipId.Value; // single-identity sync
+            return m;
+        }
+
+        public void SetLevel(PriorityMembershipLevel level, DateTime nowUtc)
+        {
+            if (Level == level) return;
+            Level = level;
+            LastLevelChangedAt = nowUtc.ToUniversalTime();
+            UpdateAudit();
+        }
+
+        public void SetStatus(PriorityMembershipStatus status, DateTime nowUtc)
+        {
+            if (Status == status) return;
+            Status = status;
+            UpdateAudit();
+        }
+    }
+
+    /// <summary>
+    /// PR3B (task card §3.2): subscription recurring-billing của membership — GLOBAL
+    /// (Gateway PG source of truth). Cancel = end-of-period, KHÔNG hoàn tiền phần chưa
+    /// dùng; renewal = phát payment link (không auto-charge — không có stored credential);
+    /// grace period chốt per-plan constant. History append-only: hết hạn tạo row mới,
+    /// period cũ không bao giờ bị rewrite.
+    /// </summary>
+    public class PrioritySubscription : BaseEntity
+    {
+        public PrioritySubscriptionId PrioritySubscriptionId { get; protected set; } = new PrioritySubscriptionId(Guid.NewGuid());
+
+        public Guid MembershipId { get; protected set; }
+        /// <summary>Denormalized cho query trực tiếp + index.</summary>
+        public Guid CustomerId { get; protected set; }
+        public SubscriptionPeriod Period { get; protected set; }
+        /// <summary>Snapshot giá tại thời điểm subscribe — đổi giá catalog không retroactive.</summary>
+        public decimal PriceVnd { get; protected set; }
+        public PrioritySubscriptionStatus Status { get; protected set; }
+        public DateTime? CurrentPeriodStart { get; protected set; }
+        public DateTime? CurrentPeriodEnd { get; protected set; }
+        public DateTime? GraceUntil { get; protected set; }
+        /// <summary>Default true — "renew" = phát link thanh toán trước hạn, KHÔNG auto-charge.</summary>
+        public bool AutoRenew { get; protected set; } = true;
+        public DateTime? CancelledAt { get; protected set; }
+        public string? CancelReason { get; protected set; }
+        /// <summary>GatewayPayment đang chờ (subscribe đầu hoặc renewal) — dedupe link chính.</summary>
+        public Guid? PendingGatewayPaymentId { get; protected set; }
+        /// <summary>Checkout URL của link đang chờ — re-subscribe/UI "tiếp tục thanh toán" trả lại URL này.</summary>
+        public string? PendingCheckoutUrl { get; protected set; }
+        /// <summary>UTC — reminder renewal gần nhất (dedupe milestone T-7/T-3/T-1).</summary>
+        public DateTime? LastRenewalReminderAt { get; protected set; }
+        /// <summary>Optimistic concurrency chống race renew/cancel.</summary>
+        public int Version { get; protected set; }
+
+        protected PrioritySubscription() { }
+
+        /// <summary>PendingPayment TTL — chốt trong card §3.3 (72h, pattern metering topup lazy expiry).</summary>
+        public bool IsPendingExpired(DateTime nowUtc, int ttlHours)
+            => Status == PrioritySubscriptionStatus.PendingPayment
+               && CreatedAt.AddHours(ttlHours) <= nowUtc.ToUniversalTime();
+
+        /// <summary>Hiệu lực thực tế (gating quyền lợi): Active/Grace, hoặc Cancelled trong cửa sổ period.</summary>
+        public bool IsEffectiveAt(DateTime nowUtc)
+            => Status is PrioritySubscriptionStatus.Active or PrioritySubscriptionStatus.Grace
+               || (Status == PrioritySubscriptionStatus.Cancelled
+                   && CurrentPeriodEnd.HasValue && nowUtc.ToUniversalTime() <= CurrentPeriodEnd.Value);
+
+        public static PrioritySubscription CreatePending(
+            Guid membershipId, Guid customerId, SubscriptionPeriod period,
+            decimal priceVnd)
+        {
+            if (membershipId == Guid.Empty)
+                throw new ArgumentException("MembershipId cannot be empty.", nameof(membershipId));
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            if (priceVnd <= 0)
+                throw new ArgumentOutOfRangeException(nameof(priceVnd), "Price must be positive.");
+            var s = new PrioritySubscription
+            {
+                TenantId = TenantId.Empty,
+                PrioritySubscriptionId = new PrioritySubscriptionId(Guid.NewGuid()),
+                MembershipId = membershipId,
+                CustomerId = customerId,
+                Period = period,
+                PriceVnd = priceVnd,
+                Status = PrioritySubscriptionStatus.PendingPayment,
+                AutoRenew = true,
+            };
+            s.Id = s.PrioritySubscriptionId.Value; // single-identity sync
+            return s;
+        }
+
+        /// <summary>Gắn payment link đang chờ — idempotent: đã có link → giữ nguyên (T9).</summary>
+        public bool AttachPendingPayment(Guid gatewayPaymentId, string? checkoutUrl = null)
+        {
+            if (PendingGatewayPaymentId.HasValue) return false;
+            PendingGatewayPaymentId = gatewayPaymentId;
+            PendingCheckoutUrl = checkoutUrl;
+            UpdateAudit();
+            return true;
+        }
+
+        /// <summary>Payment confirm cho kỳ ĐẦU: PendingPayment → Active, period = now → +period.</summary>
+        public void Activate(DateTime nowUtc)
+        {
+            if (Status != PrioritySubscriptionStatus.PendingPayment)
+                throw new InvalidOperationException($"Subscription {Id} is {Status} — only PendingPayment can activate.");
+            nowUtc = nowUtc.ToUniversalTime();
+            Status = PrioritySubscriptionStatus.Active;
+            CurrentPeriodStart = nowUtc;
+            CurrentPeriodEnd = AddPeriod(nowUtc);
+            PendingGatewayPaymentId = null;
+            PendingCheckoutUrl = null;
+            Version++;
+            UpdateAudit();
+        }
+
+        /// <summary>
+        /// Payment confirm cho RENEWAL (Active/Grace/Cancelled-in-window): kỳ mới nối từ
+        /// CurrentPeriodEnd cũ — trả trong grace không mất ngày (card T11).
+        /// </summary>
+        public void Renew(DateTime nowUtc)
+        {
+            if (Status is not (PrioritySubscriptionStatus.Active
+                or PrioritySubscriptionStatus.Grace
+                or PrioritySubscriptionStatus.Cancelled))
+                throw new InvalidOperationException($"Subscription {Id} is {Status} — cannot renew.");
+            nowUtc = nowUtc.ToUniversalTime();
+            // Card T11: kỳ mới nối từ CurrentPeriodEnd cũ — trả trong grace không mất ngày.
+            var start = CurrentPeriodEnd ?? nowUtc;
+            Status = PrioritySubscriptionStatus.Active;
+            CurrentPeriodStart = start;
+            CurrentPeriodEnd = AddPeriod(start);
+            GraceUntil = null;
+            PendingGatewayPaymentId = null;
+            PendingCheckoutUrl = null;
+            Version++;
+            UpdateAudit();
+        }
+
+        /// <summary>Active quá hạn chưa trả → Grace + GraceUntil = periodEnd + graceDays.</summary>
+        public void StartGrace(int graceDays)
+        {
+            if (Status != PrioritySubscriptionStatus.Active)
+                throw new InvalidOperationException($"Subscription {Id} is {Status} — only Active can enter grace.");
+            Status = PrioritySubscriptionStatus.Grace;
+            GraceUntil = CurrentPeriodEnd!.Value.AddDays(graceDays);
+            Version++;
+            UpdateAudit();
+        }
+
+        /// <summary>Đóng kỳ — Grace quá hạn, Cancelled quá period end, hoặc Pending quá TTL.</summary>
+        public void Expire()
+        {
+            Status = PrioritySubscriptionStatus.Expired;
+            PendingGatewayPaymentId = null;
+            PendingCheckoutUrl = null;
+            Version++;
+            UpdateAudit();
+        }
+
+        /// <summary>Cancel = end-of-period: giữ hiệu lực đến CurrentPeriodEnd, không phát link renewal mới.</summary>
+        public void Cancel(DateTime nowUtc, string? reason)
+        {
+            if (Status == PrioritySubscriptionStatus.Cancelled) return; // idempotent (T6)
+            if (Status is PrioritySubscriptionStatus.Expired)
+                throw new InvalidOperationException($"Subscription {Id} is Expired — cannot cancel.");
+            Status = PrioritySubscriptionStatus.Cancelled;
+            AutoRenew = false;
+            CancelledAt = nowUtc.ToUniversalTime();
+            CancelReason = reason;
+            PendingGatewayPaymentId = null; // link renewal đang chờ → hủy theo dõi
+            PendingCheckoutUrl = null;
+            Version++;
+            UpdateAudit();
+        }
+
+        public void MarkReminderSent(DateTime nowUtc)
+        {
+            LastRenewalReminderAt = nowUtc.ToUniversalTime();
+            UpdateAudit();
+        }
+
+        private DateTime AddPeriod(DateTime start)
+            => Period == SubscriptionPeriod.Annual ? start.AddYears(1) : start.AddMonths(1);
+    }
+
     /// <summary>PR2B: business key VO cho StaffPushSubscription — EF Ignore (single-identity).</summary>
     public record StaffPushSubscriptionId(Guid Value);
 

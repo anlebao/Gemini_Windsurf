@@ -1,0 +1,91 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using VanAn.CoreHub.Services.Priority;
+using VanAn.Gateway.Services;
+using VanAn.Shared.Domain;
+
+namespace VanAn.Gateway.Controllers;
+
+/// <summary>
+/// PR3B customer-facing Priority membership endpoints. Authentication is the KhachLink
+/// X-Customer-Token boundary — customerId can never come from body/path. This controller
+/// performs validation/error mapping only; all policy lives in IPrioritySubscriptionService.
+/// </summary>
+[ApiController]
+[Route("api/v1/priority/membership")]
+public class PriorityMembershipController(
+    IPrioritySubscriptionService subscriptionService,
+    IHttpClientFactory httpClientFactory,
+    IConfiguration config) : ControllerBase
+{
+    /// <summary>Kill switch card §deployment: flag OFF → membership display ẩn (404).</summary>
+    private bool FeatureEnabled
+        => !string.Equals(config["PrioritySubscription:Enabled"], "false", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Membership hiện tại của khách (level + hạn + trạng thái gia hạn).</summary>
+    [HttpGet("me")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Me()
+    {
+        if (!FeatureEnabled) return NotFound(new { error = "membership_disabled" });
+        var (customerId, error) = await GetCustomerIdFromTokenAsync();
+        if (error is not null) return error;
+        return Ok(await subscriptionService.GetMyMembershipAsync(
+            customerId!.Value, ct: HttpContext.RequestAborted));
+    }
+
+    /// <summary>Subscribe gói Premium — tạo payment link (Tingee/VietQR) cho kỳ đầu.</summary>
+    [HttpPost("subscribe")]
+    [AllowAnonymous]
+    [EnableRateLimiting("priority-write")]
+    public async Task<IActionResult> Subscribe([FromBody] SubscribeRequest req)
+    {
+        var (customerId, error) = await GetCustomerIdFromTokenAsync();
+        if (error is not null) return error;
+        if (!Enum.IsDefined(req.Period))
+            return BadRequest(new { error = "period phải là Monthly (1) hoặc Annual (2)." });
+
+        var result = await subscriptionService.SubscribeAsync(
+            customerId!.Value, req.Period, req.ReturnUrl, ct: HttpContext.RequestAborted);
+        return result.Success
+            ? Ok(result)
+            : result.Error switch
+            {
+                "already_subscribed" => Conflict(new { error = result.Error }),
+                "membership_disabled" or "price_not_configured" => StatusCode(503, new { error = result.Error }),
+                _ => BadRequest(new { error = result.Error })
+            };
+    }
+
+    /// <summary>Cancel = end-of-period — hiệu lực giữ đến CurrentPeriodEnd, không hoàn tiền phần chưa dùng.</summary>
+    [HttpPost("cancel")]
+    [AllowAnonymous]
+    [EnableRateLimiting("priority-write")]
+    public async Task<IActionResult> Cancel([FromBody] CancelMembershipRequest? req)
+    {
+        var (customerId, error) = await GetCustomerIdFromTokenAsync();
+        if (error is not null) return error;
+        var ok = await subscriptionService.CancelAsync(
+            customerId!.Value, req?.Reason, ct: HttpContext.RequestAborted);
+        return ok ? Ok(new { cancelled = true }) : NotFound(new { error = "no_active_subscription" });
+    }
+
+    private async Task<(Guid? CustomerId, IActionResult? Error)> GetCustomerIdFromTokenAsync()
+    {
+        if (!Request.Headers.TryGetValue("X-Customer-Token", out var token) || string.IsNullOrWhiteSpace(token))
+            return (null, Unauthorized(new { error = "X-Customer-Token header is required." }));
+
+        var (status, customerId) = await CustomerTokenValidationHelper.ValidateAsync(
+            httpClientFactory, token.ToString(), HttpContext.RequestAborted);
+
+        if (status == CustomerTokenValidationStatus.InvalidToken)
+            return (null, Unauthorized(new { error = "Token không hợp lệ hoặc đã hết hạn." }));
+        if (status != CustomerTokenValidationStatus.Valid || customerId is null)
+            return (null, StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "Dịch vụ đang bảo trì, vui lòng thử lại sau." }));
+        return (customerId, null);
+    }
+}
+
+public sealed record SubscribeRequest(SubscriptionPeriod Period, string? ReturnUrl);
+public sealed record CancelMembershipRequest(string? Reason);

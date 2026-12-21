@@ -1,0 +1,172 @@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Services.Http
+@inject PriorityMembershipHttpService MembershipHttp
+@inject NavigationManager Navigation
+
+@* PR3B §5: membership card — level + hạn + gia hạn/hủy. Cancel = end-of-period modal
+   nói rõ "vẫn dùng đến hết {CurrentPeriodEnd}, không hoàn tiền phần còn lại" (card §5).
+   Privacy features KHÔNG BAO GIỜ gate theo membership (SRS §11.3) — card này chỉ hiển
+   thị subscription, không quyết định quyền riêng tư. *@
+
+@if (Membership is not null)
+{
+    <div class="card p-4 mb-3" data-testid="membership-card">
+        <div class="d-flex justify-content-between align-items-start">
+            <div>
+                <h5 class="vanan-priority-display mb-1">Gói Vạn An Priority</h5>
+                <div class="vanan-priority-tier d-inline-block px-2 py-1 rounded mt-1"
+                     data-testid="membership-level">
+                    @(Membership.IsPremium ? "Premium" : "Miễn phí")
+                </div>
+            </div>
+            @if (Membership.HasActiveSubscription && Membership.CurrentPeriodEnd.HasValue)
+            {
+                <div class="text-end small" style="color:var(--vanan-priority-text-secondary);"
+                     data-testid="membership-expiry">
+                    Hạn: @Membership.CurrentPeriodEnd.Value.ToLocalTime().ToString("dd/MM/yyyy")
+                </div>
+            }
+        </div>
+
+        @if (Membership.SubscriptionStatus == 2 && Membership.GraceUntil.HasValue)
+        {
+            <div class="mt-3 p-2 rounded" style="border:1px solid var(--vanan-priority-border);"
+                 data-testid="membership-grace">
+                <small>
+                    Gói đã quá hạn — thanh toán trước
+                    @Membership.GraceUntil.Value.ToLocalTime().ToString("dd/MM/yyyy")
+                    để không mất quyền lợi Premium.
+                </small>
+            </div>
+        }
+
+        @if (Membership.CancelledAt.HasValue && Membership.CurrentPeriodEnd.HasValue)
+        {
+            <div class="mt-3 small" style="color:var(--vanan-priority-text-secondary);"
+                 data-testid="membership-cancelled-note">
+                Đã hủy gia hạn — gói vẫn có hiệu lực đến
+                @Membership.CurrentPeriodEnd.Value.ToLocalTime().ToString("dd/MM/yyyy").
+            </div>
+        }
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="mt-2 small text-danger" data-testid="membership-error">@_error</div>
+        }
+
+        <div class="d-flex gap-2 mt-3">
+            @* T22: nút gia hạn ẩn khi đang có pending payment — khách trả link cũ. *@
+            @if (Membership.HasPendingPayment)
+            {
+                <a class="btn btn-primary" href="@Membership.PendingCheckoutUrl"
+                   data-testid="membership-pay-pending">Tiếp tục thanh toán</a>
+            }
+            else if (Membership.SubscriptionStatus is null or 3)
+            {
+                @* Chưa có / Expired → nút đăng ký tạo link mới.
+                   (Grace/Cancelled-in-window: link renewal đã có sẵn hoặc đã trả kỳ này.) *@
+                <VanAnButton Variant="ButtonVariant.Primary"
+                             OnClick="() => SubscribeAsync(1)"
+                             Disabled="@_busy"
+                             data-testid="membership-subscribe-btn">
+                    @(Membership.SubscriptionId.HasValue ? "Gia hạn" : "Đăng ký Premium")
+                </VanAnButton>
+            }
+
+            @if (Membership.HasActiveSubscription && !Membership.CancelledAt.HasValue)
+            {
+                <VanAnButton Variant="ButtonVariant.Outline"
+                             OnClick="() => _showCancelModal = true"
+                             Disabled="@_busy"
+                             data-testid="membership-cancel-btn">Hủy gia hạn</VanAnButton>
+            }
+        </div>
+    </div>
+}
+
+<VanAnModal IsOpen="_showCancelModal"
+          Title="Hủy gia hạn Priority"
+          OnClose="() => _showCancelModal = false"
+          Closable="true">
+    <p data-testid="membership-cancel-modal-text">
+        Bạn sẽ <strong>vẫn dùng đầy đủ quyền lợi đến hết ngày
+        @(Membership?.CurrentPeriodEnd?.ToLocalTime().ToString("dd/MM/yyyy") ?? "")</strong>.
+        Chúng tôi không hoàn tiền phần chưa sử dụng — gói sẽ không tự gia hạn sau đó.
+    </p>
+    <div class="d-flex gap-2 justify-content-end mt-4">
+        <VanAnButton Variant="ButtonVariant.Outline"
+                     OnClick="() => _showCancelModal = false"
+                     data-testid="membership-cancel-dismiss">Giữ lại</VanAnButton>
+        <VanAnButton Variant="ButtonVariant.Primary"
+                     OnClick="ConfirmCancelAsync"
+                     Disabled="@_busy"
+                     data-testid="membership-cancel-confirm">Xác nhận hủy</VanAnButton>
+    </div>
+</VanAnModal>
+
+@code {
+    /// <summary>Membership view — null → card ẩn (fail-open).</summary>
+    [Parameter] public PriorityMembershipViewModel? Membership { get; set; }
+    [Parameter] public string? CustomerToken { get; set; }
+    /// <summary>Callback sau khi subscribe/cancel xong — parent reload membership.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private bool _busy;
+    private bool _showCancelModal;
+    private string? _error;
+
+    private async Task SubscribeAsync(int period)
+    {
+        if (_busy || string.IsNullOrEmpty(CustomerToken)) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await MembershipHttp.SubscribeAsync(period, CustomerToken);
+            if (result?.Success == true && !string.IsNullOrEmpty(result.CheckoutUrl))
+            {
+                Navigation.NavigateTo(result.CheckoutUrl);
+            }
+            else
+            {
+                _error = result?.Error switch
+                {
+                    "already_subscribed" => "Bạn đã có gói đang hiệu lực.",
+                    "membership_disabled" or "price_not_configured" => "Gói Priority tạm chưa mở đăng ký.",
+                    _ => "Không tạo được link thanh toán — vui lòng thử lại."
+                };
+            }
+        }
+        catch
+        {
+            _error = "Không tạo được link thanh toán — vui lòng thử lại.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task ConfirmCancelAsync()
+    {
+        if (_busy || string.IsNullOrEmpty(CustomerToken)) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var ok = await MembershipHttp.CancelAsync("customer_request", CustomerToken);
+            if (!ok) _error = "Không hủy được gói — vui lòng thử lại.";
+            else _showCancelModal = false;
+        }
+        catch
+        {
+            _error = "Không hủy được gói — vui lòng thử lại.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+        await OnChanged.InvokeAsync();
+    }
+}

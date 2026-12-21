@@ -1993,6 +1993,16 @@ namespace VanAn.Gateway
             // PR2C: hub experience + presentation-pass orchestration.
             _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPriorityExperienceGatewayService, VanAn.Gateway.Services.Priority.PriorityExperienceGatewayService>();
 
+            // PR3B (VanAn Priority membership): subscription lifecycle — customer-global
+            // (Customer × global level). Payment link qua pipeline Tingee hiện có
+            // (platform-level config TenantId.Empty); renewal job hourly + reminder
+            // T-7/T-3/T-1 + grace + downgrade. Kill switch: config
+            // PrioritySubscription:RenewalJobEnabled + toggle "PrioritySubscriptionRenewalJob".
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityPaymentLinkService, VanAn.CoreHub.Services.Priority.PriorityPaymentLinkService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPrioritySubscriptionService, VanAn.CoreHub.Services.Priority.PrioritySubscriptionService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.PrioritySubscriptionRenewalService>();
+            _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.Priority.PrioritySubscriptionRenewalJob>();
+
             // PR1C (VanAn Priority): privacy rights service + access audit + erasure planner.
             // The restriction service + audit recorder are consumed OPTIONALLY by PR1B
             // enforcement (hide flags = additional restriction; shared-profile access audit).

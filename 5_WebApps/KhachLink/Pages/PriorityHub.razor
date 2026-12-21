@@ -9,6 +9,7 @@
 @using VanAn.KhachLink.Services.Http
 @inject IPriorityElevationState ElevationState
 @inject PriorityExperienceHttpService ExperienceHttp
+@inject PriorityMembershipHttpService MembershipHttp
 @inject ITenantService TenantService
 @inject IJSRuntime JSRuntime
 @inject NavigationManager Navigation
@@ -78,6 +79,12 @@
                 <div class="text-center mt-4">
                     <a class="btn btn-primary" href="/stores" data-testid="priority-join-stores">Khám phá cửa hàng đối tác</a>
                     <a class="btn btn-outline-primary ms-2" href="/profile" data-testid="priority-join-profile">Hồ sơ của tôi</a>
+                </div>
+
+                @* PR3B: membership card (acquisition — nút Đăng ký Premium). *@
+                <div class="mt-4">
+                    <PriorityMembershipCard Membership="_membership" CustomerToken="_customerToken"
+                                            OnChanged="LoadMembershipAsync" />
                 </div>
             </div>
         }
@@ -163,6 +170,10 @@
                 </div>
             }
 
+            @* PR3B: membership/subscription card — level + hạn + gia hạn/hủy. *@
+            <PriorityMembershipCard Membership="_membership" CustomerToken="_customerToken"
+                                    OnChanged="LoadMembershipAsync" />
+
             @* Benefits section — static positive-data MVP. *@
             <div class="card p-4 mb-3" data-testid="priority-benefits">
                 <h5 class="vanan-priority-display">Đặc quyền của bạn</h5>
@@ -216,6 +227,7 @@
     private CustomerSelfModel? _self;
     private PriorityPresentationPassModel? _pass;
     private string? _customerToken;
+    private PriorityMembershipViewModel? _membership;
 
     /// <summary>T29: active session tenant wins → else tenant hiện tại → else picker.</summary>
     private Guid? ConciergeTarget => PriorityConciergeTarget.Resolve(
@@ -239,6 +251,7 @@
             _info = await ElevationState.GetStateAsync(TenantService.GetCurrentTenantId());
             if (_info.IsAuthenticated && _info.Experience?.IsPriority == true)
                 _self = await ExperienceHttp.GetSelfAsync(_customerToken);
+            await LoadMembershipAsync();
         }
         catch (Exception ex)
         {
@@ -255,6 +268,13 @@
     {
         ElevationState.Invalidate();
         await LoadAsync();
+    }
+
+    /// <summary>PR3B: membership fetch — fail-open (null → card ẩn).</summary>
+    private async Task LoadMembershipAsync()
+    {
+        if (string.IsNullOrEmpty(_customerToken)) { _membership = null; return; }
+        _membership = await MembershipHttp.GetMyMembershipAsync(_customerToken);
     }
 
     private async Task GeneratePassAsync()

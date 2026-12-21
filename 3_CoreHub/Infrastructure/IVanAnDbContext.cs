@@ -187,6 +187,12 @@ namespace VanAn.CoreHub.Infrastructure
         // Canonical trên ShopERP SQLite (loyalty Silo); PG mirror for schema parity.
         DbSet<TenantVIPProfile> TenantVIPProfiles { get; }
 
+        // PR3B (VanAn Priority membership/subscription): customer GLOBAL identity level
+        // (TenantId.Empty — SRS §4.2); source of truth ở Gateway PG. Mọi query dùng
+        // IgnoreQueryFilters() + filter CustomerId (just-in-code comment, master plan §2.7).
+        DbSet<PriorityMembership> PriorityMemberships { get; }
+        DbSet<PrioritySubscription> PrioritySubscriptions { get; }
+
         // Business Registration Automation (BR-1): case hồ sơ ĐKDN/HKD/HTX — sysadmin console.
         // PG-only (Gateway). NOT mirrored to ShopERP SQLite.
         DbSet<BusinessRegistrationCase> BusinessRegistrationCases { get; }

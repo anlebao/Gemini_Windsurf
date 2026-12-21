@@ -264,6 +264,10 @@ namespace VanAn.CoreHub.Infrastructure
         // PR2E (VanAn Priority VIP profile): PG mirror — schema parity; canonical trên ShopERP SQLite.
         public DbSet<TenantVIPProfile> TenantVIPProfiles { get; set; }
 
+        // PR3B (VanAn Priority membership/subscription): customer GLOBAL level — PG source of truth.
+        public DbSet<PriorityMembership> PriorityMemberships { get; set; }
+        public DbSet<PrioritySubscription> PrioritySubscriptions { get; set; }
+
         // Business Registration Automation (BR-1): case hồ sơ ĐKDN/HKD/HTX — PG-only, sysadmin console.
         public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.BusinessRegistrationCase> BusinessRegistrationCases { get; set; }
         public DbSet<VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.CaseMember> BusinessRegistrationCaseMembers { get; set; }

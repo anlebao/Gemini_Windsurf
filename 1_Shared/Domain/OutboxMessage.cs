@@ -129,5 +129,18 @@ namespace VanAn.Shared.Domain
         // rankConfigVersion, points, occurredAtUtc }.
         // BuildSubject → vanan.shoperp.vip.rank.changed
         public const string VIPRankChanged = "VIPRankChanged";
+
+        // PR3B (membership/subscription): level/status membership đổi (upgrade, downgrade
+        // sau grace, expire) → consumers hiển thị/gate. Payload: { eventId, customerId,
+        // membershipId, oldLevel, newLevel, status, occurredAtUtc }.
+        // BuildSubject → vanan.shoperp.priority.membership.changed
+        public const string PriorityMembershipChanged = "PriorityMembershipChanged";
+
+        // PR3B: payment subscription confirm → hook point cho e-invoice obligation
+        // (D-LEGAL.4 — OQ-4 mẫu hóa đơn chờ kế toán chốt trước khi thu thật).
+        // Payload: { eventId, customerId, subscriptionId, gatewayPaymentId, amountVnd,
+        // period, occurredAtUtc }.
+        // BuildSubject → vanan.shoperp.priority.subscription.paid
+        public const string PrioritySubscriptionPaid = "PrioritySubscriptionPaid";
     }
 }
