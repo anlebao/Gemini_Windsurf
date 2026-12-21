@@ -1,6 +1,6 @@
 # TASK CARD PR4B — CONTEXTUAL GUIDANCE CHO NHÂN VIÊN (Rule-based trước, TenantAI assist opt-in)
 
-> Status: 🔵 READY (2026-12-15) — SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §9 item 5 + §13 Phase 4 + §10 fail-closed consent · Master plan `docs/AI/plans/vanan-priority-master-plan.md` §2 anti-regression + §3 Phase 4 · Depends: **PR2B đã merge** (Priority Inbox + session access validator) và **PR1B consent enforcement đã hoạt động**
+> Status: ✅ DONE + RV DEMO PASS (2026-12-21) — commits `e9c5f966` + `70283cc9` — was 🔵 READY (2026-12-15) — SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` §9 item 5 + §13 Phase 4 + §10 fail-closed consent · Master plan `docs/AI/plans/vanan-priority-master-plan.md` §2 anti-regression + §3 Phase 4 · Depends: **PR2B đã merge** (Priority Inbox + session access validator) và **PR1B consent enforcement đã hoạt động**
 > Phạm vi: guidance card trong Priority Inbox/mini-profile: rule-based từ `CustomerPreferenceLabel` hiện có; AI assist là opt-in phụ trợ, không thay thế rule, không persist chat, không gửi identifier/PII ngoài tối thiểu đã consent. KHÔNG xây chatbot mới, KHÔNG dùng `/v1/chat` public cho dữ liệu cá nhân.
 >
 > **TDD bắt buộc:** viết test T1–T30 (§7) TRƯỚC, xem fail, mới implement. Không implement service/endpoint/UI chưa có test.
@@ -343,3 +343,47 @@ STOP at first failure. Rollback: tắt `Priority_Enabled` hoặc `EnableAiGuidan
 | OQ-2 | AI assist có được phép gửi label sức khỏe/dị ứng cho LLM không? Card cho phép chỉ khi consent `Personalization` hiện hữu + tenant opt-in, nhưng cần legal/privacy owner xác nhận trước production pilot. |
 | OQ-3 | `EnableAiGuidance` nên là owner tenant config hay SystemAdmin-only rollout? Card mặc định owner opt-in nhưng SystemAdmin có thể suspend bằng feature flag nền. |
 | OQ-4 | Repeat order có nằm trong consent preference sharing không? Card giả định có vì nó là dữ liệu hành vi cá nhân; nếu owner muốn tách category cần PR1B bổ sung DataCategory riêng. |
+
+---
+
+## 11. IMPLEMENTATION RESULT (2026-12-21) — ✅ DONE + RV DEMO PASS
+
+Commits: `e9c5f966` (impl), `70283cc9` (RV fixes). Deploy demo: shoperp + gateway + tenantai (`dev-deploy.sh tenantai` — service mới thêm vào inner-loop).
+
+### File map
+
+| Layer | Deliverable |
+|---|---|
+| Domain | `TenantPriorityConfig.EnableAiGuidance` + `AiGuidanceChangedByUserId` + `SetAiGuidanceEnabled` (Domain.cs ~L7468) |
+| Rule engine | `ShopERP/Modules/Priority/PriorityGuidanceRuleEngine.cs` — pure static vi-VN: constraint sort đầu (severity critical), max 3+3, no price trong repeat-order card, no medical/wealth inference (T9) |
+| Guidance svc | `PriorityGuidanceService` — staff eligibility → session validate → consent (fail-closed) → labels+latest order → rule cards; AI opt-in |
+| Consent | `PriorityConsentGatewayClient` (ShopERP→Gateway, fail-closed no-cache) + `PriorityGuidanceConsentService` (CoreHub: **cả hai** PreferenceSharing + Personalization) |
+| AI client | `PriorityAiGuidanceClient` — forward sanitized (labels+constraints only, no CustomerId/PII) |
+| Controllers | `PriorityGuidanceController` (`api/v1/priority/staff/sessions/{id}/guidance`, Owner/Staff); Gateway `InternalPriorityConsentController` (`consent/check-guidance` + `guidance/assist`, InternalApiKey) |
+| TenantAI | `/v1/priority/guidance-assist` — no-persistence completion, scope `priority-guidance` riêng, `PriorityGuidanceComposer`; bootstrap caller `gateway-priority` |
+| UI | `PriorityGuidancePanel.razor` nhúng PriorityInbox; owner toggle `EnableAiGuidance` trong `PrioritySettings.razor` |
+| Sync | `aiGuidance` payload + `enableAiGuidance` snapshot trên `priority.config.changed` → `DataSyncSubscriber.SyncTenantPriorityConfigAsync` (PG replica cho Gateway consent svc) |
+| Migration | `AddPriorityAiGuidanceFlag` SQLite + PG (2 additive cols); auto-applied demo |
+| Tests | **32/32**: ShopERP 25 (T1–T19,T27,T28 + T31 ambient-tenant regression) + TenantAI 7 (T20–T26) + bUnit T29/T30 |
+
+### Bugs bắt được trong RV demo (70283cc9)
+
+1. `IsAiGuidanceEnabledAsync` thiếu `IgnoreQueryFilters` → internal endpoint (InternalApiKey, no JWT) ambient tenant rỗng → flag luôn false — cùng class bug fee-preview `ab7de6b4`. Fix + test T31.
+2. TenantAI thiếu bootstrap caller `priority-guidance` scope → assist luôn "disabled". Seed `TenantAi:BootstrapPriorityGuidance` + wire `TenantAi__PriorityGuidanceCaller*` env gateway.
+
+### RV demo (2026-12-21) — positive-data assert T4
+
+| Check | Kết quả |
+|---|---|
+| Guidance endpoint (staff JWT, open shift seeded, active session) | **200** — 3 rule cards: constraint "Dị ứng đậu phộng" (critical, sort 0), preference "Cà phê đen ít đường", service_sequence; `aiAssist:null` khi flag OFF |
+| Revoke `Personalization` trên PG | request kế → **403 `missing_personalization`** (no positive cache ✓) |
+| Flag ON (sqlite+PG) + `includeAi=true` | `aiAssist.status="unavailable"` caution "LLM provider disabled." — degrade an toàn, rule cards vẫn trả (G-8) |
+| TenantAI `conversation_sessions` | **count=0** sau assist call — no-persistence contract live (G-5) |
+| Endpoints unauth | guidance 302 (login redirect), consent-check 401 — auth đúng |
+| RV fixture | staff@vanan.vn open shift; session `11111111-…-7777` Active; labels Confirmed; consent grants p4+p6 customer `14AB5BE9…`; flag về OFF sau test (G-7) |
+
+### Còn lại (non-blocking, OQ vẫn mở)
+
+- OQ-1..OQ-4 (dual-purpose confirm, health labels → LLM legal check, config ownership, repeat-order consent category) — AI default OFF nên không block release rule-based.
+- Playwright RV (§9.3) + UI flow revoke (§9.4) + manual browser AI disclaimer (§9.5) — chờ có LLM key + browser pass.
+- Prod compose `docker-compose.shoperp.yml`/`gateway` cần `TenantAi__PriorityGuidanceCaller*` tương tự demo khi go-live AI (flag OFF nên không ảnh hưởng rule path).
