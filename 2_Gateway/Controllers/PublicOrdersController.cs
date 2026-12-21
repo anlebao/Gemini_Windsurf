@@ -640,6 +640,10 @@ namespace VanAn.Gateway.Controllers
 
             try
             {
+                // Public endpoint: no JWT tenant claim → EF global filter would hide all rows.
+                // Set ambient tenant like the checkout path does (line ~407).
+                _tenantProvider.SetTenant(request.TenantId);
+
                 bool optedIn = request.CustomerPriorityOptIn;
                 if (!optedIn && request.CustomerId.HasValue && _dbContext != null)
                 {
