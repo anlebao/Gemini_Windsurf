@@ -1,0 +1,42 @@
+# Devin Cloud blueprint — anlebao/Gemini_Windsurf (repository scope)
+# Upload: devin cloud drs blueprint-create --repo anlebao/Gemini_Windsurf --from-file .devin/environment.yaml
+# Stack: .NET 8 (VanAn.sln) + pwsh (guard-check.ps1 / scripts/ci-*.ps1) + dotnet-ef (migrations)
+
+initialize: |
+  sudo apt-get update
+  # .NET 8 SDK — Ubuntu 22.04+ has it in default repos; fallback to packages.microsoft.com
+  if ! dotnet --list-sdks 2>/dev/null | grep -q '^8\.'; then
+    sudo apt-get install -y dotnet-sdk-8.0 || {
+      wget -q "https://packages.microsoft.com/config/ubuntu/$(lsb_release -rs)/packages-microsoft-prod.deb" -O /tmp/pm.deb
+      sudo dpkg -i /tmp/pm.deb
+      sudo apt-get update
+      sudo apt-get install -y dotnet-sdk-8.0
+    }
+  fi
+  # PowerShell Core — required for guard-check.ps1 and scripts/ci-*.ps1
+  command -v pwsh >/dev/null 2>&1 || sudo apt-get install -y powershell
+  # EF Core CLI — migrations are additive-only per governance
+  export PATH="$PATH:$HOME/.dotnet/tools"
+  dotnet tool list --global | grep -q dotnet-ef || dotnet tool install --global dotnet-ef
+
+maintenance: |
+  export PATH="$PATH:$HOME/.dotnet/tools"
+  dotnet restore VanAn.sln
+
+knowledge:
+  - name: restore
+    contents: dotnet restore VanAn.sln
+  - name: build
+    contents: dotnet build VanAn.sln -c Release --no-restore
+  - name: build-touched
+    contents: dotnet build <changed-csproj> -c Release --no-restore
+  - name: test-core
+    contents: dotnet test 6_Tests/VanAn.Core.Tests/VanAn.Core.Tests.csproj -c Release --no-build
+  - name: test-shoperp
+    contents: dotnet test 6_Tests/VanAn.ShopERP.Tests/VanAn.ShopERP.Tests.csproj -c Release --no-build
+  - name: test-architecture
+    contents: dotnet test 6_Tests/VanAn.Architecture.Tests/VanAn.Architecture.Tests.csproj -c Release --no-build
+  - name: guard-check
+    contents: pwsh ./guard-check.ps1
+  - name: ef-migration-add
+    contents: dotnet ef migrations add <Name> --project 3_CoreHub --startup-project 2_Gateway

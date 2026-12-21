@@ -5,7 +5,7 @@
 >
 > **TDD bắt buộc:** viết test T1–T38 (§8) TRƯỚC, xem fail, mới implement. Không implement entity/service/endpoint/UI chưa có test.
 >
-> **HARD STOP riêng card này:** nếu PR1B chưa có consent purpose `CredentialSharing` và `Scope`/`EvidenceReference` đủ để ghi one-time presentation consent thì STOP — cập nhật PR1B trước. Không tạo consent registry song song trong module credential.
+> **HARD STOP riêng card này:** ✅ RESOLVED 2026-12-21 — `ConsentPurposeKind.CredentialSharing=5` + seeded purpose row (migration `SeedPriorityConsentPurposes`, id `...c105`) + `CustomerConsent.ScopeTenantId`/`EvidenceReference` đã có trong code (`PriorityConsentTypes.cs`, `CustomerConsent.cs`, `IConsentService.GrantAsync`). Không tạo consent registry song song trong module credential.
 
 ---
 
@@ -222,7 +222,7 @@ Issue rules:
 Reconcile:
 - Htx active members có `MemberCustomerId` non-null tại tenant có issuer Active nhưng chưa credential active → issue.
 - Member không còn Active → revoke credential lý do machine-readable `member_not_active`.
-- Evidence docs không còn Verified → suspend/revoke credential theo policy: nếu missing required evidence → `Suspended` với reason `evidence_invalid`; nếu customer xóa/supersede nhưng doc thay thế verified đủ điều kiện → có thể reactivate ở lần reconcile sau. KHÔNG xóa history.
+- Evidence docs không còn Verified → **OQ-5 CHỐT 2026-12-21:** credential `Revoked` với reason `evidence_invalid` (terminal — KHÔNG auto-reactivate/resurrect; doc thay thế verified đủ điều kiện → issue credential MỚI qua path issue thường, không reactivate row cũ). KHÔNG xóa history.
 - Batch size default 100; idempotent khi chạy lại.
 
 ### 4.3. Real-time validation
@@ -251,7 +251,7 @@ Create flow:
 1. Validate customer token owner ở controller; service nhận customerId đã auth.
 2. Validate target tenant tồn tại Active và `Priority_Enabled` hoặc tenant là partner HTX/participating credential network. Nếu cần flag riêng thì thêm config trong TenantPriorityConfig — không hardcode.
 3. Validate tối đa 20 credential ids; tất cả thuộc customer, active, và real-time valid.
-4. Ghi consent purpose `CredentialSharing` qua PR1B enforcement service với `TenantId=target`, `Scope="credential-presentation"`, `EvidenceReference=<presentationId>` hoặc id trả về theo API thật. Nếu interface chỉ cho ghi sau khi có id, dùng transaction/outbox theo implementation thật — không bỏ bước này.
+4. Ghi consent qua `IConsentService.GrantAsync` (PR1A — contract thật `GrantConsentCommand`): `Purpose=CredentialSharing`, `TenantScopeId=<targetTenantId>`, `Source=ConsentSource.Api`, `EvidenceReference=<pre-generated presentationId>`. Thứ tự bắt buộc để tránh circular ref: pre-generate presentation Id → grant consent (evidence ref = presentationId) → persist `CredentialPresentation` với `ConsentEvidenceReference=<consentId>` — cùng UOW. Không bỏ bước này.
 5. Generate raw code random ≥128-bit; store SHA256 hash; TTL 10 phút; status Active.
 6. Return raw code exactly once + expiresAt + presentationId. Không endpoint nào trả raw code sau đó.
 
@@ -261,18 +261,19 @@ Verify flow:
 3. Expired/revoked/consumed/wrong tenant → generic invalid; không tiết lộ code tồn tại hay không.
 4. Transaction: mark Active → Consumed atomically trước khi trả credential summary. Nếu concurrent, chỉ một request thành công.
 5. Validate từng credential real-time. Chỉ trả credentials còn valid; nếu bất kỳ credential nào invalid thì vẫn trả kết quả với `allValid=false` và exclude invalid claims hoặc include status redacted? **Quyết định:** exclude invalid claims, trả `validCredentialCount` + `requestedCredentialCount`, không trả lý do nhạy cảm.
-6. Ghi `DataAccessAudit` nếu PR1C đã có: staff/tenant accessed credential summary purpose `CredentialSharing`, reference presentationId.
+6. Ghi `DataAccessAudit` (PR1C `DataAccessAudit.Record` — đã tồn tại, MANDATORY không conditional): staff/tenant accessed credential summary, purpose `CredentialSharing`, reference presentationId.
 7. Không trả `CustomerId`, evidence ids, vault keys, member number, phone/email/name.
 
 ### 4.5. Persistent credential sharing qua `SharingGrant` PR1B
 
 PR5A phải hỗ trợ luồng sharing grant theo master plan, nhưng **không tạo grant store riêng**:
 
-- Data categories tối thiểu cần có/ánh xạ trong PR1B:
-  - `CredentialIdentity` ↔ `IdentityVerified`
-  - `CredentialBusiness` ↔ `BusinessLicenseVerified`
-  - `CredentialMembership` ↔ `HtxMemberActive`
-- Customer tạo/thu hồi grant qua API sharing chung `/sharing/grants` của PR1B. Nếu PR1B chưa hỗ trợ các category trên thì cập nhật PR1B trước; không lưu category trong bảng credential riêng.
+- Data categories — **OQ-1 CHỐT 2026-12-21 (owner approved granular):** append vào `SharingDataCategory` trong `PriorityConsentTypes.cs`, giữ `Credentials=5` legacy nghĩa "tất cả credential" (back-compat với grant/test hiện có):
+  - `CredentialIdentity = 7` ↔ `IdentityVerified`
+  - `CredentialBusiness = 8` ↔ `BusinessLicenseVerified`
+  - `CredentialMembership = 9` ↔ `HtxMemberActive`
+  - (`LoyaltySummary=6` đã chiếm — mới phải là 7/8/9, không reorder enum hiện có.)
+- Customer tạo/thu hồi grant qua API sharing chung `/sharing/grants` của PR1B. Enum append + enforcement/read-path phải đi trong cùng PR — không lưu category trong bảng credential riêng.
 - Convenience endpoint của PR5A chỉ là wrapper mỏng: chọn credential → map type sang category → gọi đúng consent/sharing service PR1B. Response trả grant id/category, không duplicate snapshot credential.
 - Persistent read path cho staff là **session-bound**: staff chỉ đọc credential của khách trong active `PriorityVisitSession` thuộc tenant mình. Không cung cấp endpoint lookup arbitrary customer bằng GUID.
 - Khi `SharingGrant` bị revoke/expired hoặc consent `CredentialSharing` bị thu hồi → read path fail-closed ngay ở request tiếp theo. Không cache positive trong PR5A.
@@ -396,7 +397,7 @@ Projects: domain/service → `VanAn.Core.Tests` với SQLite in-memory cho EF be
 | T16 | Htx reconcile: member Active + issuer Active → credential HtxMemberActive created; member của tenant khác không dùng issuer này |
 | T17 | Htx reconcile idempotent khi chạy 2 lần; member business tenant không tạo customer credential |
 | T18 | Member Suspended/Resigned/Terminated → reconcile revoke credential; reactivate member không tự resurrect credential revoked nếu policy yêu cầu issue mới |
-| T19 | Evidence reconcile: required doc bị supersede/delete → credential Suspended + event; replacement verified đủ điều kiện → reactivate hoặc issue replacement theo transition contract |
+| T19 | Evidence reconcile: required doc bị supersede/delete → credential `Revoked` + event (OQ-5, terminal); replacement verified → credential cũ KHÔNG resurrect, issue mới qua path thường |
 
 ### 8.4. Presentation tests
 
@@ -422,7 +423,7 @@ Projects: domain/service → `VanAn.Core.Tests` với SQLite in-memory cho EF be
 | T32 | Tenant isolation: tenant A staff không verify presentation target tenant B; tenant A không query credentials customer chỉ bằng id |
 | T33 | bUnit KhachLink: consent copy hiển thị trước create; raw code chỉ trong dialog một lần; close/reopen không fetch lại raw |
 | T34 | bUnit ShopERP: invalid code message generic; valid result badges không hiển thị identity/document identifiers |
-| T35 | Persistent sharing wrapper map đúng credential type → data category; không tạo row grant riêng trong credential tables; missing category PR1B → hard failure rõ |
+| T35 | Persistent sharing wrapper map đúng credential type → granular data category (`CredentialIdentity`/`CredentialBusiness`/`CredentialMembership` per OQ-1); không tạo row grant riêng trong credential tables; unknown type → hard failure rõ |
 | T36 | `by-session` happy path: active session đúng tenant + sharing grant active → chỉ trả credential type thuộc category đã share, real-time valid |
 | T37 | Revoke sharing grant/consent → request `by-session` ngay sau đó deny/empty; không positive cache |
 | T38 | `by-session` tenant mismatch/session ended/arbitrary customer không session → 403/404; response không chứa CustomerId/evidence identifiers |
@@ -444,7 +445,7 @@ Spec `6_Testing/e2e-tests/priority-credentials.spec.ts`:
 - [ ] Presentation one-time TTL ngắn, raw code không lưu DB, single-use, target tenant enforced.
 - [ ] Real-time validation phát hiện evidence/member invalid ngay cả khi reconcile worker chưa chạy.
 - [ ] Credential transitions append-only qua event table; không update/delete history.
-- [ ] Consent `CredentialSharing` được ghi cho mỗi presentation và access audit nếu PR1C có interface.
+- [ ] Consent `CredentialSharing` (TenantScopeId=target, Source=Api, EvidenceReference=presentationId) ghi cho mỗi presentation + `DataAccessAudit` mandatory khi verify/by-session đọc.
 - [ ] Persistent credential sharing đi qua `SharingGrant` PR1B theo đúng category; revoke chặn ngay session-bound read; không registry song song.
 - [ ] Cross-tenant response minimum disclosure; không PII/evidence identifiers.
 - [ ] T1–T38 viết trước + PASS local/CI; guard-check PASS; additive migration; E2E PASS sau deploy.
@@ -469,8 +470,8 @@ STOP at first failure. Rollback: tắt feature/endpoint qua config; schema addit
 
 | # | Open question — STOP hỏi owner nếu chưa rõ |
 |---|---|
-| OQ-1 | Data categories `CredentialIdentity`/`CredentialBusiness`/`CredentialMembership` có đúng taxonomy PR1B không? Nếu PR1B chỉ có một category `Credentials`, cần quyết định có tách granularity trước khi implement vì ảnh hưởng UX revoke. |
+| OQ-1 | ✅ CHỐT 2026-12-21 — owner duyệt granular: append `CredentialIdentity=7`/`CredentialBusiness=8`/`CredentialMembership=9` vào `SharingDataCategory` (giữ `Credentials=5` legacy = all). |
 | OQ-2 | `IdentityVerified` yêu cầu front+back có đúng chính sách KYC hiện tại không? Nếu chỉ một mặt + portrait là đủ, phải cập nhật rule và consent/legal copy trước implement. |
 | OQ-3 | HTX issuer auto-created PendingReview khi HTX onboard hay SystemAdmin tạo thủ công? Card cho phép tạo thủ công/API; PR5B có thể auto-provision trong onboarding. |
 | OQ-4 | Tenant thường (không HTX) có được làm issuer trong pilot không? Card hỗ trợ type TenantPartner nhưng issuance rules v1 chỉ Platform/HTX; cần owner quyết nếu partner được issue riêng. |
-| OQ-5 | Khi evidence invalid, credential nên Suspended hay Revoked? Card chọn Suspended để có thể reactivate nếu replacement verified hợp lệ; owner cần xác nhận vì đây là trust policy. |
+| OQ-5 | ✅ CHỐT 2026-12-21 — owner duyệt `Revoked` (terminal, không reactivate; replacement verified → issue credential mới). |
