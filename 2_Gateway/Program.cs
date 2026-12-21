@@ -2000,6 +2000,10 @@ namespace VanAn.Gateway
             // PrioritySubscription:RenewalJobEnabled + toggle "PrioritySubscriptionRenewalJob".
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityPaymentLinkService, VanAn.CoreHub.Services.Priority.PriorityPaymentLinkService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPrioritySubscriptionService, VanAn.CoreHub.Services.Priority.PrioritySubscriptionService>();
+
+            // PR4B: guidance consent gate — Gateway-authoritative check (PR1B purposes)
+            // cho internal endpoint; AI assist opt-in qua TenantAiForwarder priority caller.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityGuidanceConsentService, VanAn.CoreHub.Services.Priority.PriorityGuidanceConsentService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.PrioritySubscriptionRenewalService>();
             _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.Priority.PrioritySubscriptionRenewalJob>();
 

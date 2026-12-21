@@ -195,6 +195,38 @@
                 }
             </VanACard>
         }
+
+        @* ── PR4B (G-7): AI guidance assist — owner opt-in, default OFF.
+           Chỉ khi có config version hiệu lực; flag gắn per-version (version mới reset OFF). *@
+        @if (_current is not null)
+        {
+            <VanACard Header="Gợi ý bằng AI cho nhân viên" data-testid="ai-guidance-card">
+                @if (_current.EnableAiGuidance)
+                {
+                    <VanAAlert Variant="success"
+                               Message="AI assist đang bật — nhân viên thấy nút 'Gợi ý bằng AI' trong Priority Inbox (chỉ chạy sau click)."
+                               data-testid="alert-ai-guidance-on" />
+                    <p class="text-muted small">
+                        AI chỉ diễn đạt lại preference đã xác nhận — không gửi tên/SĐT/thông tin định danh khách.
+                        Tắt bất cứ lúc nào; rule guidance vẫn hoạt động bình thường.
+                    </p>
+                    <VanAButton Variant="outline" OnClick="() => ToggleAiGuidanceAsync(false)" IsLoading="@_saving"
+                                data-testid="btn-ai-guidance-off">Tắt AI assist</VanAButton>
+                }
+                else
+                {
+                    <VanAAlert Variant="info"
+                               Message="AI assist đang tắt — nhân viên chỉ thấy rule guidance từ preference đã xác nhận."
+                               data-testid="alert-ai-guidance-off" />
+                    <p class="text-muted small">
+                        Khi bật: staff bấm "Gợi ý bằng AI" trong Priority Inbox để AI diễn đạt lại preference cho khách
+                        đã consent cá nhân hoá. Mặc định tắt (PR4B G-7); mỗi version config mới reset về tắt.
+                    </p>
+                    <VanAButton Variant="primary" OnClick="() => ToggleAiGuidanceAsync(true)" IsLoading="@_saving"
+                                data-testid="btn-ai-guidance-on">Bật AI assist</VanAButton>
+                }
+            </VanACard>
+        }
     </MeteringDenyGate>
     }
 </div>
@@ -396,6 +428,27 @@
     {
         _error = null;
         _showUnconfirm = true;
+    }
+
+    private async Task ToggleAiGuidanceAsync(bool enabled)
+    {
+        if (_current is null) return;
+        _saving = true;
+        _error = null;
+        try
+        {
+            await ConfigService.SetAiGuidanceEnabledAsync(Tid, enabled, userId: null);
+            _saved = enabled
+                ? "Đã bật AI assist — nhân viên thấy nút 'Gợi ý bằng AI' trong Priority Inbox."
+                : "Đã tắt AI assist — chỉ rule guidance được dùng.";
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "AI guidance toggle failed for tenant {TenantId}", TenantProvider.TenantId);
+            _error = "Đổi trạng thái AI assist thất bại. Vui lòng thử lại.";
+        }
+        finally { _saving = false; }
     }
 
     private async Task ConfirmAccountantAsync()

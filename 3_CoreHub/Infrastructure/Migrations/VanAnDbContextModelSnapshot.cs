@@ -11209,6 +11209,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<Guid?>("AccountantConfirmedByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AiGuidanceChangedByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("ChangedByUserId")
                         .HasColumnType("uuid");
 
@@ -11223,6 +11226,11 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
 
                     b.Property<DateTime?>("EffectiveTo")
                         .HasColumnType("timestamp without time zone");
+
+                    b.Property<bool>("EnableAiGuidance")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");

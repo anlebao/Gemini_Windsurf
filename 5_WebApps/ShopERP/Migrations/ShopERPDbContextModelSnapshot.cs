@@ -6280,6 +6280,9 @@ namespace VanAn.ShopERP.Migrations
                     b.Property<Guid?>("AccountantConfirmedByUserId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("AiGuidanceChangedByUserId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("ChangedByUserId")
                         .HasColumnType("TEXT");
 
@@ -6294,6 +6297,11 @@ namespace VanAn.ShopERP.Migrations
 
                     b.Property<DateTime?>("EffectiveTo")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("EnableAiGuidance")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("INTEGER");

@@ -16,6 +16,8 @@ public sealed class TenantAiApiFactory : WebApplicationFactory<Program>
 {
     public const string GatewayKey = "gw-test-key";
     public const string ShopKey = "shop-test-key";
+    /// <summary>PR4B — caller key cho priority-guidance scope (caller id "priority-gw").</summary>
+    public const string PriorityKey = "priority-test-key";
     public const string SigningSecret = "test-signing-secret";
     public static readonly Guid TenantA = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     public static readonly Guid TenantB = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002");
@@ -61,6 +63,9 @@ public sealed class TenantAiApiFactory : WebApplicationFactory<Program>
         db.CallerKeys.Add(CallerKey.Create("shoperp-a", Sha256Hex(ShopKey),
             scopesJson: "[\"ingest\",\"admin\"]",
             tenantScopeJson: $"[\"{TenantA}\"]"));
+        // PR4B — caller chuyên biệt cho /v1/priority/guidance-assist (scope priority-guidance).
+        db.CallerKeys.Add(CallerKey.Create("priority-gw", Sha256Hex(PriorityKey),
+            scopesJson: "[\"priority-guidance\"]", tenantScopeJson: null));
         db.SaveChanges();
         _seeded = true;
     }

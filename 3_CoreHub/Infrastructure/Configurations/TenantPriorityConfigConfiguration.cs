@@ -38,6 +38,10 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.AccountantConfirmedByName).HasMaxLength(200);
             _ = builder.Property(e => e.AccountantConfirmedByUserId);
 
+            // PR4B (G-7): AI guidance assist opt-in — default OFF, per-version.
+            _ = builder.Property(e => e.EnableAiGuidance).HasDefaultValue(false);
+            _ = builder.Property(e => e.AiGuidanceChangedByUserId);
+
             _ = builder.Property(e => e.CreatedAt);
             _ = builder.Property(e => e.UpdatedAt);
 

@@ -789,6 +789,12 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityMiniProfileService, VanAn.ShopERP.Modules.Priority.PriorityMiniProfileService>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityStaffInboxService, VanAn.ShopERP.Modules.Priority.PriorityStaffInboxService>();
 
+            // PR4B (contextual guidance): consent check → Gateway internal (fail-closed,
+            // không cache — G-4), rule engine pure, AI assist opt-in qua Gateway forward.
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Services.Priority.IPriorityConsentChecker, VanAn.ShopERP.Services.Priority.PriorityConsentGatewayClient>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityAiGuidanceClient, VanAn.ShopERP.Modules.Priority.PriorityAiGuidanceClient>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityGuidanceService, VanAn.ShopERP.Modules.Priority.PriorityGuidanceService>();
+
             // PR2C: presentation pass (IDataProtection "PriorityPresentationPass.v1", TTL 120s)
             // + staff presentation-checkin + in-process rate guard.
             _ = builder.Services.AddSingleton(TimeProvider.System);

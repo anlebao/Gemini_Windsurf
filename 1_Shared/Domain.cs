@@ -7463,6 +7463,19 @@ namespace VanAn.Shared.Domain
         public string? AccountantConfirmedByName { get; protected set; }
         public Guid? AccountantConfirmedByUserId { get; protected set; }
 
+        /// <summary>PR4B (G-7): tenant opt-in AI guidance assist — default OFF.
+        /// Per-version: version mới reset về false (privacy-safe default), owner bật lại chủ động.</summary>
+        public bool EnableAiGuidance { get; protected set; } = false;
+        public Guid? AiGuidanceChangedByUserId { get; protected set; }
+
+        /// <summary>Toggle AI guidance assist trên version row hiện tại (owner opt-in, audit actor).</summary>
+        public void SetAiGuidanceEnabled(bool enabled, Guid? actorUserId)
+        {
+            EnableAiGuidance = enabled;
+            AiGuidanceChangedByUserId = actorUserId;
+            UpdateAudit();
+        }
+
         protected TenantPriorityConfig() { }
 
         public static TenantPriorityConfig Create(

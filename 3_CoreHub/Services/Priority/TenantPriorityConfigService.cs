@@ -47,6 +47,10 @@ public interface ITenantPriorityConfigService
     /// <summary>PR3A: rút xác nhận → fee ngừng thu trên order mới ngay (order cũ snapshot giữ nguyên).</summary>
     Task<TenantPriorityConfig> UnconfirmAccountantChecklistAsync(
         TenantId tenantId, Guid? userId, CancellationToken ct = default);
+
+    /// <summary>PR4B (G-7): owner opt-in AI guidance assist — default OFF, sync sang PG replica.</summary>
+    Task<TenantPriorityConfig> SetAiGuidanceEnabledAsync(
+        TenantId tenantId, bool enabled, Guid? userId, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -168,7 +172,8 @@ public class TenantPriorityConfigService(
                 {
                     next.Id, next.Version, mode = next.ServiceFeeMode.ToString(),
                     next.ServiceFeePercent, next.ServiceFeeFixedVnd,
-                    next.EffectiveFrom, next.EffectiveTo, next.ChangedByUserId
+                    next.EffectiveFrom, next.EffectiveTo, next.ChangedByUserId,
+                    next.EnableAiGuidance
                 }
             }, SyncJsonOpts);
             await outbox.EnqueueAsync(new OutboxEvent(
@@ -262,7 +267,8 @@ public class TenantPriorityConfigService(
                 {
                     row.Id, row.Version, mode = row.ServiceFeeMode.ToString(),
                     row.ServiceFeePercent, row.ServiceFeeFixedVnd,
-                    row.EffectiveFrom, row.EffectiveTo, row.ChangedByUserId
+                    row.EffectiveFrom, row.EffectiveTo, row.ChangedByUserId,
+                    row.EnableAiGuidance
                 }
             }, SyncJsonOpts);
             await outbox.EnqueueAsync(new OutboxEvent(
@@ -274,6 +280,63 @@ public class TenantPriorityConfigService(
         logger?.LogInformation(
             "Priority config v{Version} tenant {TenantId}: accountant checklist {Action} by {UserId}",
             row.Version, tenantId.Value, confirm ? "confirmed" : "unconfirmed", userId);
+        return row;
+    }
+
+    /// <summary>
+    /// PR4B (G-7): toggle AI guidance trên row đang hiệu lực → enqueue aiGuidance payload
+    /// + enableAiGuidance trong config snapshot (out-of-order: subscriber tự upsert+apply).
+    /// </summary>
+    public async Task<TenantPriorityConfig> SetAiGuidanceEnabledAsync(
+        TenantId tenantId, bool enabled, Guid? userId, CancellationToken ct = default)
+    {
+        var row = await ResolveConfigAsync(tenantId, DateTime.UtcNow, ct);
+        if (row is null)
+            throw new InvalidOperationException($"Tenant {tenantId.Value} chưa có priority config — upsert fee trước khi bật AI guidance.");
+
+        var oldState = row.EnableAiGuidance;
+        row.SetAiGuidanceEnabled(enabled, userId);
+
+        if (audit is not null && oldState != enabled)
+        {
+            await audit.LogUpdateAsync(
+                VanAn.Shared.Domain.Audit.AuditableEntityType.TenantPriorityConfig, row.Id,
+                JsonSerializer.Serialize(new { enableAiGuidance = oldState }),
+                JsonSerializer.Serialize(new { enableAiGuidance = enabled, changedByUserId = userId }),
+                correlationId: row.Id.ToString(), cancellationToken: ct);
+        }
+
+        if (outbox is not null)
+        {
+            var payload = JsonSerializer.Serialize(new
+            {
+                eventId = Guid.NewGuid(),
+                tenantId = tenantId.Value,
+                occurredAtUtc = DateTime.UtcNow,
+                aiGuidance = new
+                {
+                    configId = row.Id,
+                    row.Version,
+                    enableAiGuidance = enabled,
+                    changedByUserId = userId
+                },
+                config = new
+                {
+                    row.Id, row.Version, mode = row.ServiceFeeMode.ToString(),
+                    row.ServiceFeePercent, row.ServiceFeeFixedVnd,
+                    row.EffectiveFrom, row.EffectiveTo, row.ChangedByUserId,
+                    row.EnableAiGuidance
+                }
+            }, SyncJsonOpts);
+            await outbox.EnqueueAsync(new OutboxEvent(
+                tenantId, new ElectronicInvoiceId(Guid.Empty),
+                EventTypes.PriorityConfigChanged, payload, correlationId: row.Id), ct);
+        }
+
+        await db.SaveChangesAsync(ct);
+        logger?.LogInformation(
+            "Priority config v{Version} tenant {TenantId}: AI guidance {State} by {UserId}",
+            row.Version, tenantId.Value, enabled ? "enabled" : "disabled", userId);
         return row;
     }
 }

@@ -31,6 +31,8 @@ builder.Services.AddHttpClient<VanAn.TenantAi.Ai.ILlmChatClient, VanAn.TenantAi.
     c.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue("TenantAiLlm:TimeoutSeconds", 30));
 });
 builder.Services.AddScoped<VanAn.TenantAi.Ai.IntentRouter>();
+// PR4B — priority guidance composer (no-persistence completion; scope priority-guidance).
+builder.Services.AddScoped<VanAn.TenantAi.Ai.PriorityGuidanceComposer>();
 builder.Services.AddSingleton<VanAn.TenantAi.Ai.PromptBuilder>();
 builder.Services.AddSingleton<VanAn.TenantAi.Ai.AnswerValidator>();
 builder.Services.AddScoped<VanAn.TenantAi.Api.Services.KnowledgeRetriever>();
@@ -282,6 +284,24 @@ app.MapGet("/v1/chat/sessions/{sid}/messages", async (
 
 // I5-P5 — /v1/concierge/chat removed: platform tenant chạy full ChatOrchestrator
 // qua /v1/chat (QuotaGate + RAG + policy). Legacy request → 404 → Gateway degrade.
+
+// PR4B — /v1/priority/guidance-assist: staff guidance assist cho Priority Inbox.
+// Completion-only: KHÔNG persistence (zero conversation rows), KHÔNG retrieval corpus,
+// KHÔNG /v1/chat route. Scope riêng priority-guidance (caller gateway-priority, G-5).
+// Payload caps cứng (§4.5) + degraded-an-toàn khi LLM off/malformed (G-8).
+app.MapPost("/v1/priority/guidance-assist", async (
+        HttpContext ctx, VanAn.TenantAi.Ai.PriorityGuidanceComposer composer,
+        VanAn.TenantAi.Contracts.PriorityGuidanceAssistRequest body, CancellationToken ct) =>
+    {
+        if (!VanAn.TenantAi.Ai.PriorityGuidanceComposer.Validate(body, out var error))
+            return Results.Json(
+                new { error = new { code = "invalid_request", message = error, retryable = false } },
+                statusCode: StatusCodes.Status400BadRequest);
+        var result = await composer.ComposeAsync(body, ct);
+        return Results.Ok(result);
+    })
+    .RequireScope(ScopeNames.PriorityGuidance)
+    .RequireTenantContext();
 
 static List<Guid> TryGuidList(string? json)
 {

@@ -1,0 +1,111 @@
+@namespace VanAn.ShopERP.Components.Priority
+@using VanAn.ShopERP.Modules.Priority
+@inject IPriorityGuidanceService Guidance
+
+@* PR4B §5.1: guidance cards trong Priority Inbox — rule-based luôn load khi mở card,
+   AI assist CHỈ chạy sau click explicit (giảm cost + privacy).
+   Consent missing → trạng thái trung lập, không render label nào (§5.2).
+   Constraint severity critical/warning nổi bật hơn preference (UI Platform tokens). *@
+
+@if (_loaded && _result?.Ok == true && _result.Response is { } resp)
+{
+    @if (resp.RuleCards.Count == 0 && resp.AiAssist is null)
+    {
+        <p class="text-muted small mb-0" data-testid="priority-guidance-empty">
+            Chưa có preference đã xác nhận cho khách này.
+        </p>
+    }
+    else
+    {
+        <div class="d-flex flex-column gap-1 mt-2" data-testid="priority-guidance-cards">
+            @foreach (var card in resp.RuleCards)
+            {
+                <div class="border rounded p-2 @CardClass(card)" data-testid="priority-guidance-card-@card.Type">
+                    <div class="fw-semibold small">@card.Title</div>
+                    <div class="small">@card.Body</div>
+                    <div class="text-muted" style="font-size:0.75rem">@card.Reason</div>
+                </div>
+            }
+
+            @if (resp.AiAssist is { } ai)
+            {
+                <div class="border rounded p-2 border-info" data-testid="priority-guidance-ai">
+                    <div class="fw-semibold small text-info">AI hỗ trợ — kiểm tra trước khi áp dụng</div>
+                    @if (ai.Status == "ready" && !string.IsNullOrWhiteSpace(ai.Text))
+                    {
+                        <div class="small">@ai.Text</div>
+                        @if (ai.Cautions is { Count: > 0 })
+                        {
+                            <ul class="mb-0 small text-muted">
+                                @foreach (var c in ai.Cautions)
+                                {
+                                    <li>@c</li>
+                                }
+                            </ul>
+                        }
+                    }
+                    else
+                    {
+                        <div class="small text-muted">AI tạm thời không khả dụng — dùng rule cards.</div>
+                    }
+                    <div class="text-muted" style="font-size:0.7rem">
+                        AI chỉ hỗ trợ diễn đạt — kiểm tra preference đã xác nhận trước khi phục vụ.
+                    </div>
+                </div>
+            }
+            else
+            {
+                <VanAButton Variant="outline" Size="small" Icon="stars" OnClick="LoadAiAsync"
+                            Disabled="_aiBusy" data-testid="priority-guidance-ai-btn">
+                    Gợi ý bằng AI
+                </VanAButton>
+            }
+        </div>
+    }
+}
+else if (_loaded)
+{
+    @* Consent missing/feature off → trạng thái trung lập (không lộ lý do nội bộ cho staff thường). *@
+    <p class="text-muted small mb-0" data-testid="priority-guidance-empty">
+        Khách chưa chia sẻ preference cho cá nhân hoá.
+    </p>
+}
+
+@code {
+    [Parameter] public Guid SessionId { get; set; }
+    [Parameter] public Guid TenantId { get; set; }
+    [Parameter] public Guid StaffUserId { get; set; }
+
+    private bool _loaded;
+    private bool _aiBusy;
+    private PriorityGuidanceResult? _result;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Rule guidance load ngay khi card mở (staff đã xác nhận quyền qua inbox).
+        _result = await Guidance.GetForStaffAsync(StaffUserId, TenantId, SessionId, includeAi: false, CancellationToken.None);
+        _loaded = true;
+    }
+
+    private async Task LoadAiAsync()
+    {
+        if (_aiBusy) return;
+        _aiBusy = true;
+        try
+        {
+            _result = await Guidance.GetForStaffAsync(StaffUserId, TenantId, SessionId, includeAi: true, CancellationToken.None);
+        }
+        finally
+        {
+            _aiBusy = false;
+        }
+    }
+
+    private static string CardClass(PriorityGuidanceCard card) => card switch
+    {
+        { Type: "constraint", Severity: "critical" } => "border-danger bg-danger-subtle",
+        { Type: "constraint" } => "border-warning bg-warning-subtle",
+        { Type: "service_sequence" } => "border-secondary",
+        _ => "border-light"
+    };
+}

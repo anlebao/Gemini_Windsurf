@@ -16,6 +16,8 @@ public static class ScopeNames
     public const string PublicChat = "public-chat";
     public const string Ingest = "ingest";
     public const string Admin = "admin";
+    /// <summary>PR4B — priority guidance assist; KHÔNG dùng PublicChat (G-5).</summary>
+    public const string PriorityGuidance = "priority-guidance";
 }
 
 public static class EndpointAuthExtensions

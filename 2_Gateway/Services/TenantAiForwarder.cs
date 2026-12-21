@@ -34,6 +34,8 @@ public sealed class TenantAiForwarder
     private readonly string _callerId;
     private readonly string? _ingestCallerId;
     private readonly string? _ingestCallerKey;
+    private readonly string? _priorityCallerId;
+    private readonly string? _priorityCallerKey;
 
     public TenantAiForwarder(HttpClient http, IConfiguration config, ILogger<TenantAiForwarder> logger)
     {
@@ -50,12 +52,18 @@ public sealed class TenantAiForwarder
         // I5-P2: dedicated ingest caller (gateway-ingest — scope "ingest", platform-tenant only).
         _ingestCallerId = config["TenantAi:PlatformIngestCallerId"];
         _ingestCallerKey = config["TenantAi:PlatformIngestCallerKey"];
+        // PR4B: dedicated priority-guidance caller (scope "priority-guidance" — KHÔNG public-chat).
+        _priorityCallerId = config["TenantAi:PriorityGuidanceCallerId"];
+        _priorityCallerKey = config["TenantAi:PriorityGuidanceCallerKey"];
     }
 
     public bool IsEnabled { get; }
 
     /// <summary>I5-P2 — đủ config cho platform ingest caller (độc lập chat caller).</summary>
     public bool IngestConfigured => !string.IsNullOrWhiteSpace(_ingestCallerId) && !string.IsNullOrWhiteSpace(_ingestCallerKey);
+
+    /// <summary>PR4B — đủ config cho priority-guidance caller (độc lập chat/ingest caller).</summary>
+    public bool PriorityGuidanceConfigured => !string.IsNullOrWhiteSpace(_priorityCallerId) && !string.IsNullOrWhiteSpace(_priorityCallerKey);
 
     /// <summary>POST /v1/chat with a signed tenant ctx (requestId = messageId — dedupe key end-to-end).</summary>
     public Task<TenantAiForwardResult?> ChatAsync(
@@ -78,6 +86,13 @@ public sealed class TenantAiForwarder
             JsonContent.Create(new { fullSync = true, sourceVersion, items }, options: Json), ct,
             ingestCaller: true, idempotencyKeyHeader: idempotencyKey);
 
+    /// <summary>PR4B — POST /v1/priority/guidance-assist (no-persistence completion).
+    /// Payload đã sanitize phía ShopERP (không customerId); Gateway re-check consent trước khi gọi.</summary>
+    public Task<TenantAiForwardResult?> PriorityGuidanceAssistAsync(
+        Guid tenantId, string requestId, object body, CancellationToken ct)
+        => SendAsync(HttpMethod.Post, "v1/priority/guidance-assist", tenantId, requestId,
+            JsonContent.Create(body, options: Json), ct, priorityCaller: true);
+
     /// <summary>GET /v1/chat/sessions/{sid}/messages — session resume history.</summary>
     public Task<TenantAiForwardResult?> GetSessionMessagesAsync(Guid tenantId, string sessionId, CancellationToken ct)
         => SendAsync(HttpMethod.Get, $"v1/chat/sessions/{Uri.EscapeDataString(sessionId)}/messages",
@@ -85,12 +100,14 @@ public sealed class TenantAiForwarder
 
     private async Task<TenantAiForwardResult?> SendAsync(
         HttpMethod method, string path, Guid tenantId, string requestId, HttpContent? content,
-        CancellationToken ct, bool ingestCaller = false, string? idempotencyKeyHeader = null)
+        CancellationToken ct, bool ingestCaller = false, bool priorityCaller = false, string? idempotencyKeyHeader = null)
     {
         if (!IsEnabled) return null;
         try
         {
-            var callerId = ingestCaller ? _ingestCallerId! : _callerId;
+            var callerId = ingestCaller ? _ingestCallerId!
+                         : priorityCaller ? _priorityCallerId!
+                         : _callerId;
             var (ctxHeader, sig) = TenantAiContextSigner.Sign(
                 TenantAiContextSigner.CreatePayload(tenantId, callerId, requestId), _signingSecret!);
             using var req = new HttpRequestMessage(method, path);
@@ -101,6 +118,11 @@ public sealed class TenantAiForwarder
                 // Per-request headers override the typed client's defaults (gateway public-chat caller).
                 req.Headers.TryAddWithoutValidation("X-Caller-Id", _ingestCallerId);
                 req.Headers.TryAddWithoutValidation("X-Ai-Key", _ingestCallerKey);
+            }
+            if (priorityCaller)
+            {
+                req.Headers.TryAddWithoutValidation("X-Caller-Id", _priorityCallerId);
+                req.Headers.TryAddWithoutValidation("X-Ai-Key", _priorityCallerKey);
             }
             if (idempotencyKeyHeader is not null)
                 req.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKeyHeader);

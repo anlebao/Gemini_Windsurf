@@ -1016,13 +1016,17 @@ namespace VanAn.Gateway.Services
             // upsert event; snapshot đủ để tạo row rồi apply luôn).
             var hasAccountantConfirm = data.TryGetProperty("accountantConfirm", out var acProp)
                 && acProp.ValueKind == JsonValueKind.Object;
+            var hasAiGuidance = data.TryGetProperty("aiGuidance", out var agProp)
+                && agProp.ValueKind == JsonValueKind.Object;
 
             if (!data.TryGetProperty("config", out var cfgProp) || cfgProp.ValueKind != JsonValueKind.Object)
             {
-                if (!hasAccountantConfirm)
+                if (!hasAccountantConfirm && !hasAiGuidance)
                     _logger.LogWarning("SyncTenantPriorityConfigAsync: missing config payload for tenant {TenantId}", tenantId);
                 if (hasAccountantConfirm)
                     await SyncAccountantConfirmAsync(acProp, tenantId, dbContext, scopeSp, ct);
+                if (hasAiGuidance)
+                    await SyncAiGuidanceAsync(agProp, tenantId, dbContext, scopeSp, ct);
                 return;
             }
 
@@ -1082,6 +1086,10 @@ namespace VanAn.Gateway.Services
                 var entity = TenantPriorityConfig.Create(
                     tenantIdObj, mode, percent, fixedVnd, effectiveFrom, version,
                     reason: "synced-from-shoperp", changedBy, effectiveTo);
+                // PR4B: enableAiGuidance trong snapshot (out-of-order: aiGuidance-only
+                // event có thể tới trước upsert — snapshot đủ để apply flag luôn).
+                if (cfgProp.TryGetProperty("enableAiGuidance", out var ag) && ag.ValueKind == JsonValueKind.True)
+                    entity.SetAiGuidanceEnabled(true, changedBy);
                 dbContext.TenantPriorityConfigs.Add(entity);
             }
 
@@ -1090,9 +1098,38 @@ namespace VanAn.Gateway.Services
                 "Synced TenantPriorityConfig for tenant {TenantId} → PG replica (v{Version}, mode={Mode})",
                 tenantId, version, mode);
 
-            // 3) Sau upsert — apply confirm-state (row vừa tạo/tồn tại sẵn).
+            // 3) Sau upsert — apply confirm-state + aiGuidance (row vừa tạo/tồn tại sẵn).
             if (hasAccountantConfirm)
                 await SyncAccountantConfirmAsync(acProp, tenantId, dbContext, scopeSp, ct);
+            if (hasAiGuidance)
+                await SyncAiGuidanceAsync(agProp, tenantId, dbContext, scopeSp, ct);
+        }
+
+        /// <summary>PR4B: apply aiGuidance toggle-state lên row khớp (TenantId,Version) — idempotent.</summary>
+        private async Task SyncAiGuidanceAsync(
+            JsonElement agProp, Guid tenantId, IVanAnDbContext dbContext, IServiceProvider scopeSp, CancellationToken ct)
+        {
+            int? version = agProp.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.Number
+                ? v.GetInt32() : null;
+            Guid? byUserId = agProp.TryGetProperty("changedByUserId", out var bu) && bu.ValueKind == JsonValueKind.String
+                ? bu.GetGuid() : null;
+            var enabled = agProp.TryGetProperty("enableAiGuidance", out var en) && en.ValueKind == JsonValueKind.True;
+
+            var tenantProvider = scopeSp.GetRequiredService<ITenantProvider>();
+            tenantProvider.SetTenant(tenantId);
+            var tenantIdObj = new TenantId(tenantId);
+            var row = await dbContext.TenantPriorityConfigs
+                .FirstOrDefaultAsync(c => version != null && c.TenantId == tenantIdObj && c.Version == version.Value, ct);
+            if (row is null)
+            {
+                _logger.LogWarning("SyncAiGuidanceAsync: config v{Version} not found in PG replica for tenant {TenantId} — lagged sync",
+                    version, tenantId);
+                return;
+            }
+            row.SetAiGuidanceEnabled(enabled, byUserId);
+            await dbContext.SaveChangesAsync(ct);
+            _logger.LogInformation("Synced AI guidance toggle for config v{Version} tenant {TenantId} (enabled={Enabled})",
+                version, tenantId, enabled);
         }
 
         /// <summary>PR3A: apply accountant confirm-state lên row khớp configId (idempotent).</summary>
