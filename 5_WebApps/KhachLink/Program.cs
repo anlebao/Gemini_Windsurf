@@ -151,6 +151,7 @@ namespace VanAn.KhachLink
             _ = builder.Services.AddScoped<Services.Http.KhachLinkInstanceHttpService>();
             _ = builder.Services.AddScoped<Services.Http.PriorityOnboardingHttpService>();
             _ = builder.Services.AddScoped<Services.Http.PriorityPrivacyHttpService>();
+            _ = builder.Services.AddScoped<Services.Http.PriorityCredentialsHttpService>();
             // PR2A — door-QR priority check-in (HTTP via Gateway only; no direct DB access)
             _ = builder.Services.AddScoped<Services.Http.PriorityCheckInHttpService>();
 

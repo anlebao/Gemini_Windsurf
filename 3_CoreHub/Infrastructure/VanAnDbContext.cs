@@ -324,6 +324,14 @@ namespace VanAn.CoreHub.Infrastructure
         public DbSet<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.DataAccessAudit> DataAccessAudits { get; set; }
         public DbSet<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.CustomerPrivacySetting> CustomerPrivacySettings { get; set; }
 
+        // PR5A (VanAn Priority): portable credentials + issuer trust registry — PG-only,
+        // platform-level rows under PlatformIds.PlatformTenant. Never replicated to ShopERP SQLite.
+        public DbSet<CredentialIssuer> CredentialIssuers { get; set; }
+        public DbSet<CustomerCredential> CustomerCredentials { get; set; }
+        public DbSet<CustomerCredentialEvidence> CustomerCredentialEvidences { get; set; }
+        public DbSet<CustomerCredentialEvent> CustomerCredentialEvents { get; set; }
+        public DbSet<CredentialPresentation> CredentialPresentations { get; set; }
+
         // Cooperative Economic Engine CE-1.1 (2026-12-20): sổ vốn góp append-only + nhiệm kỳ/chức danh
         // quản trị HTX (Luật HTX 2023 Đ62, Đ74–Đ75). PG-only — KHÔNG thêm vào IVanAnDbContext
         // (tránh ShopERPDbContext SQLite), pattern giống Booking*.

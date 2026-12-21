@@ -40,6 +40,8 @@ public class ComponentTestBase : TestContext
         
         // Register Core Services (mock by default, tests can override)
         Services.AddSingleton<IAccountingService>(sp => new Mock<IAccountingService>().Object);
+        Services.AddSingleton<VanAn.ShopERP.Modules.Priority.IPartnerCredentialVerifyService>(
+            sp => new Mock<VanAn.ShopERP.Modules.Priority.IPartnerCredentialVerifyService>().Object);
         
         // Register ITenantProvider mock — required by Blazor components with [Inject] ITenantProvider
         var mockTenantProvider = new Mock<ITenantProvider>();

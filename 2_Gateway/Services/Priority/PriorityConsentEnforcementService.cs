@@ -286,7 +286,10 @@ public class PriorityConsentEnforcementService : IPriorityConsentEnforcementServ
             SharingDataCategory.BasicProfile or SharingDataCategory.ContactInfo or SharingDataCategory.LoyaltySummary
                 => ConsentPurposeKind.ProfileSharing,
             SharingDataCategory.Preferences => ConsentPurposeKind.PreferenceSharing,
-            SharingDataCategory.Credentials => ConsentPurposeKind.CredentialSharing,
+            SharingDataCategory.Credentials
+                or SharingDataCategory.CredentialIdentity
+                or SharingDataCategory.CredentialBusiness
+                or SharingDataCategory.CredentialMembership => ConsentPurposeKind.CredentialSharing,
             // Explicit caller purpose only — guaranteed non-null by the upfront contract check.
             SharingDataCategory.VisitHistory => visitHistoryPurpose!.Value,
             _ => throw new ArgumentException($"Unknown sharing data category: {category}.", nameof(category))
