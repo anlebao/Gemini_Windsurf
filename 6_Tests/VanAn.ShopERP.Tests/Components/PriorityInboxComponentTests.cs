@@ -1,5 +1,7 @@
+using Moq;
 using VanAn.ShopERP.Components.Pages.Priority;
 using VanAn.ShopERP.Modules.Priority;
+using VanAn.ShopERP.Services;
 using Xunit;
 
 namespace VanAn.ShopERP.Tests.Components;
@@ -28,10 +30,22 @@ public class PriorityInboxComponentTests : ComponentTestBase
             => Task.FromResult(PriorityMutationResult.Ok());
     }
 
+    private sealed class StubGuidanceService : IPriorityGuidanceService
+    {
+        public Task<PriorityGuidanceResult> GetForStaffAsync(
+            Guid staffUserId, Guid tenantId, Guid sessionId, bool includeAi, CancellationToken ct)
+            => Task.FromResult(new PriorityGuidanceResult(false, "feature_off", null));
+    }
+
     private StubInboxService RegisterInbox(List<PriorityInboxItem> items)
     {
         var stub = new StubInboxService { Items = items };
         Services.AddSingleton<IPriorityStaffInboxService>(stub);
+        // PR4B: PriorityInbox render PriorityGuidancePanel — inject dep bắt buộc (T2).
+        Services.AddSingleton<IPriorityGuidanceService, StubGuidanceService>();
+        // PR4A: card render PriorityConciergeCallbackPanel → VoiceCallPanel.
+        Services.AddSingleton(new Mock<IPriorityConciergeShopClient>().Object);
+        Services.AddSingleton<VanAn.UI.Platform.Components.Realtime.VoiceCallCoordinator>();
         return stub;
     }
 
