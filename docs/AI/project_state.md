@@ -54,6 +54,23 @@
 
 ---
 
+### 2026-12-22 (bổ sung cuối ngày) — PR5C MERGED + SW mobile-cache fix + voice concierge fix
+
+- **#206 MERGED vào develop** (squash, 13:09) sau khi CI xanh trên `ae1e69e8`. VanAn Priority UI completion xong.
+- **#207 MERGED** — fix mobile nav vỡ (bullet list trơn): root cause KHÔNG phải css server-side mà là SW SWR revalidation không nằm trong `event.waitUntil` → mobile kill SW trước khi heal → cache css cũ vĩnh viễn. Fix: network-first cho mọi static asset + cache write trong waitUntil + bump v7. User xác nhận phone hết lỗi.
+- **Voice concierge end-to-end**: 2 lỗi thật đã fix — VoiceCallPanel default relative `/hubs/voice` (nginx vanity domain không route) + concierge target=null (calls never ring). Deploy verified: negotiate 200.
+- **SysAdmin demo password** reset về `Demo@2026` trực tiếp trong SQLite volume (bcrypt $2a$). Bài học: KHÔNG docker cp đè file sqlite đang mở (inode/WAL corruption) — update tại host path `/var/lib/docker/volumes/...` với sqlite locking chuẩn.
+- **Pipeline còn lại**: cd-dev build images (đang chạy) → cleanup artifact drift trên demo (up không artifacts override + pull :dev) → merge develop→main.
+
+### 2026-12-22 — PR5C handoff cloud → desktop + RV xanh + findings fixed
+
+- **HANDOFF**: 2 cloud session (fix-7-findings `fd30d743`, pr5c-ui `139b083c`) đã stand-down; execution chuyển về desktop. Tất cả work đã push: #205 merged, #206 head `cd32dbd7`.
+- **RV demo host xanh hoàn toàn**: rv-pr5b 16/16 PASS, rv-pr5b-htx 11/11 PASS. Không có product regression — 3 fail trước là RV script lỗi thời (HTX issuer validation từ #205 hoạt động đúng; network OR-semantics đúng spec). Script đã sửa: seed HTX tenant Type=5 + network isolation cleanup.
+- **Devin Review findings**: 3/5 fixed trong `bf68e1ac` (concierge voice target=null — calls never rang; privacy CompleteAsync side-effect ordering; PartnerCredentialVerify dead page). 2 yellow deferred → task card PR5C mục follow-up.
+- **UI verification** (cloud session, real stack): tất cả PR5C surfaces pass end-to-end. Defect duy nhất: localStorage key mismatch (`79e8bf4a` fixed). Pre-existing: Priority Hub contrast — follow-up candidate.
+- **Lỗi T2-rule**: voice fix thêm @inject IConfiguration nhưng quên register trong bUnit tests → 6 CI fails. Fixed `17301ea2`+`cd32dbd7` (37/37 local pass). Bài học: inject mới PHẢI kèm test registration cùng commit.
+- **Pipeline còn lại**: CI xanh trên `cd32dbd7` → merge #206 → cleanup artifact drift (unmount dev-artifacts, demo về image chain) → merge develop→main.
+
 ## 3. Current Status
 
 - **✅ VANAN DEMO HOST LIVE + DEV-ENV READY (2026-12-20).** Full chain `*-demo.timlathay.com` qua CF tunnel → 16 containers healthy. RV sweep 26+17 PASS 0 FAIL. **Session fixes:** O22 env inline-comment pollution (DevToken was LIVE — fixed `92d42837` + fail-closed verified) · O23 khachlink-nginx thiếu `/api/`+`/hubs/` → SignalR 405, order-status sync chỉ 1 chiều (fixed `5bda3f71`, negotiate 200) · cart badge MainLayout `5c697111` (deployed + badge=1 verified) · O24 ATRS WebAuthn Origins thiếu demo domains → passkey login 400 (fixed `e50fb22d`, 5 origins allowlisted, evil.example.com vẫn 400) · **Brevo mail live end-to-end**: account mới `dkkd.vanan@gmail.com` free tier 300/ngày, restricted key `vanan-demo-smtp`, domain `mail.timlathay.com` authenticated (7 DNS records Cloudflare), sender `noreply@mail.timlathay.com` verified, smoke mail vào inbox thật — `BREVO_API_KEY`+`BREVO_SENDER_EMAIL` trong `.env.demo` host (key cũ truncated đã delete). **Seeded:** KhachLinkInstance diemthuong2-demo + metering 100k credits + 2 tenants/5 users/9 products.
