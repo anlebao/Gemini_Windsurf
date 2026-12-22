@@ -1,4 +1,4 @@
-﻿@page "/order-tracking/{OrderId:guid}"
+@page "/order-tracking/{OrderId:guid}"
 @using VanAn.UI.Platform.Components.Atomic
 @using VanAn.UI.Platform.Components.Realtime
 @using VanAn.UI.Platform.Core.Interfaces
@@ -229,6 +229,13 @@
                         <span>@_orderItemCount</span>
                     </div>
                 }
+                @if (_priorityServiceFee.GetValueOrDefault() > 0)
+                {
+                    <div class="mb-2 d-flex justify-content-between" data-testid="priority-fee-row">
+                        <span class="text-muted">Phí dịch vụ ưu tiên</span>
+                        <span>@FormatVND(_priorityServiceFee.GetValueOrDefault())</span>
+                    </div>
+                }
                 @if (!string.IsNullOrEmpty(_deliveryAddress))
                 {
                     <div class="mb-2"><i class="bi bi-geo-alt text-muted"></i> @_deliveryAddress</div>
@@ -346,6 +353,7 @@
     private bool _loyaltyEnabled = true;
     private decimal _orderTotal;
     private int _orderItemCount;
+    private decimal? _priorityServiceFee;
     private string? _deliveryAddress;
     private DateTime? _lastUpdate;
 
@@ -452,6 +460,7 @@
                     }
                     _orderTotal = dto.TotalPrice;
                     _orderItemCount = dto.ItemCount;
+                    _priorityServiceFee = dto.PriorityServiceFee;
                     // #99-3: Parse loyalty points awarded + tenant loyalty flag
                     _pointsAwarded = dto.PointsAwarded;
                     _loyaltyEnabled = dto.LoyaltyEnabled;
@@ -854,6 +863,8 @@
         public decimal TotalPrice { get; set; }
         public decimal SubTotal { get; set; }
         public decimal TotalVatAmount { get; set; }
+        // PR5C-review: priority fee transparency for cash customers
+        public decimal? PriorityServiceFee { get; set; }
         public int ItemCount { get; set; }
         public Guid TenantId { get; set; }
         // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ + loại đơn — Pickup Ticket

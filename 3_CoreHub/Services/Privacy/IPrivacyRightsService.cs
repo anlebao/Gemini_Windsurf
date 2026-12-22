@@ -67,7 +67,8 @@ public sealed record PrivacyRequestDto(
     DateTime? CancelledAtUtc,
     string? ResolutionNotes,
     PrivacySlaState SlaState,
-    double SlaRemainingHours);
+    double SlaRemainingHours,
+    string? CustomerNote = null);
 
 public sealed record CustomerPrivacySettingDto(
     Guid CustomerId,

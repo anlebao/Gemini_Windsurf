@@ -526,6 +526,7 @@ namespace VanAn.Gateway.Controllers
                     TotalPrice = order.TotalPrice,
                     SubTotal = order.SubTotal,
                     TotalVatAmount = order.TotalVatAmount,
+                    PriorityServiceFee = order.PriorityServiceFee,
                     ItemCount = order.Items.Count,
                     TenantId = order.TenantId.Value,
                     TenantName = tenantName,

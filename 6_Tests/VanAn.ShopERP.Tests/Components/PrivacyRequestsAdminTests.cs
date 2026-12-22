@@ -22,7 +22,8 @@ public sealed class PrivacyRequestsAdminTests : ComponentTestBase
         PrivacyRequestType type,
         PrivacyRequestStatus status,
         PrivacySlaState sla,
-        double remainingHours) => new(
+        double remainingHours,
+        string? customerNote = null) => new(
         RequestId: id,
         CustomerId: Guid.NewGuid(),
         Type: type,
@@ -35,7 +36,8 @@ public sealed class PrivacyRequestsAdminTests : ComponentTestBase
         CancelledAtUtc: null,
         ResolutionNotes: null,
         SlaState: sla,
-        SlaRemainingHours: remainingHours);
+        SlaRemainingHours: remainingHours,
+        CustomerNote: customerNote);
 
     [Fact(DisplayName = "PR5C T4a: PrivacyRequests renders SLA badges for OnTrack, DueSoon, and Overdue")]
     public void RendersSlaBadges_ForAllSlaStates()
@@ -129,5 +131,33 @@ public sealed class PrivacyRequestsAdminTests : ComponentTestBase
         cut.Find("[data-testid='privacy-overdue-filter']").Change(true);
 
         mockApi.Verify(a => a.ListRequestsAsync("UnderReview", null, true, 1, 20, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact(DisplayName = "Review-F2: PrivacyRequests renders CustomerNote column so admin reads the customer's message")]
+    public void RendersCustomerNote_WhenPresent()
+    {
+        var withNoteId = Guid.NewGuid();
+        var noNoteId = Guid.NewGuid();
+
+        var mockApi = new Mock<IPrivacyRequestsAdminApiClient>();
+        mockApi.Setup(a => a.ListRequestsAsync(
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PrivacyRequestPagedResult(
+                new[]
+                {
+                    MakeRequest(withNoteId, PrivacyRequestType.Erasure, PrivacyRequestStatus.Submitted, PrivacySlaState.OnTrack, 60.0,
+                        customerNote: "Chỉ xoá ảnh, giữ lịch sử mua hàng"),
+                    MakeRequest(noNoteId, PrivacyRequestType.Access, PrivacyRequestStatus.Submitted, PrivacySlaState.OnTrack, 60.0)
+                },
+                1, 20, 2));
+
+        Services.AddSingleton(mockApi.Object);
+
+        var cut = RenderComponent<PrivacyRequests>();
+
+        cut.Find($"[data-testid='privacy-customer-note-{withNoteId}']").TextContent.Trim()
+            .Should().Be("Chỉ xoá ảnh, giữ lịch sử mua hàng");
+        cut.Find($"[data-testid='privacy-customer-note-{noNoteId}']").TextContent.Trim()
+            .Should().Be("—");
     }
 }

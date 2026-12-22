@@ -133,7 +133,8 @@
                             <th>Trạng thái</th>
                             <th>SLA 72h</th>
                             <th>Hạn xử lý</th>
-                            <th>Ghi chú</th>
+                            <th>Lời nhắn khách</th>
+                            <th>Ghi chú xử lý</th>
                             <th>Hành động</th>
                         </tr>
                     </thead>
@@ -163,6 +164,7 @@
                                     }
                                 </td>
                                 <td class="small">@req.DueAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                                <td class="small" data-testid="@($"privacy-customer-note-{req.RequestId}")">@(string.IsNullOrWhiteSpace(req.CustomerNote) ? "—" : req.CustomerNote)</td>
                                 <td class="small text-muted">@(string.IsNullOrWhiteSpace(req.ResolutionNotes) ? "—" : req.ResolutionNotes)</td>
                                 <td>
                                     <div class="d-flex gap-1 flex-wrap">

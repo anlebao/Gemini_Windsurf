@@ -1,4 +1,4 @@
-﻿namespace VanAn.Shared.DTOs
+namespace VanAn.Shared.DTOs
 {
     /// <summary>
     /// W6/Bucket D: Limited DTO for public customer-facing order tracking.
@@ -17,6 +17,10 @@
         public decimal SubTotal { get; init; }
         /// <summary>RC-7: Total VAT amount for VAT breakdown display.</summary>
         public decimal TotalVatAmount { get; init; }
+        /// <summary>PR5C-review: Priority service fee (VAT-inclusive surcharge, already inside TotalPrice).
+        /// Shown on tracking page so cash customers see the fee breakdown — previously only the online
+        /// checkout confirmation rendered it. Null/zero = no priority fee on this order.</summary>
+        public decimal? PriorityServiceFee { get; init; }
         public int ItemCount { get; init; }
         public List<PublicOrderItemDto> Items { get; init; } = new();
         /// <summary>W1-T9: Tenant GUID â€” needed by KhachLink to fetch shop feature toggles (kitchen workflow visibility).</summary>

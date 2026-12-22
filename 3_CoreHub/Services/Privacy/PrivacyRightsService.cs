@@ -716,7 +716,7 @@ public class PrivacyRightsService : IPrivacyRightsService
         return new PrivacyRequestDto(
             r.Id, r.CustomerId, r.Type, r.Status, r.Outcome,
             r.RequestedAt, r.DueAt, r.StartedReviewAt, r.CompletedAt, r.CancelledAt,
-            r.ResolutionNotes, r.SlaState(now), Math.Round(remaining, 2));
+            r.ResolutionNotes, r.SlaState(now), Math.Round(remaining, 2), r.CustomerNote);
     }
 
     private static CustomerPrivacySettingDto ToDto(CustomerPrivacySetting s, bool minorRestricted)
