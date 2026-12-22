@@ -279,4 +279,182 @@ public class PartnerOnboardingCompletionServiceTests
         (await fx.Scope.Context.CredentialIssuers.IgnoreQueryFilters().CountAsync()).Should().Be(0);
         (await fx.Scope.Context.PartnerNetworkTenants.IgnoreQueryFilters().CountAsync()).Should().Be(0);
     }
+
+    [Fact(DisplayName = "B2: Pending CooperativeHtx tenant is rejected before writing HtxProfile or TT71 classification")]
+    public async Task B2_PendingCooperativeHtx_RejectedBeforeHtxProfileWrite()
+    {
+        using var fx = new TestFixture();
+        var tenantId = Guid.NewGuid();
+        var pendingTenant = TenantEntity.CreateUnverified(
+            new TenantId(tenantId),
+            "HTX Pending Test",
+            null,
+            "htx-pending-test",
+            BusinessType.Company);
+        fx.Scope.Context.Tenants.Add(pendingTenant);
+
+        var reg = TenantRegistration.Create("HTX Pending Test", "An", "0905555555", "direct", true,
+            partnerType: RegistrationPartnerType.CooperativeHtx);
+        reg.MarkOnboarded(AdminId, tenantId);
+        fx.Scope.Context.TenantRegistrations.Add(reg);
+        await fx.Scope.Context.SaveChangesAsync();
+
+        Func<Task> act = () => fx.CompletionService.CompleteAsync(
+            reg.Id, new CompletePartnerOnboardingRequest("2026.1", "2026.1", null), AdminId, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+
+        // Zero partial side effects: no HtxProfile, no TT71/HTX mutation, no CredentialIssuer
+        (await fx.Scope.Context.HtxProfiles.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+        (await fx.Scope.Context.CredentialIssuers.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+        var reloaded = await fx.Scope.Context.Tenants.IgnoreQueryFilters().AsNoTracking()
+            .FirstAsync(t => t.Id == new TenantId(tenantId));
+        reloaded.Type.Should().NotBe(TenantType.HTX);
+        reloaded.AccountingStandard.Should().NotBe(AccountingStandard.TT71_2024);
+    }
+
+    [Fact(DisplayName = "B4: CooperativeHtx with >120-char tenant name derives safe <=120-char issuer DisplayName and preserves full LegalName")]
+    public async Task B4_LongTenantName_DerivesSafeIssuerDisplayNameAndPreservesLegalName()
+    {
+        using var fx = new TestFixture();
+        var longName = "Hợp tác xã Nông nghiệp Công nghệ cao Sản xuất Lúa gạo Hữu cơ Xuất khẩu Đồng bằng Sông Cửu Long Tỉnh An Giang Chi nhánh Liên xã 135 ký tự";
+        longName.Length.Should().BeGreaterThan(120).And.BeLessThanOrEqualTo(200);
+
+        var tenantId = await fx.SeedTenantAsync(longName);
+        var reg = TenantRegistration.Create(longName, "An", "0906666666", "direct", true,
+            partnerType: RegistrationPartnerType.CooperativeHtx);
+        reg.MarkOnboarded(AdminId, tenantId);
+        fx.Scope.Context.TenantRegistrations.Add(reg);
+        await fx.Scope.Context.SaveChangesAsync();
+
+        var result = await fx.CompletionService.CompleteAsync(
+            reg.Id, new CompletePartnerOnboardingRequest("2026.1", "2026.1", null), AdminId, CancellationToken.None);
+
+        result.HtxProfileReady.Should().BeTrue();
+        result.CredentialIssuerPendingOrActive.Should().BeTrue();
+        result.CredentialIssuerId.Should().NotBeNull();
+
+        var issuer = await fx.Scope.Context.CredentialIssuers.IgnoreQueryFilters().AsNoTracking()
+            .FirstAsync(i => i.Id == result.CredentialIssuerId!.Value);
+        issuer.DisplayName.Length.Should().BeInRange(3, 120);
+        issuer.LegalName.Should().Be(longName);
+
+        var tenant = await fx.Scope.Context.Tenants.IgnoreQueryFilters().AsNoTracking()
+            .FirstAsync(t => t.Id == new TenantId(tenantId));
+        tenant.Name.Should().Be(longName);
+    }
+
+    [Fact(DisplayName = "B5: Malformed NetworkCodeOverride throws ArgumentException before any HTX profile or issuer write")]
+    public async Task B5_MalformedNetworkOverride_ThrowsArgumentExceptionWithNoPartialWrites()
+    {
+        using var fx = new TestFixture();
+        var tenantId = await fx.SeedTenantAsync("HTX Bad Override");
+        var reg = TenantRegistration.Create("HTX Bad Override", "An", "0907777777", "direct", true,
+            partnerType: RegistrationPartnerType.CooperativeHtx);
+        reg.MarkOnboarded(AdminId, tenantId);
+        fx.Scope.Context.TenantRegistrations.Add(reg);
+        await fx.Scope.Context.SaveChangesAsync();
+
+        Func<Task> act = () => fx.CompletionService.CompleteAsync(
+            reg.Id,
+            new CompletePartnerOnboardingRequest("2026.1", "2026.1", "htx_an_giang", CreateNetworkMembership: true),
+            AdminId,
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+
+        // Zero partial side effects: no HtxProfile, no TT71/HTX classification, no CredentialIssuer
+        (await fx.Scope.Context.HtxProfiles.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+        (await fx.Scope.Context.CredentialIssuers.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+        var tenant = await fx.Scope.Context.Tenants.IgnoreQueryFilters().AsNoTracking()
+            .FirstAsync(t => t.Id == new TenantId(tenantId));
+        tenant.Type.Should().NotBe(TenantType.HTX);
+        tenant.AccountingStandard.Should().NotBe(AccountingStandard.TT71_2024);
+    }
+
+    [Fact(DisplayName = "R2: Cooperative already in network as Member (wrong role) -> warning + not ready, role unchanged")]
+    public async Task R2_ExistingMembershipWithConflictingRole_FlagsWarningNotReady()
+    {
+        using var fx = new TestFixture();
+        var tenantId = await fx.SeedTenantAsync("HTX Wrong Role");
+        var netId = await fx.SeedActiveNetworkAsync("htx-ag");
+
+        // HTX tenant joined as Member (wrong — cooperatives require Hub)
+        var addResult = await fx.NetworkService.AddTenantAsync(netId, tenantId, PartnerNetworkTenantRole.Member, AdminId, CancellationToken.None);
+        addResult.Role.Should().Be(PartnerNetworkTenantRole.Member);
+
+        var reg = TenantRegistration.Create("HTX Wrong Role", "An", "0909999999", "direct", true,
+            partnerType: RegistrationPartnerType.CooperativeHtx, desiredNetworkCode: "htx-ag");
+        reg.MarkOnboarded(AdminId, tenantId);
+        fx.Scope.Context.TenantRegistrations.Add(reg);
+        await fx.Scope.Context.SaveChangesAsync();
+
+        var result = await fx.CompletionService.CompleteAsync(
+            reg.Id, new CompletePartnerOnboardingRequest("v1", "v1", null), AdminId, CancellationToken.None);
+
+        result.NetworkMembershipPendingOrActive.Should().BeFalse();
+        result.Warnings.Should().Contain(w => w.Contains("Member") && w.Contains("Hub"));
+
+        // Role is never silently mutated — manual SystemAdmin decision
+        var membership = await fx.Scope.Context.PartnerNetworkTenants.IgnoreQueryFilters()
+            .FirstAsync(m => m.NetworkId == netId && m.TenantIdValue == tenantId);
+        membership.Role.Should().Be(PartnerNetworkTenantRole.Member);
+    }
+
+    private sealed class RecordingNatsPublisher : VanAn.CoreHub.Infrastructure.Messaging.INatsEventPublisher
+    {
+        public List<string> Subjects { get; } = new();
+        public bool IsConnected => true;
+        public void Dispose() { }
+
+        public Task PublishAsync(string subject, byte[] payload,
+            IReadOnlyDictionary<string, string>? headers,
+            CancellationToken cancellationToken = default)
+        {
+            lock (Subjects) Subjects.Add(subject);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact(DisplayName = "R1: tenant.type.changed is NOT published inside the transaction and IS published once after commit")]
+    public async Task R1_TenantTypeChanged_PublishedOnlyAfterCommit()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var publisher = new RecordingNatsPublisher();
+        var htxService = new HtxProfileService(scope.Context, NullLogger<HtxProfileService>.Instance, publisher);
+        var issuerService = new CredentialIssuerService(scope.Context, NullLogger<CredentialIssuerService>.Instance);
+        var networkService = new PartnerNetworkService(scope.Context, NullLogger<PartnerNetworkService>.Instance);
+        var completionService = new PartnerOnboardingCompletionService(
+            scope.Context, htxService, issuerService, networkService,
+            NullLogger<PartnerOnboardingCompletionService>.Instance);
+
+        // Part A: inside an ambient transaction, GetOrCreateAsync must NOT publish (rollback would diverge the mirror)
+        var tenantA = Guid.NewGuid();
+        scope.Context.Tenants.Add(TenantEntity.CreateCompany(new TenantId(tenantA), "HTX Tx Test"));
+        await scope.Context.SaveChangesAsync();
+
+        await using (var tx = await scope.Context.Database.BeginTransactionAsync())
+        {
+            _ = await htxService.GetOrCreateAsync(tenantA, "v1", "v1", CancellationToken.None);
+            publisher.Subjects.Should().BeEmpty("publish before commit would diverge the ShopERP mirror on rollback");
+            await tx.RollbackAsync();
+        }
+        publisher.Subjects.Should().BeEmpty();
+        (await scope.Context.HtxProfiles.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+
+        // Part B: full completion publishes exactly once AFTER the transaction commits
+        var tenantId = Guid.NewGuid();
+        scope.Context.Tenants.Add(TenantEntity.CreateCompany(new TenantId(tenantId), "HTX Publish Test"));
+        var reg = TenantRegistration.Create("HTX Publish Test", "An", "0901010101", "direct", true,
+            partnerType: RegistrationPartnerType.CooperativeHtx);
+        reg.MarkOnboarded(AdminId, tenantId);
+        scope.Context.TenantRegistrations.Add(reg);
+        await scope.Context.SaveChangesAsync();
+
+        var result = await completionService.CompleteAsync(
+            reg.Id, new CompletePartnerOnboardingRequest("v1", "v1", null), AdminId, CancellationToken.None);
+
+        result.HtxProfileReady.Should().BeTrue();
+        publisher.Subjects.Should().ContainSingle(s => s == "vanan.cloud.tenant.type.changed");
+    }
 }

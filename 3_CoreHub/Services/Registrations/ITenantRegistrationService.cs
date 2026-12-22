@@ -30,9 +30,14 @@ namespace VanAn.CoreHub.Services.Registrations
         Task RejectRegistrationAsync(Guid registrationId, string reason, Guid sysAdminUserId, CancellationToken ct = default);
 
         /// <summary>
-        /// Lists all Submitted registrations (SysAdmin queue).
+        /// Lists all Submitted/Contacted registrations (SysAdmin pending queue).
         /// </summary>
         Task<IReadOnlyList<RegistrationDto>> ListPendingRegistrationsAsync(CancellationToken ct = default);
+
+        /// <summary>
+        /// Lists all Onboarded registrations so SysAdmin can complete or revisit post-onboard partner setup.
+        /// </summary>
+        Task<IReadOnlyList<RegistrationDto>> ListOnboardedRegistrationsAsync(CancellationToken ct = default);
 
         /// <summary>
         /// Gets a single registration by ID.

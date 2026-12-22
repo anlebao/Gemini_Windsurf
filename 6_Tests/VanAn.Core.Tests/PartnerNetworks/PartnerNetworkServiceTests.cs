@@ -1,6 +1,9 @@
 using FluentAssertions;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Services.PartnerNetworks;
 using VanAn.CoreHub.Tests.TestInfrastructure;
 using VanAn.Shared.Domain;
@@ -101,10 +104,18 @@ public class PartnerNetworkServiceTests
         await addMerchantAsHub.Should().ThrowAsync<InvalidOperationException>();
 
         // HTX as Hub & Merchant as Member -> succeed in PendingApproval
-        var hubId = await svc.AddTenantAsync(netId, TenantHtx, PartnerNetworkTenantRole.Hub, AdminId, CancellationToken.None);
-        var memId = await svc.AddTenantAsync(netId, TenantMerchant, PartnerNetworkTenantRole.Member, AdminId, CancellationToken.None);
-        hubId.Should().NotBeEmpty();
-        memId.Should().NotBeEmpty();
+        var hubRes = await svc.AddTenantAsync(netId, TenantHtx, PartnerNetworkTenantRole.Hub, AdminId, CancellationToken.None);
+        var memRes = await svc.AddTenantAsync(netId, TenantMerchant, PartnerNetworkTenantRole.Member, AdminId, CancellationToken.None);
+        hubRes.Id.Should().NotBeEmpty();
+        hubRes.Created.Should().BeTrue();
+        hubRes.Reused.Should().BeFalse();
+        hubRes.Role.Should().Be(PartnerNetworkTenantRole.Hub);
+        hubRes.Status.Should().Be(PartnerNetworkTenantStatus.PendingApproval);
+        memRes.Id.Should().NotBeEmpty();
+        memRes.Created.Should().BeTrue();
+        memRes.Reused.Should().BeFalse();
+        memRes.Role.Should().Be(PartnerNetworkTenantRole.Member);
+        memRes.Status.Should().Be(PartnerNetworkTenantStatus.PendingApproval);
 
         var detail = await svc.GetNetworkAsync(netId, CancellationToken.None);
         detail!.Tenants.Should().HaveCount(2);
@@ -122,18 +133,33 @@ public class PartnerNetworkServiceTests
             AdminId, CancellationToken.None);
         await svc.ActivateNetworkAsync(netId, ReviewerId, CancellationToken.None);
 
-        var firstId = await svc.AddTenantAsync(netId, TenantMerchant, PartnerNetworkTenantRole.Member, AdminId, CancellationToken.None);
-        var dupId = await svc.AddTenantAsync(netId, TenantMerchant, PartnerNetworkTenantRole.Member, AdminId, CancellationToken.None);
-        dupId.Should().Be(firstId);
+        var first = await svc.AddTenantAsync(netId, TenantMerchant, PartnerNetworkTenantRole.Member, AdminId, CancellationToken.None);
+        first.Created.Should().BeTrue();
+        first.Reused.Should().BeFalse();
+        first.Status.Should().Be(PartnerNetworkTenantStatus.PendingApproval);
+
+        var dup = await svc.AddTenantAsync(netId, TenantMerchant, PartnerNetworkTenantRole.Member, AdminId, CancellationToken.None);
+        dup.Id.Should().Be(first.Id);
+        dup.Created.Should().BeFalse();
+        dup.Reused.Should().BeTrue();
+        dup.Status.Should().Be(PartnerNetworkTenantStatus.PendingApproval);
+        dup.Role.Should().Be(PartnerNetworkTenantRole.Member);
 
         await svc.ApproveTenantAsync(netId, TenantMerchant, ReviewerId, CancellationToken.None);
-        var dupActiveId = await svc.AddTenantAsync(netId, TenantMerchant, PartnerNetworkTenantRole.Member, AdminId, CancellationToken.None);
-        dupActiveId.Should().Be(firstId);
+        var dupActive = await svc.AddTenantAsync(netId, TenantMerchant, PartnerNetworkTenantRole.Member, AdminId, CancellationToken.None);
+        dupActive.Id.Should().Be(first.Id);
+        dupActive.Created.Should().BeFalse();
+        dupActive.Reused.Should().BeTrue();
+        dupActive.Status.Should().Be(PartnerNetworkTenantStatus.Active);
+        dupActive.Role.Should().Be(PartnerNetworkTenantRole.Member);
 
         // Remove -> keeps row history, rejoin creates NEW row in PendingApproval
         await svc.RemoveTenantAsync(netId, TenantMerchant, AdminId, "ended pilot", CancellationToken.None);
-        var rejoinId = await svc.AddTenantAsync(netId, TenantMerchant, PartnerNetworkTenantRole.Member, AdminId, CancellationToken.None);
-        rejoinId.Should().NotBe(firstId);
+        var rejoin = await svc.AddTenantAsync(netId, TenantMerchant, PartnerNetworkTenantRole.Member, AdminId, CancellationToken.None);
+        rejoin.Id.Should().NotBe(first.Id);
+        rejoin.Created.Should().BeTrue();
+        rejoin.Reused.Should().BeFalse();
+        rejoin.Status.Should().Be(PartnerNetworkTenantStatus.PendingApproval);
 
         var rows = await scope.Context.PartnerNetworkTenants
             .IgnoreQueryFilters()
@@ -143,6 +169,37 @@ public class PartnerNetworkServiceTests
         rows.Should().HaveCount(2);
         rows[0].Status.Should().Be(PartnerNetworkTenantStatus.Removed);
         rows[1].Status.Should().Be(PartnerNetworkTenantStatus.PendingApproval);
+    }
+
+    [Fact(DisplayName = "B6: Re-adding existing member with conflicting role throws InvalidOperationException; same role on Suspended returns actual Suspended status with Reused=true")]
+    public async Task B6_AddTenant_ConflictingRoleThrows_SameRoleReturnsActualStatusAndReused()
+    {
+        var (scope, svc, _) = await CreateFixtureAsync();
+        using var _ = scope;
+
+        var netId = await svc.CreateNetworkAsync(
+            new CreatePartnerNetworkRequest("htx-ag", "Mạng lưới AG", "mekong-west", "Tây Nam Bộ"),
+            AdminId, CancellationToken.None);
+        await svc.ActivateNetworkAsync(netId, ReviewerId, CancellationToken.None);
+
+        // HTX joins as Member, gets approved (Active)
+        var created = await svc.AddTenantAsync(netId, TenantHtx, PartnerNetworkTenantRole.Member, AdminId, CancellationToken.None);
+        created.Created.Should().BeTrue();
+        await svc.ApproveTenantAsync(netId, TenantHtx, ReviewerId, CancellationToken.None);
+
+        // Re-adding same HTX as Hub (conflicting role) -> explicit conflict
+        Func<Task> conflict = () => svc.AddTenantAsync(netId, TenantHtx, PartnerNetworkTenantRole.Hub, AdminId, CancellationToken.None);
+        await conflict.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*conflicting role*");
+
+        // Suspend membership, then re-add with same role -> returns actual Suspended status + Reused=true
+        await svc.SuspendTenantAsync(netId, TenantHtx, AdminId, "audit hold", CancellationToken.None);
+        var reused = await svc.AddTenantAsync(netId, TenantHtx, PartnerNetworkTenantRole.Member, AdminId, CancellationToken.None);
+        reused.Id.Should().Be(created.Id);
+        reused.Created.Should().BeFalse();
+        reused.Reused.Should().BeTrue();
+        reused.Role.Should().Be(PartnerNetworkTenantRole.Member);
+        reused.Status.Should().Be(PartnerNetworkTenantStatus.Suspended);
     }
 
     [Fact(DisplayName = "T10: ApproveTenant allowed only when network is Active and tenant is Active platform-wide")]
@@ -230,5 +287,104 @@ public class PartnerNetworkServiceTests
         var entity = await scope.Context.PartnerNetworkTenants.IgnoreQueryFilters()
             .FirstAsync(t => t.NetworkId == netId && t.TenantIdValue == TenantMerchant);
         entity.UpdatedAt.Should().BeAfter(DateTime.MinValue);
+    }
+
+    [Fact(DisplayName = "B3: Interleaved Archive during ActivateNetwork rejects stale activation with conflict and preserves Archived status")]
+    public async Task B3_ActivateNetwork_InterleavedWithArchive_ThrowsConflictAndPreservesArchived()
+    {
+        var (scope, seedSvc, _) = await CreateFixtureAsync();
+        using var _ = scope;
+
+        var netId = await seedSvc.CreateNetworkAsync(
+            new CreatePartnerNetworkRequest("htx-race-net", "Race Net", "mekong-west", "Tây Nam Bộ"),
+            AdminId, CancellationToken.None);
+        await seedSvc.ActivateNetworkAsync(netId, ReviewerId, CancellationToken.None);
+        await seedSvc.SuspendNetworkAsync(netId, AdminId, "temp suspend", CancellationToken.None);
+
+        var connStr = scope.Context.Database.GetDbConnection().ConnectionString;
+        await using var conn1 = new SqliteConnection(connStr);
+        await using var conn2 = new SqliteConnection(connStr);
+        await conn1.OpenAsync();
+        await conn2.OpenAsync();
+
+        var opts2 = new DbContextOptionsBuilder<VanAnDbContext>().UseSqlite(conn2).Options;
+        await using var ctx2 = new VanAnDbContext(opts2, scope.TenantProvider!);
+        var svc2 = new PartnerNetworkService(ctx2, NullLogger<PartnerNetworkService>.Instance);
+
+        var interceptor = new OnceBeforeSaveInterceptor(async ct =>
+            await svc2.ArchiveNetworkAsync(netId, AdminId, "archived concurrently", ct));
+
+        var opts1 = new DbContextOptionsBuilder<VanAnDbContext>()
+            .UseSqlite(conn1)
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var ctx1 = new VanAnDbContext(opts1, scope.TenantProvider!);
+        var svc1 = new PartnerNetworkService(ctx1, NullLogger<PartnerNetworkService>.Instance);
+
+        Func<Task> staleActivate = () => svc1.ActivateNetworkAsync(netId, ReviewerId, CancellationToken.None);
+        await staleActivate.Should().ThrowAsync<InvalidOperationException>();
+
+        var persisted = await ctx2.PartnerNetworks.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(n => n.Id == netId);
+        persisted.Status.Should().Be(PartnerNetworkStatus.Archived);
+        persisted.StatusReason.Should().Be("archived concurrently");
+    }
+
+    [Fact(DisplayName = "B3: Interleaved Remove during ApproveTenant rejects stale approval with conflict and preserves Removed status")]
+    public async Task B3_ApproveTenant_InterleavedWithRemove_ThrowsConflictAndPreservesRemoved()
+    {
+        var (scope, seedSvc, _) = await CreateFixtureAsync();
+        using var _ = scope;
+
+        var netId = await seedSvc.CreateNetworkAsync(
+            new CreatePartnerNetworkRequest("htx-race-mem", "Race Mem", "mekong-west", "Tây Nam Bộ"),
+            AdminId, CancellationToken.None);
+        await seedSvc.ActivateNetworkAsync(netId, ReviewerId, CancellationToken.None);
+        await seedSvc.AddTenantAsync(netId, TenantMerchant, PartnerNetworkTenantRole.Member, AdminId, CancellationToken.None);
+        await seedSvc.ApproveTenantAsync(netId, TenantMerchant, ReviewerId, CancellationToken.None);
+        await seedSvc.SuspendTenantAsync(netId, TenantMerchant, AdminId, "temp hold", CancellationToken.None);
+
+        var connStr = scope.Context.Database.GetDbConnection().ConnectionString;
+        await using var conn1 = new SqliteConnection(connStr);
+        await using var conn2 = new SqliteConnection(connStr);
+        await conn1.OpenAsync();
+        await conn2.OpenAsync();
+
+        var opts2 = new DbContextOptionsBuilder<VanAnDbContext>().UseSqlite(conn2).Options;
+        await using var ctx2 = new VanAnDbContext(opts2, scope.TenantProvider!);
+        var svc2 = new PartnerNetworkService(ctx2, NullLogger<PartnerNetworkService>.Instance);
+
+        var interceptor = new OnceBeforeSaveInterceptor(async ct =>
+            await svc2.RemoveTenantAsync(netId, TenantMerchant, AdminId, "removed concurrently", ct));
+
+        var opts1 = new DbContextOptionsBuilder<VanAnDbContext>()
+            .UseSqlite(conn1)
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var ctx1 = new VanAnDbContext(opts1, scope.TenantProvider!);
+        var svc1 = new PartnerNetworkService(ctx1, NullLogger<PartnerNetworkService>.Instance);
+
+        Func<Task> staleApprove = () => svc1.ApproveTenantAsync(netId, TenantMerchant, ReviewerId, CancellationToken.None);
+        await staleApprove.Should().ThrowAsync<InvalidOperationException>();
+
+        var persisted = await ctx2.PartnerNetworkTenants.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(m => m.NetworkId == netId && m.TenantIdValue == TenantMerchant);
+        persisted.Status.Should().Be(PartnerNetworkTenantStatus.Removed);
+        persisted.StatusReason.Should().Be("removed concurrently");
+    }
+
+    private sealed class OnceBeforeSaveInterceptor(Func<CancellationToken, Task> onBeforeSave) : SaveChangesInterceptor
+    {
+        private int _fired;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref _fired, 1) == 0)
+                await onBeforeSave(cancellationToken);
+            return result;
+        }
     }
 }

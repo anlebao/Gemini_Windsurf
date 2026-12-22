@@ -77,6 +77,12 @@ namespace VanAn.Gateway.Controllers
         public async Task<ActionResult<List<RegistrationDto>>> ListPendingRegistrations(CancellationToken ct = default)
             => Ok(await registrationService.ListPendingRegistrationsAsync(ct));
 
+        /// <summary>List all Onboarded registrations (SysAdmin partner setup / revisit view).</summary>
+        [HttpGet("api/v1/tenant-registrations/onboarded")]
+        [Authorize(Policy = "SystemAdmin")]
+        public async Task<ActionResult<List<RegistrationDto>>> ListOnboardedRegistrations(CancellationToken ct = default)
+            => Ok(await registrationService.ListOnboardedRegistrationsAsync(ct));
+
         /// <summary>Get a single registration by ID (SysAdmin detail view).</summary>
         [HttpGet("api/v1/tenant-registrations/{registrationId:guid}")]
         [Authorize(Policy = "SystemAdmin")]

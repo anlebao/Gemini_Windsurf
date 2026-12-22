@@ -14,6 +14,15 @@ public sealed record UpdateNetworkTrustPolicyRequest(
     bool TrustHtxMemberCredentials,
     bool TrustBusinessLicenseCredentials);
 
+public sealed record AddPartnerNetworkTenantResult(
+    Guid Id,
+    Guid NetworkId,
+    Guid TenantId,
+    PartnerNetworkTenantRole Role,
+    PartnerNetworkTenantStatus Status,
+    bool Created,
+    bool Reused);
+
 public sealed record PartnerNetworkDto(
     Guid Id,
     string Code,
@@ -68,7 +77,7 @@ public interface IPartnerNetworkService
     Task ArchiveNetworkAsync(Guid networkId, Guid actorUserId, string reason, CancellationToken ct);
     Task AssignManagingHtxAsync(Guid networkId, Guid? htxTenantId, Guid actorUserId, CancellationToken ct);
 
-    Task<Guid> AddTenantAsync(Guid networkId, Guid tenantId, PartnerNetworkTenantRole role, Guid actorUserId, CancellationToken ct);
+    Task<AddPartnerNetworkTenantResult> AddTenantAsync(Guid networkId, Guid tenantId, PartnerNetworkTenantRole role, Guid actorUserId, CancellationToken ct);
     Task ApproveTenantAsync(Guid networkId, Guid tenantId, Guid reviewerUserId, CancellationToken ct);
     Task SuspendTenantAsync(Guid networkId, Guid tenantId, Guid actorUserId, string reason, CancellationToken ct);
     Task RemoveTenantAsync(Guid networkId, Guid tenantId, Guid actorUserId, string reason, CancellationToken ct);

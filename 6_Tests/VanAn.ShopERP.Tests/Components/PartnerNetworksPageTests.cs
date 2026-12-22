@@ -138,4 +138,49 @@ public class PartnerNetworksPageTests : ComponentTestBase
             It.Is<UpdateTrustPolicyApiRequest>(p => p.TrustHtxMemberCredentials),
             It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact(DisplayName = "B6: PartnerNetworks UI distinguishes newly created PendingApproval membership from reused existing Active membership")]
+    public async Task B6_PartnerNetworks_AddTenant_DistinguishesCreatedVsReusedMessage()
+    {
+        var netId = Guid.NewGuid();
+        var tenantNew = Guid.NewGuid();
+        var tenantExisting = Guid.NewGuid();
+
+        _api.Setup(a => a.ListNetworksAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<PartnerNetworkListItem>
+            {
+                new() { Id = netId, Code = "htx-ag", DisplayName = "Mạng lưới AG", RegionCode = "mekong-west", RegionName = "Tây Nam Bộ", Status = "Active", ActiveTenantCount = 1 }
+            });
+        _api.Setup(a => a.GetNetworkAsync(netId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PartnerNetworkDetailItem
+            {
+                Id = netId, Code = "htx-ag", DisplayName = "Mạng lưới AG", RegionCode = "mekong-west", RegionName = "Tây Nam Bộ", Status = "Active", Tenants = new()
+            });
+        _api.Setup(a => a.AddTenantAsync(netId, tenantNew, "Member", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AddPartnerNetworkTenantApiResult
+            {
+                Id = Guid.NewGuid(), NetworkId = netId, TenantId = tenantNew, Role = "Member", Status = "PendingApproval", Created = true, Reused = false
+            });
+        _api.Setup(a => a.AddTenantAsync(netId, tenantExisting, "Member", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AddPartnerNetworkTenantApiResult
+            {
+                Id = Guid.NewGuid(), NetworkId = netId, TenantId = tenantExisting, Role = "Member", Status = "Active", Created = false, Reused = true
+            });
+
+        var cut = RenderComponent<PartnerNetworks>();
+        cut.WaitForElement("[data-testid='view-network-detail-btn']");
+        await cut.InvokeAsync(() => cut.Find("[data-testid='view-network-detail-btn']").Click());
+        cut.WaitForElement("[data-testid='network-detail-panel']");
+
+        // 1. Created -> success message with PendingApproval
+        cut.Find("[data-testid='add-tenant-id-input']").Change(tenantNew.ToString());
+        await cut.InvokeAsync(() => cut.Find("[data-testid='add-tenant-submit-btn']").Click());
+        cut.Markup.Should().Contain("Đã thêm tenant vào network với vai trò Member (trạng thái PendingApproval)");
+
+        // 2. Reused -> info message with actual Active status (does NOT falsely claim PendingApproval)
+        cut.Find("[data-testid='add-tenant-id-input']").Change(tenantExisting.ToString());
+        await cut.InvokeAsync(() => cut.Find("[data-testid='add-tenant-submit-btn']").Click());
+        cut.Markup.Should().Contain("Tenant đã thuộc network với vai trò Member (trạng thái hiện tại: Active)");
+        cut.Markup.Should().NotContain("Đã thêm tenant vào network với vai trò Member (trạng thái PendingApproval)");
+    }
 }

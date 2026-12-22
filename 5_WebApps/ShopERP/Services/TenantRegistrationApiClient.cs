@@ -7,6 +7,7 @@ namespace VanAn.ShopERP.Services
     public interface ITenantRegistrationApiClient
     {
         Task<List<TenantRegistrationItem>> ListAsync(CancellationToken ct = default);
+        Task<List<TenantRegistrationItem>> ListOnboardedAsync(CancellationToken ct = default);
         Task<TenantRegistrationItem?> GetAsync(Guid id, CancellationToken ct = default);
         Task MarkContactedAsync(Guid id, CancellationToken ct = default);
         Task MarkOnboardedAsync(Guid id, Guid onboardedTenantId, CancellationToken ct = default);
@@ -34,6 +35,12 @@ namespace VanAn.ShopERP.Services
         public async Task<List<TenantRegistrationItem>> ListAsync(CancellationToken ct = default)
         {
             var req = await CreateRequestAsync(HttpMethod.Get, "api/v1/tenant-registrations");
+            return await SendAndReadAsync<List<TenantRegistrationItem>>(HttpClient, req, ct) ?? new();
+        }
+
+        public async Task<List<TenantRegistrationItem>> ListOnboardedAsync(CancellationToken ct = default)
+        {
+            var req = await CreateRequestAsync(HttpMethod.Get, "api/v1/tenant-registrations/onboarded");
             return await SendAndReadAsync<List<TenantRegistrationItem>>(HttpClient, req, ct) ?? new();
         }
 

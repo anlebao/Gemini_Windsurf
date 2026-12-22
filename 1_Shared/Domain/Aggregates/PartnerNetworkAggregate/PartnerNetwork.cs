@@ -19,6 +19,7 @@ namespace VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate
         public Guid? ReviewedByUserId { get; private set; }
         public DateTime? ActivatedAt { get; private set; }
         public string? StatusReason { get; private set; }
+        public int Version { get; private set; } = 1;
 
         private PartnerNetwork() { }
 
@@ -79,6 +80,7 @@ namespace VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate
             ReviewedByUserId = reviewerUserId;
             ActivatedAt ??= DateTime.UtcNow;
             StatusReason = null;
+            Version++;
             UpdateAudit();
         }
 
@@ -86,14 +88,15 @@ namespace VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate
         {
             if (actorUserId == Guid.Empty)
                 throw new ArgumentException("ActorUserId cannot be empty.", nameof(actorUserId));
-            ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+            var normalizedReason = PartnerNetworkStatusReason.NormalizeAndValidate(reason, nameof(reason));
 
             if (Status != PartnerNetworkStatus.Active)
                 throw new InvalidOperationException($"Cannot suspend partner network in status {Status}. Only Active networks can be suspended.");
 
             Status = PartnerNetworkStatus.Suspended;
             ReviewedByUserId = actorUserId;
-            StatusReason = reason.Trim();
+            StatusReason = normalizedReason;
+            Version++;
             UpdateAudit();
         }
 
@@ -101,14 +104,15 @@ namespace VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate
         {
             if (actorUserId == Guid.Empty)
                 throw new ArgumentException("ActorUserId cannot be empty.", nameof(actorUserId));
-            ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+            var normalizedReason = PartnerNetworkStatusReason.NormalizeAndValidate(reason, nameof(reason));
 
             if (Status == PartnerNetworkStatus.Archived)
                 throw new InvalidOperationException("Partner network is already Archived.");
 
             Status = PartnerNetworkStatus.Archived;
             ReviewedByUserId = actorUserId;
-            StatusReason = reason.Trim();
+            StatusReason = normalizedReason;
+            Version++;
             UpdateAudit();
         }
 
@@ -125,6 +129,7 @@ namespace VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate
 
             ManagingHtxTenantId = htxTenantId;
             ReviewedByUserId = actorUserId;
+            Version++;
             UpdateAudit();
         }
     }
