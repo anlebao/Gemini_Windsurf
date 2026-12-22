@@ -2,7 +2,8 @@
 
 > **Đối tượng:** Khách hàng (Customer) · Nhân viên (Staff) · Chủ shop (Owner) · Quản trị hệ thống (System Admin)
 > **Phạm vi:** Toàn bộ module Priority Phase 0–Phase 5 — Consent/Privacy → Priority Experience → Commercialization → Concierge → Cross-Tenant Expansion
-> **Nguồn:** SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` + codebase thực tế. Cập nhật 2026-12-21 (PR5B pending merge).
+> **Nguồn:** SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` + codebase thực tế. Cập nhật 2026-12-22 (PR5A+PR5B đã merge; PR5C wire UI đang implement).
+> **⚠️ Trạng thái UI:** các mục đánh dấu `🚧 PR5C` là tính năng backend đã hoạt động nhưng đang được bổ sung navigation/UI hoàn chỉnh — trước mắt truy cập bằng URL trực tiếp.
 
 ---
 
@@ -35,9 +36,9 @@ Nguyên tắc nền tảng (SRS §8): *"Luxury is service, not skin"* — cảm 
 - **L2 — Priority Hub `/priority`:** thẻ thành viên số + QR cá nhân + nút concierge
 - **L3 — Service moments:** chào đúng tên, badge ưu tiên khi checkout, skip-queue — **quan trọng nhất**
 
-### Vanity entry
+### Vanity entry — 🚧 CHƯA TRIỂN KHAI
 
-Domain `priority.khachvip.online` = **cùng một KhachLink PWA**, mở thẳng vào Priority Hub với premium theme mặc định bật. Khách chưa đủ điều kiện truy cập sẽ thấy trang giới thiệu + lối gia nhập.
+Theo thiết kế SRS, domain `priority.khachvip.online` sẽ là **cùng một KhachLink PWA**, mở thẳng vào Priority Hub với premium theme mặc định bật. **Hiện tại domain này chưa được cấu hình (nginx/dns chưa có)** — khách truy cập Priority Hub qua đường `/priority` trong KhachLink như thường.
 
 ---
 
@@ -79,7 +80,7 @@ Sau check-in thành công:
 
 ### 2.4. Priority Hub `/priority`
 
-"Home" của khách VIP — truy cập trực tiếp hoặc qua `priority.khachvip.online`:
+"Home" của khách VIP — truy cập qua menu **"Ưu tiên"** trong KhachLink (hiện khi đủ điều kiện):
 
 | Thành phần | Mô tả |
 |---|---|
@@ -109,13 +110,13 @@ Trong `/profile`, mục **Quyền riêng tư** (Priority Privacy Section):
 | **Sharing grants** | Xem đang chia sẻ gì với tenant nào |
 | **Hide from tenants** | Ẩn hồ sơ khỏi tenant cụ thể |
 | **Access history** | Ai đã truy cập hồ sơ, khi nào, qua endpoint nào — audit hiển thị cho chính khách |
-| **Privacy requests** | Gửi yêu cầu Access/Export/Erasure/Restriction — SLA 72h, theo dõi trạng thái OnTrack/DueSoon/Overdue |
+| **Privacy requests** | Xem trạng thái các yêu cầu đã gửi + SLA badge OnTrack/DueSoon/Overdue. 🚧 PR5C: nút **gửi yêu cầu mới** (Access/Erasure/Restriction) đang bổ sung — hiện tại cần liên hệ hỗ trợ để gửi yêu cầu xóa/hạn chế |
 
 **Erasure (xóa dữ liệu):** yêu cầu xóa sẽ được phân loại — hồ sơ tài chính/kế toán/hóa đơn **không hard-delete** (nghĩa vụ pháp lý) mà chuyển sang restricted processing.
 
-### 2.7. Credentials (thông tin xác thực di động) — Phase 5
+### 2.7. Credentials (thông tin xác thực di động) — Phase 5 · 🚧 PR5C
 
-Trang `/priority/credentials` trong KhachLink:
+Trang `/priority/credentials` trong KhachLink — **hiện truy cập bằng URL trực tiếp** (link navigation đang được bổ sung trong PR5C):
 
 1. **Issuer cấp credential** (ví dụ: HTX xác nhận bạn là thành viên active) — hệ thống kiểm tra bạn có đủ 2 giấy tờ vault Verified trước
 2. Bạn xem danh sách credentials hiện có + trạng thái (Active/Suspended/Revoked/Expired)
@@ -127,9 +128,15 @@ Trang `/priority/credentials` trong KhachLink:
 ### 2.8. Phụ thu dịch vụ ưu tiên tại checkout
 
 Khi order tại tenant có bật phụ thu VIP:
-- Trước xác nhận, checkout hiển thị dòng riêng **"Phụ thu dịch vụ ưu tiên"** với số tiền cụ thể
+- Server tính phí và trả về trong order response (`PriorityServiceFee`) — là dòng riêng trên hóa đơn cùng order. 🚧 PR5C: **hiển thị dòng phí trong màn checkout đang bổ sung** — hiện tại phí đã được tính đúng trong tổng tiền nhưng chưa tách dòng riêng trên UI
 - Đây là phí của **chính shop** (không phải Vạn An) — đi cùng hóa đơn order
 - Mức phí do chủ shop tự thiết lập — mỗi shop khác nhau
+
+### 2.9. Membership Priority (Premium) — 🚧 chưa mở thu phí
+
+Trong Priority Hub, thẻ membership hiển thị level **Miễn phí/Premium**, thời hạn, và tuỳ chọn gia hạn/hủy (hủy = hiệu lực cuối kỳ). Thanh toán qua Tingee/VietQR, có grace period và nhắc trước kỳ gia hạn.
+
+**Lưu ý:** tính năng thu phí subscription hiện đang **TẮT** (`PrioritySubscription__Enabled=false`) chờ quyết định sản phẩm — khách chưa thể subscribe trả phí ở thời điểm này. **Các tính năng privacy KHÔNG BAO GIỜ phụ thuộc membership** (SRS §11.3) — quyền riêng tư là của mọi khách, không phải đặc quyền trả phí.
 
 ---
 
@@ -153,9 +160,11 @@ Trang chính cho nhân viên phục vụ — cần quyền + đúng ca (Shift):
 - **Escalate** — chuyển lên quản lý khi cần
 - **Mark Served** — hoàn thành, phiên đóng (`EndReason=StaffCompleted`)
 
-**Quét mã QR check-in cá nhân:** staff scan mã `vanan-priority-pass:v1:...` trên Priority Hub của khách → xác nhận phiên hiện diện + mở context phục vụ.
+**Quét mã QR check-in cá nhân:** tại màn hình **quầy (Counter/CustomerContextPage)**, staff scan mã `vanan-priority-pass:v1:...` trên Priority Hub của khách → xác nhận phiên hiện diện + mở context phục vụ.
 
-### 3.2. Xác minh credential của partner `/partner/credentials/verify`
+### 3.2. Xác minh credential của partner `/partner/credentials/verify` · 🚧 PR5C
+
+**Hiện truy cập bằng URL trực tiếp** — link trong sitemap đang bổ sung (PR5C).
 
 Khi khách đến từ partner khác (vd: member HTX A đến shop của HTX B):
 1. Khách đưa mã `VPC-...` (xem §2.7)
@@ -200,13 +209,14 @@ Theo D-FEE (TT 219/2013/TT-BTC Điều 7):
 4. **Blocking gate:** trước khi bật thu thật, **kế toán trưởng tenant phải xác nhận checklist** trong hệ thống — đây là control bắt buộc, không bypass được
 5. Khi refund order → phụ thu reversal tự động, không UPDATE/DELETE bút toán gốc (append-only)
 
-### 4.4. Membership subscription (Priority SaaS cho tenant)
+### 4.4. Phí nền tảng Priority (tenant SaaS metering)
 
-- Gói `priority.starter/business/premium` — billing qua vanan-metering rate-cards scoped per-tenant
-- Thanh toán qua Tingee/VietQR — link thanh toán mỗi kỳ gia hạn (không auto-charge)
-- Hóa đơn VAT đầy đủ qua pipeline e-invoice Viettel hiện có
-- Grace period + downgrade + cancel end-of-period + notification trước renewal
-- **G9 fail-open:** metering lỗi KHÔNG BAO GIỜ chặn priority check-in của khách
+Phí tenant trả cho Vạn An khi dùng module Priority — billing qua vanan-metering:
+- Gói `priority.starter/business/premium` — scoped rate-cards per-tenant, xem tại `/admin/metering-packages` (sysadmin quản lý)
+- Usage được meter tự động (`priority.checkin`, `priority.membership`); thanh toán qua ví metering/Tingee hiện có
+- **G9 fail-open:** metering lỗi KHÔNG BAO GIỜ chặn priority check-in của khách — hoạt động của shop không bị ảnh hưởng khi hệ thống billing có sự cố
+
+*(Lưu ý phân biệt: đây là phí B2B tenant→Vạn An, tách bạch hoàn toàn khỏi phụ thu khách→shop ở §4.2/§4.3, và khác với membership Premium mà **khách hàng** trả — xem §2.9.)*
 
 ---
 
@@ -223,27 +233,32 @@ Theo D-FEE (TT 219/2013/TT-BTC Điều 7):
 - Completion checklist — khi nào tenant/HTX đủ điều kiện go-live
 - Approve/Reject với lý do
 
-### 5.2. Partner Networks `/admin/partner-networks` (Phase 5)
+### 5.2. Partner Networks `/admin/partner-networks` (Phase 5) · 🚧 PR5C
+
+**Hiện truy cập bằng URL trực tiếp** — link trong sitemap admin đang bổ sung (PR5C).
 
 Quản lý mạng lưới đối tác khu vực:
 - Tạo/sửa `PartnerNetwork` (vd: chuỗi HTX miền Tây)
 - Gán tenant vào network → trạng thái **PendingApproval** — KHÔNG tự động active
 - Trust policy: network trust là **opt-in** — platform baseline luôn được giữ, network trust chỉ bổ sung
 
-### 5.3. Credential Issuers
+### 5.3. Credential Issuers · 🚧 PR5C (đang xây admin UI)
 
 Quản lý ai được cấp credential trong hệ thống:
 - Issuer mới luôn ở trạng thái `PendingReview` — SystemAdmin review thủ công rồi mới `Official/Active`
 - **Không bao giờ auto-activate** — kể cả khi HTX onboarding xong (hard stop H-6/H-7)
 - HTX được trust cho `HtxMemberActive` — nhưng self-claim của HTX luôn được accept (không cần partner approval)
 
-### 5.4. Privacy rights fulfillment
+🚧 **Hiện chưa có admin UI** — trang `/admin/credential-issuers` đang được xây trong PR5C (list + activate/suspend/revoke). Trước mắt thao tác qua API nội bộ.
 
-`/admin/privacy` (hoặc internal tooling):
+### 5.4. Privacy rights fulfillment · 🚧 PR5C (đang xây admin UI)
+
 - Xử lý PrivacyRequest: `Submitted → UnderReview → Completed/Cancelled`
-- SLA 72h — dashboard hiển thị OnTrack/DueSoon/Overdue
+- SLA 72h — theo dõi OnTrack/DueSoon/Overdue
 - Erasure: classify legal hold trước khi thực thi — financial/accounting/audit records chuyển restricted, không xóa
 - `PrivacyRetentionWorker` chạy nền theo lịch — default OFF, có dry-run trước khi bật thật
+
+🚧 **Hiện chưa có admin UI** — trang `/admin/privacy-requests` đang được xây trong PR5C. Workflow backend (72h SLA, internal endpoints) đã hoạt động và RV-verified từ PR1C.
 
 ### 5.5. Metering & commercialization
 
@@ -270,6 +285,9 @@ Không. Priority là opt-in hoàn toàn. Không bật thì dùng app bình thư�
 
 **Tắt Priority Mode có mất điểm không?**
 Không. Mode chỉ điều khiển trạng thái phiên hiện tại. Điểm loyalty và rank vẫn giữ nguyên.
+
+**Làm sao tôi xóa dữ liệu cá nhân?**
+Hiện tại bạn cần liên hệ hỗ trợ để gửi yêu cầu xóa (erasure) — yêu cầu sẽ được xử lý trong SLA 72h. 🚧 Nút gửi yêu cầu tự phục vụ trong Privacy Dashboard đang được bổ sung (PR5C). Lưu ý: hồ sơ tài chính/hóa đơn theo luật không thể xóa cứng mà chuyển sang chế độ xử lý hạn chế.
 
 **Tôi thu hồi consent thì dữ liệu cũ có xóa không?**
 Consent ledger append-only — lịch sử vẫn giữ trong audit (cho mục đích chứng minh compliance), nhưng quyền truy cập bị thu hồi ngay. Dữ liệu cá nhân theo yêu cầu xóa sẽ qua erasure workflow riêng.
