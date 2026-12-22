@@ -128,7 +128,7 @@
             @* === Tiện ích group === *@
             @if (_navFlags.ShowScan || _navFlags.ShowQrClaim || _priorityEligible)
             {
-                <details class="nav-group" open="@OpenAttr("/scan", "/qr/wallet", "/qr/claim")">
+                <details class="nav-group" open="@OpenAttr("/scan", "/qr/wallet", "/qr/claim", "/priority")">
                     <summary class="nav-group-summary">
                         <span class="bi bi-qr-code-scan me-2" aria-hidden="true"></span> Tiện ích
                         <span class="bi bi-chevron-down nav-group-chevron ms-auto" aria-hidden="true"></span>
@@ -150,13 +150,18 @@
                                 </NavLink>
                             </div>
                         }
-                        @* PR2C: Priority Hub entry — chỉ khi server elevation eligible
+                        @* PR2C/PR5C: Priority Hub + Credentials — chỉ khi server elevation eligible
                            (behind Priority_Enabled + PriorityMode; ẩn cho mass-market). *@
                         @if (_priorityEligible)
                         {
                             <div class="nav-item">
-                                <NavLink class="nav-link" href="/priority" data-testid="nav-priority">
+                                <NavLink class="nav-link" href="/priority" Match="NavLinkMatch.All" data-testid="nav-priority">
                                     <span class="bi bi-gem me-2" aria-hidden="true"></span> Ưu tiên
+                                </NavLink>
+                            </div>
+                            <div class="nav-item">
+                                <NavLink class="nav-link" href="/priority/credentials" data-testid="nav-priority-credentials">
+                                    <span class="bi bi-patch-check me-2" aria-hidden="true"></span> Chứng nhận của tôi
                                 </NavLink>
                             </div>
                         }

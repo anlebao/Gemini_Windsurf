@@ -32,6 +32,8 @@ namespace VanAn.KhachLink.Models
         public decimal SubTotal { get; set; }
         [JsonPropertyName("totalVatAmount")]
         public decimal TotalVatAmount { get; set; }
+        [JsonPropertyName("priorityServiceFee")]
+        public decimal? PriorityServiceFee { get; set; }
     }
 
     public class CheckoutErrorItem

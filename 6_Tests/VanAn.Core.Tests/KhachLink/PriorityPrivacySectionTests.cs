@@ -406,4 +406,90 @@ public class PriorityPrivacySectionTests : TestContext
         // The JS invoke runs on the async continuation after the HTTP response — wait for it.
         cut.WaitForAssertion(() => download.VerifyInvoke("vanan.downloadFile"), TimeSpan.FromSeconds(5));
     }
+
+    // ── PR5C T5: submit privacy request dialog → POST + reload list ──────────
+
+    [Fact(DisplayName = "PR5C T5: submit privacy request dialog posts payload and reloads list")]
+    public void PR5C_T5_SubmitPrivacyRequest_PostsPayload_AndReloadsList()
+    {
+        PrimeAuth();
+        var submitted = false;
+        var newReqId = Guid.Parse("78000000-0000-0000-0000-000000000099");
+
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/consents/me*").Respond(HttpStatusCode.OK, "application/json", ConsentsJson());
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/sharing/me*").Respond(HttpStatusCode.OK, "application/json", GrantsJson());
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/settings*").Respond(HttpStatusCode.OK, "application/json", SettingsJson());
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/access-history*").Respond(HttpStatusCode.OK, "application/json", HistoryJson());
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/requests*")
+            .Respond(_ =>
+            {
+                var body = submitted
+                    ? JsonSerializer.Serialize(new
+                    {
+                        items = new[]
+                        {
+                            new
+                            {
+                                requestId = newReqId,
+                                customerId = CustomerA,
+                                type = "Erasure",
+                                status = "Submitted",
+                                outcome = "Pending",
+                                requestedAtUtc = DateTime.UtcNow,
+                                dueAtUtc = DateTime.UtcNow.AddHours(72),
+                                slaState = "OnTrack",
+                                slaRemainingHours = 72.0
+                            }
+                        }
+                    }, _camel)
+                    : JsonSerializer.Serialize(new { items = Array.Empty<object>() }, _camel);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(body, Encoding.UTF8, "application/json")
+                };
+            });
+
+        string? capturedBody = null;
+        var postCall = _gateway.Expect(HttpMethod.Post, "*/api/v1/priority/privacy/requests")
+            .WithHeaders("X-Customer-Token", "test-token")
+            .Respond(req =>
+            {
+                capturedBody = req.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                submitted = true;
+                return new HttpResponseMessage(HttpStatusCode.Created)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new
+                    {
+                        requestId = newReqId,
+                        customerId = CustomerA,
+                        type = "Erasure",
+                        status = "Submitted",
+                        outcome = "Pending",
+                        requestedAtUtc = DateTime.UtcNow,
+                        dueAtUtc = DateTime.UtcNow.AddHours(72),
+                        slaState = "OnTrack",
+                        slaRemainingHours = 72.0
+                    }, _camel), Encoding.UTF8, "application/json")
+                };
+            });
+
+        var cut = RenderComponent<PriorityPrivacySection>();
+        WaitForSection(cut);
+
+        cut.Find("[data-testid='privacy-submit-open-btn']").Click();
+        cut.WaitForElement("[data-testid='privacy-submit-type']", TimeSpan.FromSeconds(5));
+        cut.Find("[data-testid='privacy-submit-type']").Change("Erasure");
+        cut.Find("[data-testid='privacy-submit-note']").Change("Xóa dữ liệu cũ");
+        cut.Find("[data-testid='privacy-submit-confirm']").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            _gateway.GetMatchCount(postCall).Should().Be(1);
+            capturedBody.Should().NotBeNullOrEmpty();
+            using var doc = JsonDocument.Parse(capturedBody!);
+            doc.RootElement.GetProperty("type").GetString().Should().Be("Erasure");
+            doc.RootElement.GetProperty("customerNote").GetString().Should().Be("Xóa dữ liệu cũ");
+            cut.Markup.Should().Contain("Erasure");
+        }, TimeSpan.FromSeconds(5));
+    }
 }
