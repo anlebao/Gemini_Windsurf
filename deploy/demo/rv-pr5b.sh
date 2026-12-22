@@ -109,6 +109,9 @@ echo "$ADD" | grep -qiE 'pendingapproval' && ok 'membership starts PendingApprov
 curl -s -X POST -H "$HGW" -H "Authorization: Bearer $SYSJWT" -H 'Content-Type: application/json' \
   -d '{"note":"RV approve"}' $NGINX/api/v1/admin/partner-networks/$NWID/tenants/$TENANT/approve >/dev/null
 ok 'approve called'
+# Test isolation: drop demo tenant memberships in OTHER networks (leftover from prior RV runs)
+# so trust resolution reflects only this run's network (OR-semantics across active networks).
+docker exec demo-postgres-1 psql -U vanan_admin -d VanAnCoreHub -c   "DELETE FROM \"PartnerNetworkTenants\" WHERE \"TenantIdValue\"='$TENANT' AND \"NetworkId\"<>'$NWID';" >/dev/null 2>&1   && ok 'stale network memberships cleaned (isolation)' || echo 'WARN: membership cleanup failed'
 
 echo '=== [5] trust policy TrustPlatformCredentials=false -> expect network_opt_out ==='
 curl -s -X PUT -H "$HGW" -H "Authorization: Bearer $SYSJWT" -H 'Content-Type: application/json' \
@@ -132,18 +135,27 @@ V=$(mk_present_verify "$IDCID")
 echo "$V" | grep -q '"acceptedByTenantPolicy":true' && echo "$V" | grep -q 'platform_baseline' \
   && ok 'suspended network excluded from trust resolution' || bad "suspend verify: $(echo "$V" | head -c 300)"
 
-echo '=== [8] HTX issuer scoped to demo tenant + member seed -> reconcile ==='
+echo '=== [8] seed HTX tenant X (Type=5) + issuer scoped to X + member seed -> reconcile ==='
+# Post-fix validation: HTX issuers may only be scoped to tenants of Type HTX (5) —
+# the demo tenant is a commerce tenant, so we seed a dedicated HTX tenant mirroring the real flow.
+HTXID=$(cat /proc/sys/kernel/random/uuid)
+docker exec -i demo-postgres-1 psql -U vanan_admin -d VanAnCoreHub > /dev/null <<SQL
+INSERT INTO "Tenants" ("Id","Name","Type","BusinessType","Status","TenantId","CreatedAt","UpdatedAt","IsDeleted","Settings_Theme","Settings_CommerceModeOverride","Settings_StorefrontVertical")
+VALUES ('$HTXID', 'RV HTX Test', 5, 1, 1, '$HTXID', now(), now(), false, 0, 0, 0) ON CONFLICT DO NOTHING;
+SQL
+docker exec demo-postgres-1 psql -U vanan_admin -d VanAnCoreHub -tAc "SELECT \"Type\" FROM \"Tenants\" WHERE \"Id\"='$HTXID'" | grep -q 5 && ok 'HTX tenant seeded Type=5' || bad 'htx tenant seed'
 HTXISS=$(curl -s -X POST -H "$HGW" -H "Authorization: Bearer $SYSJWT" -H 'Content-Type: application/json' \
-  -d "{\"issuerType\":\"Htx\",\"tenantIdValue\":\"$TENANT\",\"displayName\":\"RV HTX Issuer\",\"legalName\":\"RV HTX\"}" $NGINX/api/v1/admin/credential-issuers)
+  -d "{\"issuerType\":\"Htx\",\"tenantIdValue\":\"$HTXID\",\"displayName\":\"RV HTX Issuer\",\"legalName\":\"RV HTX\"}" $NGINX/api/v1/admin/credential-issuers)
 HTXISSID=$(echo "$HTXISS" | grep -oE '"id":"[a-f0-9-]+"' | head -1 | cut -d'"' -f4)
 echo "htx issuer create: $(echo "$HTXISS" | head -c 200)"
+[ -n "$HTXISSID" ] && echo "$HTXISS" | grep -qv error && ok "HTX issuer created $HTXISSID" || bad "htx issuer create: $HTXISS"
 curl -s -X POST -H "$HGW" -H "Authorization: Bearer $SYSJWT" -H 'Content-Type: application/json' \
   -d '{"note":"RV activation"}' $NGINX/api/v1/admin/credential-issuers/$HTXISSID/activate >/dev/null
 MKEY="RVM$(date +%s)"
 docker exec demo-postgres-1 psql -U vanan_admin -d VanAnCoreHub -c "
 INSERT INTO \"Members\" (\"Id\",\"TenantId\",\"MemberCustomerId\",\"MemberTenantId\",\"MembershipType\",\"MemberNumber\",\"Status\",\"JoinedAt\",\"ApprovedAt\",\"EffectiveAt\",\"CreatedAt\",\"UpdatedAt\",\"IsDeleted\")
-VALUES (gen_random_uuid(), '$TENANT', '$CUST', NULL, 1, '$MKEY', 1, now(), now(), now(), now(), now(), false)
-ON CONFLICT DO NOTHING;" >/dev/null && echo "member seeded: $MKEY (Active)"
+VALUES (gen_random_uuid(), '$HTXID', '$CUST', NULL, 1, '$MKEY', 1, now(), now(), now(), now(), now(), false)
+ON CONFLICT DO NOTHING;" >/dev/null && echo "member seeded: $MKEY (Active, tenant X)"
 echo "waiting for CredentialReconciliationWorker (default interval 5min, polling up to 7min)..."
 HCREDID=''
 for i in $(seq 1 42); do
@@ -169,9 +181,14 @@ else
   bad 'reconcile did not issue HtxMemberActive within 7min'
 fi
 
-echo '=== [9] verify HtxMemberActive same-tenant -> expect issuer_self ==='
+echo '=== [9] verify HtxMemberActive at issuer tenant X -> expect issuer_self ==='
 if [ -n "$HCREDID" ]; then
-  V=$(mk_present_verify "$HCREDID")
+  XJWT=$(mint "{\"sub\":\"$STAFF\",\"tenant_id\":\"$HTXID\",\"role\":\"Owner\",\"iss\":\"VanAnShopERP\",\"aud\":\"VanAnApi\",\"exp\":$EXP}")
+  pres=$(curl -s -X POST -H "$HGW" -H "X-Customer-Token: $CTOK" -H 'Content-Type: application/json' \
+    -d "{\"targetTenantId\":\"$HTXID\",\"credentialIds\":[\"$HCREDID\"]}" $NGINX/api/v1/credentials/presentations)
+  code=$(echo "$pres" | grep -oE '"rawCode":"[^"]+"' | head -1 | cut -d'"' -f4)
+  V=$(curl -s -X POST -H "$HGW" -H "Authorization: Bearer $XJWT" -H 'Content-Type: application/json' \
+    -d "{\"rawCode\":\"$code\"}" $NGINX/api/v1/partner/credentials/verify-presentation)
   echo "verify: $(echo "$V" | head -c 300)"
   echo "$V" | grep -q '"acceptanceReason":"issuer_self"' \
     && ok 'HTX self-verification accepted (issuer_self)' || bad "htx verify: $(echo "$V" | head -c 300)"

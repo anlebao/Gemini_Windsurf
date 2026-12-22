@@ -291,8 +291,15 @@ public partial class VoiceCallPanel : IAsyncDisposable
             // Chat-first (P4): pass NULL target — the server resolves the conversation
             // counterpart. Passing CurrentUserId made every call SELF_CALL-denied (S7).
             // 'shop' context (zero-barrier): ContextReference = raw tenant GUID.
+            // Priority concierge: the grant names exactly one recipient — the server cannot
+            // resolve a counterpart for 'priority' context, so the grant's PeerId must be
+            // passed explicitly or the permission check rejects targetless calls (PR5C review).
+            object? explicitTarget = string.Equals(ContextType, "priority", StringComparison.OrdinalIgnoreCase)
+                && PeerId is { } peer && peer != Guid.Empty
+                ? peer
+                : null;
             await JSRuntime.InvokeVoidAsync("vananVoiceChat.startCall",
-                null, SubjectType, SubjectId, PeerId, callType, ContextType, ContextReference);
+                explicitTarget, SubjectType, SubjectId, PeerId, callType, ContextType, ContextReference);
         }
         catch (Exception ex)
         {
