@@ -37,7 +37,7 @@ public class PriorityCredentialsPageTests : TestContext
     {
         Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         JSInterop.Mode = JSRuntimeMode.Loose;
-        JSInterop.Setup<string?>("localStorage.getItem", "vanan_customer_token").SetResult("token-a");
+        JSInterop.Setup<string?>("localStorage.getItem", "customer_token").SetResult("token-a");
 
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>()))
