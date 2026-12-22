@@ -68,3 +68,9 @@ public sealed record PrivacyRequestItemModel(
 
 /// <summary>Result of a settings PUT — carries the conflict code so the UI can explain 409s.</summary>
 public sealed record PrivacySettingsUpdateResult(bool Success, string? ErrorCode = null);
+
+/// <summary>PR5C — Result of POST /api/v1/priority/privacy/requests.</summary>
+public sealed record SubmitPrivacyRequestResult(
+    bool Success,
+    PrivacyRequestItemModel? Request = null,
+    string? ErrorCode = null);

@@ -28,12 +28,21 @@ public interface IPartnerCredentialVerifyService
 
 /// <summary>
 /// PR5A — Thin ShopERP partner verification client calling Gateway POST /api/v1/partner/credentials/verify-presentation.
+/// PR5C review fix: the endpoint requires [Authorize] + tenant_id/sub claims, so this client
+/// mints a short-lived Staff JWT for the current user via GatewayAdminApiClientBase (the
+/// previous "GatewayApi" named client was never registered and sent no bearer token).
 /// </summary>
 public class PartnerCredentialVerifyService(
     IHttpClientFactory httpClientFactory,
-    ILogger<PartnerCredentialVerifyService> logger) : IPartnerCredentialVerifyService
+    IConfiguration configuration,
+    VanAn.CoreHub.Services.IJwtTokenService jwtTokenService,
+    Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider authStateProvider,
+    ILogger<PartnerCredentialVerifyService> logger)
+    : VanAn.ShopERP.Services.GatewayAdminApiClientBase(httpClientFactory, configuration, jwtTokenService, authStateProvider, logger), IPartnerCredentialVerifyService
 {
-    private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
+    // The verify endpoint requires only an authenticated tenant user — Staff is the
+    // least-privileged role that satisfies [Authorize] + tenant_id/sub claims.
+    protected override string GatewayRole => "Staff";
 
     public async Task<PartnerCredentialVerifyResult> VerifyPresentationAsync(string rawCode, CancellationToken ct = default)
     {
@@ -44,18 +53,18 @@ public class PartnerCredentialVerifyService(
 
         try
         {
-            var client = httpClientFactory.CreateClient("GatewayApi");
-            using var resp = await client.PostAsJsonAsync(
+            using var request = await CreateRequestAsync(
+                HttpMethod.Post,
                 "/api/v1/partner/credentials/verify-presentation",
-                new { rawCode = rawCode.Trim() },
-                ct);
+                new { rawCode = rawCode.Trim() });
 
+            using var resp = await HttpClient.SendAsync(request, ct);
             if (!resp.IsSuccessStatusCode)
             {
                 return new PartnerCredentialVerifyResult(false, false, 0, 0, [], "presentation_invalid");
             }
 
-            var result = await resp.Content.ReadFromJsonAsync<PartnerCredentialVerifyResult>(JsonOpts, ct);
+            var result = await resp.Content.ReadFromJsonAsync<PartnerCredentialVerifyResult>(GatewayJsonOptions, ct);
             return result ?? new PartnerCredentialVerifyResult(false, false, 0, 0, [], "presentation_invalid");
         }
         catch (Exception ex)

@@ -1,6 +1,7 @@
 @using VanAn.UI.Platform.Components.Atomic
 @using VanAn.UI.Platform.Components.Realtime
 @inject VanAn.ShopERP.Services.IPriorityConciergeShopClient ConciergeClient
+@inject IConfiguration Config
 
 @* PR4A §5.2: staff callback — call lại customer trong session đang mở.
    Chỉ server-side grant (consent ProactiveCommunications enforce ở Gateway);
@@ -15,6 +16,8 @@
                         CurrentUserId="StaffUserId"
                         PeerId="_intent.TargetUserId"
                         Token="@_intent.StaffToken"
+                        VoiceHubUrl="@_voiceHubUrl"
+                        VoiceServiceUrl="@_voiceServiceUrl"
                         ContextType="@(_intent.VoiceContextType ?? "priority")"
                         ContextReference="@_intent.VoiceContextReference" />
     </div>
@@ -47,6 +50,11 @@ else
     private VanAn.ShopERP.Services.PriorityStaffIntentResult? _intent;
     private bool _busy;
     private string? _error;
+
+    // Voice URLs từ config như ShopInbox.razor — default relative "/hubs/voice" của
+    // VoiceCallPanel resolve sai origin (app host không có nginx route /hubs/).
+    private string _voiceHubUrl => Config["Voice:HubUrl"] ?? "https://voice.khachvip.online/hubs/voice";
+    private string _voiceServiceUrl => Config["Voice:ServiceUrl"] ?? "https://voice.khachvip.online";
 
     private async Task StartIntentAsync(string media)
     {

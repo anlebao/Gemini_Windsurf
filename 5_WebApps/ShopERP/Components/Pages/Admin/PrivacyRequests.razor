@@ -1,0 +1,414 @@
+@page "/admin/privacy-requests"
+@rendermode InteractiveServer
+@layout VanAn.ShopERP.Components.Pages.Admin.AdminLayout
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.CoreHub.Services.Privacy
+@using VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate
+@using VanAn.UI.Platform.Components
+@using VanAn.ShopERP.Services
+@inject IPrivacyRequestsAdminApiClient PrivacyApi
+@inject IThemeProvider ThemeProvider
+@inject ILogger<PrivacyRequests> Logger
+
+@attribute [Authorize(Policy = "SystemAdmin")]
+
+<div class="privacy-requests-page @ThemeProvider.CurrentTheme" data-testid="privacy-requests-page">
+    <header class="page-header d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <h1>Yêu cầu quyền riêng tư (SLA 72h)</h1>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <select class="form-select form-select-sm" style="width: auto;"
+                    data-testid="privacy-status-filter"
+                    value="@_statusFilter"
+                    @onchange="OnStatusFilterChanged">
+                <option value="">Tất cả trạng thái</option>
+                <option value="Submitted">Mới gửi (Submitted)</option>
+                <option value="UnderReview">Đang xem xét (UnderReview)</option>
+                <option value="Completed">Hoàn tất (Completed)</option>
+                <option value="Rejected">Từ chối (Rejected)</option>
+                <option value="Cancelled">Đã huỷ (Cancelled)</option>
+            </select>
+            <select class="form-select form-select-sm" style="width: auto;"
+                    data-testid="privacy-type-filter"
+                    value="@_typeFilter"
+                    @onchange="OnTypeFilterChanged">
+                <option value="">Tất cả loại</option>
+                <option value="Access">Truy cập (Access)</option>
+                <option value="Erasure">Xoá dữ liệu (Erasure)</option>
+                <option value="Restriction">Hạn chế xử lý (Restriction)</option>
+            </select>
+            <label class="form-check-label small d-flex align-items-center gap-1">
+                <input type="checkbox" class="form-check-input mt-0"
+                       data-testid="privacy-overdue-filter"
+                       checked="@_overdueOnly"
+                       @onchange="OnOverdueChanged" />
+                Chỉ quá hạn SLA
+            </label>
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadRequestsAsync">Làm mới</VanAButton>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Type="@_alertType" Message="@_alertMessage" OnClose="() => _alertMessage = string.Empty" />
+    }
+
+    @if (_pendingAction is not null)
+    {
+        <VanACard Header="@(_pendingAction.Kind == "complete" ? "Hoàn tất yêu cầu quyền riêng tư" : "Từ chối yêu cầu quyền riêng tư")"
+                  CssClass="mb-3"
+                  data-testid="privacy-action-dialog">
+            <p class="small mb-2">
+                Yêu cầu: <code>@_pendingAction.RequestId.ToString()[..8]</code> · Loại: <strong>@_pendingAction.Type</strong>
+            </p>
+            @if (_pendingAction.Kind == "complete")
+            {
+                <div class="mb-2">
+                    <label class="form-label small" for="privacy-outcome-select">Kết quả xử lý</label>
+                    <select id="privacy-outcome-select"
+                            class="form-select form-select-sm"
+                            style="max-width: 280px;"
+                            data-testid="privacy-complete-outcome"
+                            @bind="_completeOutcome">
+                        <option value="Fulfilled">Fulfilled (Hoàn thành đầy đủ)</option>
+                        <option value="PartiallyRestricted">PartiallyRestricted (Hạn chế một phần)</option>
+                    </select>
+                </div>
+            }
+            <div class="mb-2">
+                <label class="form-label small" for="privacy-action-notes">
+                    @(_pendingAction.Kind == "complete" ? "Ghi chú xử lý (tuỳ chọn)" : "Lý do từ chối (bắt buộc)")
+                </label>
+                <textarea id="privacy-action-notes"
+                          class="form-control form-control-sm"
+                          rows="2"
+                          maxlength="500"
+                          data-testid="privacy-action-notes"
+                          @bind="_actionNotes"
+                          placeholder="@(_pendingAction.Kind == "complete" ? "Nhập ghi chú kết quả xử lý..." : "Nhập lý do từ chối...")"></textarea>
+            </div>
+            <div class="d-flex gap-2">
+                <VanAButton Variant="@(_pendingAction.Kind == "complete" ? "primary" : "danger")"
+                            Size="small"
+                            Disabled="@_isProcessing"
+                            data-testid="privacy-action-confirm"
+                            OnClick="ConfirmActionAsync">
+                    Xác nhận
+                </VanAButton>
+                <VanAButton Variant="secondary"
+                            Size="small"
+                            Disabled="@_isProcessing"
+                            data-testid="privacy-action-cancel"
+                            OnClick="CancelAction">
+                    Huỷ
+                </VanAButton>
+            </div>
+        </VanACard>
+    }
+
+    @if (_isLoading)
+    {
+        <VanACard>
+            <div class="loading-state text-center py-4">
+                <VanASpinner Size="large" />
+                <p class="mt-2 mb-0">Đang tải danh sách yêu cầu quyền riêng tư...</p>
+            </div>
+        </VanACard>
+    }
+    else if (_requests.Count == 0)
+    {
+        <VanACard>
+            <p class="mb-0 text-muted" data-testid="privacy-empty-state">Không có yêu cầu quyền riêng tư nào.</p>
+        </VanACard>
+    }
+    else
+    {
+        <VanACard Header="@($"Danh sách yêu cầu ({_totalCount})")">
+            <div class="table-responsive">
+                <table class="table table-striped align-middle" data-testid="privacy-requests-table">
+                    <thead>
+                        <tr>
+                            <th>Mã YC</th>
+                            <th>Khách hàng</th>
+                            <th>Loại</th>
+                            <th>Trạng thái</th>
+                            <th>SLA 72h</th>
+                            <th>Hạn xử lý</th>
+                            <th>Ghi chú</th>
+                            <th>Hành động</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var req in _requests)
+                        {
+                            <tr data-testid="@($"privacy-row-{req.RequestId}")">
+                                <td><code>@req.RequestId.ToString()[..8]</code></td>
+                                <td><code>@req.CustomerId.ToString()[..8]</code></td>
+                                <td><strong>@req.Type</strong></td>
+                                <td>
+                                    <span class="badge @GetStatusBadgeClass(req.Status)" data-testid="@($"privacy-status-{req.RequestId}")">
+                                        @req.Status
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="badge @GetSlaBadgeClass(req.SlaState)" data-testid="@($"privacy-sla-{req.RequestId}")">
+                                        @GetSlaLabel(req.SlaState)
+                                    </span>
+                                    @if (req.SlaState != PrivacySlaState.Closed)
+                                    {
+                                        <div class="small text-muted">
+                                            @(req.SlaRemainingHours >= 0
+                                                ? $"Còn {req.SlaRemainingHours:F1}h"
+                                                : $"Quá {Math.Abs(req.SlaRemainingHours):F1}h")
+                                        </div>
+                                    }
+                                </td>
+                                <td class="small">@req.DueAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                                <td class="small text-muted">@(string.IsNullOrWhiteSpace(req.ResolutionNotes) ? "—" : req.ResolutionNotes)</td>
+                                <td>
+                                    <div class="d-flex gap-1 flex-wrap">
+                                        @if (req.Status == PrivacyRequestStatus.Submitted)
+                                        {
+                                            <VanAButton Variant="secondary" Size="small"
+                                                        Disabled="@_isProcessing"
+                                                        data-testid="@($"privacy-start-review-{req.RequestId}")"
+                                                        OnClick="@(() => StartReviewAsync(req.RequestId))">
+                                                Bắt đầu xem xét
+                                            </VanAButton>
+                                        }
+                                        @if (req.Status is PrivacyRequestStatus.Submitted or PrivacyRequestStatus.UnderReview)
+                                        {
+                                            <VanAButton Variant="primary" Size="small"
+                                                        Disabled="@_isProcessing"
+                                                        data-testid="@($"privacy-complete-{req.RequestId}")"
+                                                        OnClick="@(() => OpenAction("complete", req))">
+                                                Hoàn tất
+                                            </VanAButton>
+                                            <VanAButton Variant="danger" Size="small"
+                                                        Disabled="@_isProcessing"
+                                                        data-testid="@($"privacy-reject-{req.RequestId}")"
+                                                        OnClick="@(() => OpenAction("reject", req))">
+                                                Từ chối
+                                            </VanAButton>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            @if (TotalPages > 1)
+            {
+                <div class="d-flex justify-content-between align-items-center mt-2" data-testid="privacy-pager">
+                    <VanAButton Variant="secondary" Size="small"
+                                Disabled="@(_isLoading || _page <= 1)"
+                                data-testid="privacy-pager-prev"
+                                OnClick="@(() => GoToPageAsync(_page - 1))">
+                        ← Trước
+                    </VanAButton>
+                    <span class="small text-muted" data-testid="privacy-pager-info">
+                        Trang @_page / @TotalPages (@_totalCount yêu cầu)
+                    </span>
+                    <VanAButton Variant="secondary" Size="small"
+                                Disabled="@(_isLoading || _page >= TotalPages)"
+                                data-testid="privacy-pager-next"
+                                OnClick="@(() => GoToPageAsync(_page + 1))">
+                        Sau →
+                    </VanAButton>
+                </div>
+            }
+        </VanACard>
+    }
+</div>
+
+@code {
+    private sealed record PendingPrivacyAction(string Kind, Guid RequestId, PrivacyRequestType Type);
+
+    private const int PageSize = 20;
+    private List<PrivacyRequestDto> _requests = new();
+    private int _totalCount;
+    private int _page = 1;
+    private string _statusFilter = string.Empty;
+    private string _typeFilter = string.Empty;
+    private bool _overdueOnly;
+    private bool _isLoading = true;
+    private bool _isProcessing;
+    private string _alertMessage = string.Empty;
+    private string _alertType = "info";
+    private PendingPrivacyAction? _pendingAction;
+    private string _completeOutcome = "Fulfilled";
+    private string _actionNotes = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadRequestsAsync();
+    }
+
+    private async Task OnStatusFilterChanged(ChangeEventArgs e)
+    {
+        _statusFilter = e.Value?.ToString() ?? string.Empty;
+        _page = 1;
+        await LoadRequestsAsync();
+    }
+
+    private async Task OnTypeFilterChanged(ChangeEventArgs e)
+    {
+        _typeFilter = e.Value?.ToString() ?? string.Empty;
+        _page = 1;
+        await LoadRequestsAsync();
+    }
+
+    private async Task OnOverdueChanged(ChangeEventArgs e)
+    {
+        _overdueOnly = e.Value is bool b && b;
+        _page = 1;
+        await LoadRequestsAsync();
+    }
+
+    private async Task GoToPageAsync(int page)
+    {
+        if (page < 1 || page == _page || _isLoading) return;
+        _page = page;
+        await LoadRequestsAsync();
+    }
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(_totalCount / (double)PageSize));
+
+    private async Task LoadRequestsAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            var result = await PrivacyApi.ListRequestsAsync(
+                string.IsNullOrWhiteSpace(_statusFilter) ? null : _statusFilter,
+                string.IsNullOrWhiteSpace(_typeFilter) ? null : _typeFilter,
+                _overdueOnly,
+                _page,
+                PageSize);
+            _requests = result.Items.ToList();
+            _totalCount = result.TotalCount;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load privacy requests");
+            _alertType = "error";
+            _alertMessage = $"Không tải được danh sách yêu cầu quyền riêng tư: {ex.Message}";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task StartReviewAsync(Guid requestId)
+    {
+        if (_isProcessing) return;
+        _isProcessing = true;
+        _alertMessage = string.Empty;
+        try
+        {
+            await PrivacyApi.StartReviewAsync(requestId);
+            _alertType = "success";
+            _alertMessage = "Đã chuyển yêu cầu sang trạng thái Đang xem xét.";
+            await LoadRequestsAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to start review for privacy request {RequestId}", requestId);
+            _alertType = "error";
+            _alertMessage = $"Không thể bắt đầu xem xét: {ex.Message}";
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private void OpenAction(string kind, PrivacyRequestDto req)
+    {
+        _pendingAction = new PendingPrivacyAction(kind, req.RequestId, req.Type);
+        _completeOutcome = "Fulfilled";
+        _actionNotes = string.Empty;
+        _alertMessage = string.Empty;
+    }
+
+    private void CancelAction()
+    {
+        _pendingAction = null;
+        _actionNotes = string.Empty;
+    }
+
+    private async Task ConfirmActionAsync()
+    {
+        if (_pendingAction is null || _isProcessing) return;
+
+        var notes = string.IsNullOrWhiteSpace(_actionNotes) ? null : _actionNotes.Trim();
+        if (_pendingAction.Kind == "reject" && string.IsNullOrWhiteSpace(notes))
+        {
+            _alertType = "warning";
+            _alertMessage = "Vui lòng nhập lý do từ chối.";
+            return;
+        }
+
+        _isProcessing = true;
+        try
+        {
+            if (_pendingAction.Kind == "complete")
+            {
+                var completed = await PrivacyApi.CompleteAsync(_pendingAction.RequestId, _completeOutcome, notes);
+                _alertType = "success";
+                _alertMessage = completed is not null
+                    ? $"Đã hoàn tất yêu cầu quyền riêng tư — kết quả ghi nhận: {completed.Outcome}."
+                    : "Đã hoàn tất yêu cầu quyền riêng tư.";
+            }
+            else
+            {
+                await PrivacyApi.RejectAsync(_pendingAction.RequestId, notes!);
+                _alertType = "success";
+                _alertMessage = "Đã từ chối yêu cầu quyền riêng tư.";
+            }
+
+            _pendingAction = null;
+            _actionNotes = string.Empty;
+            await LoadRequestsAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Privacy request action {Kind} failed for {RequestId}", _pendingAction?.Kind, _pendingAction?.RequestId);
+            _alertType = "error";
+            _alertMessage = $"Thao tác thất bại: {ex.Message}";
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private static string GetStatusBadgeClass(PrivacyRequestStatus status) => status switch
+    {
+        PrivacyRequestStatus.Submitted => "bg-primary",
+        PrivacyRequestStatus.UnderReview => "bg-info text-dark",
+        PrivacyRequestStatus.Completed => "bg-success",
+        PrivacyRequestStatus.Rejected => "bg-danger",
+        PrivacyRequestStatus.Cancelled => "bg-secondary",
+        _ => "bg-secondary"
+    };
+
+    private static string GetSlaBadgeClass(PrivacySlaState sla) => sla switch
+    {
+        PrivacySlaState.OnTrack => "bg-success",
+        PrivacySlaState.DueSoon => "bg-warning text-dark",
+        PrivacySlaState.Overdue => "bg-danger",
+        PrivacySlaState.Closed => "bg-secondary",
+        _ => "bg-secondary"
+    };
+
+    private static string GetSlaLabel(PrivacySlaState sla) => sla switch
+    {
+        PrivacySlaState.OnTrack => "OnTrack",
+        PrivacySlaState.DueSoon => "DueSoon",
+        PrivacySlaState.Overdue => "Overdue",
+        PrivacySlaState.Closed => "Closed",
+        _ => sla.ToString()
+    };
+}

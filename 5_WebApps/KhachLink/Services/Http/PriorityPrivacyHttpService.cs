@@ -102,6 +102,38 @@ public class PriorityPrivacyHttpService(
         return new PrivacySettingsUpdateResult(false, $"http_{(int)resp.StatusCode}");
     }
 
+    /// <summary>PR5C: POST /api/v1/priority/privacy/requests — submit Access/Erasure/Restriction request (72h SLA).</summary>
+    public async Task<SubmitPrivacyRequestResult> SubmitRequestAsync(
+        string type,
+        string? customerNote,
+        string token,
+        CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/priority/privacy/requests");
+        request.Headers.Add("X-Customer-Token", token);
+        request.Content = JsonContent.Create(new
+        {
+            type,
+            customerNote = string.IsNullOrWhiteSpace(customerNote) ? null : customerNote.Trim(),
+            idempotencyKey = Guid.NewGuid().ToString("N")
+        });
+        var resp = await _httpClient.SendAsync(request, ct);
+        if (resp.IsSuccessStatusCode)
+        {
+            var created = await ReadAsync<PrivacyRequestItemModel>(resp, ct);
+            return new SubmitPrivacyRequestResult(true, created);
+        }
+
+        if (resp.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            var code = ExtractErrorCode(body) ?? "conflict";
+            return new SubmitPrivacyRequestResult(false, null, code);
+        }
+
+        return new SubmitPrivacyRequestResult(false, null, $"http_{(int)resp.StatusCode}");
+    }
+
     // ── Internals ────────────────────────────────────────────────────────────
 
     private async Task<List<T>?> GetItemsAsync<T>(string path, string token, CancellationToken ct)

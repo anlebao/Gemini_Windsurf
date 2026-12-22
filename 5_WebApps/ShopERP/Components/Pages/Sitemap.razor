@@ -74,7 +74,7 @@
                                 </a>
                             </Authorized>
                         </AuthorizeView>
-                        @* PR2B: Priority Inbox — Owner/Staff + Priority_Enabled ON *@
+                        @* PR2B/PR5C: Priority Inbox + Credential Verify — Owner/Staff + Priority_Enabled ON *@
                         <AuthorizeView Roles="Staff,Owner" Context="innerAuth">
                             <Authorized>
                                 @if (_priorityEnabled)
@@ -82,6 +82,10 @@
                                     <a href="/priority/inbox" class="sitemap-link" data-testid="link-priority-inbox">
                                         <span class="sitemap-link-icon">⭐</span>
                                         <span>Priority Inbox</span>
+                                    </a>
+                                    <a href="/partner/credentials/verify" class="sitemap-link" data-testid="link-partner-credentials-verify">
+                                        <span class="sitemap-link-icon">🪪</span>
+                                        <span>Xác minh chứng nhận</span>
                                     </a>
                                 }
                             </Authorized>
@@ -642,6 +646,18 @@
                             <span class="sitemap-link-icon">🚩</span>
                             <span>VALCN Feature Flags</span>
                         </a>
+                        <a href="/admin/partner-networks" class="sitemap-link" data-testid="link-admin-partner-networks">
+                            <span class="sitemap-link-icon">🤝</span>
+                            <span>Mạng lưới đối tác (Partner Networks)</span>
+                        </a>
+                        <a href="/admin/credential-issuers" class="sitemap-link" data-testid="link-admin-credential-issuers">
+                            <span class="sitemap-link-icon">🏅</span>
+                            <span>Tổ chức cấp chứng nhận (Issuers)</span>
+                        </a>
+                        <a href="/admin/privacy-requests" class="sitemap-link" data-testid="link-admin-privacy-requests">
+                            <span class="sitemap-link-icon">🛡️</span>
+                            <span>Yêu cầu quyền riêng tư (SLA 72h)</span>
+                        </a>
                     </div>
                 </VanACard>
                 <VanACard Header="🤝 Hợp Tác Xã (ghi sổ hộ)" Hoverable="true" data-testid="card-htx-admin">
@@ -995,15 +1011,16 @@
                 _canAccessVasReports = tenant?.Type is not null && tenant?.Type != TenantType.HKD;
                 // DV-1 (2026-12-11): hiện card HTX (xét duyệt thành viên / Điều lệ) cho tenant HTX.
                 _isHtx = tenant?.Type == TenantType.HTX;
-                // PR2B: Priority_Enabled flag → hiện link /priority/inbox trong sitemap.
-                try { _priorityEnabled = await FeatureSettings.IsEnabledAsync(TenantProvider.TenantId, "Priority_Enabled"); }
-                catch { _priorityEnabled = false; }
             }
             catch (Exception)
             {
                 // Nếu PG lookup lỗi → fallback hiển thị VAS (backward compatible); _tenantName giữ chuỗi gốc.
                 _canAccessVasReports = true;
             }
+
+            // PR2B/PR5C: Priority_Enabled flag → hiện link /priority/inbox + /partner/credentials/verify trong sitemap.
+            try { _priorityEnabled = await FeatureSettings.IsEnabledAsync(TenantProvider.TenantId, "Priority_Enabled"); }
+            catch { _priorityEnabled = false; }
         }
     }
 

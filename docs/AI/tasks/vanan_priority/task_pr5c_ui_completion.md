@@ -90,3 +90,9 @@ Trang mới SystemAdmin trong ShopERP:
 - Mọi trang trong §2 đều reachable bằng navigation thuần UI (không gõ URL)
 - PR vào `develop`, branch `feat/pr5c-ui-completion`
 - Report test counts + danh sách surfaces đã wire
+
+
+## Follow-up deferrals (Devin Review PR #206 — user approved defer 2026-12-22)
+
+1. **Cash checkout skips priority fee breakdown** — single cash/free/donation orders redirect straight to `/order-tracking/{id}` so the post-submit fee breakdown in Checkout.razor never renders. Fix direction: surface priority fee line in OrderTracking's amount display.
+2. **CustomerNote missing from privacy admin review** — `PrivacyRequestDto` omits the customer-submitted note, so neither internal nor admin API can return it. Fix direction: PR1C contract change — add CustomerNote to admin-only projection + service mapping + both controllers, labeled separately from resolution notes.

@@ -2,6 +2,7 @@
 @using VanAn.UI.Platform.Components.Realtime
 @using VanAn.KhachLink.Services.Http
 @inject IPriorityConciergeHttpService ConciergeHttp
+@inject IConfiguration Config
 
 @* PR4A §5.1: concierge voice/video call — server-issued grant; client KHÔNG chọn target.
    Media (mic/camera) chỉ acquire SAU explicit click trên nút call của VoiceCallPanel
@@ -15,7 +16,9 @@
                         SubjectId="TenantId"
                         CurrentUserId="CustomerId"
                         PeerId="_intent.PeerId"
-                        Token="CustomerToken"
+                        Token="@CustomerToken"
+                        VoiceHubUrl="@_voiceHubUrl"
+                        VoiceServiceUrl="@_voiceServiceUrl"
                         ContextType="@(_intent.VoiceContextType ?? "priority")"
                         ContextReference="@_intent.VoiceContextReference" />
     </div>
@@ -55,6 +58,11 @@ else
     private bool _busy;
     private bool _noStaff;
     private string? _error;
+
+    // Voice URLs phải lấy từ config như Store.razor — default relative "/hubs/voice"
+    // của VoiceCallPanel resolve sai origin trên vanity domain (không có nginx route).
+    private string _voiceHubUrl => Config["Voice:HubUrl"] ?? "https://voice.khachvip.online/hubs/voice";
+    private string _voiceServiceUrl => Config["Voice:ServiceUrl"] ?? "https://voice.khachvip.online";
 
     private async Task StartIntentAsync(string media)
     {

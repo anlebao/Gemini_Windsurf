@@ -1,5 +1,6 @@
 using Bunit;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -31,6 +32,7 @@ public class PriorityConciergeCallPanelTests : TestContext
         Services.AddSingleton<ICssAdapter, BootstrapAdapter>();
         Services.AddSingleton<IThemeProvider, ThemeProvider>();
         Services.AddSingleton<VanAn.UI.Platform.Components.Realtime.VoiceCallCoordinator>();
+        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         JSInterop.Mode = JSRuntimeMode.Loose;
         return svc;
     }
