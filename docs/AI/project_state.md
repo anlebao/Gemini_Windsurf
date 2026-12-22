@@ -60,7 +60,7 @@
 - **#207 MERGED** — fix mobile nav vỡ (bullet list trơn): root cause KHÔNG phải css server-side mà là SW SWR revalidation không nằm trong `event.waitUntil` → mobile kill SW trước khi heal → cache css cũ vĩnh viễn. Fix: network-first cho mọi static asset + cache write trong waitUntil + bump v7. User xác nhận phone hết lỗi.
 - **Voice concierge end-to-end**: 2 lỗi thật đã fix — VoiceCallPanel default relative `/hubs/voice` (nginx vanity domain không route) + concierge target=null (calls never ring). Deploy verified: negotiate 200.
 - **SysAdmin demo password** reset về `Demo@2026` trực tiếp trong SQLite volume (bcrypt $2a$). Bài học: KHÔNG docker cp đè file sqlite đang mở (inode/WAL corruption) — update tại host path `/var/lib/docker/volumes/...` với sqlite locking chuẩn.
-- **Pipeline còn lại**: cd-dev build images (đang chạy) → cleanup artifact drift trên demo (up không artifacts override + pull :dev) → merge develop→main.
+- **PIPELINE HOÀN TẤT**: cd-dev success → drift cleanup done (cả 3 containers về image chain, SW v7 serve từ image; phát hiện+fix thêm O27 nginx stale-IP sau recreate) → **#208 merged develop→main (squash)**. VanAn Priority Phase 5 hoàn chỉnh trên main. Còn treo: voice concierge manual end-to-end test bởi user.
 
 ### 2026-12-22 — PR5C handoff cloud → desktop + RV xanh + findings fixed
 
