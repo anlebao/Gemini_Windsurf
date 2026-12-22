@@ -324,6 +324,19 @@ namespace VanAn.CoreHub.Infrastructure
         public DbSet<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.DataAccessAudit> DataAccessAudits { get; set; }
         public DbSet<VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate.CustomerPrivacySetting> CustomerPrivacySettings { get; set; }
 
+        // PR5A (VanAn Priority): portable credentials + issuer trust registry — PG-only,
+        // platform-level rows under PlatformIds.PlatformTenant. Never replicated to ShopERP SQLite.
+        public DbSet<CredentialIssuer> CredentialIssuers { get; set; }
+        public DbSet<CustomerCredential> CustomerCredentials { get; set; }
+        public DbSet<CustomerCredentialEvidence> CustomerCredentialEvidences { get; set; }
+        public DbSet<CustomerCredentialEvent> CustomerCredentialEvents { get; set; }
+        public DbSet<CredentialPresentation> CredentialPresentations { get; set; }
+
+        // PR5B (VanAn Priority): regional partner networks + tenant trust policies — PG-only,
+        // platform-level rows under PlatformIds.PlatformTenant. Never replicated to ShopERP SQLite.
+        public DbSet<VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.PartnerNetwork> PartnerNetworks { get; set; }
+        public DbSet<VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.PartnerNetworkTenant> PartnerNetworkTenants { get; set; }
+
         // Cooperative Economic Engine CE-1.1 (2026-12-20): sổ vốn góp append-only + nhiệm kỳ/chức danh
         // quản trị HTX (Luật HTX 2023 Đ62, Đ74–Đ75). PG-only — KHÔNG thêm vào IVanAnDbContext
         // (tránh ShopERPDbContext SQLite), pattern giống Booking*.
@@ -566,7 +579,9 @@ namespace VanAn.CoreHub.Infrastructure
                     && e.ClrType != typeof(KhachLinkHomeSettings)
                     && e.ClrType != typeof(KhachLinkInstance)
                     && e.ClrType != typeof(VanAn.Shared.Domain.Aggregates.DomainResellerAggregate.TenantDomain)
-                    && e.ClrType != typeof(TenantRegistration)); // D3: pre-tenant lead, TenantId = Guid.Empty sentinel
+                    && e.ClrType != typeof(TenantRegistration) // D3: pre-tenant lead, TenantId = Guid.Empty sentinel
+                    && e.ClrType != typeof(VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.PartnerNetwork) // PR5B: platform-level network config
+                    && e.ClrType != typeof(VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.PartnerNetworkTenant)); // PR5B: platform-level membership
 
             // Capture context so EF Core evaluates CurrentTenantIdValue at QUERY TIME.
             // Using TenantId (model type) as RHS ensures:

@@ -42,13 +42,56 @@ else if (_state == PrivacySectionState.Ready)
                 <h6 class="fw-semibold mb-0">
                     <i class="bi bi-shield-check text-primary me-1"></i> Quyền riêng tư của bạn
                 </h6>
-                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small"
-                             Disabled="@_busy" data-testid="privacy-export-btn"
-                             OnClick="ExportAsync">
-                    <i class="bi bi-download me-1"></i> Tải dữ liệu của tôi
-                </VanAnButton>
+                <div class="d-flex flex-wrap gap-2">
+                    <VanAnButton Variant="ButtonVariant.Primary" Size="ButtonSize.Small"
+                                 Disabled="@_busy" data-testid="privacy-submit-open-btn"
+                                 OnClick="OpenSubmitDialog">
+                        <i class="bi bi-send me-1"></i> Gửi yêu cầu quyền riêng tư
+                    </VanAnButton>
+                    <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small"
+                                 Disabled="@_busy" data-testid="privacy-export-btn"
+                                 OnClick="ExportAsync">
+                        <i class="bi bi-download me-1"></i> Tải dữ liệu của tôi
+                    </VanAnButton>
+                </div>
             </div>
         </VanAnCard>
+
+        @if (_submitDialogOpen)
+        {
+            <VanAnCard Shadow="true" CssClass="mb-2" data-testid="privacy-submit-dialog">
+                <h6 class="fw-semibold small text-muted text-uppercase mb-2">Gửi yêu cầu quyền riêng tư (SLA 72h)</h6>
+                <div class="mb-2">
+                    <label class="form-label small mb-1" for="privacy-submit-type">Loại yêu cầu</label>
+                    <select id="privacy-submit-type" class="form-select form-select-sm"
+                            data-testid="privacy-submit-type"
+                            @bind="_submitType" disabled="@_busy">
+                        <option value="Access">Truy cập dữ liệu (Access)</option>
+                        <option value="Erasure">Xóa dữ liệu (Erasure)</option>
+                        <option value="Restriction">Hạn chế xử lý (Restriction)</option>
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1" for="privacy-submit-note">Ghi chú (không bắt buộc)</label>
+                    <textarea id="privacy-submit-note" class="form-control form-control-sm" rows="2"
+                              data-testid="privacy-submit-note"
+                              placeholder="Mô tả chi tiết yêu cầu của bạn..."
+                              @bind="_submitNote" disabled="@_busy"></textarea>
+                </div>
+                <div class="d-flex gap-2 justify-content-end">
+                    <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small"
+                                 Disabled="@_busy" data-testid="privacy-submit-cancel"
+                                 OnClick="CloseSubmitDialog">
+                        Hủy
+                    </VanAnButton>
+                    <VanAnButton Variant="ButtonVariant.Primary" Size="ButtonSize.Small"
+                                 Disabled="@_busy" data-testid="privacy-submit-confirm"
+                                 OnClick="SubmitPrivacyRequestAsync">
+                        Gửi yêu cầu
+                    </VanAnButton>
+                </div>
+            </VanAnCard>
+        }
 
         @if (_consents.Count > 0)
         {
@@ -189,6 +232,9 @@ else if (_state == PrivacySectionState.Ready)
     private bool _busy;
     private string? _inlineError;
     private bool _minorNote;
+    private bool _submitDialogOpen;
+    private string _submitType = "Access";
+    private string _submitNote = string.Empty;
 
     private List<PrivacyConsentItemModel> _consents = new();
     private List<PrivacySharingGrantModel> _grants = new();
@@ -303,6 +349,53 @@ else if (_state == PrivacySectionState.Ready)
             _inlineError = "Không lưu được cài đặt. Vui lòng thử lại.";
         }
         finally { _busy = false; }
+    }
+
+    private void OpenSubmitDialog()
+    {
+        _inlineError = null;
+        _submitType = "Access";
+        _submitNote = string.Empty;
+        _submitDialogOpen = true;
+    }
+
+    private void CloseSubmitDialog()
+    {
+        _submitDialogOpen = false;
+    }
+
+    private async Task SubmitPrivacyRequestAsync()
+    {
+        if (_busy || _token is null) return;
+        _busy = true;
+        _inlineError = null;
+        try
+        {
+            var result = await PrivacyHttp.SubmitRequestAsync(_submitType, _submitNote, _token);
+            if (result.Success)
+            {
+                _submitDialogOpen = false;
+                _submitNote = string.Empty;
+                await LoadAsync();
+            }
+            else if (result.ErrorCode == "open_request_exists")
+            {
+                _inlineError = "Bạn đã có một yêu cầu cùng loại đang chờ xử lý.";
+            }
+            else
+            {
+                _inlineError = "Không gửi được yêu cầu lúc này. Vui lòng thử lại.";
+            }
+        }
+        catch
+        {
+            _inlineError = "Không gửi được yêu cầu lúc này. Vui lòng thử lại.";
+        }
+        finally
+        {
+            _busy = false;
+            StateHasChanged();
+        }
     }
 
     private async Task ExportAsync()

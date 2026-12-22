@@ -122,6 +122,20 @@
 
                                 }
 
+                                @if (order.PriorityServiceFee is > 0)
+
+                                {
+
+                                    <div class="d-flex justify-content-between mb-1" data-testid="checkout-priority-service-fee">
+
+                                        <span>Phụ thu dịch vụ ưu tiên:</span>
+
+                                        <span>@order.PriorityServiceFee.Value.ToString("N0") VNĐ</span>
+
+                                    </div>
+
+                                }
+
                                 <div class="d-flex justify-content-between">
 
                                     <strong>Tổng:</strong>

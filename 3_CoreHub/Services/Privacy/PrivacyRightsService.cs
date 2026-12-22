@@ -488,6 +488,12 @@ public class PrivacyRightsService : IPrivacyRightsService
         if (request.Status == PrivacyRequestStatus.Completed)
             return ToDto(request);
 
+        // Validate the open status BEFORE any side effects: sharing/consent revocations
+        // save independently, so running them first would mutate grants even when the
+        // request is already closed (Rejected/Cancelled) and Complete() then rejects it.
+        if (request.Status is not (PrivacyRequestStatus.Submitted or PrivacyRequestStatus.UnderReview))
+            throw new InvalidOperationException($"Cannot complete a request in status {request.Status}.");
+
         var now = DateTime.UtcNow;
         var outcome = command.Outcome;
         string? legalHoldSummary = null;

@@ -6,7 +6,7 @@
 @using VanAn.UI.Platform.Components.Composite
 @using Microsoft.AspNetCore.Authorization
 @using VanAn.ShopERP.Services
-@inject TenantRegistrationApiClient RegApi
+@inject ITenantRegistrationApiClient RegApi
 @inject IThemeProvider ThemeProvider
 @inject ILogger<TenantRegistrations> Logger
 
@@ -28,6 +28,29 @@
     <VanAAlert Type="info" Dismissible="false">
         <span>Merchant submit registration qua Directory/demo form. SystemAdmin review → Contact → Onboard (tạo tenant) hoặc Reject.</span>
     </VanAAlert>
+
+    @if (_completionResult != null)
+    {
+        <VanACard Header="Kết quả hoàn tất partner setup">
+            <div data-testid="completion-checklist">
+                <ul class="mb-2">
+                    <li>HtxProfile: @(_completionResult.HtxProfileReady ? "Sẵn sàng" : "Chưa có")</li>
+                    <li>Loại tenant / chuẩn kế toán: @(_completionResult.TenantTypeReady ? "Sẵn sàng" : "Chưa cập nhật")</li>
+                    <li>Credential issuer: @(_completionResult.CredentialIssuerPendingOrActive ? "PendingReview / Active" : "Chưa tạo")</li>
+                    <li>Network membership: @(_completionResult.NetworkMembershipPendingOrActive ? "PendingApproval / Active" : "Chưa tạo")</li>
+                </ul>
+            </div>
+            @if (_completionResult.Warnings.Count > 0)
+            {
+                <div data-testid="completion-warnings">
+                    @foreach (var w in _completionResult.Warnings)
+                    {
+                        <VanAAlert Type="warning" Message="@w" Dismissible="false" />
+                    }
+                </div>
+            }
+        </VanACard>
+    }
 
     @if (_isLoading)
     {
@@ -54,6 +77,8 @@
                     <thead>
                         <tr>
                             <th>Shop Name</th>
+                            <th>Loại đối tác</th>
+                            <th>Vùng / Network</th>
                             <th>Người liên hệ</th>
                             <th>SĐT</th>
                             <th>Email</th>
@@ -73,6 +98,23 @@
                                     @if (!string.IsNullOrEmpty(item.Industry))
                                     {
                                         <br /><small class="text-muted">@item.Industry</small>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="badge bg-info text-dark" data-testid="partner-type-badge">@item.PartnerType</span>
+                                </td>
+                                <td>
+                                    @if (!string.IsNullOrEmpty(item.RegionCode))
+                                    {
+                                        <span class="badge bg-secondary me-1" data-testid="partner-region-badge">@item.RegionCode</span>
+                                    }
+                                    @if (!string.IsNullOrEmpty(item.DesiredNetworkCode))
+                                    {
+                                        <span class="badge bg-primary" data-testid="partner-network-badge">@item.DesiredNetworkCode</span>
+                                    }
+                                    @if (string.IsNullOrEmpty(item.RegionCode) && string.IsNullOrEmpty(item.DesiredNetworkCode))
+                                    {
+                                        <span class="text-muted">—</span>
                                     }
                                 </td>
                                 <td>@item.ContactName</td>
@@ -110,9 +152,12 @@
                                     }
                                     @if (item.Status == "Submitted" || item.Status == "Contacted")
                                     {
-                                        <VanAButton Variant="primary" Size="small" OnClick="@(() => ShowOnboardModal(item))">
+                                        <button type="button"
+                                                class="btn btn-sm btn-primary me-1"
+                                                data-testid="onboard-btn"
+                                                @onclick="@(() => ShowOnboardModal(item))">
                                             <i class="bi bi-check-circle me-1"></i> Onboard
-                                        </VanAButton>
+                                        </button>
                                         <VanAButton Variant="outline" Size="small" OnClick="@(() => ShowRejectModal(item))">
                                             <i class="bi bi-x-circle me-1"></i> Reject
                                         </VanAButton>
@@ -124,6 +169,81 @@
                 </table>
             </div>
         </VanACard>
+    }
+
+    @* B1: Dedicated Onboarded Registrations view so SystemAdmin can complete AND revisit partner setup *@
+    @if (!_isLoading && _onboardedItems.Count > 0)
+    {
+        <div class="mt-3" data-testid="onboarded-registrations-section">
+            <VanACard Header="@($"Đã onboard — Hoàn tất / xem lại partner setup ({_onboardedItems.Count})")">
+                <div class="table-responsive">
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>Shop Name</th>
+                                <th>Loại đối tác</th>
+                                <th>Vùng / Network</th>
+                                <th>Người liên hệ</th>
+                                <th>Onboarded Tenant ID</th>
+                                <th>Trạng thái</th>
+                                <th>Hành động</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in _onboardedItems)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong>@item.ShopName</strong>
+                                        @if (!string.IsNullOrEmpty(item.Industry))
+                                        {
+                                            <br /><small class="text-muted">@item.Industry</small>
+                                        }
+                                    </td>
+                                    <td>
+                                        <span class="badge bg-info text-dark" data-testid="onboarded-partner-type-badge">@item.PartnerType</span>
+                                    </td>
+                                    <td>
+                                        @if (!string.IsNullOrEmpty(item.RegionCode))
+                                        {
+                                            <span class="badge bg-secondary me-1" data-testid="onboarded-partner-region-badge">@item.RegionCode</span>
+                                        }
+                                        @if (!string.IsNullOrEmpty(item.DesiredNetworkCode))
+                                        {
+                                            <span class="badge bg-primary" data-testid="onboarded-partner-network-badge">@item.DesiredNetworkCode</span>
+                                        }
+                                        @if (string.IsNullOrEmpty(item.RegionCode) && string.IsNullOrEmpty(item.DesiredNetworkCode))
+                                        {
+                                            <span class="text-muted">—</span>
+                                        }
+                                    </td>
+                                    <td>@item.ContactName (@item.ContactPhone)</td>
+                                    <td>
+                                        @if (item.OnboardedTenantId.HasValue)
+                                        {
+                                            <code>@item.OnboardedTenantId</code>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">—</span>
+                                        }
+                                    </td>
+                                    <td><span class="status-badge status-onboarded">@item.Status</span></td>
+                                    <td>
+                                        <button type="button"
+                                                class="btn btn-sm btn-primary"
+                                                data-testid="complete-partner-btn"
+                                                @onclick="@(() => ShowCompletePartnerModal(item))">
+                                            Hoàn tất partner setup
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </VanACard>
+        </div>
     }
 
     @* Onboard Modal *@
@@ -139,14 +259,76 @@
                     <p>Xác nhận đã tạo tenant cho registration này. Nhập Tenant ID mới (từ trang Tenants sau khi tạo).</p>
                     <div class="form-group mt-3">
                         <label class="form-label">Onboarded Tenant ID *</label>
-                        <input type="text" class="form-control" @bind="_onboardTenantIdInput"
+                        <input type="text" class="form-control" data-testid="onboard-tenant-id-input" @bind="_onboardTenantIdInput"
                                placeholder="00000000-0000-0000-0000-000000000000" />
                         <small class="text-muted">Lấy từ URL tenant detail: /admin/tenants → chọn tenant → copy ID.</small>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <VanAButton Variant="primary" Size="small" OnClick="ConfirmOnboard" IsLoading="@_isProcessing">Xác nhận Onboard</VanAButton>
+                    <button type="button" class="btn btn-sm btn-primary" data-testid="confirm-onboard-btn"
+                            disabled="@_isProcessing" @onclick="ConfirmOnboard">Xác nhận Onboard</button>
                     <VanAButton Variant="secondary" Size="small" OnClick="CloseOnboardModal">Hủy</VanAButton>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* Complete Partner Onboarding Modal *@
+    @if (_showCompleteModal && _selectedItem != null)
+    {
+        <div class="modal-backdrop" @onclick="CloseCompleteModal">
+            <div class="modal-content" data-testid="complete-partner-modal" @onclick:stopPropagation="true" style="max-width:540px;">
+                <div class="modal-header">
+                    <h3>Hoàn tất partner setup — @_selectedItem.ShopName</h3>
+                    <button class="btn-close" @onclick="CloseCompleteModal">×</button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrEmpty(_completeError))
+                    {
+                        <VanAAlert Type="error" Message="@_completeError" Dismissible="false" />
+                    }
+                    <p class="small text-muted">
+                        Loại đối tác: <strong>@_selectedItem.PartnerType</strong>.
+                        Issuer tạo mới luôn ở trạng thái <code>PendingReview</code> và network membership ở trạng thái <code>PendingApproval</code>.
+                    </p>
+                    @if (string.Equals(_selectedItem.PartnerType, "CooperativeHtx", StringComparison.OrdinalIgnoreCase))
+                    {
+                        <div class="form-group mt-2">
+                            <label class="form-label">Phiên bản Điều lệ (CharterVersion)</label>
+                            <input type="text"
+                                   class="form-control"
+                                   data-testid="charter-version-input"
+                                   @bind="_charterVersion"
+                                   placeholder="vd: 2026.1" />
+                        </div>
+                        <div class="form-group mt-2">
+                            <label class="form-label">Phiên bản Điều khoản (TermsVersion)</label>
+                            <input type="text"
+                                   class="form-control"
+                                   data-testid="terms-version-input"
+                                   @bind="_termsVersion"
+                                   placeholder="vd: 2026.1" />
+                            <small class="text-muted">Bắt buộc khi tạo HtxProfile lần đầu; có thể bỏ trống khi hồ sơ HTX đã tồn tại (xem lại / chạy lại các bước còn thiếu).</small>
+                        </div>
+                    }
+                    <div class="form-group mt-2">
+                        <label class="form-label">Network code override (tuỳ chọn)</label>
+                        <input type="text"
+                               class="form-control"
+                               data-testid="network-override-input"
+                               @bind="_networkCodeOverride"
+                               placeholder="@(_selectedItem.DesiredNetworkCode ?? "vd: htx-an-giang")" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button"
+                            class="btn btn-sm btn-primary"
+                            data-testid="confirm-complete-partner-btn"
+                            disabled="@_isProcessing"
+                            @onclick="ConfirmCompletePartner">
+                        Xác nhận hoàn tất
+                    </button>
+                    <VanAButton Variant="secondary" Size="small" OnClick="CloseCompleteModal">Hủy</VanAButton>
                 </div>
             </div>
         </div>
@@ -179,6 +361,7 @@
 
 @code {
     private List<TenantRegistrationItem> _items = new();
+    private List<TenantRegistrationItem> _onboardedItems = new();
     private bool _isLoading = false;
     private string _alertMessage = string.Empty;
     private string _alertType = "info";
@@ -186,9 +369,15 @@
     // Modals
     private bool _showOnboardModal = false;
     private bool _showRejectModal = false;
+    private bool _showCompleteModal = false;
     private TenantRegistrationItem? _selectedItem;
     private string _onboardTenantIdInput = string.Empty;
     private string _rejectReason = string.Empty;
+    private string _charterVersion = string.Empty;
+    private string _termsVersion = string.Empty;
+    private string _networkCodeOverride = string.Empty;
+    private string _completeError = string.Empty;
+    private PartnerOnboardingCompletionView? _completionResult;
     private bool _isProcessing = false;
 
     protected override async Task OnInitializedAsync()
@@ -201,7 +390,8 @@
         _isLoading = true;
         try
         {
-            _items = await RegApi.ListAsync();
+            _items = await RegApi.ListAsync() ?? new();
+            _onboardedItems = await RegApi.ListOnboardedAsync() ?? new();
         }
         catch (Exception ex)
         {
@@ -275,6 +465,58 @@
             Logger.LogError(ex, "ConfirmOnboard failed");
             _alertMessage = $"Lỗi onboard: {ex.Message}";
             _alertType = "error";
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private void ShowCompletePartnerModal(TenantRegistrationItem item)
+    {
+        _selectedItem = item;
+        _charterVersion = string.Empty;
+        _termsVersion = string.Empty;
+        _networkCodeOverride = string.Empty;
+        _completeError = string.Empty;
+        _showCompleteModal = true;
+    }
+
+    private void CloseCompleteModal()
+    {
+        _showCompleteModal = false;
+        _selectedItem = null;
+        _completeError = string.Empty;
+    }
+
+    private async Task ConfirmCompletePartner()
+    {
+        if (_selectedItem == null) return;
+
+        // No hard client-side version gate: CharterVersion/TermsVersion are only required when the
+        // tenant has NO HtxProfile yet (first-time setup). Existing cooperatives revisit partner setup
+        // without re-entering them — Gateway validates and its 400 body is surfaced in the modal.
+        _isProcessing = true;
+        _completeError = string.Empty;
+        try
+        {
+            var req = new CompletePartnerOnboardingApiRequest
+            {
+                CharterVersion = string.IsNullOrWhiteSpace(_charterVersion) ? null : _charterVersion.Trim(),
+                TermsVersion = string.IsNullOrWhiteSpace(_termsVersion) ? null : _termsVersion.Trim(),
+                NetworkCodeOverride = string.IsNullOrWhiteSpace(_networkCodeOverride) ? null : _networkCodeOverride.Trim(),
+                CreateNetworkMembership = true
+            };
+
+            _completionResult = await RegApi.CompletePartnerOnboardingAsync(_selectedItem.Id, req);
+            _alertMessage = $"Đã chạy hoàn tất partner setup cho {_selectedItem.ShopName}.";
+            _alertType = "success";
+            CloseCompleteModal();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "ConfirmCompletePartner failed");
+            _completeError = $"Lỗi hoàn tất partner setup: {ex.Message}";
         }
         finally
         {

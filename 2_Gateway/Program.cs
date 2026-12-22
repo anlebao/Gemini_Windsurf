@@ -548,6 +548,37 @@ namespace VanAn.Gateway
 
             {
 
+                options.AddPolicy("credential-presentation-create", context =>
+                {
+                    var key = context.Request.Headers["X-Customer-Token"].FirstOrDefault()
+                        ?? context.Connection.RemoteIpAddress?.ToString()
+                        ?? "unknown";
+                    var limit = Math.Clamp(builder.Configuration.GetValue<int?>("Priority:CredentialPresentationRateLimitPerMin") ?? 10, 1, 1000);
+                    return RateLimitPartition.GetFixedWindowLimiter($"cred-pres:{key}", _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = limit,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    });
+                });
+
+                options.AddPolicy("credential-verify", context =>
+                {
+                    var tenantKey = context.User.FindFirst("tenant_id")?.Value
+                        ?? context.User.FindFirst("tenantid")?.Value
+                        ?? context.Connection.RemoteIpAddress?.ToString()
+                        ?? "unknown";
+                    var limit = Math.Clamp(builder.Configuration.GetValue<int?>("Priority:CredentialVerifyRateLimitPerMin") ?? 30, 1, 1000);
+                    return RateLimitPartition.GetFixedWindowLimiter($"cred-verify:{tenantKey}", _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = limit,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                        QueueLimit = 0
+                    });
+                });
+
                 options.AddPolicy("growth-audit", context =>
 
                 {
@@ -2024,6 +2055,19 @@ namespace VanAn.Gateway
             // PR1C §7: DataAccessAudit retention purge — DRY-RUN until SystemSetting
             // PrivacyRetentionWorker_Enabled="true"; window via PrivacyAuditRetentionDays (730d).
             _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.Privacy.PrivacyDataRetentionWorker>();
+
+            // PR5A (VanAn Priority): Credentials & Issuers — issuer registry, vault/HTX-derived
+            // credentials, one-time presentations (Consent + DataAccessAudit), and reconciliation worker.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Credentials.ICredentialIssuerService, VanAn.CoreHub.Services.Credentials.CredentialIssuerService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Credentials.ICustomerCredentialService, VanAn.CoreHub.Services.Credentials.CustomerCredentialService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Credentials.ICredentialPresentationService, VanAn.CoreHub.Services.Credentials.CredentialPresentationService>();
+            _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.Credentials.CredentialReconciliationWorker>();
+
+            // PR5B (VanAn Priority): HTX + Partner Expansion — regional PartnerNetwork governance,
+            // tenant trust-policy resolution, and post-onboarding partner completion.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.PartnerNetworks.IPartnerNetworkService, VanAn.CoreHub.Services.PartnerNetworks.PartnerNetworkService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.PartnerNetworks.IPartnerNetworkTrustService, VanAn.CoreHub.Services.PartnerNetworks.PartnerNetworkTrustService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Registrations.IPartnerOnboardingCompletionService, VanAn.CoreHub.Services.Registrations.PartnerOnboardingCompletionService>();
 
             _ = builder.Services.AddHostedService<NatsSyncWorker>();
 

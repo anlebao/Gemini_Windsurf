@@ -19,6 +19,8 @@ COPY ["11_Atrs/vanan-atrs/src/", "11_Atrs/vanan-atrs/src/"]
 RUN dotnet publish "11_Atrs/vanan-atrs/src/VanAn.Atrs.Api/VanAn.Atrs.Api.csproj" -c Release -o /app/publish
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+# curl for compose healthcheck (same convention as other vanan images)
+RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/publish .
 ENV ASPNETCORE_URLS=http://+:5080

@@ -215,6 +215,8 @@ services:
       - ConnectionStrings__BusinessConnection=Host=postgres;Port=5432;Database=${POSTGRES_DB:-VanAnCoreHub};Username=${POSTGRES_USER:-vanan_admin};Password=${POSTGRES_PASSWORD}
       - Jwt__Secret=${JWT_SECRET_KEY}
       - Authentication__Authority=https://api2-demo.timlathay.com
+      - Voice__ServiceUrl=https://voice-demo.timlathay.com
+      - Voice__HubUrl=https://voice-demo.timlathay.com/hubs/voice
       - ExternalUrls__KhachLink=https://diemthuong2-demo.timlathay.com
       - Auth__CookieDomain=.timlathay.com   # cookie share api2-demo ↔ app2-demo ↔ diemthuong2-demo
       - Seed__OwnerUsername=${SHOPERP_OWNER_USERNAME:-demo-owner}

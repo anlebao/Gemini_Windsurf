@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Infrastructure;
+using VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate;
 using VanAn.Shared.Domain.Aggregates.TenantAggregate;
 
 namespace VanAn.CoreHub.Services.Registrations
@@ -24,6 +25,16 @@ namespace VanAn.CoreHub.Services.Registrations
             ArgumentException.ThrowIfNullOrWhiteSpace(req.ContactPhone);
             ArgumentException.ThrowIfNullOrWhiteSpace(req.Source);
 
+            var partnerType = RegistrationPartnerType.StandardMerchant;
+            if (!string.IsNullOrWhiteSpace(req.PartnerType))
+            {
+                if (!Enum.TryParse<RegistrationPartnerType>(req.PartnerType.Trim(), ignoreCase: true, out partnerType)
+                    || !Enum.IsDefined(partnerType))
+                {
+                    throw new ArgumentException($"Invalid partnerType: {req.PartnerType}.", nameof(req));
+                }
+            }
+
             var registration = TenantRegistration.Create(
                 req.ShopName,
                 req.ContactName,
@@ -32,7 +43,10 @@ namespace VanAn.CoreHub.Services.Registrations
                 turnstileVerified,
                 req.Industry,
                 req.LogoUrl,
-                req.ContactEmail);
+                req.ContactEmail,
+                partnerType,
+                req.RegionCode,
+                req.DesiredNetworkCode);
 
             dbContext.TenantRegistrations.Add(registration);
             await dbContext.SaveChangesAsync(ct);
@@ -99,6 +113,16 @@ namespace VanAn.CoreHub.Services.Registrations
             return registrations.Select(MapToDto).ToList();
         }
 
+        public async Task<IReadOnlyList<RegistrationDto>> ListOnboardedRegistrationsAsync(CancellationToken ct = default)
+        {
+            var registrations = await dbContext.TenantRegistrations
+                .Where(r => r.Status == TenantRegistration.RegistrationStatus.Onboarded)
+                .OrderByDescending(r => r.ReviewedAt ?? r.SubmittedAt)
+                .ToListAsync(ct);
+
+            return registrations.Select(MapToDto).ToList();
+        }
+
         public async Task<RegistrationDto?> GetRegistrationAsync(Guid registrationId, CancellationToken ct = default)
         {
             var registration = await dbContext.TenantRegistrations
@@ -121,6 +145,9 @@ namespace VanAn.CoreHub.Services.Registrations
             ReviewedByUserId: r.ReviewedByUserId,
             ReviewedAt: r.ReviewedAt,
             RejectionReason: r.RejectionReason,
-            OnboardedTenantId: r.OnboardedTenantId);
+            OnboardedTenantId: r.OnboardedTenantId,
+            PartnerType: r.PartnerType.ToString(),
+            RegionCode: r.RegionCode,
+            DesiredNetworkCode: r.DesiredNetworkCode);
     }
 }

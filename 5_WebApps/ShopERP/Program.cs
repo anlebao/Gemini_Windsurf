@@ -806,6 +806,7 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddSingleton<VanAn.ShopERP.Modules.Priority.IPriorityPassRateLimiter, VanAn.ShopERP.Modules.Priority.PriorityPassRateLimiter>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityPresentationPassService, VanAn.ShopERP.Modules.Priority.PriorityPresentationPassService>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityPresentationCheckinService, VanAn.ShopERP.Modules.Priority.PriorityPresentationCheckinService>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPartnerCredentialVerifyService, VanAn.ShopERP.Modules.Priority.PartnerCredentialVerifyService>();
 
             // MFA-1 (2026-11-10, user duyệt): Admin MFA — TOTP + trusted device + email fallback
             _ = builder.Services.AddScoped<CoreHub.Services.IMfaService, CoreHub.Services.MfaService>();
@@ -1135,6 +1136,10 @@ namespace VanAn.ShopERP
             // Sprint 7 — Commerce Mode + Community Fund + Product Cost Price admin API clients
             _ = builder.Services.AddScoped<Services.CommerceModeApiClient>();
             _ = builder.Services.AddScoped<Services.TenantRegistrationApiClient>();
+            _ = builder.Services.AddScoped<Services.ITenantRegistrationApiClient>(sp => sp.GetRequiredService<Services.TenantRegistrationApiClient>());
+            _ = builder.Services.AddScoped<Services.IPartnerNetworkApiClient, Services.PartnerNetworkApiClient>();
+            _ = builder.Services.AddScoped<Services.ICredentialIssuerApiClient, Services.CredentialIssuerApiClient>();
+            _ = builder.Services.AddScoped<Services.IPrivacyRequestsAdminApiClient, Services.PrivacyRequestsAdminApiClient>();
             _ = builder.Services.AddScoped<Services.CommunityFundApiClient>();
             _ = builder.Services.AddScoped<Services.WithdrawalApiClient>(); // Settlement Batch-3 (TC-09)
             _ = builder.Services.AddScoped<Services.TncnWithholdingApiClient>(); // A1 TNCN (2026-12-08)

@@ -177,7 +177,7 @@ public interface IPartnerNetworkTrustService
 
 public sealed record CredentialAcceptanceDecision(
     bool Accepted,
-    string Reason,                    // platform_baseline | issuer_self | network_opt_in | no_network_trust | issuer_suspended
+    string Reason,                    // platform_baseline | issuer_self | network_opt_in | network_opt_out | no_network_trust | issuer_suspended | policy_unavailable
     IReadOnlyList<string> NetworkCodes);
 ```
 

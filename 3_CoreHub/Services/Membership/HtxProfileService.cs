@@ -88,7 +88,8 @@ namespace VanAn.CoreHub.Services.Membership
 
             logger.LogInformation("HtxProfile created for tenant {HtxId} (charter {CharterVersion}, terms {TermsVersion}) — marked HTX/TT71",
                 htxTenantId, charterVersion, termsVersion);
-            await PublishTenantTypeChangedAsync(htxTenantId, tenant?.Type, tenant?.AccountingStandard);
+            if (!HasAmbientTransaction())
+                await PublishTenantTypeChangedCoreAsync(htxTenantId, tenant?.Type, tenant?.AccountingStandard);
             return MapToDto(profile);
         }
 
@@ -148,8 +149,29 @@ namespace VanAn.CoreHub.Services.Membership
 
             logger.LogInformation("HtxProfileService: tenant {HtxId} reverted HTX → {TargetType} (standard {Standard}) — HtxProfile deleted",
                 htxTenantId, targetType, targetStandard?.ToString() ?? "null");
-            await PublishTenantTypeChangedAsync(htxTenantId, tenant.Type, tenant.AccountingStandard);
+            if (!HasAmbientTransaction())
+                await PublishTenantTypeChangedCoreAsync(htxTenantId, tenant.Type, tenant.AccountingStandard);
         }
+
+        /// <inheritdoc />
+        public async Task PublishTenantTypeChangedAsync(Guid htxTenantId, CancellationToken ct = default)
+        {
+            var tenant = await dbContext.Tenants
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(t => t.Id == new TenantId(htxTenantId), ct);
+            if (tenant is null)
+            {
+                logger.LogWarning("PublishTenantTypeChangedAsync: tenant {HtxId} not found — skipping publish", htxTenantId);
+                return;
+            }
+            await PublishTenantTypeChangedCoreAsync(htxTenantId, tenant.Type, tenant.AccountingStandard);
+        }
+
+        // Ambient transaction → data not committed yet: the transaction owner MUST publish post-commit
+        // via PublishTenantTypeChangedAsync (otherwise a rollback diverges the ShopERP mirror from PG).
+        private bool HasAmbientTransaction()
+            => dbContext is DbContext efContext && efContext.Database.CurrentTransaction is not null;
 
         // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -158,7 +180,7 @@ namespace VanAn.CoreHub.Services.Membership
         /// SQLite mirror Type/AccountingStandard. Fire-and-forget (giống LoyaltyConfigController):
         /// miss event chỉ trễ mirror — P0 backfill + subscriber idempotent đảm bảo nhất quán.
         /// </summary>
-        private async Task PublishTenantTypeChangedAsync(Guid tenantId, TenantType? type, AccountingStandard? standard)
+        private async Task PublishTenantTypeChangedCoreAsync(Guid tenantId, TenantType? type, AccountingStandard? standard)
         {
             if (natsEventPublisher is null) return;
             try

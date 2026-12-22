@@ -494,6 +494,7 @@ public sealed class ShopErpMenuService : IShopErpMenuService
                     new() { Title = "Hàng đợi Claim", Icon = "shield-check", Url = "/admin/claims" },
                     new() { Title = "Kích hoạt Crawl", Icon = "download", Url = "/admin/crawl-trigger" },
                     new() { Title = "Tenant Registrations", Icon = "person-plus", Url = "/admin/tenant-registrations" },
+                    new() { Title = "Partner Networks", Icon = "diagram-3", Url = "/admin/partner-networks" },
                     new() { Title = "ShopERP Instances", Icon = "hdd-network", Url = "/admin/shop-instances" },
                     // Edge-Cell S2-9 (2026-12-06): cell fleet registry — danh sách cell + toggle + health badge
                     new() { Title = "Edge Cells", Icon = "broadcast-pin", Url = "/admin/cells" },

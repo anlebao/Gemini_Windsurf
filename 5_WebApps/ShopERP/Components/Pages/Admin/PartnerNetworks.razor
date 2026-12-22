@@ -1,0 +1,506 @@
+@page "/admin/partner-networks"
+@rendermode InteractiveServer
+@layout VanAn.ShopERP.Components.Pages.Admin.AdminLayout
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@using VanAn.ShopERP.Services
+@inject IPartnerNetworkApiClient NetworkApi
+@inject IThemeProvider ThemeProvider
+@inject ILogger<PartnerNetworks> Logger
+
+@attribute [Authorize(Policy = "SystemAdmin")]
+
+<div class="partner-networks-page @ThemeProvider.CurrentTheme" data-testid="partner-networks-page">
+    <header class="page-header">
+        <h1>Mạng lưới đối tác vùng (Partner Networks)</h1>
+        <div class="header-actions">
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadNetworks">Làm mới</VanAButton>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Type="@_alertType" Message="@_alertMessage" OnClose="() => _alertMessage = string.Empty" />
+    }
+
+    <VanACard Header="Tạo Partner Network mới">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label small">Code *</label>
+                <input type="text" class="form-control form-control-sm" data-testid="create-network-code"
+                       @bind="_newCode" placeholder="htx-an-giang" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small">Tên hiển thị *</label>
+                <input type="text" class="form-control form-control-sm" data-testid="create-network-name"
+                       @bind="_newDisplayName" placeholder="Mạng lưới HTX An Giang" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small">Mã vùng *</label>
+                <input type="text" class="form-control form-control-sm" data-testid="create-network-region-code"
+                       @bind="_newRegionCode" placeholder="mekong-west" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small">Tên vùng *</label>
+                <input type="text" class="form-control form-control-sm" data-testid="create-network-region-name"
+                       @bind="_newRegionName" placeholder="Tây Nam Bộ" />
+            </div>
+            <div class="col-md-2">
+                <button type="button" class="btn btn-sm btn-primary w-100"
+                        data-testid="create-network-submit"
+                        disabled="@_isProcessing"
+                        @onclick="CreateNetwork">
+                    Tạo Draft
+                </button>
+            </div>
+        </div>
+    </VanACard>
+
+    @if (_isLoading)
+    {
+        <VanACard>
+            <div class="loading-state">
+                <VanASpinner Size="large" />
+                <p>Đang tải danh sách partner networks...</p>
+            </div>
+        </VanACard>
+    }
+    else if (_networks.Count == 0)
+    {
+        <VanACard>
+            <p class="mb-0 text-muted">Chưa có partner network nào.</p>
+        </VanACard>
+    }
+    else
+    {
+        <VanACard Header="@($"Danh sách Partner Networks ({_networks.Count})")">
+            <div class="table-responsive">
+                <table class="table table-striped">
+                    <thead>
+                        <tr>
+                            <th>Code</th>
+                            <th>Tên mạng lưới</th>
+                            <th>Vùng</th>
+                            <th>Trạng thái</th>
+                            <th>Managing HTX</th>
+                            <th>Tenant hoạt động</th>
+                            <th>Hành động</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var net in _networks)
+                        {
+                            <tr>
+                                <td><code>@net.Code</code></td>
+                                <td><strong>@net.DisplayName</strong></td>
+                                <td>@net.RegionName <small class="text-muted">(@net.RegionCode)</small></td>
+                                <td><span class="badge bg-secondary">@net.Status</span></td>
+                                <td>@(net.ManagingHtxTenantId?.ToString()[..8] ?? "—")</td>
+                                <td data-testid="network-active-count">@net.ActiveTenantCount</td>
+                                <td>
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-primary me-1"
+                                            data-testid="view-network-detail-btn"
+                                            @onclick="@(() => LoadDetail(net.Id))">
+                                        Chi tiết
+                                    </button>
+                                    @if (net.Status is "Draft" or "Suspended")
+                                    {
+                                        <VanAButton Variant="primary" Size="small" OnClick="@(() => ActivateNetwork(net.Id))">Kích hoạt</VanAButton>
+                                    }
+                                    @if (net.Status == "Active")
+                                    {
+                                        <VanAButton Variant="secondary" Size="small" OnClick="@(() => SuspendNetwork(net.Id))">Tạm ngưng</VanAButton>
+                                    }
+                                    @if (net.Status != "Archived")
+                                    {
+                                        <VanAButton Variant="outline" Size="small" OnClick="@(() => ArchiveNetwork(net.Id))">Lưu trữ</VanAButton>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </VanACard>
+    }
+
+    @if (_selectedDetail != null)
+    {
+        var activeCount = _selectedDetail.Tenants.Count(t => string.Equals(t.Status, "Active", StringComparison.OrdinalIgnoreCase));
+        <VanACard Header="@($"Chi tiết: {_selectedDetail.DisplayName} ({_selectedDetail.Code})")">
+            <div data-testid="network-detail-panel">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <span class="badge bg-info text-dark me-2">@_selectedDetail.Status</span>
+                        <span>Tenant đang hoạt động: <strong data-testid="detail-active-count">@activeCount</strong></span>
+                    </div>
+                </div>
+
+                <div class="row g-2 align-items-end mb-3">
+                    <div class="col-md-5">
+                        <label class="form-label small">Thêm Tenant ID</label>
+                        <input type="text" class="form-control form-control-sm" data-testid="add-tenant-id-input" @bind="_addTenantIdInput"
+                               placeholder="00000000-0000-0000-0000-000000000000" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small">Vai trò</label>
+                        <select class="form-select form-select-sm" data-testid="add-tenant-role-select" @bind="_addTenantRole">
+                            <option value="Member">Member</option>
+                            <option value="Hub">Hub (HTX)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <button type="button" class="btn btn-sm btn-primary" data-testid="add-tenant-submit-btn"
+                                disabled="@_isProcessing" @onclick="AddTenantToSelected">Thêm (Pending)</button>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered">
+                        <thead>
+                            <tr>
+                                <th>Tenant</th>
+                                <th>Vai trò</th>
+                                <th>Trạng thái</th>
+                                <th>Chính sách tin cậy (Trust Policy)</th>
+                                <th>Hành động</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var m in _selectedDetail.Tenants)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong>@(m.TenantName ?? m.TenantIdValue.ToString()[..8])</strong>
+                                        <br /><small class="text-muted">@m.TenantIdValue</small>
+                                    </td>
+                                    <td>@m.Role</td>
+                                    <td><span class="badge bg-secondary">@m.Status</span></td>
+                                    <td>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="checkbox"
+                                                   data-testid="@($"trust-platform-{m.TenantIdValue}")"
+                                                   @bind="m.TrustPlatformCredentials" />
+                                            <label class="form-check-label small">Platform</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="checkbox"
+                                                   data-testid="@($"trust-htx-{m.TenantIdValue}")"
+                                                   @bind="m.TrustHtxMemberCredentials" />
+                                            <label class="form-check-label small">HTX</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="checkbox"
+                                                   data-testid="@($"trust-business-{m.TenantIdValue}")"
+                                                   @bind="m.TrustBusinessLicenseCredentials" />
+                                            <label class="form-check-label small">Business</label>
+                                        </div>
+                                        <button type="button"
+                                                class="btn btn-sm btn-outline-success ms-1"
+                                                data-testid="@($"save-trust-{m.TenantIdValue}")"
+                                                disabled="@(m.Status == "Removed" || _isProcessing)"
+                                                @onclick="@(() => SaveTrustPolicy(_selectedDetail.Id, m))">
+                                            Lưu policy
+                                        </button>
+                                    </td>
+                                    <td>
+                                        @if (m.Status is "PendingApproval" or "Suspended")
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-sm btn-success me-1"
+                                                    data-testid="@($"approve-tenant-{m.TenantIdValue}")"
+                                                    disabled="@_isProcessing"
+                                                    @onclick="@(() => ApproveTenant(_selectedDetail.Id, m.TenantIdValue))">
+                                                Duyệt
+                                            </button>
+                                        }
+                                        @if (m.Status == "Active")
+                                        {
+                                            <VanAButton Variant="secondary" Size="small" OnClick="@(() => SuspendTenant(_selectedDetail.Id, m.TenantIdValue))">Tạm ngưng</VanAButton>
+                                        }
+                                        @if (m.Status != "Removed")
+                                        {
+                                            <VanAButton Variant="outline" Size="small" OnClick="@(() => RemoveTenant(_selectedDetail.Id, m.TenantIdValue))">Gỡ</VanAButton>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </VanACard>
+    }
+</div>
+
+@code {
+    private List<PartnerNetworkListItem> _networks = new();
+    private PartnerNetworkDetailItem? _selectedDetail;
+    private bool _isLoading;
+    private bool _isProcessing;
+    private string _alertMessage = string.Empty;
+    private string _alertType = "info";
+
+    private string _newCode = string.Empty;
+    private string _newDisplayName = string.Empty;
+    private string _newRegionCode = string.Empty;
+    private string _newRegionName = string.Empty;
+
+    private string _addTenantIdInput = string.Empty;
+    private string _addTenantRole = "Member";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadNetworks();
+    }
+
+    private async Task LoadNetworks()
+    {
+        _isLoading = true;
+        try
+        {
+            _networks = await NetworkApi.ListNetworksAsync(includeArchived: false);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "LoadNetworks failed");
+            _alertMessage = $"Lỗi tải danh sách network: {ex.Message}";
+            _alertType = "error";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task LoadDetail(Guid id)
+    {
+        _isProcessing = true;
+        try
+        {
+            _selectedDetail = await NetworkApi.GetNetworkAsync(id);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "LoadDetail failed");
+            _alertMessage = $"Lỗi tải chi tiết network: {ex.Message}";
+            _alertType = "error";
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private async Task CreateNetwork()
+    {
+        if (string.IsNullOrWhiteSpace(_newCode) || string.IsNullOrWhiteSpace(_newDisplayName)
+            || string.IsNullOrWhiteSpace(_newRegionCode) || string.IsNullOrWhiteSpace(_newRegionName))
+        {
+            _alertMessage = "Vui lòng nhập đầy đủ Code, Tên hiển thị, Mã vùng và Tên vùng.";
+            _alertType = "error";
+            return;
+        }
+
+        _isProcessing = true;
+        try
+        {
+            await NetworkApi.CreateNetworkAsync(new CreatePartnerNetworkApiRequest
+            {
+                Code = _newCode.Trim(),
+                DisplayName = _newDisplayName.Trim(),
+                RegionCode = _newRegionCode.Trim(),
+                RegionName = _newRegionName.Trim()
+            });
+            _newCode = string.Empty;
+            _newDisplayName = string.Empty;
+            _newRegionCode = string.Empty;
+            _newRegionName = string.Empty;
+            _alertMessage = "Đã tạo partner network mới ở trạng thái Draft.";
+            _alertType = "success";
+            await LoadNetworks();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "CreateNetwork failed");
+            _alertMessage = $"Lỗi tạo network: {ex.Message}";
+            _alertType = "error";
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private async Task ActivateNetwork(Guid id)
+    {
+        _isProcessing = true;
+        try
+        {
+            await NetworkApi.ActivateNetworkAsync(id);
+            _alertMessage = "Đã kích hoạt network.";
+            _alertType = "success";
+            await LoadNetworks();
+            if (_selectedDetail?.Id == id) await LoadDetail(id);
+        }
+        catch (Exception ex)
+        {
+            _alertMessage = $"Lỗi kích hoạt: {ex.Message}";
+            _alertType = "error";
+        }
+        finally { _isProcessing = false; }
+    }
+
+    private async Task SuspendNetwork(Guid id)
+    {
+        _isProcessing = true;
+        try
+        {
+            await NetworkApi.SuspendNetworkAsync(id, "Admin suspended");
+            _alertMessage = "Đã tạm ngưng network.";
+            _alertType = "success";
+            await LoadNetworks();
+            if (_selectedDetail?.Id == id) await LoadDetail(id);
+        }
+        catch (Exception ex)
+        {
+            _alertMessage = $"Lỗi tạm ngưng: {ex.Message}";
+            _alertType = "error";
+        }
+        finally { _isProcessing = false; }
+    }
+
+    private async Task ArchiveNetwork(Guid id)
+    {
+        _isProcessing = true;
+        try
+        {
+            await NetworkApi.ArchiveNetworkAsync(id, "Admin archived");
+            _alertMessage = "Đã lưu trữ network.";
+            _alertType = "success";
+            await LoadNetworks();
+            if (_selectedDetail?.Id == id) _selectedDetail = null;
+        }
+        catch (Exception ex)
+        {
+            _alertMessage = $"Lỗi lưu trữ: {ex.Message}";
+            _alertType = "error";
+        }
+        finally { _isProcessing = false; }
+    }
+
+    private async Task AddTenantToSelected()
+    {
+        if (_selectedDetail == null || !Guid.TryParse(_addTenantIdInput, out var tenantId) || tenantId == Guid.Empty)
+        {
+            _alertMessage = "Tenant ID không hợp lệ.";
+            _alertType = "error";
+            return;
+        }
+
+        _isProcessing = true;
+        try
+        {
+            var result = await NetworkApi.AddTenantAsync(_selectedDetail.Id, tenantId, _addTenantRole);
+            _addTenantIdInput = string.Empty;
+            if (result.Reused)
+            {
+                _alertMessage = $"Tenant đã thuộc network với vai trò {result.Role} (trạng thái hiện tại: {result.Status}) — giữ nguyên bản ghi hiện có.";
+                _alertType = "info";
+            }
+            else
+            {
+                _alertMessage = $"Đã thêm tenant vào network với vai trò {result.Role} (trạng thái {result.Status}).";
+                _alertType = "success";
+            }
+            await LoadDetail(_selectedDetail.Id);
+        }
+        catch (Exception ex)
+        {
+            _alertMessage = $"Lỗi thêm tenant: {ex.Message}";
+            _alertType = "error";
+        }
+        finally { _isProcessing = false; }
+    }
+
+    private async Task ApproveTenant(Guid networkId, Guid tenantId)
+    {
+        _isProcessing = true;
+        try
+        {
+            await NetworkApi.ApproveTenantAsync(networkId, tenantId);
+            _alertMessage = "Đã duyệt tenant trong network.";
+            _alertType = "success";
+            await LoadNetworks();
+            await LoadDetail(networkId);
+        }
+        catch (Exception ex)
+        {
+            _alertMessage = $"Lỗi duyệt tenant: {ex.Message}";
+            _alertType = "error";
+        }
+        finally { _isProcessing = false; }
+    }
+
+    private async Task SuspendTenant(Guid networkId, Guid tenantId)
+    {
+        _isProcessing = true;
+        try
+        {
+            await NetworkApi.SuspendTenantAsync(networkId, tenantId, "Admin suspended");
+            _alertMessage = "Đã tạm ngưng tenant trong network.";
+            _alertType = "success";
+            await LoadNetworks();
+            await LoadDetail(networkId);
+        }
+        catch (Exception ex)
+        {
+            _alertMessage = $"Lỗi tạm ngưng tenant: {ex.Message}";
+            _alertType = "error";
+        }
+        finally { _isProcessing = false; }
+    }
+
+    private async Task RemoveTenant(Guid networkId, Guid tenantId)
+    {
+        _isProcessing = true;
+        try
+        {
+            await NetworkApi.RemoveTenantAsync(networkId, tenantId, "Admin removed");
+            _alertMessage = "Đã gỡ tenant khỏi network.";
+            _alertType = "success";
+            await LoadNetworks();
+            await LoadDetail(networkId);
+        }
+        catch (Exception ex)
+        {
+            _alertMessage = $"Lỗi gỡ tenant: {ex.Message}";
+            _alertType = "error";
+        }
+        finally { _isProcessing = false; }
+    }
+
+    private async Task SaveTrustPolicy(Guid networkId, PartnerNetworkTenantItem member)
+    {
+        _isProcessing = true;
+        try
+        {
+            await NetworkApi.UpdateTrustPolicyAsync(networkId, member.TenantIdValue, new UpdateTrustPolicyApiRequest
+            {
+                TrustPlatformCredentials = member.TrustPlatformCredentials,
+                TrustHtxMemberCredentials = member.TrustHtxMemberCredentials,
+                TrustBusinessLicenseCredentials = member.TrustBusinessLicenseCredentials
+            });
+            _alertMessage = "Đã cập nhật chính sách tin cậy cho tenant.";
+            _alertType = "success";
+        }
+        catch (Exception ex)
+        {
+            _alertMessage = $"Lỗi cập nhật trust policy: {ex.Message}";
+            _alertType = "error";
+        }
+        finally { _isProcessing = false; }
+    }
+}

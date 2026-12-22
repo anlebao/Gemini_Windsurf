@@ -41,7 +41,10 @@ public enum SharingDataCategory
     Preferences = 3,
     VisitHistory = 4,
     Credentials = 5,
-    LoyaltySummary = 6
+    LoyaltySummary = 6,
+    CredentialIdentity = 7,
+    CredentialBusiness = 8,
+    CredentialMembership = 9
 }
 
 public enum SharingGrantStatus
