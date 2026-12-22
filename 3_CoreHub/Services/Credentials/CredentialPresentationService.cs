@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Infrastructure;
+using VanAn.CoreHub.Services.PartnerNetworks;
 using VanAn.CoreHub.Services.Priority;
 using VanAn.CoreHub.Services.Privacy;
 using VanAn.Shared.Domain;
@@ -27,6 +28,7 @@ public class CredentialPresentationService : ICredentialPresentationService
     private readonly IShopFeatureSettingsService _featureSettings;
     private readonly IConfiguration _configuration;
     private readonly ILogger<CredentialPresentationService>? _logger;
+    private readonly IPartnerNetworkTrustService? _trustService;
 
     public CredentialPresentationService(
         VanAnDbContext context,
@@ -37,7 +39,8 @@ public class CredentialPresentationService : ICredentialPresentationService
         IPriorityShopInternalClient shopClient,
         IShopFeatureSettingsService featureSettings,
         IConfiguration configuration,
-        ILogger<CredentialPresentationService>? logger = null)
+        ILogger<CredentialPresentationService>? logger = null,
+        IPartnerNetworkTrustService? trustService = null)
     {
         _context = context;
         _credentialService = credentialService;
@@ -48,6 +51,7 @@ public class CredentialPresentationService : ICredentialPresentationService
         _featureSettings = featureSettings;
         _configuration = configuration;
         _logger = logger;
+        _trustService = trustService;
     }
 
     public async Task<CreateCredentialPresentationResult> CreateAsync(
@@ -197,7 +201,7 @@ public class CredentialPresentationService : ICredentialPresentationService
         {
             var validation = await _credentialService.ValidateForPresentationAsync(credId, ct);
             if (validation.IsValid && validation.Summary is not null)
-                validSummaries.Add(validation.Summary);
+                validSummaries.Add(await EnrichWithTrustPolicyAsync(tenantId, validation, ct));
         }
 
         // Mandatory PR1C DataAccessAudit record
@@ -360,7 +364,7 @@ public class CredentialPresentationService : ICredentialPresentationService
         {
             var validation = await _credentialService.ValidateForPresentationAsync(cred.Id, ct);
             if (validation.IsValid && validation.Summary is not null)
-                validSummaries.Add(validation.Summary);
+                validSummaries.Add(await EnrichWithTrustPolicyAsync(tenantId, validation, ct));
         }
 
         await _auditRecorder.RecordAsync(new DataAccessAuditEntry(
@@ -385,6 +389,37 @@ public class CredentialPresentationService : ICredentialPresentationService
         CustomerCredentialType.HtxMemberActive => SharingDataCategory.CredentialMembership,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, $"Unknown CustomerCredentialType: {type}.")
     };
+
+    private async Task<CustomerCredentialSummaryDto> EnrichWithTrustPolicyAsync(
+        Guid verifierTenantId,
+        CredentialValidationResult validation,
+        CancellationToken ct)
+    {
+        var summary = validation.Summary!;
+        if (_trustService is null)
+            return summary;
+
+        try
+        {
+            var issuerScope = validation.IssuerTenantIdValue ?? PlatformIds.PlatformTenant;
+            var decision = await _trustService.ResolveAsync(verifierTenantId, summary.CredentialType, issuerScope, ct);
+            return summary with
+            {
+                AcceptedByTenantPolicy = decision.Accepted,
+                AcceptanceReason = decision.Reason
+            };
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "PartnerNetworkTrustService failed for verifier tenant {TenantId} credentialType={CredentialType}; failing safe with policy_unavailable",
+                verifierTenantId, summary.CredentialType);
+            return summary with
+            {
+                AcceptedByTenantPolicy = false,
+                AcceptanceReason = "policy_unavailable"
+            };
+        }
+    }
 
     private int ResolveTtlMinutes()
     {

@@ -43,12 +43,15 @@ public sealed record CustomerCredentialSummaryDto(
     CredentialIssuerTrustLevel IssuerTrustLevel,
     CustomerCredentialStatus Status,
     DateTime IssuedAt,
-    DateTime? ExpiresAt);
+    DateTime? ExpiresAt,
+    bool AcceptedByTenantPolicy = true,
+    string AcceptanceReason = "platform_baseline");
 
 public sealed record CredentialValidationResult(
     bool IsValid,
     string? InternalReason,
-    CustomerCredentialSummaryDto? Summary);
+    CustomerCredentialSummaryDto? Summary,
+    Guid? IssuerTenantIdValue = null);
 
 public sealed record CreateCredentialPresentationRequest(
     Guid TargetTenantId,

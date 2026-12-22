@@ -9,7 +9,9 @@ public sealed record PartnerCredentialSummaryView(
     string IssuerDisplayName,
     string IssuerTrustLevel,
     DateTime IssuedAt,
-    DateTime? ExpiresAt);
+    DateTime? ExpiresAt,
+    bool AcceptedByTenantPolicy = true,
+    string AcceptanceReason = "platform_baseline");
 
 public sealed record PartnerCredentialVerifyResult(
     bool Valid,

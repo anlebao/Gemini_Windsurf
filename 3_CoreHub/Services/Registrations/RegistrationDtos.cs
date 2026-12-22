@@ -13,7 +13,10 @@ namespace VanAn.CoreHub.Services.Registrations
         string? Industry = null,   // Optional industry from demo
         string? LogoUrl = null,    // Optional logo URL from demo upload
         string? ContactEmail = null, // Optional contact email
-        string? HoneypotWebsite = null); // Honeypot field — bot fills → silent reject
+        string? HoneypotWebsite = null, // Honeypot field — bot fills → silent reject
+        string? PartnerType = null, // PR5B optional: standardMerchant | cooperativeHtx | networkPartner
+        string? RegionCode = null, // PR5B optional: platform-defined rollout region (max 32)
+        string? DesiredNetworkCode = null); // PR5B optional: desired partner network slug
 
     /// <summary>
     /// Result DTO for registration submission — returned to KhachLink client.
@@ -38,5 +41,8 @@ namespace VanAn.CoreHub.Services.Registrations
         Guid? ReviewedByUserId,
         DateTime? ReviewedAt,
         string? RejectionReason,
-        Guid? OnboardedTenantId);
+        Guid? OnboardedTenantId,
+        string PartnerType = "StandardMerchant",
+        string? RegionCode = null,
+        string? DesiredNetworkCode = null);
 }

@@ -51,6 +51,14 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             // Onboarding result
             _ = builder.Property(e => e.OnboardedTenantId);
 
+            // PR5B: Optional external partner / HTX intake metadata (additive)
+            _ = builder.Property(e => e.PartnerType)
+                .HasConversion<int>()
+                .HasDefaultValue(VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.RegistrationPartnerType.StandardMerchant)
+                .IsRequired();
+            _ = builder.Property(e => e.RegionCode).HasMaxLength(32);
+            _ = builder.Property(e => e.DesiredNetworkCode).HasMaxLength(64);
+
             // Audit fields from BaseEntity
             _ = builder.Property(e => e.CreatedAt);
             _ = builder.Property(e => e.UpdatedAt);
