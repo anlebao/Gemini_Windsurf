@@ -197,6 +197,26 @@
                     </tbody>
                 </table>
             </div>
+            @if (TotalPages > 1)
+            {
+                <div class="d-flex justify-content-between align-items-center mt-2" data-testid="privacy-pager">
+                    <VanAButton Variant="secondary" Size="small"
+                                Disabled="@(_isLoading || _page <= 1)"
+                                data-testid="privacy-pager-prev"
+                                OnClick="@(() => GoToPageAsync(_page - 1))">
+                        ← Trước
+                    </VanAButton>
+                    <span class="small text-muted" data-testid="privacy-pager-info">
+                        Trang @_page / @TotalPages (@_totalCount yêu cầu)
+                    </span>
+                    <VanAButton Variant="secondary" Size="small"
+                                Disabled="@(_isLoading || _page >= TotalPages)"
+                                data-testid="privacy-pager-next"
+                                OnClick="@(() => GoToPageAsync(_page + 1))">
+                        Sau →
+                    </VanAButton>
+                </div>
+            }
         </VanACard>
     }
 </div>
@@ -204,8 +224,10 @@
 @code {
     private sealed record PendingPrivacyAction(string Kind, Guid RequestId, PrivacyRequestType Type);
 
+    private const int PageSize = 20;
     private List<PrivacyRequestDto> _requests = new();
     private int _totalCount;
+    private int _page = 1;
     private string _statusFilter = string.Empty;
     private string _typeFilter = string.Empty;
     private bool _overdueOnly;
@@ -225,20 +247,32 @@
     private async Task OnStatusFilterChanged(ChangeEventArgs e)
     {
         _statusFilter = e.Value?.ToString() ?? string.Empty;
+        _page = 1;
         await LoadRequestsAsync();
     }
 
     private async Task OnTypeFilterChanged(ChangeEventArgs e)
     {
         _typeFilter = e.Value?.ToString() ?? string.Empty;
+        _page = 1;
         await LoadRequestsAsync();
     }
 
     private async Task OnOverdueChanged(ChangeEventArgs e)
     {
         _overdueOnly = e.Value is bool b && b;
+        _page = 1;
         await LoadRequestsAsync();
     }
+
+    private async Task GoToPageAsync(int page)
+    {
+        if (page < 1 || page == _page || _isLoading) return;
+        _page = page;
+        await LoadRequestsAsync();
+    }
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(_totalCount / (double)PageSize));
 
     private async Task LoadRequestsAsync()
     {
@@ -248,7 +282,9 @@
             var result = await PrivacyApi.ListRequestsAsync(
                 string.IsNullOrWhiteSpace(_statusFilter) ? null : _statusFilter,
                 string.IsNullOrWhiteSpace(_typeFilter) ? null : _typeFilter,
-                _overdueOnly);
+                _overdueOnly,
+                _page,
+                PageSize);
             _requests = result.Items.ToList();
             _totalCount = result.TotalCount;
         }
@@ -319,9 +355,11 @@
         {
             if (_pendingAction.Kind == "complete")
             {
-                await PrivacyApi.CompleteAsync(_pendingAction.RequestId, _completeOutcome, notes);
+                var completed = await PrivacyApi.CompleteAsync(_pendingAction.RequestId, _completeOutcome, notes);
                 _alertType = "success";
-                _alertMessage = "Đã hoàn tất yêu cầu quyền riêng tư.";
+                _alertMessage = completed is not null
+                    ? $"Đã hoàn tất yêu cầu quyền riêng tư — kết quả ghi nhận: {completed.Outcome}."
+                    : "Đã hoàn tất yêu cầu quyền riêng tư.";
             }
             else
             {
