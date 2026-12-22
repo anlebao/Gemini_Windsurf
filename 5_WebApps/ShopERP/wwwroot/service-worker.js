@@ -12,7 +12,12 @@
 // v5 (2026-11-08): bump — JS/CSS static assets → stale-while-revalidate
 // (cùng fix "old JS after deploy" như KhachLink v33).
 // v6 (2026-12-17): PR2B — push + notificationclick handlers mở /priority/inbox.
-const CACHE_NAME = 'shoperp-pwa-v6';
+// v7 (2026-12-22): static assets → network-first. Root cause "nav menu vỡ trên
+// mobile": SWR revalidation không nằm trong event.waitUntil → browser mobile kill
+// SW trước khi revalidate xong → cache không bao giờ heal → css cũ vĩnh viễn.
+// Blazor Server online-only (G1) nên cache chỉ là offline fallback, không phải
+// nguồn truth.
+const CACHE_NAME = 'shoperp-pwa-v7';
 const STATIC_ASSETS = [
   '/offline.html',
   '/app.css',
@@ -58,48 +63,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static JS/CSS (non-fingerprinted: /js/, /css/, /_content/ scripts|styles,
-  // app.css) → stale-while-revalidate. 2026-11-08: cùng root cause "old JS after
-  // deploy" như KhachLink — cache-first giữ realtime.js/tenant-map.js cũ trên
-  // thiết bị đã cài app. SWR tự heal mỗi load.
-  const isScriptOrStyle = req.destination === 'script' || req.destination === 'style';
-  if ((isScriptOrStyle && (url.pathname.startsWith('/css/') || url.pathname.startsWith('/js/')
-      || url.pathname.startsWith('/_content/')))
-    || url.pathname === '/app.css') {
-    event.respondWith(
-      caches.match(req).then((cached) => {
-        const fetchPromise = fetch(req).then((resp) => {
-          if (resp.ok && (resp.headers.get('content-type') || '').indexOf('text/html') === -1) {
-            const clone = resp.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
-          }
-          return resp;
-        }).catch(() => cached || Response.error());
-        return cached || fetchPromise;
-      })
-    );
-    return;
-  }
-
-  // Static assets khác (fingerprinted _framework, bootstrap, images, offline
-  // shell) → cache-first, chỉ cache response hợp lệ (không phải HTML —
-  // bài học v25: SPA fallback trả text/html cho file thiếu → poison cache).
+  // Static assets (css/js/_framework/bootstrap/_content/images/offline shell)
+  // → network-first, cache chỉ là offline fallback (Blazor Server online-only).
+  // Chỉ cache response hợp lệ (không phải HTML — bài học v25: SPA fallback trả
+  // text/html cho file thiếu → poison cache).
   if (url.pathname.startsWith('/css/') || url.pathname.startsWith('/js/')
     || url.pathname.startsWith('/_framework/') || url.pathname.startsWith('/bootstrap/')
     || url.pathname.startsWith('/_content/')
     || url.pathname === '/app.css' || url.pathname === '/favicon.png'
     || url.pathname === '/favicon.ico' || url.pathname === '/offline.html') {
     event.respondWith(
-      caches.match(req).then((cached) => {
-        if (cached) return cached;
-        return fetch(req).then((resp) => {
-          if (resp.ok && (resp.headers.get('content-type') || '').indexOf('text/html') === -1) {
-            const clone = resp.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
-          }
-          return resp;
-        });
-      })
+      fetch(req).then((resp) => {
+        if (resp.ok && (resp.headers.get('content-type') || '').indexOf('text/html') === -1) {
+          const clone = resp.clone();
+          const write = caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+          event.waitUntil(write);
+        }
+        return resp;
+      }).catch(() =>
+        caches.match(req).then((cached) => cached || Response.error())
+      )
     );
     return;
   }
