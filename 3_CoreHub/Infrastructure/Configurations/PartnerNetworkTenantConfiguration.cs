@@ -16,7 +16,7 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.NetworkId).IsRequired();
             _ = builder.Property(e => e.TenantIdValue).IsRequired();
             _ = builder.Property(e => e.Role).HasConversion<int>().IsRequired();
-            _ = builder.Property(e => e.Status).HasConversion<int>().IsRequired();
+            _ = builder.Property(e => e.Status).HasConversion<int>().IsRequired().IsConcurrencyToken();
             _ = builder.Property(e => e.TrustPlatformCredentials).IsRequired();
             _ = builder.Property(e => e.TrustHtxMemberCredentials).IsRequired();
             _ = builder.Property(e => e.TrustBusinessLicenseCredentials).IsRequired();
@@ -25,6 +25,7 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.ApprovedAt);
             _ = builder.Property(e => e.RemovedAt);
             _ = builder.Property(e => e.StatusReason).HasMaxLength(500);
+            _ = builder.Property(e => e.Version).IsRequired().HasDefaultValue(1).IsConcurrencyToken();
             _ = builder.Property(e => e.CreatedAt);
             _ = builder.Property(e => e.UpdatedAt);
 

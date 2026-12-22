@@ -21,30 +21,61 @@ public class TenantRegistrationsPartnerTests : ComponentTestBase
         Services.AddSingleton(_api.Object);
     }
 
-    [Fact(DisplayName = "T31: TenantRegistrations renders partner badges, enforces HTX charter/terms on completion, and displays warnings")]
+    [Fact(DisplayName = "T31+B1: Pending queue drops onboarded row; onboarded section surfaces it so admin can complete and revisit partner setup")]
     public async Task T31_TenantRegistrations_PartnerBadges_HtxCharterValidation_AndWarnings()
     {
         var regId = Guid.NewGuid();
         var tenantId = Guid.NewGuid();
+        var isOnboarded = false;
+
+        // Real pending-queue contract: returns ONLY Submitted/Contacted rows (never Onboarded).
         _api.Setup(a => a.ListAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-            [
-                new TenantRegistrationItem
-                {
-                    Id = regId,
-                    ShopName = "HTX An Giang",
-                    ContactName = "Nguyễn Văn A",
-                    ContactPhone = "0901234567",
-                    Source = "direct",
-                    TurnstileVerified = true,
-                    Status = "Onboarded",
-                    OnboardedTenantId = tenantId,
-                    SubmittedAt = new DateTime(2026, 12, 20, 8, 0, 0, DateTimeKind.Utc),
-                    PartnerType = "CooperativeHtx",
-                    RegionCode = "mekong-west",
-                    DesiredNetworkCode = "htx-an-giang"
-                }
-            ]);
+            .ReturnsAsync(() => isOnboarded
+                ? new List<TenantRegistrationItem>()
+                :
+                [
+                    new TenantRegistrationItem
+                    {
+                        Id = regId,
+                        ShopName = "HTX An Giang",
+                        ContactName = "Nguyễn Văn A",
+                        ContactPhone = "0901234567",
+                        Source = "direct",
+                        TurnstileVerified = true,
+                        Status = "Submitted",
+                        SubmittedAt = new DateTime(2026, 12, 20, 8, 0, 0, DateTimeKind.Utc),
+                        PartnerType = "CooperativeHtx",
+                        RegionCode = "mekong-west",
+                        DesiredNetworkCode = "htx-an-giang"
+                    }
+                ]);
+
+        // Separate onboarded-registrations contract: surfaces Onboarded rows after transition.
+        _api.Setup(a => a.ListOnboardedAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => isOnboarded
+                ?
+                [
+                    new TenantRegistrationItem
+                    {
+                        Id = regId,
+                        ShopName = "HTX An Giang",
+                        ContactName = "Nguyễn Văn A",
+                        ContactPhone = "0901234567",
+                        Source = "direct",
+                        TurnstileVerified = true,
+                        Status = "Onboarded",
+                        OnboardedTenantId = tenantId,
+                        SubmittedAt = new DateTime(2026, 12, 20, 8, 0, 0, DateTimeKind.Utc),
+                        PartnerType = "CooperativeHtx",
+                        RegionCode = "mekong-west",
+                        DesiredNetworkCode = "htx-an-giang"
+                    }
+                ]
+                : new List<TenantRegistrationItem>());
+
+        _api.Setup(a => a.MarkOnboardedAsync(regId, tenantId, It.IsAny<CancellationToken>()))
+            .Callback(() => isOnboarded = true)
+            .Returns(Task.CompletedTask);
 
         _api.Setup(a => a.CompletePartnerOnboardingAsync(
                 regId,
@@ -62,14 +93,27 @@ public class TenantRegistrationsPartnerTests : ComponentTestBase
 
         var cut = RenderComponent<TenantRegistrations>();
 
+        // 1. Initial load: Submitted row in pending queue with partner badges; no completion button yet
         cut.WaitForAssertion(() =>
         {
             cut.Markup.Should().Contain("CooperativeHtx");
             cut.Markup.Should().Contain("mekong-west");
             cut.Markup.Should().Contain("htx-an-giang");
+            cut.FindAll("[data-testid='complete-partner-btn']").Should().BeEmpty();
         });
 
-        // Open completion modal for Onboarded HTX registration
+        // 2. Onboard the registration -> pending queue empties, onboarded section renders the row with completion button
+        cut.Find("[data-testid='onboard-btn']").Click();
+        cut.Find("[data-testid='onboard-tenant-id-input']").Change(tenantId.ToString());
+        await cut.InvokeAsync(() => cut.Find("[data-testid='confirm-onboard-btn']").Click());
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[data-testid='onboarded-registrations-section']").TextContent.Should().Contain("HTX An Giang");
+            cut.FindAll("[data-testid='complete-partner-btn']").Should().HaveCount(1);
+        });
+
+        // 3. Open completion modal from onboarded section
         cut.Find("[data-testid='complete-partner-btn']").Click();
         cut.WaitForElement("[data-testid='complete-partner-modal']");
 
@@ -81,7 +125,7 @@ public class TenantRegistrationsPartnerTests : ComponentTestBase
         });
         _api.Verify(a => a.CompletePartnerOnboardingAsync(It.IsAny<Guid>(), It.IsAny<CompletePartnerOnboardingApiRequest>(), It.IsAny<CancellationToken>()), Times.Never);
 
-        // Fill charter + terms and submit -> checklist + warning rendered
+        // Fill charter + terms and submit -> checklist + warning rendered, and onboarded row remains available to revisit
         cut.Find("[data-testid='charter-version-input']").Change("2026.1");
         cut.Find("[data-testid='terms-version-input']").Change("2026.1");
         await cut.InvokeAsync(() => cut.Find("[data-testid='confirm-complete-partner-btn']").Click());
@@ -90,6 +134,7 @@ public class TenantRegistrationsPartnerTests : ComponentTestBase
         {
             cut.Find("[data-testid='completion-checklist']").TextContent.Should().Contain("HtxProfile");
             cut.Find("[data-testid='completion-warnings']").TextContent.Should().Contain("htx-an-giang");
+            cut.FindAll("[data-testid='complete-partner-btn']").Should().HaveCount(1);
         });
     }
 }

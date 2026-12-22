@@ -45,4 +45,18 @@ namespace VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate
         [GeneratedRegex("^[a-z0-9-]{3,64}$", RegexOptions.CultureInvariant)]
         private static partial Regex SlugRegex();
     }
+
+    public static class PartnerNetworkStatusReason
+    {
+        public const int MaxLength = 500;
+
+        public static string NormalizeAndValidate(string reason, string paramName)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(reason, paramName);
+            var trimmed = reason.Trim();
+            if (trimmed.Length > MaxLength)
+                throw new ArgumentException($"Status reason must not exceed {MaxLength} characters.", paramName);
+            return trimmed;
+        }
+    }
 }

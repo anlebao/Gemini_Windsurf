@@ -18,11 +18,12 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.RegionCode).IsRequired().HasMaxLength(32);
             _ = builder.Property(e => e.RegionName).IsRequired().HasMaxLength(120);
             _ = builder.Property(e => e.ManagingHtxTenantId);
-            _ = builder.Property(e => e.Status).HasConversion<int>().IsRequired();
+            _ = builder.Property(e => e.Status).HasConversion<int>().IsRequired().IsConcurrencyToken();
             _ = builder.Property(e => e.CreatedByUserId).IsRequired();
             _ = builder.Property(e => e.ReviewedByUserId);
             _ = builder.Property(e => e.ActivatedAt);
             _ = builder.Property(e => e.StatusReason).HasMaxLength(500);
+            _ = builder.Property(e => e.Version).IsRequired().HasDefaultValue(1).IsConcurrencyToken();
             _ = builder.Property(e => e.CreatedAt);
             _ = builder.Property(e => e.UpdatedAt);
 

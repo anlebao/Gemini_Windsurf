@@ -141,18 +141,19 @@
                 <div class="row g-2 align-items-end mb-3">
                     <div class="col-md-5">
                         <label class="form-label small">Thêm Tenant ID</label>
-                        <input type="text" class="form-control form-control-sm" @bind="_addTenantIdInput"
+                        <input type="text" class="form-control form-control-sm" data-testid="add-tenant-id-input" @bind="_addTenantIdInput"
                                placeholder="00000000-0000-0000-0000-000000000000" />
                     </div>
                     <div class="col-md-3">
                         <label class="form-label small">Vai trò</label>
-                        <select class="form-select form-select-sm" @bind="_addTenantRole">
+                        <select class="form-select form-select-sm" data-testid="add-tenant-role-select" @bind="_addTenantRole">
                             <option value="Member">Member</option>
                             <option value="Hub">Hub (HTX)</option>
                         </select>
                     </div>
                     <div class="col-md-2">
-                        <VanAButton Variant="primary" Size="small" OnClick="AddTenantToSelected">Thêm (Pending)</VanAButton>
+                        <button type="button" class="btn btn-sm btn-primary" data-testid="add-tenant-submit-btn"
+                                disabled="@_isProcessing" @onclick="AddTenantToSelected">Thêm (Pending)</button>
                     </div>
                 </div>
 
@@ -402,10 +403,18 @@
         _isProcessing = true;
         try
         {
-            await NetworkApi.AddTenantAsync(_selectedDetail.Id, tenantId, _addTenantRole);
+            var result = await NetworkApi.AddTenantAsync(_selectedDetail.Id, tenantId, _addTenantRole);
             _addTenantIdInput = string.Empty;
-            _alertMessage = "Đã thêm tenant vào network ở trạng thái PendingApproval.";
-            _alertType = "success";
+            if (result.Reused)
+            {
+                _alertMessage = $"Tenant đã thuộc network với vai trò {result.Role} (trạng thái hiện tại: {result.Status}) — giữ nguyên bản ghi hiện có.";
+                _alertType = "info";
+            }
+            else
+            {
+                _alertMessage = $"Đã thêm tenant vào network với vai trò {result.Role} (trạng thái {result.Status}).";
+                _alertType = "success";
+            }
             await LoadDetail(_selectedDetail.Id);
         }
         catch (Exception ex)

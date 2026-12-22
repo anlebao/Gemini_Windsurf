@@ -279,4 +279,96 @@ public class PartnerOnboardingCompletionServiceTests
         (await fx.Scope.Context.CredentialIssuers.IgnoreQueryFilters().CountAsync()).Should().Be(0);
         (await fx.Scope.Context.PartnerNetworkTenants.IgnoreQueryFilters().CountAsync()).Should().Be(0);
     }
+
+    [Fact(DisplayName = "B2: Pending CooperativeHtx tenant is rejected before writing HtxProfile or TT71 classification")]
+    public async Task B2_PendingCooperativeHtx_RejectedBeforeHtxProfileWrite()
+    {
+        using var fx = new TestFixture();
+        var tenantId = Guid.NewGuid();
+        var pendingTenant = TenantEntity.CreateUnverified(
+            new TenantId(tenantId),
+            "HTX Pending Test",
+            null,
+            "htx-pending-test",
+            BusinessType.Company);
+        fx.Scope.Context.Tenants.Add(pendingTenant);
+
+        var reg = TenantRegistration.Create("HTX Pending Test", "An", "0905555555", "direct", true,
+            partnerType: RegistrationPartnerType.CooperativeHtx);
+        reg.MarkOnboarded(AdminId, tenantId);
+        fx.Scope.Context.TenantRegistrations.Add(reg);
+        await fx.Scope.Context.SaveChangesAsync();
+
+        Func<Task> act = () => fx.CompletionService.CompleteAsync(
+            reg.Id, new CompletePartnerOnboardingRequest("2026.1", "2026.1", null), AdminId, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+
+        // Zero partial side effects: no HtxProfile, no TT71/HTX mutation, no CredentialIssuer
+        (await fx.Scope.Context.HtxProfiles.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+        (await fx.Scope.Context.CredentialIssuers.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+        var reloaded = await fx.Scope.Context.Tenants.IgnoreQueryFilters().AsNoTracking()
+            .FirstAsync(t => t.Id == new TenantId(tenantId));
+        reloaded.Type.Should().NotBe(TenantType.HTX);
+        reloaded.AccountingStandard.Should().NotBe(AccountingStandard.TT71_2024);
+    }
+
+    [Fact(DisplayName = "B4: CooperativeHtx with >120-char tenant name derives safe <=120-char issuer DisplayName and preserves full LegalName")]
+    public async Task B4_LongTenantName_DerivesSafeIssuerDisplayNameAndPreservesLegalName()
+    {
+        using var fx = new TestFixture();
+        var longName = "Hợp tác xã Nông nghiệp Công nghệ cao Sản xuất Lúa gạo Hữu cơ Xuất khẩu Đồng bằng Sông Cửu Long Tỉnh An Giang Chi nhánh Liên xã 135 ký tự";
+        longName.Length.Should().BeGreaterThan(120).And.BeLessThanOrEqualTo(200);
+
+        var tenantId = await fx.SeedTenantAsync(longName);
+        var reg = TenantRegistration.Create(longName, "An", "0906666666", "direct", true,
+            partnerType: RegistrationPartnerType.CooperativeHtx);
+        reg.MarkOnboarded(AdminId, tenantId);
+        fx.Scope.Context.TenantRegistrations.Add(reg);
+        await fx.Scope.Context.SaveChangesAsync();
+
+        var result = await fx.CompletionService.CompleteAsync(
+            reg.Id, new CompletePartnerOnboardingRequest("2026.1", "2026.1", null), AdminId, CancellationToken.None);
+
+        result.HtxProfileReady.Should().BeTrue();
+        result.CredentialIssuerPendingOrActive.Should().BeTrue();
+        result.CredentialIssuerId.Should().NotBeNull();
+
+        var issuer = await fx.Scope.Context.CredentialIssuers.IgnoreQueryFilters().AsNoTracking()
+            .FirstAsync(i => i.Id == result.CredentialIssuerId!.Value);
+        issuer.DisplayName.Length.Should().BeInRange(3, 120);
+        issuer.LegalName.Should().Be(longName);
+
+        var tenant = await fx.Scope.Context.Tenants.IgnoreQueryFilters().AsNoTracking()
+            .FirstAsync(t => t.Id == new TenantId(tenantId));
+        tenant.Name.Should().Be(longName);
+    }
+
+    [Fact(DisplayName = "B5: Malformed NetworkCodeOverride throws ArgumentException before any HTX profile or issuer write")]
+    public async Task B5_MalformedNetworkOverride_ThrowsArgumentExceptionWithNoPartialWrites()
+    {
+        using var fx = new TestFixture();
+        var tenantId = await fx.SeedTenantAsync("HTX Bad Override");
+        var reg = TenantRegistration.Create("HTX Bad Override", "An", "0907777777", "direct", true,
+            partnerType: RegistrationPartnerType.CooperativeHtx);
+        reg.MarkOnboarded(AdminId, tenantId);
+        fx.Scope.Context.TenantRegistrations.Add(reg);
+        await fx.Scope.Context.SaveChangesAsync();
+
+        Func<Task> act = () => fx.CompletionService.CompleteAsync(
+            reg.Id,
+            new CompletePartnerOnboardingRequest("2026.1", "2026.1", "htx_an_giang", CreateNetworkMembership: true),
+            AdminId,
+            CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+
+        // Zero partial side effects: no HtxProfile, no TT71/HTX classification, no CredentialIssuer
+        (await fx.Scope.Context.HtxProfiles.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+        (await fx.Scope.Context.CredentialIssuers.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+        var tenant = await fx.Scope.Context.Tenants.IgnoreQueryFilters().AsNoTracking()
+            .FirstAsync(t => t.Id == new TenantId(tenantId));
+        tenant.Type.Should().NotBe(TenantType.HTX);
+        tenant.AccountingStandard.Should().NotBe(AccountingStandard.TT71_2024);
+    }
 }

@@ -211,6 +211,84 @@ public class PartnerNetworkEndpointTests
         missingComplete.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    [Fact(DisplayName = "B1+B6+B7: Onboarded registrations endpoint preserves pending contract; AddTenant returns actual status/reused/409 conflict; >500-char reason returns 400")]
+    public async Task B1_B6_B7_Endpoints_OnboardedList_AddTenantContract_AndReasonLength400()
+    {
+        await using var factory = await CreateSeededFactoryAsync();
+        var anon = AnonClient(factory);
+        var admin = AdminClient(factory);
+
+        // B1: Submit registration -> in pending list, not in onboarded list
+        var subResp = await anon.PostAsJsonAsync("/api/v1/tenant-registrations", new
+        {
+            shopName = "HTX B1 Test",
+            contactName = "Nguyễn B1",
+            contactPhone = "0908888888",
+            source = "direct",
+            turnstileToken = "ok",
+            partnerType = "cooperativeHtx",
+            regionCode = "mekong-west",
+            desiredNetworkCode = "htx-b1-net"
+        });
+        subResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var regId = (await subResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("registrationId").GetGuid();
+
+        var pendingBefore = await admin.GetFromJsonAsync<List<JsonElement>>("/api/v1/tenant-registrations");
+        pendingBefore!.Should().Contain(e => e.GetProperty("id").GetGuid() == regId);
+        var onboardedBefore = await admin.GetFromJsonAsync<List<JsonElement>>("/api/v1/tenant-registrations/onboarded");
+        onboardedBefore!.Should().NotContain(e => e.GetProperty("id").GetGuid() == regId);
+
+        // Onboard registration -> dropped from pending queue, surfaced in /onboarded
+        var onboardResp = await admin.PostAsJsonAsync($"/api/v1/tenant-registrations/{regId}/onboard", new { onboardedTenantId = TenantA });
+        onboardResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var pendingAfter = await admin.GetFromJsonAsync<List<JsonElement>>("/api/v1/tenant-registrations");
+        pendingAfter!.Should().NotContain(e => e.GetProperty("id").GetGuid() == regId);
+        var onboardedAfter = await admin.GetFromJsonAsync<List<JsonElement>>("/api/v1/tenant-registrations/onboarded");
+        onboardedAfter!.Should().Contain(e => e.GetProperty("id").GetGuid() == regId && e.GetProperty("status").GetString() == "Onboarded");
+
+        // B6 + B7: Create + Activate network
+        var netCreate = await admin.PostAsJsonAsync("/api/v1/admin/partner-networks", new
+        {
+            code = "htx-b6-net",
+            displayName = "Network B6",
+            regionCode = "mekong-west",
+            regionName = "Tây Nam Bộ"
+        });
+        netCreate.StatusCode.Should().Be(HttpStatusCode.Created);
+        var netId = (await netCreate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        (await admin.PostAsync($"/api/v1/admin/partner-networks/{netId}/activate", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // B7: Suspend with 501-char reason -> 400 BadRequest, network remains Active
+        var overlongSuspend = await admin.PostAsJsonAsync($"/api/v1/admin/partner-networks/{netId}/suspend", new { reason = new string('x', 501) });
+        overlongSuspend.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var netDetailAfterBadSuspend = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/admin/partner-networks/{netId}");
+        netDetailAfterBadSuspend.GetProperty("status").GetString().Should().Be("Active");
+
+        // B6: First AddTenant -> 201 Created, created=true, reused=false, status=PendingApproval
+        var addFirst = await admin.PostAsJsonAsync($"/api/v1/admin/partner-networks/{netId}/tenants", new { tenantId = TenantA, role = "Member" });
+        addFirst.StatusCode.Should().Be(HttpStatusCode.Created);
+        var addFirstJson = await addFirst.Content.ReadFromJsonAsync<JsonElement>();
+        addFirstJson.GetProperty("created").GetBoolean().Should().BeTrue();
+        addFirstJson.GetProperty("reused").GetBoolean().Should().BeFalse();
+        addFirstJson.GetProperty("status").GetString().Should().Be("PendingApproval");
+        addFirstJson.GetProperty("role").GetString().Should().Be("Member");
+
+        // Approve -> Active, then re-add with same role -> 200 OK, created=false, reused=true, status=Active
+        (await admin.PostAsync($"/api/v1/admin/partner-networks/{netId}/tenants/{TenantA}/approve", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var addAgain = await admin.PostAsJsonAsync($"/api/v1/admin/partner-networks/{netId}/tenants", new { tenantId = TenantA, role = "Member" });
+        addAgain.StatusCode.Should().Be(HttpStatusCode.OK);
+        var addAgainJson = await addAgain.Content.ReadFromJsonAsync<JsonElement>();
+        addAgainJson.GetProperty("created").GetBoolean().Should().BeFalse();
+        addAgainJson.GetProperty("reused").GetBoolean().Should().BeTrue();
+        addAgainJson.GetProperty("status").GetString().Should().Be("Active");
+        addAgainJson.GetProperty("role").GetString().Should().Be("Member");
+
+        // Re-add with conflicting role (Hub) -> 409 Conflict
+        var addConflict = await admin.PostAsJsonAsync($"/api/v1/admin/partner-networks/{netId}/tenants", new { tenantId = TenantA, role = "Hub" });
+        addConflict.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
     [Fact(DisplayName = "T30: Verify presentation includes acceptedByTenantPolicy + acceptanceReason; policy error fails safe with false/policy_unavailable while returning credential")]
     public async Task T30_VerifyPresentation_IncludesAcceptanceMetadata_AndFailSafeOnPolicyError()
     {
