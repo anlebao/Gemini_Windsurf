@@ -131,7 +131,7 @@ namespace VanAn.Architecture.Tests
 
             // Assert — in Debug build, the type MUST exist (proves the #if DEBUG guard is syntactically valid
             // and the class compiles correctly). In Release build, the type MUST NOT exist.
-            string config = shopErpAssemblyPath.Contains($"{Path.DirectorySeparatorChar}Debug{Path.DirectorySeparatorChar}") ? "Debug" : "Release";
+            string config = shopErpAssemblyPath.Contains("Debug", System.StringComparison.Ordinal) ? "Debug" : "Release";
             if (config == "Debug")
             {
                 Assert.True(devLoginControllerExists,

@@ -12,7 +12,7 @@ namespace VanAn.ShopERP.Services
         Task SuspendNetworkAsync(Guid id, string reason, CancellationToken ct = default);
         Task ArchiveNetworkAsync(Guid id, string reason, CancellationToken ct = default);
         Task AssignManagingHtxAsync(Guid id, Guid? htxTenantId, CancellationToken ct = default);
-        Task AddTenantAsync(Guid id, Guid tenantId, string role, CancellationToken ct = default);
+        Task<AddPartnerNetworkTenantApiResult> AddTenantAsync(Guid id, Guid tenantId, string role, CancellationToken ct = default);
         Task ApproveTenantAsync(Guid id, Guid tenantId, CancellationToken ct = default);
         Task SuspendTenantAsync(Guid id, Guid tenantId, string reason, CancellationToken ct = default);
         Task RemoveTenantAsync(Guid id, Guid tenantId, string reason, CancellationToken ct = default);
@@ -80,11 +80,11 @@ namespace VanAn.ShopERP.Services
             resp.EnsureSuccessStatusCode();
         }
 
-        public async Task AddTenantAsync(Guid id, Guid tenantId, string role, CancellationToken ct = default)
+        public async Task<AddPartnerNetworkTenantApiResult> AddTenantAsync(Guid id, Guid tenantId, string role, CancellationToken ct = default)
         {
             var req = await CreateRequestAsync(HttpMethod.Post, $"api/v1/admin/partner-networks/{id}/tenants", new { tenantId, role });
-            var resp = await HttpClient.SendAsync(req, ct);
-            resp.EnsureSuccessStatusCode();
+            return await SendAndReadAsync<AddPartnerNetworkTenantApiResult>(HttpClient, req, ct)
+                   ?? new AddPartnerNetworkTenantApiResult { NetworkId = id, TenantId = tenantId, Role = role };
         }
 
         public async Task ApproveTenantAsync(Guid id, Guid tenantId, CancellationToken ct = default)
@@ -184,5 +184,16 @@ namespace VanAn.ShopERP.Services
         public bool TrustPlatformCredentials { get; set; } = true;
         public bool TrustHtxMemberCredentials { get; set; }
         public bool TrustBusinessLicenseCredentials { get; set; } = true;
+    }
+
+    public sealed class AddPartnerNetworkTenantApiResult
+    {
+        public Guid Id { get; set; }
+        public Guid NetworkId { get; set; }
+        public Guid TenantId { get; set; }
+        public string Role { get; set; } = "Member";
+        public string Status { get; set; } = "PendingApproval";
+        public bool Created { get; set; }
+        public bool Reused { get; set; }
     }
 }

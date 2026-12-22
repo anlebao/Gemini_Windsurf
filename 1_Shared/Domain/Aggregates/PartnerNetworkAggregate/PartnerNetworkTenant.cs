@@ -21,6 +21,7 @@ namespace VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate
         public DateTime? ApprovedAt { get; private set; }
         public DateTime? RemovedAt { get; private set; }
         public string? StatusReason { get; private set; }
+        public int Version { get; private set; } = 1;
 
         private PartnerNetworkTenant() { }
 
@@ -66,6 +67,7 @@ namespace VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate
             ApprovedByUserId = reviewerUserId;
             ApprovedAt = DateTime.UtcNow;
             StatusReason = null;
+            Version++;
             UpdateAudit();
         }
 
@@ -73,13 +75,14 @@ namespace VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate
         {
             if (actorUserId == Guid.Empty)
                 throw new ArgumentException("ActorUserId cannot be empty.", nameof(actorUserId));
-            ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+            var normalizedReason = PartnerNetworkStatusReason.NormalizeAndValidate(reason, nameof(reason));
 
             if (Status != PartnerNetworkTenantStatus.Active)
                 throw new InvalidOperationException($"Cannot suspend network membership in status {Status}. Only Active memberships can be suspended.");
 
             Status = PartnerNetworkTenantStatus.Suspended;
-            StatusReason = reason.Trim();
+            StatusReason = normalizedReason;
+            Version++;
             UpdateAudit();
         }
 
@@ -87,14 +90,15 @@ namespace VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate
         {
             if (actorUserId == Guid.Empty)
                 throw new ArgumentException("ActorUserId cannot be empty.", nameof(actorUserId));
-            ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+            var normalizedReason = PartnerNetworkStatusReason.NormalizeAndValidate(reason, nameof(reason));
 
             if (Status == PartnerNetworkTenantStatus.Removed)
                 throw new InvalidOperationException("Network membership is already Removed.");
 
             Status = PartnerNetworkTenantStatus.Removed;
             RemovedAt = DateTime.UtcNow;
-            StatusReason = reason.Trim();
+            StatusReason = normalizedReason;
+            Version++;
             UpdateAudit();
         }
 
@@ -109,6 +113,7 @@ namespace VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate
             TrustPlatformCredentials = platform;
             TrustHtxMemberCredentials = htxMember;
             TrustBusinessLicenseCredentials = businessLicense;
+            Version++;
             UpdateAudit();
         }
     }

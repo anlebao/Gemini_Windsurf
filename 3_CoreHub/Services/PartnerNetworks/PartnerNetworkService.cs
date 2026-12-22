@@ -55,7 +55,7 @@ public class PartnerNetworkService(
     {
         var network = await LoadNetworkAsync(networkId, ct);
         network.Activate(reviewerUserId);
-        await context.SaveChangesAsync(ct);
+        await SaveWithConcurrencyCheckAsync($"PartnerNetwork {networkId}", ct);
         logger?.LogInformation("Activated PartnerNetwork {NetworkId} by {ReviewerUserId}", networkId, reviewerUserId);
     }
 
@@ -63,7 +63,7 @@ public class PartnerNetworkService(
     {
         var network = await LoadNetworkAsync(networkId, ct);
         network.Suspend(actorUserId, reason);
-        await context.SaveChangesAsync(ct);
+        await SaveWithConcurrencyCheckAsync($"PartnerNetwork {networkId}", ct);
         logger?.LogInformation("Suspended PartnerNetwork {NetworkId} by {ActorUserId}", networkId, actorUserId);
     }
 
@@ -71,7 +71,7 @@ public class PartnerNetworkService(
     {
         var network = await LoadNetworkAsync(networkId, ct);
         network.Archive(actorUserId, reason);
-        await context.SaveChangesAsync(ct);
+        await SaveWithConcurrencyCheckAsync($"PartnerNetwork {networkId}", ct);
         logger?.LogInformation("Archived PartnerNetwork {NetworkId} by {ActorUserId}", networkId, actorUserId);
     }
 
@@ -82,11 +82,11 @@ public class PartnerNetworkService(
             await ValidateManagingHtxTenantAsync(htxTenantId.Value, ct);
 
         network.AssignManagingHtx(htxTenantId, actorUserId);
-        await context.SaveChangesAsync(ct);
+        await SaveWithConcurrencyCheckAsync($"PartnerNetwork {networkId}", ct);
         logger?.LogInformation("Assigned ManagingHtx {HtxTenantId} to PartnerNetwork {NetworkId}", htxTenantId, networkId);
     }
 
-    public async Task<Guid> AddTenantAsync(Guid networkId, Guid tenantId, PartnerNetworkTenantRole role, Guid actorUserId, CancellationToken ct)
+    public async Task<AddPartnerNetworkTenantResult> AddTenantAsync(Guid networkId, Guid tenantId, PartnerNetworkTenantRole role, Guid actorUserId, CancellationToken ct)
     {
         if (tenantId == Guid.Empty)
             throw new ArgumentException("TenantId cannot be empty.", nameof(tenantId));
@@ -109,7 +109,7 @@ public class PartnerNetworkService(
         if (role == PartnerNetworkTenantRole.Hub && tenant.Type != TenantType.HTX)
             throw new InvalidOperationException($"Tenant {tenantId} is not an HTX tenant and cannot have role Hub.");
 
-        // Idempotent: if an active/pending/suspended membership already exists, return it without duplicating.
+        // Idempotent for same role; explicit conflict if existing active/pending/suspended membership has a different role.
         var existing = await context.PartnerNetworkTenants
             .IgnoreQueryFilters()
             .AsNoTracking()
@@ -118,14 +118,34 @@ public class PartnerNetworkService(
                 && m.TenantIdValue == tenantId
                 && m.Status != PartnerNetworkTenantStatus.Removed, ct);
         if (existing is not null)
-            return existing.Id;
+        {
+            if (existing.Role != role)
+                throw new InvalidOperationException(
+                    $"Tenant {tenantId} already belongs to network {networkId} with role {existing.Role} (status {existing.Status}); cannot re-add with conflicting role {role}.");
+
+            return new AddPartnerNetworkTenantResult(
+                existing.Id,
+                networkId,
+                tenantId,
+                existing.Role,
+                existing.Status,
+                Created: false,
+                Reused: true);
+        }
 
         var membership = PartnerNetworkTenant.Join(networkId, tenantId, role, actorUserId);
         context.PartnerNetworkTenants.Add(membership);
         await context.SaveChangesAsync(ct);
 
         logger?.LogInformation("Added tenant {TenantId} to PartnerNetwork {NetworkId} as {Role} (PendingApproval)", tenantId, networkId, role);
-        return membership.Id;
+        return new AddPartnerNetworkTenantResult(
+            membership.Id,
+            networkId,
+            tenantId,
+            membership.Role,
+            membership.Status,
+            Created: true,
+            Reused: false);
     }
 
     public async Task ApproveTenantAsync(Guid networkId, Guid tenantId, Guid reviewerUserId, CancellationToken ct)
@@ -148,7 +168,7 @@ public class PartnerNetworkService(
             throw new InvalidOperationException($"Tenant {tenantId} is not an HTX tenant and cannot be approved as Hub.");
 
         membership.Approve(reviewerUserId);
-        await context.SaveChangesAsync(ct);
+        await SaveWithConcurrencyCheckAsync($"PartnerNetworkTenant ({networkId}, {tenantId})", ct);
         logger?.LogInformation("Approved tenant {TenantId} in PartnerNetwork {NetworkId} by {ReviewerUserId}", tenantId, networkId, reviewerUserId);
     }
 
@@ -157,7 +177,7 @@ public class PartnerNetworkService(
         _ = await LoadNetworkAsync(networkId, ct);
         var membership = await LoadNonRemovedMembershipAsync(networkId, tenantId, ct);
         membership.Suspend(actorUserId, reason);
-        await context.SaveChangesAsync(ct);
+        await SaveWithConcurrencyCheckAsync($"PartnerNetworkTenant ({networkId}, {tenantId})", ct);
         logger?.LogInformation("Suspended tenant {TenantId} in PartnerNetwork {NetworkId}", tenantId, networkId);
     }
 
@@ -166,7 +186,7 @@ public class PartnerNetworkService(
         _ = await LoadNetworkAsync(networkId, ct);
         var membership = await LoadNonRemovedMembershipAsync(networkId, tenantId, ct);
         membership.Remove(actorUserId, reason);
-        await context.SaveChangesAsync(ct);
+        await SaveWithConcurrencyCheckAsync($"PartnerNetworkTenant ({networkId}, {tenantId})", ct);
         logger?.LogInformation("Removed tenant {TenantId} from PartnerNetwork {NetworkId} (history preserved)", tenantId, networkId);
     }
 
@@ -181,7 +201,7 @@ public class PartnerNetworkService(
             request.TrustHtxMemberCredentials,
             request.TrustBusinessLicenseCredentials,
             actorUserId);
-        await context.SaveChangesAsync(ct);
+        await SaveWithConcurrencyCheckAsync($"PartnerNetworkTenant ({networkId}, {tenantId})", ct);
         logger?.LogInformation("Updated trust policy for tenant {TenantId} in PartnerNetwork {NetworkId}", tenantId, networkId);
     }
 
@@ -318,5 +338,18 @@ public class PartnerNetworkService(
 
         if (tenant.Type != TenantType.HTX)
             throw new InvalidOperationException($"Tenant {htxTenantId} is not an HTX tenant.");
+    }
+
+    private async Task SaveWithConcurrencyCheckAsync(string entityLabel, CancellationToken ct)
+    {
+        try
+        {
+            await context.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            logger?.LogWarning(ex, "Optimistic concurrency conflict while updating {EntityLabel}", entityLabel);
+            throw new InvalidOperationException($"{entityLabel} was modified concurrently. Please reload and retry.", ex);
+        }
     }
 }

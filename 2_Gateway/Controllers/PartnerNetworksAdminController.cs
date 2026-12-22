@@ -115,8 +115,18 @@ public class PartnerNetworksAdminController(IPartnerNetworkService networkServic
         var actorId = GetActorUserId();
         try
         {
-            var membershipId = await networkService.AddTenantAsync(id, request.TenantId, role, actorId, ct);
-            return StatusCode(StatusCodes.Status201Created, new { id = membershipId, status = nameof(PartnerNetworkTenantStatus.PendingApproval) });
+            var result = await networkService.AddTenantAsync(id, request.TenantId, role, actorId, ct);
+            var statusCode = result.Created ? StatusCodes.Status201Created : StatusCodes.Status200OK;
+            return StatusCode(statusCode, new
+            {
+                id = result.Id,
+                networkId = result.NetworkId,
+                tenantId = result.TenantId,
+                role = result.Role.ToString(),
+                status = result.Status.ToString(),
+                created = result.Created,
+                reused = result.Reused
+            });
         }
         catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
         catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }

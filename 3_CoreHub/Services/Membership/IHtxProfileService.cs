@@ -18,6 +18,15 @@ namespace VanAn.CoreHub.Services.Membership
         /// <summary>Tạo mới nếu chưa có (đánh dấu tenant là HTX), trả về profile.</summary>
         Task<HtxProfileDto> GetOrCreateAsync(Guid htxTenantId, string charterVersion, string termsVersion, CancellationToken ct = default);
 
+        /// <summary>
+        /// Publish "vanan.cloud.tenant.type.changed" for the tenant's CURRENT persisted state.
+        /// Transaction owners (e.g. PartnerOnboardingCompletionService) MUST call this only AFTER
+        /// their transaction commits — GetOrCreateAsync/RevertAsync intentionally skip the immediate
+        /// publish when an ambient transaction is open, because a rollback would otherwise leave the
+        /// ShopERP SQLite mirror diverged from PostgreSQL.
+        /// </summary>
+        Task PublishTenantTypeChangedAsync(Guid htxTenantId, CancellationToken ct = default);
+
         /// <summary>Cập nhật phiên bản Điều lệ hiện hành.</summary>
         Task UpdateCharterAsync(Guid htxTenantId, string charterVersion, string? charterUrl, CancellationToken ct = default);
 

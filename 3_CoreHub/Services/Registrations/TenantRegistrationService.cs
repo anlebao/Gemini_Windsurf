@@ -113,6 +113,16 @@ namespace VanAn.CoreHub.Services.Registrations
             return registrations.Select(MapToDto).ToList();
         }
 
+        public async Task<IReadOnlyList<RegistrationDto>> ListOnboardedRegistrationsAsync(CancellationToken ct = default)
+        {
+            var registrations = await dbContext.TenantRegistrations
+                .Where(r => r.Status == TenantRegistration.RegistrationStatus.Onboarded)
+                .OrderByDescending(r => r.ReviewedAt ?? r.SubmittedAt)
+                .ToListAsync(ct);
+
+            return registrations.Select(MapToDto).ToList();
+        }
+
         public async Task<RegistrationDto?> GetRegistrationAsync(Guid registrationId, CancellationToken ct = default)
         {
             var registration = await dbContext.TenantRegistrations

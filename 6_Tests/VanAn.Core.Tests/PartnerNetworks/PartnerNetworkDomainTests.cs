@@ -229,4 +229,61 @@ public class PartnerNetworkDomainTests
         badNetworkCode.Should().Throw<ArgumentException>();
         longRegion.Should().Throw<ArgumentException>();
     }
+
+    [Fact(DisplayName = "B7: PartnerNetwork Suspend/Archive reject >500-char trimmed reason before mutating status; 500 chars with padding succeeds")]
+    public void B7_PartnerNetwork_ReasonLengthValidation_RejectsOver500WithoutMutatingStatus()
+    {
+        var net = PartnerNetwork.Create("htx-ag", "HTX An Giang", "mekong-west", "Tây Nam Bộ", ActorId);
+        net.Activate(ReviewerId);
+
+        var tooLong = new string('x', 501);
+        Action suspendTooLong = () => net.Suspend(ActorId, tooLong);
+        suspendTooLong.Should().Throw<ArgumentException>();
+        net.Status.Should().Be(PartnerNetworkStatus.Active);
+        net.StatusReason.Should().BeNull();
+
+        Action archiveTooLong = () => net.Archive(ActorId, "  " + tooLong + "  ");
+        archiveTooLong.Should().Throw<ArgumentException>();
+        net.Status.Should().Be(PartnerNetworkStatus.Active);
+        net.StatusReason.Should().BeNull();
+
+        // Exactly 500 chars after trimming succeeds
+        var exact500 = "  " + new string('a', 500) + "  ";
+        net.Suspend(ActorId, exact500);
+        net.Status.Should().Be(PartnerNetworkStatus.Suspended);
+        net.StatusReason.Should().HaveLength(500);
+
+        net.Archive(ActorId, exact500);
+        net.Status.Should().Be(PartnerNetworkStatus.Archived);
+        net.StatusReason.Should().HaveLength(500);
+    }
+
+    [Fact(DisplayName = "B7: PartnerNetworkTenant Suspend/Remove reject >500-char trimmed reason before mutating status; 500 chars with padding succeeds")]
+    public void B7_PartnerNetworkTenant_ReasonLengthValidation_RejectsOver500WithoutMutatingStatus()
+    {
+        var membership = PartnerNetworkTenant.Join(Guid.NewGuid(), TenantA, PartnerNetworkTenantRole.Member, ActorId);
+        membership.Approve(ReviewerId);
+
+        var tooLong = new string('y', 501);
+        Action suspendTooLong = () => membership.Suspend(ActorId, tooLong);
+        suspendTooLong.Should().Throw<ArgumentException>();
+        membership.Status.Should().Be(PartnerNetworkTenantStatus.Active);
+        membership.StatusReason.Should().BeNull();
+
+        Action removeTooLong = () => membership.Remove(ActorId, " " + tooLong + " ");
+        removeTooLong.Should().Throw<ArgumentException>();
+        membership.Status.Should().Be(PartnerNetworkTenantStatus.Active);
+        membership.RemovedAt.Should().BeNull();
+        membership.StatusReason.Should().BeNull();
+
+        // Exactly 500 chars after trimming succeeds
+        var exact500 = "  " + new string('b', 500) + "  ";
+        membership.Suspend(ActorId, exact500);
+        membership.Status.Should().Be(PartnerNetworkTenantStatus.Suspended);
+        membership.StatusReason.Should().HaveLength(500);
+
+        membership.Remove(ActorId, exact500);
+        membership.Status.Should().Be(PartnerNetworkTenantStatus.Removed);
+        membership.StatusReason.Should().HaveLength(500);
+    }
 }
