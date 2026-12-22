@@ -86,6 +86,7 @@
 - **⚠️ Pre-existing issues:** `metering.khachvip.online/health` 000 + voice 404 (ngoài scope, check riêng) · CI `DirQr` 3 fails (`c6728837`) · flake `RealtimeChatPanelKnowledgeSuggestTests` · `AM-S24` impersonation (đã fix assert 2026-12-16).
 
 ---
+- **2026-12-22 — PR5C review follow-up (2 deferred findings) MERGED vào develop (`0cce5fc6`)**: ① cash customers giờ thấy "Phí dịch vụ ưu tiên" trên OrderTracking (tracking projection expose `PriorityServiceFee` đã persist sẵn); ② admin privacy review có cột "Lời nhắn khách" (CustomerNote qua `PrivacyRequestDto` + mapping). Tests: 7/7 PublicOrdersController + 4/4 bUnit privacy. CI + CD Dev xanh; demo host auto-update image mới. Lưu ý: Accounting Tests workflow bị cancel do timeout 40min pre-existing (đã document trong workflow, không liên quan change).
 
 ## 4. Next Actions
 
