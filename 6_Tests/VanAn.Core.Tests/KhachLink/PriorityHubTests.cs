@@ -4,6 +4,7 @@ using Bunit;
 using Bunit.JSInterop;
 using Microsoft.AspNetCore.Components;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -41,6 +42,7 @@ public class PriorityHubTests : TestContext
 
     public PriorityHubTests()
     {
+        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         JSInterop.Mode = JSRuntimeMode.Loose;
 
         var factory = new Mock<IHttpClientFactory>();
