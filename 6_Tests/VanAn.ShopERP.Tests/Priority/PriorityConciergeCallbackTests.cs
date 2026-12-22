@@ -1,5 +1,6 @@
 using Bunit;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using VanAn.ShopERP.Components.Priority;
@@ -24,6 +25,8 @@ public class PriorityConciergeCallbackTests : TestContext
         svc ??= new Mock<IPriorityConciergeShopClient>();
         Services.AddSingleton(svc.Object);
         Services.AddSingleton<VanAn.UI.Platform.Components.Realtime.VoiceCallCoordinator>();
+        // T2 rule: PriorityConciergeCallbackPanel [Inject] IConfiguration (voice hub URL piping).
+        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         JSInterop.Mode = JSRuntimeMode.Loose;
         return svc;
     }
