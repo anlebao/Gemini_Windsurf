@@ -123,12 +123,14 @@ public class PartnerOnboardingCompletionService(
                 Guid? networkId = null;
 
                 // Step 1: HTX setup for CooperativeHtx only
+                var htxClassificationApplied = false;
                 if (registration.PartnerType == RegistrationPartnerType.CooperativeHtx)
                 {
                     var existingProfile = await htxProfileService.GetAsync(tenantId, ct);
                     if (existingProfile is null)
                     {
                         _ = await htxProfileService.GetOrCreateAsync(tenantId, request.CharterVersion!.Trim(), request.TermsVersion!.Trim(), ct);
+                        htxClassificationApplied = true;
                     }
                     htxProfileReady = true;
 
@@ -218,6 +220,13 @@ public class PartnerOnboardingCompletionService(
                                 membershipReady = false;
                                 warnings.Add($"Existing membership in network '{normalizedNetworkCode}' is Suspended; manual SystemAdmin review required.");
                             }
+                            else if (existingMembership.Role != role)
+                            {
+                                // Never silently report ready when the persisted role diverges from the required one
+                                // (e.g. a cooperative tracked as Member instead of Hub) — manual SystemAdmin decision.
+                                membershipReady = false;
+                                warnings.Add($"Existing membership in network '{normalizedNetworkCode}' has role {existingMembership.Role} but {role} is required; manual SystemAdmin review required.");
+                            }
                             else
                             {
                                 membershipReady = true;
@@ -233,6 +242,12 @@ public class PartnerOnboardingCompletionService(
 
                 if (tx is not null)
                     await tx.CommitAsync(ct);
+
+                // Post-commit only: publish tenant-type mirror event after the HTX classification is durable.
+                // GetOrCreateAsync skips its own publish inside ambient transactions; firing here guarantees
+                // a rollback never leaves the ShopERP SQLite mirror diverged from PostgreSQL.
+                if (ownsTransaction && htxClassificationApplied)
+                    await htxProfileService.PublishTenantTypeChangedAsync(tenantId, ct);
 
                 logger?.LogInformation(
                     "Completed partner onboarding checklist for registration {RegistrationId} tenant {TenantId} type={PartnerType} warnings={WarningCount}",
