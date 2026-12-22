@@ -1139,6 +1139,7 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<Services.ITenantRegistrationApiClient>(sp => sp.GetRequiredService<Services.TenantRegistrationApiClient>());
             _ = builder.Services.AddScoped<Services.IPartnerNetworkApiClient, Services.PartnerNetworkApiClient>();
             _ = builder.Services.AddScoped<Services.ICredentialIssuerApiClient, Services.CredentialIssuerApiClient>();
+            _ = builder.Services.AddScoped<Services.IPrivacyRequestsAdminApiClient, Services.PrivacyRequestsAdminApiClient>();
             _ = builder.Services.AddScoped<Services.CommunityFundApiClient>();
             _ = builder.Services.AddScoped<Services.WithdrawalApiClient>(); // Settlement Batch-3 (TC-09)
             _ = builder.Services.AddScoped<Services.TncnWithholdingApiClient>(); // A1 TNCN (2026-12-08)
