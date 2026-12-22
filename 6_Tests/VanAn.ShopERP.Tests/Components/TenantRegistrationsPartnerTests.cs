@@ -117,13 +117,24 @@ public class TenantRegistrationsPartnerTests : ComponentTestBase
         cut.Find("[data-testid='complete-partner-btn']").Click();
         cut.WaitForElement("[data-testid='complete-partner-modal']");
 
-        // Attempt submit without charter/terms -> client validation error, API not called
+        // Submitting without charter/terms is NOT hard-blocked client-side anymore (existing
+        // cooperatives must be able to revisit); a server-side 400 is surfaced in the modal instead.
+        _api.Setup(a => a.CompletePartnerOnboardingAsync(
+                regId,
+                It.Is<CompletePartnerOnboardingApiRequest>(r => r.CharterVersion == null),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException(
+                "Gateway API POST failed (400): {\"error\":\"CharterVersion and TermsVersion are required to create HtxProfile for a CooperativeHtx registration.\"}"));
+
         await cut.InvokeAsync(() => cut.Find("[data-testid='confirm-complete-partner-btn']").Click());
         cut.WaitForAssertion(() =>
         {
-            cut.Markup.Should().Contain("Điều lệ");
+            cut.Markup.Should().Contain("CharterVersion and TermsVersion are required");
         });
-        _api.Verify(a => a.CompletePartnerOnboardingAsync(It.IsAny<Guid>(), It.IsAny<CompletePartnerOnboardingApiRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+        _api.Verify(a => a.CompletePartnerOnboardingAsync(
+            regId,
+            It.Is<CompletePartnerOnboardingApiRequest>(r => r.CharterVersion == null),
+            It.IsAny<CancellationToken>()), Times.Once);
 
         // Fill charter + terms and submit -> checklist + warning rendered, and onboarded row remains available to revisit
         cut.Find("[data-testid='charter-version-input']").Change("2026.1");

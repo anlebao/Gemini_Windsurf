@@ -294,7 +294,7 @@
                     @if (string.Equals(_selectedItem.PartnerType, "CooperativeHtx", StringComparison.OrdinalIgnoreCase))
                     {
                         <div class="form-group mt-2">
-                            <label class="form-label">Phiên bản Điều lệ (CharterVersion) *</label>
+                            <label class="form-label">Phiên bản Điều lệ (CharterVersion)</label>
                             <input type="text"
                                    class="form-control"
                                    data-testid="charter-version-input"
@@ -302,12 +302,13 @@
                                    placeholder="vd: 2026.1" />
                         </div>
                         <div class="form-group mt-2">
-                            <label class="form-label">Phiên bản Điều khoản (TermsVersion) *</label>
+                            <label class="form-label">Phiên bản Điều khoản (TermsVersion)</label>
                             <input type="text"
                                    class="form-control"
                                    data-testid="terms-version-input"
                                    @bind="_termsVersion"
                                    placeholder="vd: 2026.1" />
+                            <small class="text-muted">Bắt buộc khi tạo HtxProfile lần đầu; có thể bỏ trống khi hồ sơ HTX đã tồn tại (xem lại / chạy lại các bước còn thiếu).</small>
                         </div>
                     }
                     <div class="form-group mt-2">
@@ -492,13 +493,9 @@
     {
         if (_selectedItem == null) return;
 
-        var isHtx = string.Equals(_selectedItem.PartnerType, "CooperativeHtx", StringComparison.OrdinalIgnoreCase);
-        if (isHtx && (string.IsNullOrWhiteSpace(_charterVersion) || string.IsNullOrWhiteSpace(_termsVersion)))
-        {
-            _completeError = "Vui lòng nhập đủ phiên bản Điều lệ (CharterVersion) và Điều khoản (TermsVersion) cho HTX.";
-            return;
-        }
-
+        // No hard client-side version gate: CharterVersion/TermsVersion are only required when the
+        // tenant has NO HtxProfile yet (first-time setup). Existing cooperatives revisit partner setup
+        // without re-entering them — Gateway validates and its 400 body is surfaced in the modal.
         _isProcessing = true;
         _completeError = string.Empty;
         try
