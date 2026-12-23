@@ -36,6 +36,14 @@ public sealed class DossierPackService
     /// Map param ngữ nghĩa → positional P.N: schema label = tên key trong named dict
     /// (quy ước BizRegTemplateCatalog). Param thiếu label → giữ nguyên để MissingParams bắt.
     /// </summary>
+    /// <summary>BR-12: alias key → label nguồn trong named params (shared blocks biểu mẫu).</summary>
+    private static readonly (string Alias, string Label)[] ParamAliases =
+    {
+        ("P.SDT", "sdt_lien_he"), ("P.EMAIL", "email_lien_he"),
+        ("P.NGANHNGHE", "nganh_nghe_ds"), ("P.DDPL", "dai_dien_phap_luat"),
+        ("P.NGAYTHANG", "ngay_thang"),
+    };
+
     public static IReadOnlyDictionary<string, string> MapParams(
         string paramSchemaJson, IReadOnlyDictionary<string, string> namedParams)
     {
@@ -82,7 +90,13 @@ public sealed class DossierPackService
         {
             var tpl = await _templates.ResolveAsync(code, DateTime.UtcNow, ct)
                 ?? throw new InvalidOperationException($"Template platform '{code}' chưa được seed.");
-            var mapped = MapParams(tpl.ParamSchemaJson, named);
+            var mapped = new Dictionary<string, string>(MapParams(tpl.ParamSchemaJson, named), StringComparer.OrdinalIgnoreCase);
+            // BR-12: alias keys cho shared blocks trong mẫu biểu chính thức
+            // ([P.SDT], [P.EMAIL], [P.NGANHNGHE], [P.DDPL], [P.NGAYTHANG], [P.NAM]).
+            foreach (var (alias, label) in ParamAliases)
+                if (named.TryGetValue(label, out var av) && !string.IsNullOrWhiteSpace(av))
+                    mapped[alias] = av;
+            mapped["P.NAM"] = DateTime.UtcNow.Year.ToString();
             var missing = TemplateParamFiller.MissingParams(tpl.ParamSchemaJson, mapped);
             if (missing.Count > 0)
                 throw new InvalidOperationException(

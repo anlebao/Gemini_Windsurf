@@ -228,6 +228,8 @@ public static partial class TemplateParamFiller
     public static string MergeAnnex(string skeletonBody, string annexBody)
         => $"{skeletonBody}\n\n---\n\n# PHỤ LỤC — ĐẶC THÙ NGÀNH\n\n{annexBody}";
 
-    [GeneratedRegex(@"\[P\.(\d+)(?:\s*[—\-][^\]]*)?\]")]
+    // BR-12: key hỗ trợ cả alias chữ hoa (P.SDT, P.NGAYTHANG…) bên cạnh positional P.1..
+    // Alias dùng cho khối văn bản chia sẻ giữa nhiều mẫu (BizRegTemplateCatalog shared blocks).
+    [GeneratedRegex(@"\[P\.([A-Z0-9]+)(?:\s*[—\-][^\]]*)?\]")]
     private static partial Regex PlaceholderRegex();
 }

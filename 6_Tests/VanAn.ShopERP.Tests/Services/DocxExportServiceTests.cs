@@ -76,4 +76,34 @@ public class DocxExportServiceTests
 
         Assert.NotNull(footer);
     }
+
+    [Fact]
+    public void PipeTable_RendersAsRealWordTable()
+    {
+        // BR-12: biểu mẫu chính thức dùng bảng (DS thành viên, ngành nghề, checkbox).
+        var md = "Trước bảng\n\n| STT | Họ và tên | Vốn góp |\n|---|---|---|\n| 1 | Nguyễn Văn A | 100.000.000 |\n| 2 | Trần Thị B | 50.000.000 |\n\nSau bảng";
+
+        var bytes = DocxExportService.MarkdownToDocx(md, "test");
+        using var ms = new MemoryStream(bytes);
+        using var doc = WordprocessingDocument.Open(ms, false);
+        var tables = doc.MainDocumentPart?.Document?.Body?.Descendants<DocumentFormat.OpenXml.Wordprocessing.Table>().ToList();
+
+        Assert.NotNull(tables);
+        Assert.Single(tables);
+        var text = tables[0].InnerText;
+        Assert.Contains("Nguyễn Văn A", text);
+        Assert.Contains("100.000.000", text);
+        Assert.Contains("Trần Thị B", text);
+    }
+
+    [Fact]
+    public void PipeTable_TextAroundTable_Preserved()
+    {
+        var md = "Điều 1. Mở đầu\n\n| A | B |\n|---|---|\n| x | y |\n\nĐiều 2. Kết thúc";
+        var bytes = DocxExportService.MarkdownToDocx(md, "test");
+        var text = ExtractDocumentText(bytes);
+
+        Assert.Contains("Điều 1. Mở đầu", text);
+        Assert.Contains("Điều 2. Kết thúc", text);
+    }
 }
