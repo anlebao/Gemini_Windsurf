@@ -942,6 +942,13 @@ namespace VanAn.Shared.Domain
         public CustomerId CustomerId { get; protected set; } = new CustomerId(Guid.NewGuid());
         public string FullName { get; protected set; } = string.Empty;
         public string PhoneNumber { get; protected set; } = string.Empty;
+
+        // PHONE-HASH (2026-12-23): HMAC-SHA256 hex của canonical tail-9 digits — deterministic
+        // lookup key. BẮT BUỘC vì PhoneNumber encrypted random-IV nên mọi SQL equality trên
+        // ciphertext không bao giờ match. Auto-computed bởi DbContext SaveChanges hook;
+        // null khi phone không đủ 9 digits. KHÔNG phải PII (keyed hash, không reverse được
+        // nếu không có key) nhưng vẫn treat như dữ liệu nội bộ — không trả về client.
+        public string? PhoneNumberHash { get; set; }
         public string? Email { get; protected set; }
         public int LoyaltyPoints { get; protected set; }
         public string CustomerTier { get; protected set; } = "Bronze"; // Bronze, Silver, Gold, Platinum

@@ -32,6 +32,11 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
                 .HasConversion(new EncryptedStringConverter(
                     DataProtectionProviderAccessor.CreateProtector("Customer.PhoneNumber")));
 
+            // PHONE-HASH: deterministic lookup key (HMAC tail-9) — non-unique index vì
+            // cùng 1 người có thể có nhiều customer rows cross-tenant.
+            _ = builder.Property(e => e.PhoneNumberHash).HasMaxLength(64);
+            _ = builder.HasIndex(e => e.PhoneNumberHash);
+
             _ = builder.Property(e => e.Email)
                 .HasMaxLength(500)
                 .HasConversion(new EncryptedStringConverter(

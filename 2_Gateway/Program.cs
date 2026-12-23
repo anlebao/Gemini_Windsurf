@@ -2284,6 +2284,12 @@ namespace VanAn.Gateway
 
                 app.Services.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>());
 
+            // PHONE-HASH: key tu config Security:PhoneHashKey (env Security__PhoneHashKey).
+            // Vang -> dev fallback deterministic (production PHAI set).
+            var phoneHashKey = app.Configuration["Security:PhoneHashKey"];
+            if (!string.IsNullOrWhiteSpace(phoneHashKey))
+                VanAn.CoreHub.Infrastructure.Security.PhoneHashAccessor.Initialize(phoneHashKey);
+
 
 
             try
@@ -2319,6 +2325,10 @@ namespace VanAn.Gateway
                         var vanAnDb = migrateScope.ServiceProvider.GetRequiredService<VanAn.CoreHub.Infrastructure.VanAnDbContext>();
 
                         await vanAnDb.Database.MigrateAsync();
+
+                        // PHONE-HASH backfill: rows cu null hash -> recompute (idempotent).
+                        await VanAn.CoreHub.Infrastructure.Security.CustomerPhoneHashBackfill.RunAsync(
+                            vanAnDb, app.Logger);
 
                         Log.Information("PostgreSQL database migrated (Gateway)");
 

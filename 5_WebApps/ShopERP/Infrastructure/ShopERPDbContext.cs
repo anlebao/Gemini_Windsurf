@@ -744,6 +744,8 @@ namespace VanAn.ShopERP.Infrastructure
                     .HasMaxLength(500)
                     .HasConversion(new EncryptedStringConverter(
                         DataProtectionProviderAccessor.CreateProtector("Customer.PhoneNumber")));
+                _ = entity.Property(e => e.PhoneNumberHash).HasMaxLength(64);
+                _ = entity.HasIndex(e => e.PhoneNumberHash);
                 _ = entity.Property(e => e.Email)
                     .HasMaxLength(500)
                     .HasConversion(new EncryptedStringConverter(
@@ -819,5 +821,19 @@ namespace VanAn.ShopERP.Infrastructure
 
         /// <summary>EF Core provider name — used for provider-specific query logic.</summary>
         public string ProviderName => Database.ProviderName ?? string.Empty;
+
+        // PHONE-HASH (2026-12-23): recompute PhoneNumberHash trên mọi write — shared hook
+        // với VanAnDbContext (PG) để 2 stores không drift.
+        public override int SaveChanges(bool acceptAllChangesOnSuccess)
+        {
+            VanAn.CoreHub.Infrastructure.Security.CustomerPhoneHashHook.Apply(ChangeTracker);
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+
+        public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+        {
+            VanAn.CoreHub.Infrastructure.Security.CustomerPhoneHashHook.Apply(ChangeTracker);
+            return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
     }
 }

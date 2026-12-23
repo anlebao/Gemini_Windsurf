@@ -179,6 +179,49 @@ Demo:  CF tunnel → nginx → demo-* containers (gateway, shoperp, khachlink,
 
 ---
 
+## PHONE-HASH FIX — 2026-12-23 (latent encryption bug fix dung cach)
+
+ROOT CAUSE: Customers.PhoneNumber encrypt random-IV DataProtection -> ciphertext khac
+nhau moi lan encrypt -> MOI SQL equality khong bao gio match. Latent tu Wave 2 PII —
+anh huong GetByPhoneAsync, lead conversion, onboarding/staff-checkin resolution.
+
+FIX (DONE, chua push):
+- Customer.PhoneNumberHash = HMAC-SHA256 hex cua canonical tail-9 digits (bat bien
+  giua cac format 0xxx/84xxx/+84xxx) — deterministic lookup key, non-unique index.
+- PhoneHashAccessor (static, pattern DataProtectionProviderAccessor) — key config
+  Security:PhoneHashKey (env Security__PhoneHashKey), dev fallback deterministic.
+  PRODUCTION PHAI SET key + giu nguyen — doi key = invalidate toan bo column.
+- SaveChanges hook auto-compute o CA VanAnDbContext (PG) lan ShopERPDbContext (SQLite).
+- Backfill startup idempotent (Gateway PG + ShopERP ca 2 stores) — rows legacy null
+  hash duoc va; rows phone invalid (<9 digits) van null (khong lookup duoc — dung).
+- Lookups rewrite: CustomerRepository.GetByPhoneAsync, staff-checkin, onboarding
+  controller — exact-match 1 hash value. LeadConversion toi uu tu full-scan sang hash.
+- Migrations PG 20261223230159 + SQLite 20261223231242 (sach: 1 col + 1 index).
+
+TESTS: 7/7 PhoneHashLookupTests (auto-compute/multi-format/wrong-phone/update recompute/
+edge cases/null-hash/backfill) + regression 525/525 priority+customer+lead PASS.
+
+DEPLOY NOTE: env.demo.example da co comment huong dan Security__PhoneHashKey.
+
+## PR6E STATUS — 2026-12-23 (CI-C geofence + CI-D staff check-in, commit d4f64658)
+
+DONE:
+- CI-D: PriorityStaffCheckinService (double-gate VIP+eligibility, audit append-only,
+  rate-limit), internal endpoint, ShopERP proxy+panel "Check-in ho", migration PG
+  AddPriorityStaffCheckinAudit. Tests 9/9.
+- CI-C: PriorityGeofenceBanner trong Store.razor — no-prompt geolocation, 500m,
+  dedupe 4h, fail-open an. vananPWA.getPositionIfGranted.
+- Regression priority suite 404/404 PASS.
+
+ROOT-CAUSE FIX QUAN TRONG (latent bug toan he thong):
+- Customers.PhoneNumber encrypt random-IV DataProtection -> MOI SQL equality tren
+  cot nay khong bao gio match (verified empirically — ke ca GetByPhoneAsync hien co).
+- Fix hien tai: full-scan decrypt in-memory + match tail-9 digits (pilot scale nho).
+- TECH-DEBT: hash-lookup column (HMAC deterministic) cho scale — migration + backfill
+  + tat ca write paths. Nen lam truoc khi customer base lon len.
+
+TREO: RV demo host (Tailscale bootstrap) — gom PR6C+PR6D+PR6E. Con lai: PR6F.
+
 ## 10. Maintenance Log
 
 > Full log: `docs/AI/project_state_archive.md`

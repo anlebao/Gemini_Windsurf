@@ -125,8 +125,13 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
 
         public async Task<Customer?> GetByPhoneAsync(string phoneNumber)
         {
+            // PHONE-HASH: equality trên PhoneNumber ciphertext KHÔNG BAO GIỜ match (random-IV
+            // encryption) — lookup qua deterministic HMAC tail-9. Multi-format input
+            // (0xxx/84xxx/+84xxx) canonical về cùng hash.
+            var hash = Security.PhoneHashAccessor.ComputeHash(phoneNumber);
+            if (hash == null) return null;
             return await _context.Customers
-                .Where(c => c.PhoneNumber == phoneNumber && !c.IsDeleted)
+                .Where(c => c.PhoneNumberHash == hash && !c.IsDeleted)
                 .FirstOrDefaultAsync();
         }
 

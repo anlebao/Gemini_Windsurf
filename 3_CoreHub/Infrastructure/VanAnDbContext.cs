@@ -657,5 +657,20 @@ namespace VanAn.CoreHub.Infrastructure
 
         /// <summary>EF Core provider name — used for provider-specific query logic (e.g. FOR UPDATE on PG).</summary>
         public string ProviderName => Database.ProviderName ?? string.Empty;
+
+        // PHONE-HASH (2026-12-23): recompute PhoneNumberHash trên mọi write — xem
+        // CustomerPhoneHashHook. Chỉ override 2 overload lõi — base DbContext route
+        // SaveChanges()/SaveChangesAsync(ct) qua chúng nên mọi path đều covered.
+        public override int SaveChanges(bool acceptAllChangesOnSuccess)
+        {
+            Security.CustomerPhoneHashHook.Apply(ChangeTracker);
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+
+        public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+        {
+            Security.CustomerPhoneHashHook.Apply(ChangeTracker);
+            return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
     }
 }

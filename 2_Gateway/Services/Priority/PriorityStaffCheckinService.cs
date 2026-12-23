@@ -138,34 +138,19 @@ public sealed class PriorityStaffCheckinService(
     }
 
     /// <summary>
-    /// VN phone match tail-9 in-memory. BẮT BUỘC in-memory vì PhoneNumber encrypted at-rest
-    /// bằng random-IV DataProtection — ciphertext khác nhau mỗi lần encrypt nên MỌI equality
-    /// query SQL trên cột này không bao giờ match (verified empirically 2026-12-23).
-    /// Narrowing: staff check-in chỉ áp cho khách VIP → lấy tập customerId VIP-active trước
-    /// (nhỏ — pilot hàng chục), decrypt đúng tập đó. TODO(tech-debt): hash-lookup column
-    /// (HMAC deterministic) cho resolution tổng quát — cần migration + backfill riêng.
+    /// Phone resolution qua PhoneNumberHash (HMAC tail-9 deterministic) — multi-format
+    /// input canonical về cùng hash. Trước đây equality trên ciphertext không bao giờ
+    /// match (random-IV encryption, latent bug) — PHONE-HASH fix 2026-12-23.
     /// </summary>
     private async Task<Guid?> ResolveCustomerByPhoneAsync(string? phone, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(phone)) return null;
-        var digits = new string(phone.Where(char.IsDigit).ToArray());
-        if (digits.Length < 9) return null;
-        var tail9 = digits[^9..];
+        var hash = VanAn.CoreHub.Infrastructure.Security.PhoneHashAccessor.ComputeHash(phone);
+        if (hash == null) return null;
 
-        // Full-scan in-memory match — cần phân biệt customer_not_found vs not_vip cho UX
-        // (staff cần biết để bán/tặng gói). Pilot scale nhỏ (PG vài nghìn rows) — chấp nhận
-        // được; hash-lookup column là fix scale đúng (tech-debt đã ghi).
-        var candidates = await db.Customers.IgnoreQueryFilters().AsNoTracking()
-            .Where(c => !c.IsDeleted)
-            .Select(c => new { c.Id, c.PhoneNumber })
-            .ToListAsync(ct);
-
-        foreach (var c in candidates)
-        {
-            var stored = new string((c.PhoneNumber ?? string.Empty).Where(char.IsDigit).ToArray());
-            if (stored.Length >= 9 && stored[^9..] == tail9)
-                return c.Id;
-        }
-        return null;
+        return await db.Customers.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => !c.IsDeleted && c.PhoneNumberHash == hash)
+            .OrderByDescending(c => c.CreatedAt)
+            .Select(c => (Guid?)c.Id)
+            .FirstOrDefaultAsync(ct);
     }
 }

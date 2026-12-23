@@ -159,24 +159,15 @@ public class InternalPriorityOnboardingController(
     /// </summary>
     private async Task<Guid?> ResolveCustomerByPhoneAsync(string? phone, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(phone)) return null;
-        var digits = new string(phone.Where(char.IsDigit).ToArray());
-        if (digits.Length < 9) return null;
-        var tail9 = digits[^9..];
+        // PHONE-HASH: deterministic HMAC tail-9 — thay full-scan decrypt in-memory
+        // (equality ciphertext không bao giờ match, latent bug fix 2026-12-23).
+        var hash = VanAn.CoreHub.Infrastructure.Security.PhoneHashAccessor.ComputeHash(phone);
+        if (hash == null) return null;
 
-        // PhoneNumber encrypted random-IV → mọi SQL equality đều không match (verified
-        // empirically 2026-12-23) → full-scan + decrypt in-memory. Pilot scale nhỏ;
-        // TODO(tech-debt): hash-lookup column cho scale.
-        var candidates = await db.Customers.IgnoreQueryFilters().AsNoTracking()
-            .Where(c => !c.IsDeleted)
-            .Select(c => new { c.Id, c.PhoneNumber })
-            .ToListAsync(ct);
-        foreach (var c in candidates)
-        {
-            var stored = new string(c.PhoneNumber.Where(char.IsDigit).ToArray());
-            if (stored.Length >= 9 && stored[^9..] == tail9)
-                return c.Id;
-        }
-        return null;
+        return await db.Customers.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => !c.IsDeleted && c.PhoneNumberHash == hash)
+            .OrderByDescending(c => c.CreatedAt)
+            .Select(c => (Guid?)c.Id)
+            .FirstOrDefaultAsync(ct);
     }
 }

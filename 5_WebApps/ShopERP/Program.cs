@@ -1358,6 +1358,11 @@ namespace VanAn.ShopERP
             // Wave 2: Initialize DataProtection provider for EF Core PII encryption
             DataProtectionProviderAccessor.Initialize(app.Services.GetRequiredService<IDataProtectionProvider>());
 
+            // PHONE-HASH: production PHAI set Security__PhoneHashKey — fallback dev deterministic.
+            var phoneHashKey = app.Configuration["Security:PhoneHashKey"];
+            if (!string.IsNullOrWhiteSpace(phoneHashKey))
+                VanAn.CoreHub.Infrastructure.Security.PhoneHashAccessor.Initialize(phoneHashKey);
+
             // Architect's Directive: Ensure SQLite schema exists and optimized for concurrency
             // TESTING: Skip migration + seeding — WebApplicationFactory sets environment to "Testing"
             // and handles schema via EnsureCreated() on the shared SQLite connection. Running MigrateAsync
@@ -1390,6 +1395,10 @@ namespace VanAn.ShopERP
                 ShopERPDbContext context = scope.ServiceProvider.GetRequiredService<ShopERPDbContext>();
                 await context.Database.MigrateAsync();
                 Console.WriteLine("SQLite database migrated");
+
+                // PHONE-HASH backfill ca 2 stores — idempotent, rows cu null hash.
+                await VanAn.CoreHub.Infrastructure.Security.CustomerPhoneHashBackfill.RunAsync(vanAnDb, app.Logger);
+                await VanAn.CoreHub.Infrastructure.Security.CustomerPhoneHashBackfill.RunAsync(context, app.Logger);
 
                 // Optimize SQLite for concurrency
                 _ = await context.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");

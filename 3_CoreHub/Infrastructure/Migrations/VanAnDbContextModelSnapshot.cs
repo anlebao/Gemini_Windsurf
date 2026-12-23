@@ -7360,6 +7360,10 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("PhoneNumberHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("PreferredName")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
@@ -7399,6 +7403,8 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DeviceId");
+
+                    b.HasIndex("PhoneNumberHash");
 
                     b.HasIndex("TenantId", "DeviceId");
 

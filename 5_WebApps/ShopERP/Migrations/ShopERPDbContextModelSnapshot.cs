@@ -2872,6 +2872,10 @@ namespace VanAn.ShopERP.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PhoneNumberHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PreferredName")
                         .HasColumnType("TEXT");
 
@@ -2907,6 +2911,8 @@ namespace VanAn.ShopERP.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PhoneNumberHash");
 
                     b.ToTable("Customers");
                 });
