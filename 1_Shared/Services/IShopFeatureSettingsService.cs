@@ -110,6 +110,22 @@ public record ShopFeatureSettingsDto
     /// /settings/shop-features. Default Generic (Bàn/Bếp). Old payloads thiếu field →
     /// deserialize 0 = Generic — an toàn (không đổi label so với hiện tại).</summary>
     public VanAn.Shared.Domain.VenueType VenueType { get; set; } = VanAn.Shared.Domain.VenueType.Generic;
+
+    // ── PR6A (SRS v2.1 D-TGL2): per-tenant priority mechanism toggles ──
+    // Nullable + null-preserve semantics end-to-end: old payloads thiếu field → null →
+    // KHÔNG clobber giá trị đang có (khác với bool non-null bị reset false — xem note Priority_Enabled).
+    // Default khi chưa từng set: theo D-TGL3 (gate tự coalesce, không phải DTO).
+
+    /// <summary>CI-A: booking auto check-in. Tenant default ON (D-TGL3).</summary>
+    public bool? Priority_CheckinBooking_Enabled { get; set; }
+    /// <summary>CI-B: NFC tap entry point. Tenant default ON (D-TGL3).</summary>
+    public bool? Priority_CheckinNfc_Enabled { get; set; }
+    /// <summary>CI-C: geofence 1-tap prompt. Tenant default OFF (D-TGL3 — tránh phiền trong mall).</summary>
+    public bool? Priority_CheckinGeofencePrompt_Enabled { get; set; }
+    /// <summary>CI-D: staff-initiated check-in. Tenant default OFF (D-TGL3 — consent-sensitive).</summary>
+    public bool? Priority_CheckinStaffInitiated_Enabled { get; set; }
+    /// <summary>ONB-3: staff-assisted onboarding (sale/grant). Tenant default OFF (D-TGL3).</summary>
+    public bool? Priority_StaffAssistedOnboarding_Enabled { get; set; }
 }
 
 /// <summary>

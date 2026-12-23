@@ -144,6 +144,7 @@ namespace VanAn.CoreHub.Infrastructure
 
         // Loyalty Alliance System — cross-tenant wallet (PG-only, NOT tenant-scoped except LoyaltyTenantConfig)
         DbSet<LoyaltyGlobalConfig> LoyaltyGlobalConfigs { get; } // single-row global config (TenantId = Empty)
+        DbSet<PriorityPlanCatalog> PriorityPlanCatalogs { get; } // PR6A: VIP plan catalog — global, platform-owned
         DbSet<LoyaltyTenantConfig> LoyaltyTenantConfigs { get; } // per-tenant override (tenant-scoped)
         DbSet<AllianceWallet> AllianceWallets { get; } // cross-tenant wallet (TenantId = Empty)
         DbSet<AllianceTransaction> AllianceTransactions { get; } // append-only transaction log (TenantId = Empty)

@@ -1,0 +1,326 @@
+@page "/admin/priority-mechanisms"
+@rendermode InteractiveServer
+@layout AdminLayout
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.Shared.Domain
+@using VanAn.ShopERP.Services
+@inject IPriorityMechanismsAdminApiClient Api
+@inject ILogger<PriorityMechanisms> Logger
+
+@attribute [Authorize(Policy = "SystemAdmin")]
+
+@* PR6A (SRS v2.1 §6.1): SystemAdmin surface — global mechanism toggles (kill-switch toàn platform)
+   + PriorityPlanCatalog CRUD. Resolution tenant-level xem ở trang priority settings của owner. *@
+
+<div class="tenant-management-page">
+    <header class="page-header">
+        <h1>Priority Mechanisms</h1>
+        <div class="header-actions">
+            <VanAButton Variant="secondary" Size="small" OnClick="LoadAll">Làm mới</VanAButton>
+        </div>
+    </header>
+
+    <VanAAlert Type="info" Dismissible="false">
+        <span>Toggle global cho từng cơ chế Priority (SRS v2.1 D-TGL1). <strong>Global OFF = kill toàn platform</strong> trong ≤30s
+        bất kể cấu hình tenant. Mechanism chỉ active khi global ON <em>và</em> tenant opt-in (riêng Subscription/Vé VIP là platform-level — không cần tenant).</span>
+    </VanAAlert>
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <VanAAlert Type="danger" Dismissible="true"><span>@_error</span></VanAAlert>
+    }
+    @if (!string.IsNullOrEmpty(_notice))
+    {
+        <VanAAlert Type="success" Dismissible="true"><span>@_notice</span></VanAAlert>
+    }
+
+    @if (_loading)
+    {
+        <p>Đang tải...</p>
+    }
+    else
+    {
+        <h3 class="mt-3">Cơ chế (global gate)</h3>
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Mechanism</th>
+                        <th>Phạm vi</th>
+                        <th>Global</th>
+                        <th>Tenant mặc định</th>
+                        <th>Audit</th>
+                        <th>Hành động</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var m in _mechanisms)
+                    {
+                        <tr data-testid="@($"mechanism-row-{m.Mechanism}")">
+                            <td>
+                                <strong>@MechanismLabel(m.Mechanism)</strong><br />
+                                <code>@m.Mechanism</code>
+                            </td>
+                            <td>
+                                @if (m.IsPlatformLevel)
+                                {
+                                    <span class="badge badge-primary">platform</span>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-secondary">tenant-scoped</span>
+                                }
+                            </td>
+                            <td data-testid="@($"mechanism-global-{m.Mechanism}")">
+                                @if (m.GlobalEnabled)
+                                {
+                                    <span style="color: #16a34a;">● ON</span>
+                                }
+                                else
+                                {
+                                    <span style="color: #dc2626;">● OFF</span>
+                                }
+                                @if (m.GlobalIsDefault)
+                                {
+                                    <span class="text-muted small">(mặc định)</span>
+                                }
+                            </td>
+                            <td>
+                                @if (m.IsPlatformLevel)
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                                else
+                                {
+                                    @(m.TenantDefault ? "ON" : "OFF")
+                                }
+                            </td>
+                            <td class="small text-muted">
+                                @(m.GlobalUpdatedAt?.ToLocalTime().ToString("HH:mm dd/MM") ?? "—")
+                            </td>
+                            <td>
+                                <VanAButton Variant="@(m.GlobalEnabled ? "danger" : "success")"
+                                            Size="small"
+                                            data-testid="@($"mechanism-toggle-{m.Mechanism}")"
+                                            OnClick="() => ToggleMechanism(m)">
+                                    @(m.GlobalEnabled ? "Tắt" : "Bật")
+                                </VanAButton>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <h3 class="mt-4">Catalog gói/vé VIP</h3>
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Mã</th>
+                        <th>Tên</th>
+                        <th>Thời hạn</th>
+                        <th>Giá (đ)</th>
+                        <th>Gia hạn</th>
+                        <th>Trạng thái</th>
+                        <th>Hành động</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var p in _plans)
+                    {
+                        <tr data-testid="@($"plan-row-{p.Code}")">
+                            <td><code>@p.Code</code></td>
+                            <td>@p.NameVi</td>
+                            <td>@p.DurationDays ngày</td>
+                            <td>@p.PriceVnd.ToString("N0")</td>
+                            <td>@(p.AutoRenew ? "Tự động" : "Không")</td>
+                            <td data-testid="@($"plan-active-{p.Code}")">
+                                @(p.IsActive ? "Đang bán" : "Ẩn")
+                            </td>
+                            <td>
+                                <VanAButton Variant="secondary" Size="small"
+                                            data-testid="@($"plan-edit-{p.Code}")"
+                                            OnClick="() => EditPlan(p)">Sửa</VanAButton>
+                                <VanAButton Variant="@(p.IsActive ? "danger" : "success")" Size="small"
+                                            data-testid="@($"plan-toggle-{p.Code}")"
+                                            OnClick="() => TogglePlanActive(p)">
+                                    @(p.IsActive ? "Ẩn" : "Bán lại")
+                                </VanAButton>
+                            </td>
+                        </tr>
+                    }
+                    @if (_plans.Count == 0)
+                    {
+                        <tr><td colspan="7" class="text-muted">Chưa có plan nào — tạo plan đầu tiên bên dưới.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <h4 class="mt-3" data-testid="plan-form-title">@(_editingCode is null ? "Tạo plan mới" : $"Sửa plan {_editingCode}")</h4>
+        <div class="card p-3" style="max-width: 640px;">
+            @if (_editingCode is null)
+            {
+                <div class="mb-2">
+                    <label class="form-label">Mã plan (unique, vd vip-day)</label>
+                    <input class="form-control" data-testid="plan-form-code" @bind="_formCode" placeholder="vip-day" />
+                </div>
+            }
+            <div class="mb-2">
+                <label class="form-label">Tên hiển thị</label>
+                <input class="form-control" data-testid="plan-form-name" @bind="_formName" placeholder="Vé VIP 1 ngày" />
+            </div>
+            <div class="row">
+                <div class="col mb-2">
+                    <label class="form-label">Thời hạn (ngày)</label>
+                    <input class="form-control" type="number" min="1" max="3660" data-testid="plan-form-duration" @bind="_formDuration" />
+                </div>
+                <div class="col mb-2">
+                    <label class="form-label">Giá (VND)</label>
+                    <input class="form-control" type="number" min="0" data-testid="plan-form-price" @bind="_formPrice" />
+                </div>
+            </div>
+            <div class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" id="plan-autorenew" data-testid="plan-form-autorenew" @bind="_formAutoRenew" />
+                <label class="form-check-label" for="plan-autorenew">Tự gia hạn (subscription — bỏ chọn cho vé ngắn hạn)</label>
+            </div>
+            <div class="d-flex gap-2">
+                <VanAButton Variant="primary" Size="small" data-testid="plan-form-save" OnClick="SavePlan">Lưu</VanAButton>
+                @if (_editingCode is not null)
+                {
+                    <VanAButton Variant="secondary" Size="small" data-testid="plan-form-cancel" OnClick="ResetForm">Hủy sửa</VanAButton>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<PriorityMechanismStateModel> _mechanisms = new();
+    private List<PriorityPlanModel> _plans = new();
+    private bool _loading = true;
+    private string? _error;
+    private string? _notice;
+
+    private string? _editingCode;
+    private string _formCode = "";
+    private string _formName = "";
+    private int _formDuration = 1;
+    private decimal _formPrice = 10000;
+    private bool _formAutoRenew;
+
+    protected override async Task OnInitializedAsync() => await LoadAll();
+
+    private async Task LoadAll()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _mechanisms = (await Api.GetMechanismsAsync()).ToList();
+            _plans = (await Api.GetPlansAsync()).ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load priority mechanisms");
+            _error = $"Lỗi tải dữ liệu: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ToggleMechanism(PriorityMechanismStateModel m)
+    {
+        _error = null;
+        _notice = null;
+        try
+        {
+            await Api.SetMechanismAsync(m.Mechanism, !m.GlobalEnabled);
+            _notice = $"{m.Mechanism} global → {(!m.GlobalEnabled ? "ON" : "OFF")} — hiệu lực toàn platform trong ≤30s.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Toggle mechanism {Mechanism} failed", m.Mechanism);
+            _error = $"Không đổi được: {ex.Message}";
+        }
+    }
+
+    private void EditPlan(PriorityPlanModel p)
+    {
+        _editingCode = p.Code;
+        _formName = p.NameVi;
+        _formDuration = p.DurationDays;
+        _formPrice = p.PriceVnd;
+        _formAutoRenew = p.AutoRenew;
+    }
+
+    private void ResetForm()
+    {
+        _editingCode = null;
+        _formCode = "";
+        _formName = "";
+        _formDuration = 1;
+        _formPrice = 10000;
+        _formAutoRenew = false;
+    }
+
+    private async Task SavePlan()
+    {
+        _error = null;
+        _notice = null;
+        try
+        {
+            var model = new PriorityPlanUpsertModel(_formCode, _formName, _formDuration, _formPrice, _formAutoRenew);
+            if (_editingCode is null)
+            {
+                await Api.CreatePlanAsync(model);
+                _notice = $"Đã tạo plan {_formCode}.";
+            }
+            else
+            {
+                await Api.UpdatePlanAsync(_editingCode, model);
+                _notice = $"Đã cập nhật plan {_editingCode}.";
+            }
+            ResetForm();
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Save plan failed");
+            _error = $"Lưu plan thất bại: {ex.Message}";
+        }
+    }
+
+    private async Task TogglePlanActive(PriorityPlanModel p)
+    {
+        _error = null;
+        try
+        {
+            await Api.UpdatePlanAsync(p.Code,
+                new PriorityPlanUpsertModel(null, p.NameVi, p.DurationDays, p.PriceVnd, p.AutoRenew, !p.IsActive));
+            _notice = $"Plan {p.Code} → {(p.IsActive ? "ẩn" : "bán lại")}.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Toggle plan active failed");
+            _error = $"Không đổi được: {ex.Message}";
+        }
+    }
+
+    private static string MechanismLabel(PriorityMechanism m) => m switch
+    {
+        PriorityMechanism.Subscription => "Subscription (monthly/annual)",
+        PriorityMechanism.VipTicket => "Vé VIP ngắn hạn",
+        PriorityMechanism.StaffAssistedOnboarding => "Staff-assisted onboarding",
+        PriorityMechanism.CheckinBooking => "Check-in tự động từ booking",
+        PriorityMechanism.CheckinNfc => "Check-in NFC",
+        PriorityMechanism.CheckinGeofencePrompt => "Geofence prompt 1-tap",
+        PriorityMechanism.CheckinStaffInitiated => "Staff-initiated check-in",
+        _ => m.ToString()
+    };
+}

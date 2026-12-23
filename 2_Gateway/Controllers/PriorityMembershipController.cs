@@ -17,18 +17,26 @@ namespace VanAn.Gateway.Controllers;
 public class PriorityMembershipController(
     IPrioritySubscriptionService subscriptionService,
     IHttpClientFactory httpClientFactory,
-    IConfiguration config) : ControllerBase
+    IConfiguration config,
+    IPriorityMechanismGate mechanismGate) : ControllerBase
 {
     /// <summary>Kill switch card §deployment: flag OFF → membership display ẩn (404).</summary>
     private bool FeatureEnabled
         => !string.Equals(config["PrioritySubscription:Enabled"], "false", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>PR6A (SRS v2.1 D-TGL1): compose static config kill-switch AND runtime mechanism gate —
+    /// cả 2 phải cho phép. Mechanism Subscription global default OFF (D-TGL3) nên behavior mặc định
+    /// không đổi; SystemAdmin bật runtime được qua /admin/priority-mechanisms mà không cần deploy.</summary>
+    private async Task<bool> SubscriptionAllowedAsync(CancellationToken ct)
+        => FeatureEnabled && await mechanismGate.IsActiveAsync(PriorityMechanism.Subscription, ct: ct);
 
     /// <summary>Membership hiện tại của khách (level + hạn + trạng thái gia hạn).</summary>
     [HttpGet("me")]
     [AllowAnonymous]
     public async Task<IActionResult> Me()
     {
-        if (!FeatureEnabled) return NotFound(new { error = "membership_disabled" });
+        if (!await SubscriptionAllowedAsync(HttpContext.RequestAborted))
+            return NotFound(new { error = "membership_disabled" });
         var (customerId, error) = await GetCustomerIdFromTokenAsync();
         if (error is not null) return error;
         return Ok(await subscriptionService.GetMyMembershipAsync(
@@ -43,6 +51,8 @@ public class PriorityMembershipController(
     {
         var (customerId, error) = await GetCustomerIdFromTokenAsync();
         if (error is not null) return error;
+        if (!await SubscriptionAllowedAsync(HttpContext.RequestAborted))
+            return StatusCode(503, new { error = "membership_disabled" });
         if (!Enum.IsDefined(req.Period))
             return BadRequest(new { error = "period phải là Monthly (1) hoặc Annual (2)." });
 

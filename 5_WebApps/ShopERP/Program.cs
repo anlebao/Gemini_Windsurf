@@ -1,4 +1,4 @@
-﻿using VanAn.Shared.Domain;
+using VanAn.Shared.Domain;
 using VanAn.Shared.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -744,6 +744,7 @@ namespace VanAn.ShopERP
             // Timeout per-tenant qua SystemSetting (A4, cache ≤60s); timeout worker
             // honor BackgroundServices:EnablePrioritySessionTimeoutWorker (default ON).
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPrioritySessionTimeoutProvider, VanAn.CoreHub.Services.Priority.PrioritySessionTimeoutProvider>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityMechanismGate, VanAn.CoreHub.Services.Priority.PriorityMechanismGate>(); // PR6A
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityVisitSessionService, VanAn.ShopERP.Modules.Priority.PriorityVisitSessionService>();
             // PR2D (VanAn Priority service fee): canonical config trên SQLite — owner writes
             // qua /settings/priority → UpsertConfigAsync + outbox up-sync sang Gateway PG.
@@ -1140,6 +1141,7 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<Services.IPartnerNetworkApiClient, Services.PartnerNetworkApiClient>();
             _ = builder.Services.AddScoped<Services.ICredentialIssuerApiClient, Services.CredentialIssuerApiClient>();
             _ = builder.Services.AddScoped<Services.IPrivacyRequestsAdminApiClient, Services.PrivacyRequestsAdminApiClient>();
+            _ = builder.Services.AddScoped<Services.IPriorityMechanismsAdminApiClient, Services.PriorityMechanismsAdminApiClient>(); // PR6A
             _ = builder.Services.AddScoped<Services.CommunityFundApiClient>();
             _ = builder.Services.AddScoped<Services.WithdrawalApiClient>(); // Settlement Batch-3 (TC-09)
             _ = builder.Services.AddScoped<Services.TncnWithholdingApiClient>(); // A1 TNCN (2026-12-08)

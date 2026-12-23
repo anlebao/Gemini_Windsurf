@@ -7199,6 +7199,99 @@ namespace VanAn.Shared.Domain
         Manual = 4
     }
 
+    /// <summary>PR6A (SRS v2.1 D-TGL1): priority mechanisms — mỗi mechanism gate sau
+    /// toggle 2 cấp global (SystemAdmin, SystemSetting PG) AND tenant (owner, ShopFeatureSettings).
+    /// Platform-level = chỉ global gate (Subscription/VipTicket — bán bởi Vạn An, không phải tenant).
+    /// Tenant-scoped = cả 2 cấp.</summary>
+    public enum PriorityMechanism
+    {
+        /// <summary>ONB-1: membership subscription monthly/annual (PR3B). Platform-level.</summary>
+        Subscription = 1,
+        /// <summary>ONB-2: vé VIP ngắn hạn (day/week pass). Platform-level.</summary>
+        VipTicket = 2,
+        /// <summary>ONB-3: staff-assisted onboarding tại quầy (sale payment link / owner grant). Tenant-scoped.</summary>
+        StaffAssistedOnboarding = 3,
+        /// <summary>CI-A: booking auto check-in (zero-touch). Tenant-scoped.</summary>
+        CheckinBooking = 4,
+        /// <summary>CI-B: NFC tap entry point. Tenant-scoped.</summary>
+        CheckinNfc = 5,
+        /// <summary>CI-C: geofence 1-tap prompt. Tenant-scoped.</summary>
+        CheckinGeofencePrompt = 6,
+        /// <summary>CI-D: staff-initiated check-in tại quầy. Tenant-scoped.</summary>
+        CheckinStaffInitiated = 7
+    }
+
+    /// <summary>PR6A (SRS v2.1 §5.1): catalog gói/vé VIP — PG global (platform-owned, Vạn An là bên thu).
+    /// SystemAdmin CRUD qua /admin/priority-mechanisms. TenantId.Empty theo precedent LoyaltyGlobalConfig.
+    /// Versioned nhẹ: mọi thay đổi giá ghi audit fields; IsActive=false thay vì xóa (giữ audit + history
+    /// cho subscription đã bán).</summary>
+    public record PriorityPlanCatalogId(Guid Value);
+
+    public class PriorityPlanCatalog : BaseEntity
+    {
+        /// <summary>Business key VO — EF Ignore; ctor syncs <see cref="BaseEntity.Id"/> (single-identity).</summary>
+        public PriorityPlanCatalogId PriorityPlanCatalogId { get; protected set; } = new PriorityPlanCatalogId(Guid.NewGuid());
+
+        /// <summary>Mã plan unique — vd "vip-day", "vip-week", "vip-monthly", "vip-annual". Max 50 chars.</summary>
+        public string Code { get; protected set; } = string.Empty;
+        /// <summary>Tên hiển thị tiếng Việt. Max 100 chars.</summary>
+        public string NameVi { get; protected set; } = string.Empty;
+        /// <summary>Thời hạn hiệu lực membership sau khi kích hoạt — ngày (1/7/30/365…).</summary>
+        public int DurationDays { get; protected set; }
+        /// <summary>Giá bán VND — doanh thu platform Vạn An, hóa đơn VAT qua pipeline e-invoice hiện có.</summary>
+        public decimal PriceVnd { get; protected set; }
+        /// <summary>true = subscription tự gia hạn (monthly/annual); false = vé ngắn hạn một lần (không grace, không renewal).</summary>
+        public bool AutoRenew { get; protected set; }
+        /// <summary>false = ẩn khỏi catalog bán nhưng giữ row cho audit/subscription đã phát hành.</summary>
+        public bool IsActive { get; protected set; } = true;
+
+        protected PriorityPlanCatalog() { }
+
+        public PriorityPlanCatalog(string code, string nameVi, int durationDays, decimal priceVnd, bool autoRenew, Guid? createdBy = null)
+            : base(TenantId.Empty)
+        {
+            if (string.IsNullOrWhiteSpace(code) || code.Length > 50)
+                throw new ArgumentException("Code required, max 50 chars", nameof(code));
+            if (string.IsNullOrWhiteSpace(nameVi) || nameVi.Length > 100)
+                throw new ArgumentException("NameVi required, max 100 chars", nameof(nameVi));
+            if (durationDays < 1 || durationDays > 3660)
+                throw new ArgumentOutOfRangeException(nameof(durationDays), "Duration 1–3660 days");
+            if (priceVnd < 0 || priceVnd > 1_000_000_000m)
+                throw new ArgumentOutOfRangeException(nameof(priceVnd), "Price 0–1 tỷ VND");
+
+            Code = code.Trim().ToLowerInvariant();
+            NameVi = nameVi.Trim();
+            DurationDays = durationDays;
+            PriceVnd = priceVnd;
+            AutoRenew = autoRenew;
+            IsActive = true;
+            Id = PriorityPlanCatalogId.Value; // single-identity sync
+        }
+
+        /// <summary>Admin chỉnh giá/tên/thời hạn — audit qua UpdateAudit. KHÔNG đổi Code (identity nghiệp vụ).</summary>
+        public void Update(string nameVi, int durationDays, decimal priceVnd, bool autoRenew)
+        {
+            if (string.IsNullOrWhiteSpace(nameVi) || nameVi.Length > 100)
+                throw new ArgumentException("NameVi required, max 100 chars", nameof(nameVi));
+            if (durationDays < 1 || durationDays > 3660)
+                throw new ArgumentOutOfRangeException(nameof(durationDays), "Duration 1–3660 days");
+            if (priceVnd < 0 || priceVnd > 1_000_000_000m)
+                throw new ArgumentOutOfRangeException(nameof(priceVnd), "Price 0–1 tỷ VND");
+
+            NameVi = nameVi.Trim();
+            DurationDays = durationDays;
+            PriceVnd = priceVnd;
+            AutoRenew = autoRenew;
+            UpdateAudit();
+        }
+
+        public void SetActive(bool active)
+        {
+            IsActive = active;
+            UpdateAudit();
+        }
+    }
+
     /// <summary>PR2A: session lifecycle — Active/Acknowledged/Assigned là "open" (A6).</summary>
     public enum PriorityVisitSessionStatus
     {

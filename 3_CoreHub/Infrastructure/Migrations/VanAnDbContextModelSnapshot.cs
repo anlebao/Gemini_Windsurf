@@ -1455,7 +1455,22 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<bool?>("Priority_CheckinBooking_Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("Priority_CheckinGeofencePrompt_Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("Priority_CheckinNfc_Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("Priority_CheckinStaffInitiated_Enabled")
+                        .HasColumnType("boolean");
+
                     b.Property<bool?>("Priority_Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("Priority_StaffAssistedOnboarding_Enabled")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("QR_TableNumber_Enabled")
@@ -10188,6 +10203,61 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("PriorityMemberships");
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.PriorityPlanCatalog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AutoRenew")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<int>("DurationDays")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NameVi")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<decimal>("PriceVnd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("PriorityPlanCatalogs");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.PrioritySubscription", b =>

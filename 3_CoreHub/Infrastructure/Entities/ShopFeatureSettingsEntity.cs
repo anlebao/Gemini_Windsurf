@@ -139,6 +139,15 @@ public class ShopFeatureSettingsEntity : BaseEntity
     /// Nullable; null = OFF for legacy rows (runtime coalesce false trong ToDto).</summary>
     public bool? Priority_Enabled { get; private set; }
 
+    // ── PR6A (SRS v2.1 D-TGL2): per-tenant priority mechanism toggles — nullable,
+    /// null = chưa từng set (gate coalesce theo D-TGL3 default). Write qua dedicated setter
+    /// SetPriorityMechanismToggles — KHÔNG qua UpdateToggles positional chain (null-preserve).
+    public bool? Priority_CheckinBooking_Enabled { get; private set; }
+    public bool? Priority_CheckinNfc_Enabled { get; private set; }
+    public bool? Priority_CheckinGeofencePrompt_Enabled { get; private set; }
+    public bool? Priority_CheckinStaffInitiated_Enabled { get; private set; }
+    public bool? Priority_StaffAssistedOnboarding_Enabled { get; private set; }
+
     /// <summary>VS1 (venue-slots, approved 2026-12-15): loại hình quán — tenant tự chọn ở
     /// /settings/shop-features. Stored as int (EF enum default). Default Generic = Bàn/Bếp —
     /// backward compatible với label hiện tại. Drives VenueTerminology labels.</summary>
@@ -300,6 +309,23 @@ public class ShopFeatureSettingsEntity : BaseEntity
         // VS1: null = preserve (cùng semantics priorityEnabled)
         if (venueType.HasValue)
             VenueType = venueType.Value;
+        UpdateAudit();
+    }
+
+    /// <summary>PR6A: dedicated setter cho priority mechanism toggles — null = preserve từng flag
+    /// độc lập (partial update an toàn: UI/SystemAdmin đổi 1 flag không clobber 4 flag còn lại).</summary>
+    public void SetPriorityMechanismToggles(
+        bool? checkinBooking,
+        bool? checkinNfc,
+        bool? checkinGeofencePrompt,
+        bool? checkinStaffInitiated,
+        bool? staffAssistedOnboarding)
+    {
+        if (checkinBooking.HasValue) Priority_CheckinBooking_Enabled = checkinBooking.Value;
+        if (checkinNfc.HasValue) Priority_CheckinNfc_Enabled = checkinNfc.Value;
+        if (checkinGeofencePrompt.HasValue) Priority_CheckinGeofencePrompt_Enabled = checkinGeofencePrompt.Value;
+        if (checkinStaffInitiated.HasValue) Priority_CheckinStaffInitiated_Enabled = checkinStaffInitiated.Value;
+        if (staffAssistedOnboarding.HasValue) Priority_StaffAssistedOnboarding_Enabled = staffAssistedOnboarding.Value;
         UpdateAudit();
     }
 

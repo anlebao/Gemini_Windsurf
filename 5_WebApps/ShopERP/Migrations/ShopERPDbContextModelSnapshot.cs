@@ -404,7 +404,22 @@ namespace VanAn.ShopERP.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(false);
 
+                    b.Property<bool?>("Priority_CheckinBooking_Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("Priority_CheckinGeofencePrompt_Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("Priority_CheckinNfc_Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("Priority_CheckinStaffInitiated_Enabled")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool?>("Priority_Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("Priority_StaffAssistedOnboarding_Enabled")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("QR_TableNumber_Enabled")

@@ -1,4 +1,4 @@
-﻿@page "/settings/shop-features"
+@page "/settings/shop-features"
 @rendermode InteractiveServer
 @using Microsoft.AspNetCore.Authorization
 @using VanAn.UI.Platform.Components
@@ -17,6 +17,7 @@
 @inject CommerceModeApiClient CommerceModeApi
 @inject ILoyaltyBudgetService LoyaltyBudget
 @inject ITenantAiKnowledgeSync? TenantAiSync
+@inject VanAn.CoreHub.Services.Priority.IPriorityMechanismGate MechanismGate
 
 <PageTitle>Cấu hình tính năng Shop</PageTitle>
 
@@ -304,6 +305,73 @@
                                    id="priority-enabled" @bind="settings.Priority_Enabled" />
                         </div>
                     </div>
+
+                    @* PR6A (SRS v2.1 D-TGL2): per-tenant priority mechanism toggles.
+                       Global OFF (SystemAdmin) -> disabled + tooltip. Null = chua set -> default D-TGL3. *@
+                    @if (settings.Priority_Enabled)
+                    {
+                        <div class="ms-4 ps-3 border-start mt-2" data-testid="priority-mechanisms-section">
+                            <p class="text-muted small mb-2">
+                                <strong>Cơ chế Priority</strong> — mục bị khoá khi quản trị nền tảng tắt toàn hệ thống.
+                            </p>
+
+                            <div class="feature-row" data-testid="toggle-mech-checkin-booking">
+                                <div class="feature-info">
+                                    <strong>Check-in tự động theo booking</strong>
+                                    <p class="text-muted small">Khách có booking confirmed đến giờ hẹn được tự check-in ưu tiên — không cần thao tác. Mặc định BẬT.</p>
+                                </div>
+                                <div class="form-check form-switch" title="@MechTooltip(VanAn.Shared.Domain.PriorityMechanism.CheckinBooking)">
+                                    <input class="form-check-input" type="checkbox" role="switch"
+                                           id="mech-checkin-booking" @bind="_mechBooking"
+                                           disabled="@(!MechGlobalOn(VanAn.Shared.Domain.PriorityMechanism.CheckinBooking))" />
+                                </div>
+                            </div>
+                            <div class="feature-row" data-testid="toggle-mech-checkin-nfc">
+                                <div class="feature-info">
+                                    <strong>Check-in NFC / QR cửa</strong>
+                                    <p class="text-muted small">Khách chạm tag NFC hoặc quét QR tại cửa để check-in. Mặc định BẬT.</p>
+                                </div>
+                                <div class="form-check form-switch" title="@MechTooltip(VanAn.Shared.Domain.PriorityMechanism.CheckinNfc)">
+                                    <input class="form-check-input" type="checkbox" role="switch"
+                                           id="mech-checkin-nfc" @bind="_mechNfc"
+                                           disabled="@(!MechGlobalOn(VanAn.Shared.Domain.PriorityMechanism.CheckinNfc))" />
+                                </div>
+                            </div>
+                            <div class="feature-row" data-testid="toggle-mech-checkin-geofence">
+                                <div class="feature-info">
+                                    <strong>Gợi ý check-in khi đến gần (geofence)</strong>
+                                    <p class="text-muted small">Khách đã opt-in hiện diện nhận gợi ý check-in 1-chạm khi ở gần cửa hàng. Mặc định TẮT — bật khi sẵn sàng pilot.</p>
+                                </div>
+                                <div class="form-check form-switch" title="@MechTooltip(VanAn.Shared.Domain.PriorityMechanism.CheckinGeofencePrompt)">
+                                    <input class="form-check-input" type="checkbox" role="switch"
+                                           id="mech-checkin-geofence" @bind="_mechGeofence"
+                                           disabled="@(!MechGlobalOn(VanAn.Shared.Domain.PriorityMechanism.CheckinGeofencePrompt))" />
+                                </div>
+                            </div>
+                            <div class="feature-row" data-testid="toggle-mech-checkin-staff">
+                                <div class="feature-info">
+                                    <strong>Nhân viên check-in hộ khách</strong>
+                                    <p class="text-muted small">Nhân viên tạo phiên ưu tiên hộ khách đã là VIP member + đồng ý hiện diện. Mặc định TẮT.</p>
+                                </div>
+                                <div class="form-check form-switch" title="@MechTooltip(VanAn.Shared.Domain.PriorityMechanism.CheckinStaffInitiated)">
+                                    <input class="form-check-input" type="checkbox" role="switch"
+                                           id="mech-checkin-staff" @bind="_mechStaffInit"
+                                           disabled="@(!MechGlobalOn(VanAn.Shared.Domain.PriorityMechanism.CheckinStaffInitiated))" />
+                                </div>
+                            </div>
+                            <div class="feature-row" data-testid="toggle-mech-staff-onboarding">
+                                <div class="feature-info">
+                                    <strong>Bán/tặng thẻ VIP tại quầy</strong>
+                                    <p class="text-muted small">Nhân viên tạo link thanh toán vé VIP cho khách ngay tại quầy. Mặc định TẮT — chờ mở bán vé.</p>
+                                </div>
+                                <div class="form-check form-switch" title="@MechTooltip(VanAn.Shared.Domain.PriorityMechanism.StaffAssistedOnboarding)">
+                                    <input class="form-check-input" type="checkbox" role="switch"
+                                           id="mech-staff-onboarding" @bind="_mechStaffOnboard"
+                                           disabled="@(!MechGlobalOn(VanAn.Shared.Domain.PriorityMechanism.StaffAssistedOnboarding))" />
+                                </div>
+                            </div>
+                        </div>
+                    }
                 </div>
 
                 <VanACard Header="Hiển thị trang cửa hàng (Tenant Profile Page)" CssClass="mt-4" data-testid="profile-card">
@@ -731,6 +799,17 @@
 
 @code {
     private ShopFeatureSettingsDto settings = new();
+    // PR6A: mechanism toggles — non-null locals, null DTO = chua set -> default D-TGL3
+    private bool _mechBooking = true, _mechNfc = true;
+    private bool _mechGeofence, _mechStaffInit, _mechStaffOnboard;
+    private IReadOnlyList<VanAn.CoreHub.Services.Priority.PriorityMechanismStateDto>? _mechStates;
+
+    private bool MechGlobalOn(VanAn.Shared.Domain.PriorityMechanism m) =>
+        _mechStates?.FirstOrDefault(x => x.Mechanism == m)?.GlobalEnabled ?? true;
+
+    private string MechTooltip(VanAn.Shared.Domain.PriorityMechanism m) =>
+        MechGlobalOn(m) ? string.Empty : "Quản trị nền tảng đang tắt cơ chế này toàn hệ thống";
+
     private bool loading = true;
     private string? errorMessage;
     private bool _isSaving;
@@ -808,6 +887,21 @@
             settings = await SettingsService.GetSettingsAsync(tenantId);
             _savedSnapshot = settings with { };
 
+            // PR6A: init mechanism locals tu DTO (null = default D-TGL3) + global states cho disable UI
+            _mechBooking = settings.Priority_CheckinBooking_Enabled ?? true;
+            _mechNfc = settings.Priority_CheckinNfc_Enabled ?? true;
+            _mechGeofence = settings.Priority_CheckinGeofencePrompt_Enabled ?? false;
+            _mechStaffInit = settings.Priority_CheckinStaffInitiated_Enabled ?? false;
+            _mechStaffOnboard = settings.Priority_StaffAssistedOnboarding_Enabled ?? false;
+            try
+            {
+                _mechStates = await MechanismGate.GetStatesAsync(tenantId);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Failed to load priority mechanism states — toggles render theo default");
+            }
+
             // G5/G2: ops-managed flags — SystemSetting "ShopFeature:{tenant}:{flag}"
             _customerContextDisabled = await SettingsService.IsEnabledAsync(tenantId, "CustomerContext_Disabled");
             _reqPlateText = await SettingsService.IsEnabledAsync(tenantId, "Greeting_RequirePlateText");
@@ -857,6 +951,13 @@
             ShopFeatureSettingsDto before = _savedSnapshot ?? settings;
             (bool SmartEntry, bool SmartEntryLlm, bool TenantAi, bool OcrMenuKnowledge) opsBefore =
                 _savedOpsFlags ?? (_smartEntryEnabled, _smartEntryLlmEnabled, _tenantAiEnabled, _ocrMenuKnowledgeAuto);
+
+            // PR6A: ghi mechanism toggles vao DTO truoc khi luu
+            settings.Priority_CheckinBooking_Enabled = _mechBooking;
+            settings.Priority_CheckinNfc_Enabled = _mechNfc;
+            settings.Priority_CheckinGeofencePrompt_Enabled = _mechGeofence;
+            settings.Priority_CheckinStaffInitiated_Enabled = _mechStaffInit;
+            settings.Priority_StaffAssistedOnboarding_Enabled = _mechStaffOnboard;
 
             settings = await SettingsService.UpdateSettingsAsync(tenantId, settings);
             // G5/G2: ghi ops-managed flags (SystemSetting rows — giống flag bật bằng SQL trước đây)
@@ -963,6 +1064,11 @@
         [nameof(ShopFeatureSettingsDto.SocialHub_Section_Enabled)] = "Mục Mạng xã hội (trang shop)",
         [nameof(ShopFeatureSettingsDto.AIChat_Enabled)] = "AI Chatbox",
         [nameof(ShopFeatureSettingsDto.Priority_Enabled)] = "Priority Network",
+        [nameof(ShopFeatureSettingsDto.Priority_CheckinBooking_Enabled)] = "Check-in tự động theo booking",
+        [nameof(ShopFeatureSettingsDto.Priority_CheckinNfc_Enabled)] = "Check-in NFC/QR cửa",
+        [nameof(ShopFeatureSettingsDto.Priority_CheckinGeofencePrompt_Enabled)] = "Gợi ý check-in geofence",
+        [nameof(ShopFeatureSettingsDto.Priority_CheckinStaffInitiated_Enabled)] = "NV check-in hộ khách",
+        [nameof(ShopFeatureSettingsDto.Priority_StaffAssistedOnboarding_Enabled)] = "Bán/tặng thẻ VIP tại quầy",
         [nameof(ShopFeatureSettingsDto.Home_CampaignSection_Enabled)] = "Khuyến mãi (trang chủ)",
         [nameof(ShopFeatureSettingsDto.Home_StoreSection_Enabled)] = "Thông tin cửa hàng (trang chủ)",
         [nameof(ShopFeatureSettingsDto.Home_FeaturedSection_Enabled)] = "SP nổi bật (trang chủ)",

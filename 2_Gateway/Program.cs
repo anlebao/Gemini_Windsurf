@@ -1999,6 +1999,7 @@ namespace VanAn.Gateway
 
             // PR1D (VanAn Priority): opt-in flags + onboarding orchestration over PR1A services.
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityOnboardingService, VanAn.CoreHub.Services.Priority.PriorityOnboardingService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityMechanismGate, VanAn.CoreHub.Services.Priority.PriorityMechanismGate>(); // PR6A
 
             // PR1B (VanAn Priority): consent enforcement — fail-closed decisions, short-TTL
             // decision cache, NATS invalidation subscriber. Internal surface only;

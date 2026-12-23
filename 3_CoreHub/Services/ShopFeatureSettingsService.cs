@@ -137,6 +137,16 @@ public class ShopFeatureSettingsService : IShopFeatureSettingsService
             // VS1: loại hình quán — DTO non-null enum → luôn truyền explicit
             venueType: settings.VenueType);
 
+        // PR6A: priority mechanism toggles — dedicated setter, null-preserve per flag.
+        // Chạy cả sync path (UpsertSyncedSettingsAsync) lẫn UI update path: DTO nullable,
+        // payload cũ thiếu field → null → preserve giá trị hiện có thay vì reset.
+        entity.SetPriorityMechanismToggles(
+            settings.Priority_CheckinBooking_Enabled,
+            settings.Priority_CheckinNfc_Enabled,
+            settings.Priority_CheckinGeofencePrompt_Enabled,
+            settings.Priority_CheckinStaffInitiated_Enabled,
+            settings.Priority_StaffAssistedOnboarding_Enabled);
+
         return entity;
     }
 
@@ -312,6 +322,12 @@ public class ShopFeatureSettingsService : IShopFeatureSettingsService
         // PR1D: null coalesce → false (null = OFF for legacy rows)
         Priority_Enabled = entity.Priority_Enabled == true,
         // VS1: non-nullable entity column, default Generic
-        VenueType = entity.VenueType
+        VenueType = entity.VenueType,
+        // PR6A: nullable pass-through — null = chưa set (gate coalesce D-TGL3 default)
+        Priority_CheckinBooking_Enabled = entity.Priority_CheckinBooking_Enabled,
+        Priority_CheckinNfc_Enabled = entity.Priority_CheckinNfc_Enabled,
+        Priority_CheckinGeofencePrompt_Enabled = entity.Priority_CheckinGeofencePrompt_Enabled,
+        Priority_CheckinStaffInitiated_Enabled = entity.Priority_CheckinStaffInitiated_Enabled,
+        Priority_StaffAssistedOnboarding_Enabled = entity.Priority_StaffAssistedOnboarding_Enabled
     };
 }

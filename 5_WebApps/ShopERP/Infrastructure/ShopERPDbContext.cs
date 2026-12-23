@@ -37,6 +37,8 @@ namespace VanAn.ShopERP.Infrastructure
 
         // Outbox pattern tables
         public DbSet<CoreOutboxMessage> OutboxMessages { get; set; }
+        // PR6A: interface contract only — Ignored in SQLite model (PG platform-owned, SRS v2.1 §5.1).
+        public DbSet<PriorityPlanCatalog> PriorityPlanCatalogs { get; set; }
         // PA-7: interface contract only — Ignored in SQLite model below (central PG-only).
         public DbSet<VanAn.CoreHub.Infrastructure.ProcessedSyncEvent> ProcessedSyncEvents { get; set; }
         // PA-10: interface contract only — Ignored in SQLite model (central PG-only mirror).
@@ -574,6 +576,17 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<AppointmentOffering>(); // I4.5 — PG-only (Gateway)
             _ = modelBuilder.Ignore<Cell>(); // Edge-Cell S2-9 — fleet registry is PG-only (Gateway)
             _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.ProcessedSyncEvent>(); // PA-7 — ingest dedup ledger is central PG-only
+            _ = modelBuilder.Ignore<PriorityPlanCatalog>(); // PR6A — PG platform-owned (SRS v2.1 §5.1)
+            _ = modelBuilder.Ignore<PriorityPlanCatalogId>();
+            // PR6A: credential + partner-network entities are Gateway PG-only (leak vào model qua
+            // ApplyConfigurationsFromAssembly) — never queried from ShopERP SQLite.
+            _ = modelBuilder.Ignore<CredentialIssuer>();
+            _ = modelBuilder.Ignore<CredentialPresentation>();
+            _ = modelBuilder.Ignore<CustomerCredential>();
+            _ = modelBuilder.Ignore<CustomerCredentialEvent>();
+            _ = modelBuilder.Ignore<CustomerCredentialEvidence>();
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.PartnerNetwork>();
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.PartnerNetworkTenant>();
             _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.CellReceipt>(); // PA-10 — receipt↔voucher mirror is central PG-only
 
             // PA-10: SQLITE-ONLY — per-cell receipt counter (RC-<cellcode>-<seq>).

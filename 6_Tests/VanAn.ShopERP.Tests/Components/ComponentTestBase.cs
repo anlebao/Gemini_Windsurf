@@ -50,6 +50,17 @@ public class ComponentTestBase : TestContext
             sp => new Mock<ICredentialIssuerApiClient>().Object);
         Services.AddSingleton<IPrivacyRequestsAdminApiClient>(
             sp => new Mock<IPrivacyRequestsAdminApiClient>().Object);
+
+        // PR6A (T2): ShopFeatures page [Inject] IPriorityMechanismGate;
+        // PriorityMechanisms admin page [Inject] IPriorityMechanismsAdminApiClient.
+        var mockGate = new Mock<VanAn.CoreHub.Services.Priority.IPriorityMechanismGate>();
+        mockGate.Setup(g => g.GetStatesAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<VanAn.CoreHub.Services.Priority.PriorityMechanismStateDto>());
+        mockGate.Setup(g => g.IsActiveAsync(It.IsAny<VanAn.Shared.Domain.PriorityMechanism>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        Services.AddSingleton(mockGate.Object);
+        Services.AddSingleton<IPriorityMechanismsAdminApiClient>(
+            sp => new Mock<IPriorityMechanismsAdminApiClient>().Object);
         
         // Register ITenantProvider mock — required by Blazor components with [Inject] ITenantProvider
         var mockTenantProvider = new Mock<ITenantProvider>();
