@@ -63,7 +63,84 @@ public class PriorityMembershipHttpService(
         var resp = await _httpClient.SendAsync(request, ct);
         return resp.IsSuccessStatusCode;
     }
+
+    /// <summary>PR6C: GET /plans — catalog đang bán (public, không cần token). Fail-open: empty → picker ẩn.</summary>
+    public async Task<IReadOnlyList<PriorityPlanModel>> GetPlansAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var resp = await _httpClient.GetAsync("/api/v1/priority/membership/plans", ct);
+            if (!resp.IsSuccessStatusCode) return Array.Empty<PriorityPlanModel>();
+            return await resp.Content.ReadFromJsonAsync<List<PriorityPlanModel>>(_jsonOpts, ct)
+                   ?? new List<PriorityPlanModel>();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Priority plans fetch failed — picker hidden.");
+            return Array.Empty<PriorityPlanModel>();
+        }
+    }
+
+    /// <summary>PR6C: POST /subscribe-plan — mua theo plan catalog (vé/membership). Credit grant khi payment confirm.</summary>
+    public async Task<PrioritySubscribeResultModel?> SubscribePlanAsync(
+        string planCode, string customerToken, string? returnUrl = null, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/priority/membership/subscribe-plan");
+        request.Headers.Add("X-Customer-Token", customerToken);
+        request.Content = JsonContent.Create(new { planCode, returnUrl });
+        var resp = await _httpClient.SendAsync(request, ct);
+        var body = await resp.Content.ReadFromJsonAsync<PrioritySubscribeResultModel>(_jsonOpts, ct);
+        if (body is null)
+            return new PrioritySubscribeResultModel(false, $"http_{(int)resp.StatusCode}", null, null, null, null, null);
+        return body with { Success = resp.IsSuccessStatusCode && body.Success };
+    }
+
+    /// <summary>PR6C: GET /wallet — ví credit VIP. Fail-open: null → card ẩn.
+    /// Endpoint không gate theo feature flag (credit là tiền khách đã trả).</summary>
+    public async Task<PriorityWalletViewModel?> GetWalletAsync(string customerToken, CancellationToken ct = default)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/priority/membership/wallet");
+            request.Headers.Add("X-Customer-Token", customerToken);
+            var resp = await _httpClient.SendAsync(request, ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadFromJsonAsync<PriorityWalletViewModel>(_jsonOpts, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Priority wallet fetch failed — card hidden.");
+            return null;
+        }
+    }
 }
+
+/// <summary>PR6C — mirror PriorityPlanView (Gateway). ExpiryPolicy int mirror enum server-side.</summary>
+public sealed record PriorityPlanModel(
+    string Code,
+    string NameVi,
+    int DurationDays,
+    decimal PriceVnd,
+    bool AutoRenew,
+    bool GrantsAnnualDiscount,
+    int ExpiryPolicy)
+{
+    /// <summary>Vé VIP ngắn hạn: credit hết hạn theo duration — không gia hạn.</summary>
+    public bool IsTicket => !AutoRenew && ExpiryPolicy == 1; // CreditExpiryPolicy.ExpiresWithDuration
+}
+
+/// <summary>PR6C — mirror CreditWalletView (Gateway): balance + lots FEFO order.</summary>
+public sealed record PriorityWalletViewModel(
+    bool HasAccount,
+    decimal BalanceVnd,
+    IReadOnlyList<PriorityCreditLotModel> Lots);
+
+public sealed record PriorityCreditLotModel(
+    Guid LotId,
+    string PlanCode,
+    decimal RemainingVnd,
+    DateTime PurchasedAt,
+    DateTime? ExpiresAt);
 
 /// <summary>Mirror của PriorityMembershipView (Gateway) — JSON snake/camel insensitive.</summary>
 public sealed record PriorityMembershipViewModel(

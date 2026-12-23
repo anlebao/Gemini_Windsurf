@@ -227,6 +227,44 @@
                 }
             </VanACard>
         }
+        @* ── PR6C3 (SRS v2.2): phí check-in VIP trừ từ credit ví khách + discount cho member annual.
+           In-place trên version hiện tại — không tạo version mới (precedent AI guidance). *@
+        <VanACard Header="Phí check-in VIP (credit)" data-testid="vip-checkin-pricing-card">
+            <p class="text-muted small">
+                Mỗi lần khách VIP check-in, hệ thống trừ credit trong ví của khách theo mức phí này.
+                Khách mua membership theo năm được giảm giá phí theo tỉ lệ bạn chọn (10–15%).
+                Để 0đ nếu miễn phí check-in.
+            </p>
+            <div class="row g-3 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label" for="vip-fee">Phí mỗi lượt check-in (đ)</label>
+                    <input id="vip-fee" type="number" class="form-control" min="0" max="1000000" step="1000"
+                           @bind="_vipFee" data-testid="vip-fee-input" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="vip-discount">Giảm cho member năm (%)</label>
+                    <input id="vip-discount" type="number" class="form-control" min="10" max="15" step="1"
+                           placeholder="10–15" @bind="_vipDiscount" data-testid="vip-discount-input" />
+                </div>
+                <div class="col-md-6">
+                    <VanAButton Variant="primary" OnClick="SaveVipPricingAsync" IsLoading="@_saving"
+                                Disabled="@(!IsVipPricingValid())" data-testid="btn-save-vip-pricing">
+                        Lưu phí check-in VIP
+                    </VanAButton>
+                </div>
+            </div>
+            @if (_current is not null && (_current.VipCheckinFeeVnd is not null || _current.AnnualDiscountPercent is not null))
+            {
+                <p class="mt-2 mb-0 small" style="color:var(--vanan-text-secondary, #666);"
+                   data-testid="vip-pricing-current">
+                    Đang áp dụng: <strong>@((_current.VipCheckinFeeVnd ?? 0m).ToString("N0"))đ/lượt</strong>
+                    @if (_current.AnnualDiscountPercent is not null)
+                    {
+                        <text> · member năm giảm <strong>@_current.AnnualDiscountPercent%</strong></text>
+                    }
+                </p>
+            }
+        </VanACard>
     </MeteringDenyGate>
     }
 </div>
@@ -315,6 +353,9 @@
     private bool _showAccountantConfirm;
     private bool _showUnconfirm;
 
+    private decimal _vipFee;
+    private int? _vipDiscount;
+
     protected override async Task OnInitializedAsync()
     {
         if (TenantProvider.HasTenant)
@@ -335,6 +376,31 @@
         _mode = _current?.ServiceFeeMode ?? ServiceFeeMode.None;
         _percent = _current?.ServiceFeePercent;
         _fixedVnd = _current?.ServiceFeeFixedVnd;
+        _vipFee = _current?.VipCheckinFeeVnd ?? 0m;
+        _vipDiscount = _current?.AnnualDiscountPercent;
+    }
+
+    private bool IsVipPricingValid()
+        => _vipFee is >= 0m and <= 1_000_000m
+           && (_vipDiscount is null or >= 10 and <= 15);
+
+    private async Task SaveVipPricingAsync()
+    {
+        _saving = true;
+        _error = null;
+        try
+        {
+            await ConfigService.SetVipCheckinPricingAsync(Tid, _vipFee, _vipDiscount, userId: null);
+            _saved = "Đã lưu phí check-in VIP — áp ngay cho các phiên check-in mới.";
+            await ReloadAsync();
+        }
+        catch (ArgumentOutOfRangeException ex) { _error = ex.Message; }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "VIP checkin pricing save failed for tenant {TenantId}", TenantProvider.TenantId);
+            _error = "Lưu phí check-in VIP thất bại. Vui lòng thử lại.";
+        }
+        finally { _saving = false; }
     }
 
     private bool IsFormValid() => _mode switch

@@ -86,6 +86,10 @@
                     <PriorityMembershipCard Membership="_membership" CustomerToken="_customerToken"
                                             OnChanged="LoadMembershipAsync" />
                 </div>
+
+                @* PR6C: ví credit + plan picker (vé/membership theo catalog). *@
+                <PriorityWalletCard CustomerToken="_customerToken" />
+                <PriorityPlanPicker CustomerToken="_customerToken" />
             </div>
         }
         else
@@ -173,6 +177,10 @@
             @* PR3B: membership/subscription card — level + hạn + gia hạn/hủy. *@
             <PriorityMembershipCard Membership="_membership" CustomerToken="_customerToken"
                                     OnChanged="LoadMembershipAsync" />
+
+            @* PR6C: ví credit + plan picker — member cũng nạp thêm credit được. *@
+            <PriorityWalletCard CustomerToken="_customerToken" />
+            <PriorityPlanPicker CustomerToken="_customerToken" />
 
             @* Benefits section — static positive-data MVP + PR5C credentials secondary entry. *@
             <div class="card p-4 mb-3" data-testid="priority-benefits">

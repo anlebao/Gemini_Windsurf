@@ -1,0 +1,103 @@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Services.Http
+@inject PriorityMembershipHttpService MembershipHttp
+@inject NavigationManager Navigation
+
+@* PR6C (SRS v2.2): plan picker — vé VIP ngắn hạn + membership từ plan catalog.
+   Self-contained: tự load plans, fail-open (empty/error → ẩn hẳn).
+   Mua → subscribe-plan → redirect checkoutUrl (Tingee/VietQR). Credit grant
+   xảy ra server-side khi payment confirm — UI không cần reload sau redirect. *@
+
+@if (_plans.Count > 0)
+{
+    <div class="card p-4 mb-3" data-testid="plan-picker">
+        <h5 class="vanan-priority-display mb-3">Nạp credit VIP</h5>
+        <p class="small" style="color:var(--vanan-priority-text-secondary);">
+            Credit dùng để trả phí check-in ưu tiên tại cửa hàng đối tác — trừ dần mỗi lần sử dụng.
+        </p>
+
+        @foreach (var plan in _plans)
+        {
+            <div class="d-flex justify-content-between align-items-center py-2 @(plan != _plans[^1] ? "border-bottom" : "")"
+                 data-testid="plan-option-@plan.Code">
+                <div>
+                    <strong data-testid="plan-name-@plan.Code">@plan.NameVi</strong>
+                    <div class="small" style="color:var(--vanan-priority-text-secondary);">
+                        @if (plan.IsTicket)
+                        {
+                            <text>Hiệu lực @plan.DurationDays ngày — credit hết hạn cùng vé</text>
+                        }
+                        else
+                        {
+                            <text>Hiệu lực @plan.DurationDays ngày — credit không hết hạn, chuyển kỳ sau</text>
+                        }
+                        @if (plan.GrantsAnnualDiscount)
+                        {
+                            <text> · Giảm giá phí check-in tại cửa hàng áp dụng</text>
+                        }
+                    </div>
+                </div>
+                <div class="text-end ms-3">
+                    <div class="fw-bold" data-testid="plan-price-@plan.Code">@plan.PriceVnd.ToString("N0")đ</div>
+                    <VanAnButton Variant="ButtonVariant.Primary"
+                                 OnClick="() => BuyAsync(plan.Code)"
+                                 Disabled="@(_busyCode is not null)"
+                                 data-testid="@($"plan-buy-{plan.Code}")">
+                        @(_busyCode == plan.Code ? "Đang tạo..." : "Mua")
+                    </VanAnButton>
+                </div>
+            </div>
+        }
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="mt-2 small text-danger" data-testid="plan-picker-error">@_error</div>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>Token khách — null/empty → picker ẩn (chưa login không mua được).</summary>
+    [Parameter] public string? CustomerToken { get; set; }
+
+    private IReadOnlyList<PriorityPlanModel> _plans = Array.Empty<PriorityPlanModel>();
+    private string? _busyCode;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (string.IsNullOrEmpty(CustomerToken)) return;
+        _plans = await MembershipHttp.GetPlansAsync();
+    }
+
+    private async Task BuyAsync(string planCode)
+    {
+        if (_busyCode is not null || string.IsNullOrEmpty(CustomerToken)) return;
+        _busyCode = planCode;
+        _error = null;
+        try
+        {
+            var result = await MembershipHttp.SubscribePlanAsync(planCode, CustomerToken);
+            if (result?.Success == true && !string.IsNullOrEmpty(result.CheckoutUrl))
+            {
+                Navigation.NavigateTo(result.CheckoutUrl);
+                return;
+            }
+            _error = result?.Error switch
+            {
+                "already_subscribed" => "Bạn đã có gói đang hiệu lực — hết hạn mới mua tiếp được.",
+                "mechanism_disabled" or "membership_disabled" or "price_not_configured" or "plan_inactive"
+                    => "Gói này tạm chưa mở bán — vui lòng quay lại sau.",
+                _ => "Không tạo được link thanh toán — vui lòng thử lại."
+            };
+        }
+        catch
+        {
+            _error = "Không tạo được link thanh toán — vui lòng thử lại.";
+        }
+        finally
+        {
+            _busyCode = null;
+        }
+    }
+}

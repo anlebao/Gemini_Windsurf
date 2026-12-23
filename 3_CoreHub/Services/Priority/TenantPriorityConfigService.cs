@@ -51,6 +51,10 @@ public interface ITenantPriorityConfigService
     /// <summary>PR4B (G-7): owner opt-in AI guidance assist — default OFF, sync sang PG replica.</summary>
     Task<TenantPriorityConfig> SetAiGuidanceEnabledAsync(
         TenantId tenantId, bool enabled, Guid? userId, CancellationToken ct = default);
+
+    /// <summary>PR6C3 (SRS v2.2): phí check-in VIP + discount annual 10–15% — in-place version hiện tại.</summary>
+    Task<TenantPriorityConfig> SetVipCheckinPricingAsync(
+        TenantId tenantId, decimal feeVnd, int? annualDiscountPercent, Guid? userId, CancellationToken ct = default);
 }
 
 /// <summary>
