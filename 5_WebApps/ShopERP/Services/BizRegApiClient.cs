@@ -144,6 +144,26 @@ public sealed class BizRegApiClient : GatewayAdminApiClientBase, IBizRegApiClien
     private sealed record GuideDto(string Markdown);
     private sealed record CreatePackDto(List<BizRegPackDocDto> Docs);
 
+    /// <summary>
+    /// Controller trả error 2 shape không nhất quán: `{errors:[...]}` (validation endpoints)
+    /// và `{error:"..."}` (generate-pack, OCR, transitions...). Parse cả hai — nếu không
+    /// message thật bị nuốt, user chỉ thấy fallback vô nghĩa ("generate-pack failed").
+    /// </summary>
+    private static async Task<List<string>> ReadErrorsAsync(HttpResponseMessage res, CancellationToken ct)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
+            if (doc.RootElement.TryGetProperty("errors", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                return arr.EnumerateArray().Select(e => e.GetString() ?? "")
+                    .Where(s => s.Length > 0).ToList();
+            if (doc.RootElement.TryGetProperty("error", out var single) && single.ValueKind == JsonValueKind.String)
+                return new List<string> { single.GetString()! };
+        }
+        catch (JsonException) { }
+        return new List<string>();
+    }
+
     public async Task<IReadOnlyList<BizRegCaseDto>> ListCasesAsync(string? status, string? kind,
         string? q, int page, int pageSize, CancellationToken ct = default)
     {
@@ -175,8 +195,8 @@ public sealed class BizRegApiClient : GatewayAdminApiClientBase, IBizRegApiClien
         await AuthorizeAsync();
         var res = await HttpClient.PatchAsJsonAsync($"{Base}/cases/{id}/profile", new { ProfileJson = profileJson }, ct);
         if (res.IsSuccessStatusCode) return Array.Empty<string>();
-        var errs = await res.Content.ReadFromJsonAsync<ErrorsDto>(ct);
-        return errs?.Errors ?? new List<string> { $"HTTP {(int)res.StatusCode}" };
+        var errs = await ReadErrorsAsync(res, ct);
+        return errs.Count > 0 ? errs : new List<string> { $"HTTP {(int)res.StatusCode}" };
     }
 
     public async Task<IReadOnlyList<string>> ValidateCaseAsync(Guid id, CancellationToken ct = default)
@@ -252,8 +272,10 @@ public sealed class BizRegApiClient : GatewayAdminApiClientBase, IBizRegApiClien
         var res = await HttpClient.PostAsync($"{Base}/cases/{id}/generate-pack", null, ct);
         if (res.IsSuccessStatusCode)
             return (await res.Content.ReadFromJsonAsync<CreatePackDto>(ct))?.Docs ?? new();
-        var errs = await res.Content.ReadFromJsonAsync<ErrorsDto>(ct);
-        throw new InvalidOperationException(string.Join("; ", errs?.Errors ?? new List<string> { "generate-pack failed" }));
+        var errs = await ReadErrorsAsync(res, ct);
+        throw new InvalidOperationException(errs.Count > 0
+            ? string.Join("; ", errs)
+            : $"generate-pack failed (HTTP {(int)res.StatusCode})");
     }
 
     public async Task<IReadOnlyList<BizRegPackDocDto>> ListPackAsync(Guid id, CancellationToken ct = default)
