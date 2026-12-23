@@ -192,6 +192,12 @@ else
                                             <button type="button" class="btn btn-sm btn-outline-primary"
                                                     data-testid="vsic-search" @onclick="SearchVsicAsync">Tìm</button>
                                         </div>
+                                        @if (_vsicResults is { Count: 0 })
+                                        {
+                                            <p class="text-muted mt-1 mb-0" data-testid="vsic-empty">
+                                                Không tìm thấy ngành phù hợp — thử gõ ít từ khóa hơn (vd "công nghệ thông tin", "62").
+                                            </p>
+                                        }
                                         @if (_vsicResults is { Count: > 0 })
                                         {
                                             <ul class="list-unstyled mt-1" data-testid="vsic-results">
@@ -299,7 +305,8 @@ else
                 {
                     <section class="doc-slot border rounded p-2 mb-2" data-testid="@($"doc-slot-{sec.Kind}")">
                         <header class="d-flex gap-2 align-items-center">
-                            <strong>@sec.Kind</strong>
+                            <strong>@DocKindLabels.Label(sec.Kind)</strong>
+                            <small class="text-muted">(@sec.Kind)</small>
                             @if (sec.Required)
                             {
                                 <span class="badge @SlotBadge(sec)"
@@ -425,8 +432,12 @@ else
                             <input class="form-control" data-testid="member-pct" @bind="_mPct" />
                         </div>
                         <div>
-                            <label>Ngày sinh</label>
+                            <label>Ngày sinh <small class="text-muted">(ngày/tháng/năm)</small></label>
                             <input class="form-control" type="date" data-testid="member-dob" @bind="_mDob" />
+                            @if (_mDob.HasValue)
+                            {
+                                <small class="text-muted" data-testid="member-dob-confirm">@_mDob.Value.ToString("dd/MM/yyyy")</small>
+                            }
                         </div>
                         <div>
                             <label>Giới tính</label>
@@ -906,12 +917,12 @@ window.vananBizReg = {
 
     private string NextAction(BizRegCaseDto c) => c.Status switch
     {
-        "Draft" => "Nhập profile (tab Profile) → chuyển CollectingDocs để thu giấy tờ.",
-        "CollectingDocs" => $"Giấy tờ bắt buộc đã verify {VerifiedRequired()}/{_requiredKinds.Count} — upload & verify đủ ở tab Docs → DocsReady.",
-        "DocsReady" => "Sinh bộ hồ sơ (tab Dossier → 'Sinh bộ hồ sơ').",
-        "PackGenerated" => "In từng văn bản (tab Dossier → In) → giao chủ hộ ký → ReadyToSubmit.",
-        "ReadyToSubmit" => "Nộp hồ sơ theo hướng dẫn (tab Guide) → chờ biên nhận cổng.",
-        "OwnerSubmitted" => $"Đang chờ cơ quan xử lý{(c.SubmittedAt != null ? $" ({(int)(DateTime.UtcNow - c.SubmittedAt.Value).TotalDays} ngày)" : "")} — theo dõi tab Mails; khi có GCN → tab Hậu kỳ ghi nhận MST.",
+        "Draft" => "Nhập thông tin ở tab Hồ sơ → chuyển CollectingDocs để thu giấy tờ.",
+        "CollectingDocs" => $"Giấy tờ bắt buộc đã verify {VerifiedRequired()}/{_requiredKinds.Count} — upload & verify đủ ở tab Giấy tờ → DocsReady.",
+        "DocsReady" => "Sinh bộ hồ sơ (tab Bộ hồ sơ → nút 'Sinh bộ hồ sơ').",
+        "PackGenerated" => "In từng văn bản (tab Bộ hồ sơ → In) → giao chủ hộ ký → ReadyToSubmit.",
+        "ReadyToSubmit" => "Nộp hồ sơ theo tab Hướng dẫn → chờ biên nhận cổng.",
+        "OwnerSubmitted" => $"Đang chờ cơ quan xử lý{(c.SubmittedAt != null ? $" ({(int)(DateTime.UtcNow - c.SubmittedAt.Value).TotalDays} ngày)" : "")} — theo dõi tab Mail; khi có GCN → tab Hậu kỳ ghi nhận MST.",
         "SupplementRequested" => "Cơ quan yêu cầu bổ sung — sửa hồ sơ, sinh pack mới, chủ hộ nộp lại.",
         "Issued" => "Hậu kỳ: provision/link tenant + checklist (tab Hậu kỳ).",
         "Completed" => "Case đã hoàn tất.",

@@ -329,23 +329,23 @@ public class RegistrationIntakeTests
         errors.Should().Contain(e => e.Contains("minutes") || e.Contains("biên bản") || e.Contains("hộ gia đình"));
     }
 
-    [Fact(DisplayName = "Htx_Under7Members_Error")]
-    public void Htx_Under7_Error()
+    [Fact(DisplayName = "Htx_Under5Members_Error — BR-10: ngưỡng 5 theo Luật HTX 2023")]
+    public void Htx_Under5_Error()
     {
         var c = NewCase(LegalForm.Cooperative);
-        var members = Enumerable.Range(1, 6)
+        var members = Enumerable.Range(1, 4)
             .Select(i => Member(c, $"TV{i}", legalRep: i == 1)).ToList();
         var docs = new List<CaseDocument> { Doc(c, "chuong_trinh_hd", true) };
 
         Validate("HTX_NEW", ValidProfile(capital: null), members, docs)
-            .Should().Contain(e => e.Contains("7"));
+            .Should().Contain(e => e.Contains("5"));
     }
 
-    [Fact(DisplayName = "Htx_Valid_7Members_WithChuongTrinhHd")]
+    [Fact(DisplayName = "Htx_Valid_5Members_WithChuongTrinhHd — BR-10: 5 thành viên đủ điều kiện")]
     public void Htx_Valid()
     {
         var c = NewCase(LegalForm.Cooperative);
-        var members = Enumerable.Range(1, 7)
+        var members = Enumerable.Range(1, 5)
             .Select(i => Member(c, $"TV{i}", legalRep: i == 1)).ToList();
         var docs = new List<CaseDocument> { Doc(c, "chuong_trinh_hd", true) };
 

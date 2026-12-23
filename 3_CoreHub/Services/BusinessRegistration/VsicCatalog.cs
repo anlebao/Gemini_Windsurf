@@ -26,15 +26,27 @@ public sealed class VsicCatalog
     public VsicIndustry? Find(string code)
         => AllItems.FirstOrDefault(v => string.Equals(v.Code, code?.Trim(), StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// BR-10: token-match AND — mỗi từ trong query (sau normalize) phải xuất hiện trong tên ngành,
+    /// không bắt buộc liền nhau. Rank: code-prefix &gt; substring nguyên cụm &gt; token rời. Trước đây
+    /// substring nguyên cụm nên "dịch vụ công nghệ thông tin" miss ngành có từ xen giữa.
+    /// </summary>
     public IReadOnlyList<VsicIndustry> Search(string? q, int take = 50)
     {
         if (string.IsNullOrWhiteSpace(q))
-            return AllItems.Take(take).ToList();
+            return AllItems.Take(Math.Clamp(take, 1, 200)).ToList();
         var norm = Normalize(q);
+        var tokens = norm.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return AllItems
-            .Where(v => v.Code.StartsWith(norm, StringComparison.OrdinalIgnoreCase)
-                     || Normalize(v.Name).Contains(norm))
+            .Select(v => (Item: v, NormName: Normalize(v.Name)))
+            .Where(x => x.Item.Code.StartsWith(norm, StringComparison.OrdinalIgnoreCase)
+                     || tokens.All(t => x.NormName.Contains(t)))
+            .Select(x => (x.Item, Score: x.Item.Code.StartsWith(norm, StringComparison.OrdinalIgnoreCase) ? 0
+                : x.NormName.Contains(norm) ? 1 : 2))
+            .OrderBy(x => x.Score)
+            .ThenBy(x => x.Item.Name.Length)
             .Take(Math.Clamp(take, 1, 200))
+            .Select(x => x.Item)
             .ToList();
     }
 

@@ -5,7 +5,7 @@ using CaseStatus = VanAn.Shared.Domain.Aggregates.BusinessRegistrationAggregate.
 namespace VanAn.CoreHub.Services.BusinessRegistration;
 
 // ── BR-2: 6 strategies đăng ký mới (SRS §3.3, task card §2.2) ──────────────
-// Amendment strategies → BR-6. HTX ngưỡng ≥7 [G10 — verify NĐ 295/2026 trước deploy].
+// Amendment strategies → BR-6. HTX ngưỡng ≥5 [G10 — khoản 7 Điều 4 Luật 17/2023/QH15].
 
 /// <summary>
 /// Base strategy — luật chung: profile tối thiểu + CSHL (DN) + capital consistency.
@@ -160,8 +160,8 @@ public abstract class RegistrationStrategyBase : IRegistrationProcedureStrategy
         sb.AppendLine($"**Lệ phí:** {feeNote}");
         sb.AppendLine();
         sb.AppendLine("**Giấy tờ kèm theo:**");
-        foreach (var d in Definition.RequiredDocKinds) sb.AppendLine($"- {d}");
-        foreach (var t in Definition.DossierTemplateCodes) sb.AppendLine($"- {t} (bản in)");
+        foreach (var d in Definition.RequiredDocKinds) sb.AppendLine($"- {DocKindLabels.Label(d)}");
+        foreach (var t in Definition.DossierTemplateCodes) sb.AppendLine($"- {DocKindLabels.Label(t)} (bản in)");
         sb.AppendLine();
         if (@case.SubMode == BusinessRegistrationCase.SubmissionMode.Service)
         {
@@ -334,8 +334,9 @@ public sealed class NewHtxStrategy : RegistrationStrategyBase
 {
     public NewHtxStrategy(VsicCatalog c) : base(c) { }
 
-    // [G10] ngưỡng ≥7 thành viên theo Luật HTX 2023 — verify NĐ 295/2026 trước deploy prod.
-    public const int MinMembers = 7;
+    // [G10] ≥5 thành viên — khoản 7 Điều 4 Luật HTX 17/2023/QH15 (hiệu lực 01/07/2024),
+    // thay ngưỡng 7 của Luật HTX 2012. Trước đây để 7 (luật cũ) — BR-10 sửa về 5.
+    public const int MinMembers = 5;
     protected override bool IsEnterprise => false;
 
     public override RegistrationProcedureDefinition Definition { get; } = new(
