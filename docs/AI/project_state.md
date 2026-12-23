@@ -195,6 +195,8 @@ Demo:  CF tunnel → nginx → demo-* containers (gateway, shoperp, khachlink,
 
 ## RESUME POINT — 2026-12-23 (PR6C prepaid wallet, user tắt máy giữa chừng)
 
+> **✅ HOÀN TẤT + PUSHED `442e788b` (2026-12-23).** Toàn bộ backend PR6C1-3: wallet/grant/burn/expiry + plan purchase + NATS burn subscriber + tenant pricing sync + expiry worker + admin API + seed script. Tests 29/29 xanh (wallet 12 + purchase 9 + burn 8). Còn lại: (1) RV demo host sau deploy — seed plans + e2e mua vé → check-in trừ credit; (2) PR6C-UI plan picker KhachLink + wallet view + tenant owner fee/discount inputs (defer); (3) flake T41/T28b fail intermittent full-suite parallel nhưng pass 6/6 isolated — pre-existing parallelism bug (rule T3), cần xử lý riêng.
+
 ### User decisions đã chốt (QUAN TRỌNG — không hỏi lại)
 - Vé pilot = **credit trả trước 50k, hết hạn 7 ngày** — cùng model ví với membership (user chọn qua ask_user_question)
 - Membership: annual 1.9tr / monthly 300k — nạp credit, KHÔNG hoàn tiền, rollover, KHÔNG x1.5 (đã hủy), KHÔNG lãi
