@@ -47,6 +47,11 @@ public interface IPriorityCreditWalletService
         CreditExpiryPolicy expiryPolicy, int durationDays,
         Guid paymentId, DateTime? nowUtc = null, CancellationToken ct = default);
 
+    /// <summary>PR6D (ONB-3): grant credit tặng không qua payment — idempotent theo grantId (subscription Id).</summary>
+    Task<CreditGrantResult> GrantPromotionalAsync(
+        Guid customerId, decimal amountVnd, int expiresInDays,
+        Guid grantId, string note, DateTime? nowUtc = null, CancellationToken ct = default);
+
     /// <summary>
     /// Burn phí check-in — idempotent theo sessionId. Trừ tối đa = min(fee, balance).
     /// Trả về Partial=true khi không đủ credit trừ hết phí.
@@ -116,6 +121,40 @@ public class PriorityCreditWalletService(
         await db.SaveChangesAsync(ct);
         logger?.LogInformation("Credit grant: customer {CustomerId} +{Amount} plan {Plan} lot {LotId}",
             customerId, amountVnd, planCode, lot.Id);
+        return CreditGrantResult.Applied;
+    }
+
+    /// <summary>PR6D: grant tặng — lot kind Adjustment, hết hạn theo expiresInDays. Idempotent theo grantId.</summary>
+    public async Task<CreditGrantResult> GrantPromotionalAsync(
+        Guid customerId, decimal amountVnd, int expiresInDays,
+        Guid grantId, string note, DateTime? nowUtc = null, CancellationToken ct = default)
+    {
+        var now = (nowUtc ?? DateTime.UtcNow).ToUniversalTime();
+        var key = $"grant:{grantId:N}";
+
+        var exists = await db.PriorityCreditLedgerEntries.IgnoreQueryFilters()
+            .AnyAsync(e => e.IdempotencyKey == key, ct);
+        if (exists) return CreditGrantResult.AlreadyProcessed;
+
+        var account = await db.PriorityCreditAccounts.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(a => a.CustomerId == customerId, ct);
+        if (account == null)
+        {
+            account = PriorityCreditAccount.CreateFor(customerId);
+            db.PriorityCreditAccounts.Add(account);
+        }
+
+        var lot = PriorityCreditLot.Create(account.Id, "staff-grant", amountVnd, now, now.AddDays(expiresInDays));
+        db.PriorityCreditLots.Add(lot);
+
+        account.ApplyDelta(amountVnd);
+        db.PriorityCreditLedgerEntries.Add(PriorityCreditLedger.Create(
+            account.Id, Guid.Empty, CreditLedgerKind.Adjustment, amountVnd,
+            account.BalanceVnd, "grant", grantId, lot.Id, key, note));
+
+        await db.SaveChangesAsync(ct);
+        logger?.LogInformation("Credit promo grant: customer {CustomerId} +{Amount} grant {GrantId}",
+            customerId, amountVnd, grantId);
         return CreditGrantResult.Applied;
     }
 

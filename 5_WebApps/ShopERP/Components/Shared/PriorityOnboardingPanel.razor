@@ -1,0 +1,241 @@
+@namespace VanAn.ShopERP.Components.Shared
+@using System.Net.Http.Json
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using VanAn.Shared.Domain.Common
+@using VanAn.ShopERP.Services.Priority
+@inject IPriorityOnboardingGatewayClient OnboardingClient
+@inject IShopFeatureSettingsService FeatureSettings
+@inject ITenantProvider TenantProvider
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IJSRuntime JS
+@inject ILogger<PriorityOnboardingPanel> Logger
+
+@* PR6D (SRS v2.1 ONB-3): staff-assisted onboarding tại quầy — ≤3 thao tác.
+   Luồng bán: SĐT khách → chọn gói → "Tạo mã thanh toán" → QR hiển thị, khách quét trả tiền.
+   Luồng tặng (OWNER-ONLY): SĐT + lý do ≥10 ký tự → tặng credit 50k + VIP 30 ngày, quota 20/tháng.
+   Fail-open: Gateway lỗi → panel hiện cảnh báo, không ảnh hưởng trang Ngữ cảnh khách. *@
+
+@if (_visible)
+{
+<div class="card mb-3" data-testid="priority-onboarding-panel">
+    <div class="card-header d-flex align-items-center justify-content-between">
+        <span><strong>Đăng ký VIP tại quầy</strong></span>
+        @if (_quota is not null)
+        {
+            <span class="badge text-bg-secondary" data-testid="onboarding-quota">
+                Tặng còn @_quota.Remaining/@_quota.Quota
+            </span>
+        }
+    </div>
+    <div class="card-body">
+        <div class="input-group mb-2" style="max-width:420px">
+            <span class="input-group-text">SĐT khách</span>
+            <input class="form-control" placeholder="09xxxxxxxx" inputmode="tel"
+                   @bind="_phone" @bind:event="oninput"
+                   data-testid="onboarding-phone" />
+        </div>
+
+        @* ── Luồng bán: chọn gói → QR thanh toán ─────────────────── *@
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+            @foreach (var plan in _plans)
+            {
+                <button type="button" class="btn btn-sm @(_planCode == plan.Code ? "btn-primary" : "btn-outline-primary")"
+                        @onclick="() => _planCode = plan.Code"
+                        data-testid="onboarding-plan-@plan.Code">
+                    @plan.NameVi — @plan.PriceVnd.ToString("N0")đ
+                </button>
+            }
+            <button type="button" class="btn btn-sm btn-success"
+                    @onclick="CreateLinkAsync"
+                    disabled="@(_busy || string.IsNullOrWhiteSpace(_phone) || string.IsNullOrWhiteSpace(_planCode))"
+                    data-testid="onboarding-create-link">
+                Tạo mã thanh toán
+            </button>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(_checkoutUrl))
+        {
+            <div class="border rounded p-3 mb-2" style="max-width:420px" data-testid="onboarding-qr-result">
+                <div class="small text-muted mb-2">Khách quét mã để thanh toán — VIP kích hoạt ngay sau khi trả.</div>
+                <div id="@QrCanvasId" class="mb-2"></div>
+                <div class="small text-break">@_checkoutUrl</div>
+            </div>
+        }
+
+        @* ── Luồng tặng (owner-only) ──────────────────────────────── *@
+        @if (_isOwner)
+        {
+            <details class="mt-2" data-testid="onboarding-grant-section">
+                <summary class="small text-muted" style="cursor:pointer">Tặng VIP miễn phí (owner) — chi phí marketing</summary>
+                <div class="mt-2" style="max-width:560px">
+                    <textarea class="form-control mb-2" rows="2"
+                              placeholder="Lý do tặng (bắt buộc ≥10 ký tự — ghi audit)"
+                              @bind="_grantReason" @bind:event="oninput"
+                              data-testid="onboarding-grant-reason"></textarea>
+                    <button type="button" class="btn btn-sm btn-outline-success"
+                            @onclick="CreateGrantAsync"
+                            disabled="@(_busy || string.IsNullOrWhiteSpace(_phone) || (_grantReason?.Trim().Length ?? 0) < 10 || (_quota?.Remaining ?? 1) <= 0)"
+                            data-testid="onboarding-grant-submit">
+                        Tặng VIP 30 ngày + 50.000đ credit
+                    </button>
+                </div>
+            </details>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_message))
+        {
+            <div class="alert @(_messageIsError ? "alert-warning" : "alert-success") mt-2 mb-0" role="alert"
+                 data-testid="onboarding-message">
+                @_message
+            </div>
+        }
+    </div>
+</div>
+}
+
+@code {
+    private const string QrCanvasId = "onboarding-payment-qr";
+
+    private bool _visible;
+    private bool _isOwner;
+    private bool _busy;
+    private string? _phone;
+    private string? _planCode;
+    private string? _grantReason;
+    private string? _checkoutUrl;
+    private string? _message;
+    private bool _messageIsError;
+    private List<PlanDto> _plans = [];
+    private QuotaDto? _quota;
+    private Guid _tenantId;
+    private Guid _staffUserId;
+
+    private sealed record PlanDto(string Code, string NameVi, decimal PriceVnd, int DurationDays);
+    private sealed record QuotaDto(int Used, int Quota, int Remaining);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _tenantId = TenantProvider.TenantId;
+            if (_tenantId == Guid.Empty) return;
+
+            var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+            _isOwner = auth.User.IsInRole("Owner");
+            Guid.TryParse(
+                auth.User.FindFirst("sub")?.Value ?? auth.User.FindFirst(ClaimTypes.NameIdentifier)?.Value,
+                out _staffUserId);
+
+            // Tương tự scan panel — behind feature flag, fail-open.
+            if (!await FeatureSettings.IsEnabledAsync(_tenantId, "Priority_Enabled")) return;
+
+            _plans = await FetchPlansAsync();
+            _planCode = _plans.FirstOrDefault()?.Code;
+            if (_isOwner)
+            {
+                var quota = await OnboardingClient.GetQuotaAsync(_tenantId);
+                if (quota.Success) _quota = new QuotaDto(quota.Used, quota.Quota, quota.Remaining);
+            }
+            _visible = true;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Onboarding panel init failed — fail-open");
+        }
+    }
+
+    [Inject] private IHttpClientFactory HttpFactory { get; set; } = default!;
+
+    private async Task<List<PlanDto>> FetchPlansAsync()
+    {
+        try
+        {
+            return await FetchPlansViaClientAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Fetch plans failed");
+            return [];
+        }
+    }
+
+    private async Task<List<PlanDto>> FetchPlansViaClientAsync()
+    {
+        var client = HttpFactory.CreateClient("GatewayInternal");
+        var rows = await client.GetFromJsonAsync<List<PlanRow>>("/api/v1/priority/membership/plans");
+        return (rows ?? [])
+            .Select(p => new PlanDto(p.Code ?? "", p.NameVi ?? p.Code ?? "", p.PriceVnd, p.DurationDays))
+            .Where(p => !string.IsNullOrWhiteSpace(p.Code))
+            .ToList();
+    }
+
+    private sealed record PlanRow(string? Code, string? NameVi, decimal PriceVnd, int DurationDays);
+
+    private async Task CreateLinkAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _message = null;
+        _checkoutUrl = null;
+        try
+        {
+            var result = await OnboardingClient.CreateOnboardingLinkAsync(
+                _tenantId, _staffUserId, _phone!, _planCode!);
+            if (!result.Success)
+            {
+                SetError(result.Error switch
+                {
+                    "customer_not_found" => "Khách chưa có tài khoản KhachLink với SĐT này — mời khách cài app trước.",
+                    "already_subscribed" => "Khách đang có gói VIP hiệu lực.",
+                    "mechanism_disabled" or "membership_disabled" => "Tính năng VIP đang tắt trên nền tảng.",
+                    _ => "Không tạo được mã thanh toán — thử lại sau."
+                });
+                return;
+            }
+            _checkoutUrl = result.CheckoutUrl;
+            if (!string.IsNullOrWhiteSpace(_checkoutUrl))
+            {
+                try { await JS.InvokeVoidAsync("vananQR.generate", QrCanvasId, _checkoutUrl, 220, 220); }
+                catch (Exception ex) { Logger.LogWarning(ex, "vananQR.generate failed"); }
+            }
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task CreateGrantAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _message = null;
+        try
+        {
+            var result = await OnboardingClient.CreateGrantAsync(
+                _tenantId, _staffUserId, _phone!, _grantReason!.Trim());
+            if (!result.Success)
+            {
+                SetError(result.Error switch
+                {
+                    "customer_not_found" => "Khách chưa có tài khoản KhachLink với SĐT này.",
+                    "quota_exceeded" => $"Hết quota tặng tháng này ({result.QuotaUsed}/{result.QuotaLimit}).",
+                    "already_active" => "Khách đang có gói VIP hiệu lực.",
+                    "already_granted_this_month" => "Khách này đã được tặng trong tháng.",
+                    _ => "Không tặng được — thử lại sau."
+                });
+                return;
+            }
+            _message = $"Đã tặng VIP đến {result.MembershipEndsAt?.ToLocalTime():dd/MM/yyyy} + {result.CreditGrantedVnd:N0}đ credit. Quota: {result.QuotaUsed}/{result.QuotaLimit}.";
+            _messageIsError = false;
+            _grantReason = null;
+            if (_quota is not null)
+                _quota = new QuotaDto(result.QuotaUsed, result.QuotaLimit, Math.Max(0, result.QuotaLimit - result.QuotaUsed));
+        }
+        finally { _busy = false; }
+    }
+
+    private void SetError(string msg)
+    {
+        _message = msg;
+        _messageIsError = true;
+    }
+}

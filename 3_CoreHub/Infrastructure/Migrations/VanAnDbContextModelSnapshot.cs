@@ -10485,6 +10485,15 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<DateTime?>("GraceUntil")
                         .HasColumnType("timestamp without time zone");
 
+                    b.Property<string>("GrantReason")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("GrantedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("GrantedTenantId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 

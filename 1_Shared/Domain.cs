@@ -8091,7 +8091,59 @@ namespace VanAn.Shared.Domain
         /// <summary>PR6C: credit expiry policy snapshot từ plan — vé hết hạn theo duration, membership NeverExpires.</summary>
         public CreditExpiryPolicy? CreditExpiryPolicy { get; protected set; }
 
+        /// <summary>PR6D (SRS v2.1 ONB-3): staff/owner đã grant — null = mua thường qua payment.</summary>
+        public Guid? GrantedByUserId { get; protected set; }
+        /// <summary>PR6D: lý do grant — bắt buộc ≥10 ký tự khi grant (validate tầng service).</summary>
+        public string? GrantReason { get; protected set; }
+        /// <summary>PR6D: tenant thực hiện grant — quota đếm theo tenant/tháng + audit cross-tenant.</summary>
+        public Guid? GrantedTenantId { get; protected set; }
+
         protected PrioritySubscription() { }
+
+        /// <summary>
+        /// PR6D (ONB-3): tạo subscription ACTIVE ngay không qua payment — owner grant tặng.
+        /// Price 0, non-renewable, không grace (Ticket semantics). Credit grant xử lý riêng
+        /// ở wallet service (idempotent theo subscription Id).
+        /// </summary>
+        public static PrioritySubscription CreateGrant(
+            Guid membershipId, Guid customerId, int durationDays,
+            Guid grantedByUserId, Guid grantedTenantId, string grantReason, DateTime nowUtc)
+        {
+            if (membershipId == Guid.Empty)
+                throw new ArgumentException("MembershipId cannot be empty.", nameof(membershipId));
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            if (durationDays <= 0)
+                throw new ArgumentOutOfRangeException(nameof(durationDays), "Grant duration must be positive.");
+            if (grantedByUserId == Guid.Empty)
+                throw new ArgumentException("GrantedByUserId cannot be empty.", nameof(grantedByUserId));
+            if (grantedTenantId == Guid.Empty)
+                throw new ArgumentException("GrantedTenantId cannot be empty.", nameof(grantedTenantId));
+            if (string.IsNullOrWhiteSpace(grantReason) || grantReason.Trim().Length < 10)
+                throw new ArgumentException("Grant reason phải ≥10 ký tự (audit ONB-3).", nameof(grantReason));
+            nowUtc = nowUtc.ToUniversalTime();
+            var s = new PrioritySubscription
+            {
+                TenantId = TenantId.Empty,
+                PrioritySubscriptionId = new PrioritySubscriptionId(Guid.NewGuid()),
+                MembershipId = membershipId,
+                CustomerId = customerId,
+                Period = SubscriptionPeriod.Ticket,
+                PriceVnd = 0m,
+                Status = PrioritySubscriptionStatus.Active,
+                CurrentPeriodStart = nowUtc,
+                CurrentPeriodEnd = nowUtc.AddDays(durationDays),
+                AutoRenew = false,
+                PlanCode = "staff-grant",
+                DurationDays = durationDays,
+                CreditExpiryPolicy = VanAn.Shared.Domain.CreditExpiryPolicy.ExpiresWithDuration,
+                GrantedByUserId = grantedByUserId,
+                GrantedTenantId = grantedTenantId,
+                GrantReason = grantReason.Trim(),
+            };
+            s.Id = s.PrioritySubscriptionId.Value; // single-identity sync
+            return s;
+        }
 
         /// <summary>PendingPayment TTL — chốt trong card §3.3 (72h, pattern metering topup lazy expiry).</summary>
         public bool IsPendingExpired(DateTime nowUtc, int ttlHours)

@@ -98,6 +98,8 @@
 
 ## PR6D — ONB-3 STAFF-ASSISTED ONBOARDING
 
+**Status: IMPLEMENTED 2026-12-23 (backend + counter UI, chưa push)** — grant service + internal endpoints + ShopERP proxy owner-only + `PriorityOnboardingPanel` trong CustomerContextPage. Tests grant 9/9 xanh. Deviations từ scope gốc: quota default 20/tháng (user chốt, không phải 10) · QR render client-side bằng vananQR vendored (không trả QR image từ API) · grant = credit 50k/30d + membership trial 30d (model prepaid v2.2 thay cho flat membership). Còn lại: SystemAdmin cross-tenant audit UI (internal endpoint đã hỗ trợ tenantId=null) + RV demo (blocked Tailscale bootstrap).
+
 **Depends:** PR6C + **OQ-3** (kế toán treatment cho grant).
 
 ### Scope

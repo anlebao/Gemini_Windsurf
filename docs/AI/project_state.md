@@ -193,6 +193,33 @@ Demo:  CF tunnel → nginx → demo-* containers (gateway, shoperp, khachlink,
 
 ---
 
+## PR6D STATUS — 2026-12-23 (staff-assisted onboarding ONB-3, backend+UI xong chưa push)
+
+### User decisions đã chốt (không hỏi lại)
+- Grant = **credit 50k/30d + membership trial 30 ngày** (cả 2)
+- Quota **20 grants/tenant/tháng** (không phải 10 như plan gốc), owner-only, reason ≥10 ký tự
+- Configurable qua SystemSettings: `priority.grant.monthly_quota` / `priority.grant.credit_vnd` / `priority.grant.credit_days` / `priority.grant.membership_days`
+
+### Đã implement (CHƯA COMMIT)
+1. `PriorityGrantService` (CoreHub) — quota enforcement per tenant/tháng, abuse guards (already_active, already_granted_this_month cross-tenant), grant → membership Premium Active + sub Active 30d + wallet.GrantPromotionalAsync (idempotent grant:{subId}) + EmitMembershipChanged + notification
+2. Wallet: `GrantPromotionalAsync` — lot kind Adjustment, key `grant:{grantId}`
+3. Gateway `InternalPriorityOnboardingController` [InternalApiKey]: POST onboarding-links (resolve customer by phone — digits tail-9 match) + POST grants + GET grants/quota + GET grants (tenantId rỗng = cross-tenant cho SystemAdmin)
+4. ShopERP `PriorityOnboardingController` [Authorize Owner,Staff]: thin proxy, grant owner-only (403), feature-gate Priority_Enabled (T7), PII minimization — không trả customerId về browser (T6)
+5. `PriorityOnboardingGatewayClient` fail-safe + DI cả 2 phía
+6. Counter UI `PriorityOnboardingPanel.razor` wired vào CustomerContextPage: SĐT → plan buttons → QR (vananQR vendored) + owner grant section có quota badge — self-contained fail-open
+7. Migration `20261223131815_AddPriorityGrantAudit` (PG) — 3 cột nullable, verified sạch
+8. Tests `PriorityGrantTests` 9/9 xanh: happy path audit đầy đủ · reason ngắn · quota exceeded · quota per-tenant · reset tháng sau · already_active · grant-tháng guard · audit list filter · credit idempotent
+
+### Còn lại
+- SystemAdmin cross-tenant audit UI (internal endpoint đã sẵn)
+- Rate-limit staff endpoint (plan item 6 — deferred, internal+auth boundary đã đủ cho pilot)
+- T1 sale-link confirm E2E + T2 role-matrix bUnit — có thể bổ sung
+- RV demo (blocked Tailscale bootstrap như PR6C)
+
+### Lesson mới
+- `dotnet ef migrations add` cho PG context: `--project 3_CoreHub --startup-project 2_Gateway --context VanAn.CoreHub.Infrastructure.VanAnDbContext --output-dir Infrastructure/Migrations` (multi-context → bắt buộc --context)
+- Phone matching VN: digits-only + so 9 số cuối (bất biến 0xxx/+84xxx/84xxx)
+
 ## RESUME POINT — 2026-12-23 (PR6C prepaid wallet, user tắt máy giữa chừng)
 
 > **✅ HOÀN TẤT + PUSHED `442e788b` (2026-12-23).** Toàn bộ backend PR6C1-3: wallet/grant/burn/expiry + plan purchase + NATS burn subscriber + tenant pricing sync + expiry worker + admin API + seed script. Tests 29/29 xanh (wallet 12 + purchase 9 + burn 8). Còn lại: (1) RV demo host sau deploy — seed plans + e2e mua vé → check-in trừ credit; (2) PR6C-UI plan picker KhachLink + wallet view + tenant owner fee/discount inputs (defer); (3) flake T41/T28b fail intermittent full-suite parallel nhưng pass 6/6 isolated — pre-existing parallelism bug (rule T3), cần xử lý riêng.
