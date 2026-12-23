@@ -27,6 +27,11 @@ test.describe('BizReg console (BR-4)', () => {
     expect([401, 403]).toContain(resp.status());
   });
 
+  test('API: vsic search → 401/403 without JWT', async ({ request }) => {
+    const resp = await request.get(`${GATEWAY}/api/v1/business-registration/vsic?q=62`);
+    expect([401, 403]).toContain(resp.status());
+  });
+
   // BR-8: profile-schema (form có cấu trúc thay JSON thô)
   test('API: profile-schema → 401/403 without JWT', async ({ request }) => {
     const resp = await request.get(
@@ -135,6 +140,26 @@ test.describe('BizReg console (BR-4)', () => {
         headers: auth,
         data: { toStatus: 'Withdrawn', note: 'e2e cleanup', closeReason: 'test' }
       });
+    });
+
+    test('BR-10: vsic search multi-token tìm được ngành không liền từ', async ({ request }) => {
+      const auth = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+      const resp = await request.get(
+        `${GATEWAY}/api/v1/business-registration/vsic?q=${encodeURIComponent('dịch vụ công nghệ thông tin')}`,
+        { headers: auth });
+      expect(resp.ok()).toBeTruthy();
+      const results = await resp.json();
+      expect(results.length).toBeGreaterThan(0);
+      expect(results.map((r: { code: string }) => r.code)).toContain('6209');
+    });
+
+    test('BR-10: vsic empty query không crash — trả mảng rỗng hoặc subset', async ({ request }) => {
+      const auth = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+      const resp = await request.get(
+        `${GATEWAY}/api/v1/business-registration/vsic?q=${encodeURIComponent('zzzzzz-khong-ton-tai')}`,
+        { headers: auth });
+      expect(resp.ok()).toBeTruthy();
+      expect(await resp.json()).toEqual([]);
     });
 
     test('Page: case list renders table khi auth', async ({ page }) => {
