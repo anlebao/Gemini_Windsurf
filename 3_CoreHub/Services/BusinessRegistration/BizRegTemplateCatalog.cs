@@ -395,7 +395,7 @@ public static class BizRegTemplateCatalog
             [P.3]
 
             ## Điều 3. Thành viên
-            Thành viên tối thiểu 07 người (Luật HTX 2023). Danh sách thành viên thành lập kèm theo:
+            Thành viên tối thiểu 05 người (khoản 7 Điều 4 Luật HTX 17/2023/QH15). Danh sách thành viên thành lập kèm theo:
             [P.4]
 
             ## Điều 4. Tổ chức quản trị

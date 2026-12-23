@@ -66,13 +66,20 @@ public static partial class DocxExportService
     /// <summary>Inline: **bold** → bold run; *italic* → italic run; còn lại plain.</summary>
     private static void AppendRuns(Paragraph p, string text)
     {
+        // Regex groups: 1 = bold content (**…**), 2 = italic content (*…*), 3 = plain text.
+        // (Bug cũ: lấy content từ Groups[4] — group không tồn tại → mọi run rỗng → docx trống.)
         foreach (Match m in InlineRegex().Matches(text))
         {
+            var isBold = m.Groups[1].Success;
+            var isItalic = !isBold && m.Groups[2].Success;
+            var content = isBold ? m.Groups[1].Value
+                : isItalic ? m.Groups[2].Value
+                : m.Groups[3].Success ? m.Groups[3].Value : m.Value;
+            if (content.Length == 0) continue;
+
             var rp = new RunProperties(new RunFonts { Ascii = "Times New Roman", HighAnsi = "Times New Roman" });
-            if (m.Groups[1].Success) rp.Append(new Bold());
-            if (m.Groups[3].Success) rp.Append(new Italic());
-            var content = m.Groups[1].Success ? m.Groups[2].Value
-                : m.Groups[3].Success ? m.Groups[4].Value : m.Value;
+            if (isBold) rp.Append(new Bold());
+            if (isItalic) rp.Append(new Italic());
             p.Append(new Run(rp, new Text(content) { Space = SpaceProcessingModeValues.Preserve }));
         }
     }
