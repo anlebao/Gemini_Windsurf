@@ -17,6 +17,8 @@ public interface IPriorityOnboardingGatewayClient
         Guid tenantId, Guid staffUserId, string customerPhone, string reason, CancellationToken ct = default);
     Task<GrantQuotaResult> GetQuotaAsync(Guid tenantId, CancellationToken ct = default);
     Task<IReadOnlyList<GrantAuditRow>> ListGrantsAsync(Guid tenantId, int take = 50, CancellationToken ct = default);
+    Task<StaffCheckinResult> StaffCheckinAsync(
+        Guid tenantId, Guid staffUserId, string customerPhone, CancellationToken ct = default);
 }
 
 public sealed record OnboardingLinkResult(
@@ -27,6 +29,9 @@ public sealed record GrantResult(
     DateTime? MembershipEndsAt, int QuotaUsed, int QuotaLimit);
 
 public sealed record GrantQuotaResult(bool Success, int Used, int Quota, int Remaining);
+
+public sealed record StaffCheckinResult(
+    bool Success, string? Error, Guid? SessionId, bool AlreadyCheckedIn);
 
 public sealed record GrantAuditRow(
     Guid SubscriptionId, Guid CustomerId, Guid GrantedByUserId, Guid GrantedTenantId,
@@ -112,10 +117,31 @@ public sealed class PriorityOnboardingGatewayClient(
         }
     }
 
+    public async Task<StaffCheckinResult> StaffCheckinAsync(
+        Guid tenantId, Guid staffUserId, string customerPhone, CancellationToken ct = default)
+    {
+        try
+        {
+            var client = httpClientFactory.CreateClient("GatewayInternal");
+            var resp = await client.PostAsJsonAsync("/api/internal/priority/staff-initiated-checkin",
+                new { tenantId, staffUserId, customerPhone }, JsonOpts, ct);
+            var body = await resp.Content.ReadFromJsonAsync<StaffCheckinDto>(JsonOpts, ct);
+            if (!resp.IsSuccessStatusCode)
+                return new StaffCheckinResult(false, body?.Error ?? $"http_{(int)resp.StatusCode}", null, false);
+            return new StaffCheckinResult(true, null, body?.SessionId, body?.AlreadyCheckedIn ?? false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger?.LogWarning(ex, "Staff check-in transport error");
+            return new StaffCheckinResult(false, "unavailable", null, false);
+        }
+    }
+
     private sealed record OnboardingLinkDto(
         Guid CustomerId, Guid SubscriptionId, string? CheckoutUrl, string? Error);
     private sealed record GrantDto(
         Guid? SubscriptionId, decimal CreditGrantedVnd, DateTime? MembershipEndsAt,
         int QuotaUsed, int QuotaLimit, string? Error);
     private sealed record QuotaDto(int Used, int Quota, int Remaining);
+    private sealed record StaffCheckinDto(Guid? SessionId, bool AlreadyCheckedIn, string? Error);
 }

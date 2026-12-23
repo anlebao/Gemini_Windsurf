@@ -89,6 +89,33 @@ public class PriorityOnboardingController(
         return Ok(result);
     }
 
+    public sealed record StaffCheckinRequest(string CustomerPhone);
+
+    /// <summary>POST /api/v1/priority/staff/onboarding/checkin — CI-D: check-in hộ khách VIP tại quầy.</summary>
+    [HttpPost("checkin")]
+    public async Task<IActionResult> StaffCheckin([FromBody] StaffCheckinRequest req, CancellationToken ct)
+    {
+        var tenant = TenantClaim();
+        var staff = StaffUserId();
+        if (tenant == Guid.Empty || staff == Guid.Empty) return Unauthorized();
+        if (string.IsNullOrWhiteSpace(req.CustomerPhone))
+            return BadRequest(new { error = "phone_required" });
+        if (!await PriorityEnabledAsync(tenant, ct)) return NotFound(new { error = "priority_disabled" });
+
+        var result = await gateway.StaffCheckinAsync(tenant, staff, req.CustomerPhone, ct);
+        if (!result.Success)
+            return result.Error switch
+            {
+                "customer_not_found" => NotFound(new { error = result.Error }),
+                "rate_limited" => StatusCode(429, new { error = result.Error }),
+                "not_vip" or "consent_denied" or "not_opted_in" => StatusCode(403, new { error = result.Error }),
+                "mechanism_disabled" or "priority_disabled" or "unavailable" => StatusCode(503, new { error = result.Error }),
+                _ => BadRequest(new { error = result.Error })
+            };
+        // PII: không trả customerId — chỉ trạng thái session.
+        return Ok(new { result.SessionId, result.AlreadyCheckedIn });
+    }
+
     /// <summary>GET /api/v1/priority/staff/onboarding/quota — quota grant tháng hiện tại.</summary>
     [HttpGet("quota")]
     public async Task<IActionResult> Quota(CancellationToken ct)

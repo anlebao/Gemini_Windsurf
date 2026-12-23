@@ -49,4 +49,17 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.HasIndex(e => new { e.Status, e.ExpiresAt }); // expiry worker scan
         }
     }
+
+    /// <summary>PR6E (CI-D): staff check-in audit — append-only, index theo tenant/staff cho audit query.</summary>
+    public class PriorityStaffCheckinAuditConfiguration : IEntityTypeConfiguration<PriorityStaffCheckinAudit>
+    {
+        public void Configure(EntityTypeBuilder<PriorityStaffCheckinAudit> builder)
+        {
+            _ = builder.HasKey(e => e.Id);
+            _ = builder.Ignore(e => e.PriorityStaffCheckinAuditId);
+            _ = builder.HasIndex(e => new { e.TenantRef, e.CreatedAtUtc });
+            _ = builder.HasIndex(e => e.StaffUserId);
+            _ = builder.HasIndex(e => e.SessionId);
+        }
+    }
 }

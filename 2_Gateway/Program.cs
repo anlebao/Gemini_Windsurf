@@ -2037,6 +2037,8 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPrioritySubscriptionService, VanAn.CoreHub.Services.Priority.PrioritySubscriptionService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityCreditWalletService, VanAn.CoreHub.Services.Priority.PriorityCreditWalletService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityGrantService, VanAn.CoreHub.Services.Priority.PriorityGrantService>();
+            _ = builder.Services.AddSingleton<VanAn.Gateway.Services.Priority.StaffCheckinRateLimiter>();
+            _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPriorityStaffCheckinService, VanAn.Gateway.Services.Priority.PriorityStaffCheckinService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.PriorityCheckinBurnService>();
 
             // PR4B: guidance consent gate — Gateway-authoritative check (PR1B purposes)

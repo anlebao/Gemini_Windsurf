@@ -8307,6 +8307,42 @@ namespace VanAn.Shared.Domain
     /// Ví credit VIP của khách — 1 customer tối đa 1 account, tạo lazy khi nạp lần đầu.
     /// Balance invariant: luôn ≥ 0, chỉ thay đổi qua ledger entry (service layer enforce).
     /// </summary>
+    /// <summary>
+    /// PR6E (SRS v2.1 CI-D): audit trail cho staff-initiated check-in — mọi session
+    /// source "staff" phải có audit row (staff user + timestamp) cho accountability.
+    /// PG platform-level (TenantId.Empty theo precedent priority entities).
+    /// </summary>
+    public record PriorityStaffCheckinAuditId(Guid Value);
+
+    public class PriorityStaffCheckinAudit : BaseEntity
+    {
+        public PriorityStaffCheckinAuditId PriorityStaffCheckinAuditId { get; protected set; } = new PriorityStaffCheckinAuditId(Guid.NewGuid());
+
+        /// <summary>Tenant nơi xảy ra check-in (không phải tenant sở hữu row — row global).</summary>
+        public Guid TenantRef { get; protected set; }
+        public Guid StaffUserId { get; protected set; }
+        public Guid CustomerId { get; protected set; }
+        public Guid SessionId { get; protected set; }
+        public DateTime CreatedAtUtc { get; protected set; }
+
+        public static PriorityStaffCheckinAudit Create(
+            Guid tenantRef, Guid staffUserId, Guid customerId, Guid sessionId, DateTime nowUtc)
+        {
+            var a = new PriorityStaffCheckinAudit
+            {
+                TenantId = TenantId.Empty,
+                PriorityStaffCheckinAuditId = new PriorityStaffCheckinAuditId(Guid.NewGuid()),
+                TenantRef = tenantRef,
+                StaffUserId = staffUserId,
+                CustomerId = customerId,
+                SessionId = sessionId,
+                CreatedAtUtc = nowUtc.ToUniversalTime(),
+            };
+            a.Id = a.PriorityStaffCheckinAuditId.Value;
+            return a;
+        }
+    }
+
     public class PriorityCreditAccount : BaseEntity
     {
         public PriorityCreditAccountId PriorityCreditAccountId { get; protected set; } = new PriorityCreditAccountId(Guid.NewGuid());

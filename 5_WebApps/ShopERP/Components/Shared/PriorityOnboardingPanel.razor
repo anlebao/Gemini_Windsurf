@@ -52,6 +52,13 @@
                     data-testid="onboarding-create-link">
                 Tạo mã thanh toán
             </button>
+            <button type="button" class="btn btn-sm btn-outline-primary"
+                    @onclick="StaffCheckinAsync"
+                    disabled="@(_busy || string.IsNullOrWhiteSpace(_phone))"
+                    title="Check-in hộ khách VIP đang ở cửa hàng (CI-D)"
+                    data-testid="onboarding-staff-checkin">
+                Check-in hộ
+            </button>
         </div>
 
         @if (!string.IsNullOrWhiteSpace(_checkoutUrl))
@@ -229,6 +236,36 @@
             _grantReason = null;
             if (_quota is not null)
                 _quota = new QuotaDto(result.QuotaUsed, result.QuotaLimit, Math.Max(0, result.QuotaLimit - result.QuotaUsed));
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task StaffCheckinAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _message = null;
+        try
+        {
+            var result = await OnboardingClient.StaffCheckinAsync(_tenantId, _staffUserId, _phone!);
+            if (!result.Success)
+            {
+                SetError(result.Error switch
+                {
+                    "customer_not_found" => "Khách chưa có tài khoản KhachLink với SĐT này.",
+                    "not_vip" => "Khách chưa có gói VIP hiệu lực — bán hoặc tặng gói trước.",
+                    "consent_denied" => "Khách chưa đồng ý chia sẻ hiện diện (consent) — không thể check-in hộ.",
+                    "not_opted_in" => "Khách chưa bật chế độ ưu tiên trong app.",
+                    "rate_limited" => "Thao tác quá nhanh — thử lại sau ít phút.",
+                    "mechanism_disabled" or "priority_disabled" => "Tính năng check-in hộ đang tắt.",
+                    _ => "Không check-in được — thử lại sau."
+                });
+                return;
+            }
+            _message = result.AlreadyCheckedIn
+                ? "Khách đã có phiên ưu tiên đang mở."
+                : "Đã check-in ưu tiên cho khách — phiên bắt đầu.";
+            _messageIsError = false;
         }
         finally { _busy = false; }
     }

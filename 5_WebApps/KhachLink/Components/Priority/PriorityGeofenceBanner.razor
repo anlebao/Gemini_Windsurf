@@ -1,0 +1,166 @@
+@namespace VanAn.KhachLink.Components.Priority
+@using VanAn.KhachLink.Services.Http
+@inject PriorityCheckInHttpService CheckInService
+@inject PriorityExperienceHttpService ExperienceService
+@inject IJSRuntime JS
+@inject ILogger<PriorityGeofenceBanner> Logger
+
+@* PR6E (SRS v2.1 CI-C): geofence 1-tap prompt — banner trong Store page.
+   Điều kiện hiện (fail-open ẨN): đăng nhập + GPS đã granted (KHÔNG prompt quyền) +
+   trong bán kính 500m + chưa có session active + chưa prompt/dismiss trong 4h (localStorage)
+   + capabilities server cho phép (consent/opt-in/tenant gate).
+   1-tap → check-in method Geofence source "geofence-prompt" — server gate lại toàn bộ. *@
+
+@if (_visible)
+{
+    <div class="alert alert-primary d-flex align-items-center gap-2 py-2 px-3 mb-3"
+         role="alert" data-testid="geofence-banner" style="border-radius:12px">
+        <i class="bi bi-lightning-charge-fill" style="font-size:1.2rem"></i>
+        <div class="flex-grow-1">
+            <div class="fw-semibold small">Bạn đang ở cửa hàng</div>
+            <div class="small text-muted">Check-in VIP 1 chạm để được ưu tiên phục vụ</div>
+        </div>
+        @if (_checkingIn)
+        {
+            <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
+        }
+        else
+        {
+            <button type="button" class="btn btn-sm btn-primary"
+                    @onclick="CheckInAsync" data-testid="geofence-banner-checkin">
+                Check-in
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary"
+                    @onclick="DismissAsync" data-testid="geofence-banner-dismiss"
+                    aria-label="Bỏ qua">
+                ✕
+            </button>
+        }
+    </div>
+}
+
+@if (_checkedIn)
+{
+    <div class="alert alert-success d-flex align-items-center gap-2 py-2 px-3 mb-3"
+         data-testid="geofence-banner-success" style="border-radius:12px">
+        <i class="bi bi-check-circle-fill"></i>
+        <div class="small fw-semibold">Đã check-in ưu tiên — nhân viên sẽ phục vụ bạn sớm hơn.</div>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid TenantId { get; set; }
+    [Parameter] public double? ShopLat { get; set; }
+    [Parameter] public double? ShopLng { get; set; }
+
+    private const double MaxMeters = 500;
+    private const int DedupeHours = 4;
+
+    private bool _visible;
+    private bool _checkingIn;
+    private bool _checkedIn;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || TenantId == Guid.Empty || ShopLat is null || ShopLng is null) return;
+        try
+        {
+            // 1. Đăng nhập?
+            var token = await JS.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (string.IsNullOrWhiteSpace(token)) return;
+
+            // 2. Dedupe 4h client-side (per-device).
+            var dedupeKey = $"vanan_geo_prompted:{TenantId:N}";
+            var lastRaw = await JS.InvokeAsync<string?>("localStorage.getItem", dedupeKey);
+            if (long.TryParse(lastRaw, out var lastTicks)
+                && DateTime.UtcNow - new DateTime(lastTicks, DateTimeKind.Utc) < TimeSpan.FromHours(DedupeHours))
+                return;
+
+            // 3. Vị trí không-prompt — chỉ khi quyền đã granted.
+            var pos = await JS.InvokeAsync<GeoPosition?>("vananPWA.getPositionIfGranted");
+            if (pos is null) return;
+            if (HaversineMeters(pos.Lat, pos.Lng, ShopLat.Value, ShopLng.Value) > MaxMeters) return;
+
+            // 4. Server capabilities + chưa có session active.
+            var exp = await ExperienceService.GetExperienceAsync(token, TenantId);
+            if (exp.StatusCode != 200 || exp.Value is null) return;
+            if (!exp.Value.Capabilities.CanUsePriorityHub) return;
+            if (exp.Value.ActiveSession is not null)
+            {
+                _checkedIn = true; // đã trong phiên — hiện trạng thái thay vì prompt
+                StateHasChanged();
+                return;
+            }
+
+            _visible = true;
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Geofence banner probe failed — fail-open ẩn");
+        }
+    }
+
+    private async Task CheckInAsync()
+    {
+        if (_checkingIn) return;
+        _checkingIn = true;
+        try
+        {
+            var token = await JS.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (string.IsNullOrWhiteSpace(token)) { _visible = false; return; }
+            var deviceId = await JS.InvokeAsync<string?>("localStorage.getItem", "customer_device_id");
+
+            var resp = await CheckInService.CheckInAsync(
+                TenantId, "Geofence", bookingId: null,
+                idempotencyKey: $"geofence:{TenantId:N}:{DateTime.UtcNow:yyyyMMddHHmm}",
+                deviceId: deviceId, customerToken: token, source: "geofence-prompt");
+
+            if (resp.Session is not null || resp.StatusCode is 200 or 201)
+            {
+                _visible = false;
+                _checkedIn = true;
+            }
+            else
+            {
+                // Gate server từ chối (consent/mechanism/…) — ẩn banner, không làm phiền.
+                _visible = false;
+            }
+            await MarkPromptedAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Geofence 1-tap check-in failed");
+            _visible = false;
+        }
+        finally { _checkingIn = false; }
+    }
+
+    private async Task DismissAsync()
+    {
+        _visible = false;
+        await MarkPromptedAsync();
+    }
+
+    private async Task MarkPromptedAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem",
+                $"vanan_geo_prompted:{TenantId:N}", DateTime.UtcNow.Ticks.ToString());
+        }
+        catch (Exception ex) { Logger.LogDebug(ex, "localStorage dedupe write failed"); }
+    }
+
+    private static double HaversineMeters(double lat1, double lng1, double lat2, double lng2)
+    {
+        const double R = 6_371_000;
+        double dLat = (lat2 - lat1) * Math.PI / 180, dLng = (lng2 - lng1) * Math.PI / 180;
+        var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2)
+            + Math.Cos(lat1 * Math.PI / 180) * Math.Cos(lat2 * Math.PI / 180)
+            * Math.Sin(dLng / 2) * Math.Sin(dLng / 2);
+        return R * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
+    }
+
+    private sealed record GeoPosition(double Lat, double Lng);
+}

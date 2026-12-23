@@ -235,6 +235,10 @@ else
 
     <div class="store-body">
 
+        @* PR6E (CI-C): geofence 1-tap prompt — tự ẩn khi không đủ điều kiện (SRS v2.1). *@
+        <VanAn.KhachLink.Components.Priority.PriorityGeofenceBanner
+            TenantId="_store.Id" ShopLat="_store.Latitude" ShopLng="_store.Longitude" />
+
         @* SF-W2 (A2): semantic search bar — câu hỏi tự nhiên → answer ngắn + product
            cards, không cần mở bubble. Chỉ render khi AI bật; fail → ẩn kết quả. *@
         @if (AiFeaturesVisible)

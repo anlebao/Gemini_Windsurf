@@ -10445,6 +10445,56 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("PriorityPlanCatalogs");
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.PriorityStaffCheckinAudit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StaffUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantRef")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionId");
+
+                    b.HasIndex("StaffUserId");
+
+                    b.HasIndex("TenantRef", "CreatedAtUtc");
+
+                    b.ToTable("PriorityStaffCheckinAudits");
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.PrioritySubscription", b =>
                 {
                     b.Property<Guid>("Id")

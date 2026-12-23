@@ -25,7 +25,8 @@ namespace VanAn.Gateway.Controllers;
 public class InternalPriorityOnboardingController(
     IVanAnDbContext db,
     IPrioritySubscriptionService subscriptionService,
-    IPriorityGrantService grantService) : ControllerBase
+    IPriorityGrantService grantService,
+    VanAn.Gateway.Services.Priority.IPriorityStaffCheckinService staffCheckins) : ControllerBase
 {
     public sealed record OnboardingLinkRequest(
         Guid TenantId, Guid StaffUserId, string CustomerPhone, string PlanCode, string? ReturnUrl);
@@ -125,6 +126,33 @@ public class InternalPriorityOnboardingController(
         return Ok(rows);
     }
 
+    public sealed record StaffCheckinRequest(Guid TenantId, Guid StaffUserId, string CustomerPhone);
+
+    /// <summary>POST /api/internal/priority/staff-initiated-checkin — CI-D: staff check-in hộ khách.</summary>
+    [HttpPost("staff-initiated-checkin")]
+    public async Task<IActionResult> StaffInitiatedCheckin([FromBody] StaffCheckinRequest req, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (req.TenantId == Guid.Empty || req.StaffUserId == Guid.Empty)
+            return BadRequest(new { error = "tenant_staff_required" });
+        if (string.IsNullOrWhiteSpace(req.CustomerPhone))
+            return BadRequest(new { error = "phone_required" });
+
+        var result = await staffCheckins.CheckInAsync(req.TenantId, req.StaffUserId, req.CustomerPhone, ct: ct);
+        if (!result.Success)
+            return result.Error switch
+            {
+                "customer_not_found" => NotFound(new { error = result.Error }),
+                "rate_limited" => StatusCode(429, new { error = result.Error }),
+                "not_vip" or "consent_denied" or "not_opted_in" => StatusCode(403, new { error = result.Error }),
+                "mechanism_disabled" or "priority_disabled" or "unavailable" => StatusCode(503, new { error = result.Error }),
+                _ => BadRequest(new { error = result.Error })
+            };
+
+        // PII: không trả customerId — staff chỉ cần biết thành công + session đang mở.
+        return Ok(new { result.SessionId, alreadyCheckedIn = result.AlreadyCheckedIn });
+    }
+
     /// <summary>
     /// Resolve customer theo phone — VN mobile: chuẩn hoá digits, so khớp 9 số cuối
     /// (bất biến giữa format 0xxx / +84xxx / 84xxx). Platform customers sống trên PG.
@@ -136,13 +164,13 @@ public class InternalPriorityOnboardingController(
         if (digits.Length < 9) return null;
         var tail9 = digits[^9..];
 
-        var candidates = await db.Customers.IgnoreQueryFilters()
-            .Where(c => !c.IsDeleted && c.PhoneNumber.EndsWith(tail9))
+        // PhoneNumber encrypted random-IV → mọi SQL equality đều không match (verified
+        // empirically 2026-12-23) → full-scan + decrypt in-memory. Pilot scale nhỏ;
+        // TODO(tech-debt): hash-lookup column cho scale.
+        var candidates = await db.Customers.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => !c.IsDeleted)
             .Select(c => new { c.Id, c.PhoneNumber })
-            .Take(5)
             .ToListAsync(ct);
-
-        // Tie-break chính xác: so digits đầy đủ phía client (tránh false match suffix).
         foreach (var c in candidates)
         {
             var stored = new string(c.PhoneNumber.Where(char.IsDigit).ToArray());
