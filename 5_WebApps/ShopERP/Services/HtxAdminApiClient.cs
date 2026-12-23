@@ -444,7 +444,7 @@ public sealed class HtxAdminApiClient : GatewayAdminApiClientBase
     {
         var req = await CreateRequestAsync(HttpMethod.Post,
             $"api/admin/htx/document-templates/{templateId}/clone",
-            JsonContent.Create(new { htxTenantId, newName }));
+            new { htxTenantId, newName });
         return await SendAndReadAsync<DocumentTemplateApiDto>(HttpClient, req, ct);
     }
 
@@ -454,7 +454,7 @@ public sealed class HtxAdminApiClient : GatewayAdminApiClientBase
     {
         var req = await CreateRequestAsync(HttpMethod.Post,
             $"api/admin/htx/document-templates/{templateId}/render",
-            JsonContent.Create(new { htxTenantId, @params = pars, sourceRef, annexSector }));
+            new { htxTenantId, @params = pars, sourceRef, annexSector });
         return await SendAndReadAsync<GeneratedDocumentApiDto>(HttpClient, req, ct);
     }
 
