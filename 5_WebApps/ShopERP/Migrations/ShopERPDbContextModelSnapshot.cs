@@ -6302,6 +6302,9 @@ namespace VanAn.ShopERP.Migrations
                     b.Property<Guid?>("AiGuidanceChangedByUserId")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("AnnualDiscountPercent")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid?>("ChangedByUserId")
                         .HasColumnType("TEXT");
 
@@ -6351,6 +6354,9 @@ namespace VanAn.ShopERP.Migrations
 
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
+
+                    b.Property<decimal?>("VipCheckinFeeVnd")
+                        .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 

@@ -195,3 +195,33 @@ PR6A (foundation) ──→ PR6B (quick wins) ──→ PR6E (consent-sensitive)
 2. **Phát hiện hook đã tồn tại**: `POST /bookings/{id}/check-in` (staff-initiated) đã gọi priority check-in từ PR2A §4.5 — PR6B chỉ bổ sung auto-scan worker cho zero-touch, không xây lại hook.
 3. Toggle worker qua config `Priority:AutoCheckinEnabled` thay vì BackgroundServiceToggleService (đơn giản hơn, worker tự no-op); mechanism gate vẫn enforce trong `CheckInFromBookingAsync` (điểm chung cho cả staff-hook lẫn auto-worker).
 4. Idempotency 2 tầng: in-memory processed-set (per-instance) + downstream key `booking-checkin:{bookingId}` — key này dùng chung với staff-hook nên khách đã check-in qua staff sẽ không bị auto-worker tạo duplicate (T4 cover bởi downstream dedupe).
+
+
+---
+
+## PR6C progress (2026-12-23 — session 3)
+
+**SRS v2.2 thay đổi economic model:** flat subscription → prepaid credit burn-down
+(`docs/specs/SRS_VanAn_Priority_v2.2_Prepaid_Wallet.md`). User decisions: vé = credit 50k/7d
+hết hạn · membership annual 1.9tr/monthly 300k không hoàn không lãi rollover · discount annual
+10–15% tenant-set · settlement defer.
+
+### Đã implement (backend hoàn chỉnh)
+- PR6C1: PriorityCreditAccount/Ledger(append-only)/Lot(FEFO) entities + PG migration sạch
+  + wallet service (grant/burn/expiry, idempotent keys) — tests 12/12
+- PR6C2: SubscribePlanAsync + credit grant trong HandlePaymentConfirmedAsync (idempotent
+  theo paymentId) + vé không grace + Ticket period + expiry worker (Gateway, hourly)
+  + admin API plan CRUD extended — tests 9/9
+- PR6C3: burn-down — PriorityCheckinBurnService + NATS subscriber (không chặn check-in,
+  partial clamp floor 0) + TenantPriorityConfig.VipCheckinFeeVnd/AnnualDiscountPercent
+  (validate 10–15) + carry-forward versions + sync replica payload/in-place handler
+  — tests 8/8
+- Seed script repeatable: deploy/demo/seed-priority-plans.sh (3 plans + mechanism gates ON)
+- Controller endpoints: GET plans / POST subscribe-plan / GET wallet
+
+### Còn lại (session sau)
+- PR6C-UI: plan picker trong PriorityMembershipCard + wallet balance view (KhachLink)
+- Tenant owner UI cho fee/discount settings (hiện set qua service/SQL)
+- T-2h vé expiry notification (spec v2.1 — chưa có)
+- RV end-to-end trên demo host sau deploy
+- Settlement reporting (PR6C4 — chờ quyết định chiều tiền + pháp chế)

@@ -18,7 +18,8 @@ public class PriorityMembershipController(
     IPrioritySubscriptionService subscriptionService,
     IHttpClientFactory httpClientFactory,
     IConfiguration config,
-    IPriorityMechanismGate mechanismGate) : ControllerBase
+    IPriorityMechanismGate mechanismGate,
+    IPriorityCreditWalletService creditWallet) : ControllerBase
 {
     /// <summary>Kill switch card §deployment: flag OFF → membership display ẩn (404).</summary>
     private bool FeatureEnabled
@@ -68,6 +69,53 @@ public class PriorityMembershipController(
             };
     }
 
+    /// <summary>PR6C (SRS v2.2): catalog plans đang bán — vé VIP + membership cho plan picker.</summary>
+    [HttpGet("plans")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Plans()
+    {
+        if (!FeatureEnabled)
+            return NotFound(new { error = "membership_disabled" });
+        return Ok(await subscriptionService.GetActivePlansAsync(HttpContext.RequestAborted));
+    }
+
+    /// <summary>PR6C: mua theo plan catalog — payment confirm grant credit vào ví (burn-down).</summary>
+    [HttpPost("subscribe-plan")]
+    [AllowAnonymous]
+    [EnableRateLimiting("priority-write")]
+    public async Task<IActionResult> SubscribePlan([FromBody] SubscribePlanRequest req)
+    {
+        var (customerId, error) = await GetCustomerIdFromTokenAsync();
+        if (error is not null) return error;
+        if (!FeatureEnabled)
+            return StatusCode(503, new { error = "membership_disabled" });
+        if (string.IsNullOrWhiteSpace(req.PlanCode) || req.PlanCode.Length > 50)
+            return BadRequest(new { error = "planCode required." });
+
+        var result = await subscriptionService.SubscribePlanAsync(
+            customerId!.Value, req.PlanCode.Trim().ToLowerInvariant(), req.ReturnUrl, ct: HttpContext.RequestAborted);
+        return result.Success
+            ? Ok(result)
+            : result.Error switch
+            {
+                "already_subscribed" => Conflict(new { error = result.Error }),
+                "mechanism_disabled" or "membership_disabled" or "price_not_configured" or "plan_inactive"
+                    => StatusCode(503, new { error = result.Error }),
+                _ => BadRequest(new { error = result.Error })
+            };
+    }
+
+    /// <summary>PR6C: ví credit VIP của khách — balance + lots (FEFO order).</summary>
+    [HttpGet("wallet")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Wallet()
+    {
+        // Không gate theo feature flag — credit là giá trị khách đã trả, luôn phải xem được.
+        var (customerId, error) = await GetCustomerIdFromTokenAsync();
+        if (error is not null) return error;
+        return Ok(await creditWallet.GetMyWalletAsync(customerId!.Value, HttpContext.RequestAborted));
+    }
+
     /// <summary>Cancel = end-of-period — hiệu lực giữ đến CurrentPeriodEnd, không hoàn tiền phần chưa dùng.</summary>
     [HttpPost("cancel")]
     [AllowAnonymous]
@@ -98,4 +146,5 @@ public class PriorityMembershipController(
 }
 
 public sealed record SubscribeRequest(SubscriptionPeriod Period, string? ReturnUrl);
+public sealed record SubscribePlanRequest(string PlanCode, string? ReturnUrl);
 public sealed record CancelMembershipRequest(string? Reason);

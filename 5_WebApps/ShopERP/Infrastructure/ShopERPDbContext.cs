@@ -39,6 +39,9 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<CoreOutboxMessage> OutboxMessages { get; set; }
         // PR6A: interface contract only — Ignored in SQLite model (PG platform-owned, SRS v2.1 §5.1).
         public DbSet<PriorityPlanCatalog> PriorityPlanCatalogs { get; set; }
+        public DbSet<PriorityCreditAccount> PriorityCreditAccounts { get; set; } // PR6C — PG-only, Ignored below
+        public DbSet<PriorityCreditLedger> PriorityCreditLedgerEntries { get; set; } // PR6C — PG-only
+        public DbSet<PriorityCreditLot> PriorityCreditLots { get; set; } // PR6C — PG-only
         // PA-7: interface contract only — Ignored in SQLite model below (central PG-only).
         public DbSet<VanAn.CoreHub.Infrastructure.ProcessedSyncEvent> ProcessedSyncEvents { get; set; }
         // PA-10: interface contract only — Ignored in SQLite model (central PG-only mirror).
@@ -578,6 +581,9 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<Cell>(); // Edge-Cell S2-9 — fleet registry is PG-only (Gateway)
             _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.ProcessedSyncEvent>(); // PA-7 — ingest dedup ledger is central PG-only
             _ = modelBuilder.Ignore<PriorityPlanCatalog>(); // PR6A — PG platform-owned (SRS v2.1 §5.1)
+            _ = modelBuilder.Ignore<PriorityCreditAccount>(); // PR6C — PG-only (SRS v2.2)
+            _ = modelBuilder.Ignore<PriorityCreditLedger>(); // PR6C — PG-only
+            _ = modelBuilder.Ignore<PriorityCreditLot>(); // PR6C — PG-only
             _ = modelBuilder.Ignore<PriorityPlanCatalogId>();
             // PR6A: credential + partner-network entities are Gateway PG-only (leak vào model qua
             // ApplyConfigurationsFromAssembly) — never queried from ShopERP SQLite.

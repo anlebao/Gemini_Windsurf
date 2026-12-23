@@ -222,6 +222,9 @@ namespace VanAn.CoreHub.Infrastructure
         // Loyalty Alliance System — cross-tenant wallet (PG-only)
         public DbSet<LoyaltyGlobalConfig> LoyaltyGlobalConfigs { get; set; } // single-row global config (TenantId = Empty)
         public DbSet<PriorityPlanCatalog> PriorityPlanCatalogs { get; set; } // PR6A: VIP plan catalog — global, platform-owned (TenantId = Empty)
+        public DbSet<PriorityCreditAccount> PriorityCreditAccounts { get; set; } // PR6C: prepaid wallet — global (SRS v2.2)
+        public DbSet<PriorityCreditLedger> PriorityCreditLedgerEntries { get; set; } // PR6C: append-only ledger
+        public DbSet<PriorityCreditLot> PriorityCreditLots { get; set; } // PR6C: credit lots FEFO
         public DbSet<LoyaltyTenantConfig> LoyaltyTenantConfigs { get; set; } // per-tenant override (tenant-scoped)
         public DbSet<AllianceWallet> AllianceWallets { get; set; } // cross-tenant wallet (TenantId = Empty)
         public DbSet<AllianceTransaction> AllianceTransactions { get; set; } // append-only transaction log (TenantId = Empty)

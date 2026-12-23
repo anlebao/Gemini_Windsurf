@@ -153,6 +153,10 @@ public class TenantPriorityConfigService(
 
         var next = TenantPriorityConfig.Create(tenantId, mode, percent, fixedVnd,
             from, maxVersion + 1, reason, changedBy);
+        // PR6C3: carry-forward VIP checkin pricing từ version trước — pricing độc lập vòng đời fee version.
+        var prevPricing = openRows.OrderByDescending(r => r.Version).FirstOrDefault();
+        if (prevPricing?.VipCheckinFeeVnd is not null || prevPricing?.AnnualDiscountPercent is not null)
+            next.SetVipCheckinPricing(prevPricing.VipCheckinFeeVnd ?? 0m, prevPricing.AnnualDiscountPercent);
         db.TenantPriorityConfigs.Add(next);
 
         // Outbox up-sync (ShopERP canonical → Gateway PG replica) enqueue TRƯỚC
@@ -173,7 +177,7 @@ public class TenantPriorityConfigService(
                     next.Id, next.Version, mode = next.ServiceFeeMode.ToString(),
                     next.ServiceFeePercent, next.ServiceFeeFixedVnd,
                     next.EffectiveFrom, next.EffectiveTo, next.ChangedByUserId,
-                    next.EnableAiGuidance
+                    next.EnableAiGuidance, next.VipCheckinFeeVnd, next.AnnualDiscountPercent
                 }
             }, SyncJsonOpts);
             await outbox.EnqueueAsync(new OutboxEvent(
@@ -268,7 +272,7 @@ public class TenantPriorityConfigService(
                     row.Id, row.Version, mode = row.ServiceFeeMode.ToString(),
                     row.ServiceFeePercent, row.ServiceFeeFixedVnd,
                     row.EffectiveFrom, row.EffectiveTo, row.ChangedByUserId,
-                    row.EnableAiGuidance
+                    row.EnableAiGuidance, row.VipCheckinFeeVnd, row.AnnualDiscountPercent
                 }
             }, SyncJsonOpts);
             await outbox.EnqueueAsync(new OutboxEvent(
@@ -325,7 +329,7 @@ public class TenantPriorityConfigService(
                     row.Id, row.Version, mode = row.ServiceFeeMode.ToString(),
                     row.ServiceFeePercent, row.ServiceFeeFixedVnd,
                     row.EffectiveFrom, row.EffectiveTo, row.ChangedByUserId,
-                    row.EnableAiGuidance
+                    row.EnableAiGuidance, row.VipCheckinFeeVnd, row.AnnualDiscountPercent
                 }
             }, SyncJsonOpts);
             await outbox.EnqueueAsync(new OutboxEvent(
@@ -337,6 +341,60 @@ public class TenantPriorityConfigService(
         logger?.LogInformation(
             "Priority config v{Version} tenant {TenantId}: AI guidance {State} by {UserId}",
             row.Version, tenantId.Value, enabled ? "enabled" : "disabled", userId);
+        return row;
+    }
+
+    /// <summary>
+    /// PR6C3 (SRS v2.2): tenant owner thiết lập phí check-in VIP + discount annual — in-place
+    /// trên version row hiện tại (precedent AI guidance), sync full snapshot sang PG replica
+    /// để burn subscriber đọc. Nếu tenant chưa có config row nào → tạo version 1 mode None.
+    /// </summary>
+    public async Task<TenantPriorityConfig> SetVipCheckinPricingAsync(
+        TenantId tenantId, decimal feeVnd, int? annualDiscountPercent, Guid? userId, CancellationToken ct = default)
+    {
+        var row = await ResolveConfigAsync(tenantId, DateTime.UtcNow, ct);
+        if (row is null)
+        {
+            // Tenant chưa từng config fee — tạo version 1 mode None rồi set pricing.
+            row = TenantPriorityConfig.Create(tenantId, ServiceFeeMode.None, null, null,
+                DateTime.UtcNow, 1, "VIP checkin pricing initial", userId);
+            db.TenantPriorityConfigs.Add(row);
+        }
+
+        row.SetVipCheckinPricing(feeVnd, annualDiscountPercent);
+
+        if (outbox is not null)
+        {
+            var payload = JsonSerializer.Serialize(new
+            {
+                eventId = Guid.NewGuid(),
+                tenantId = tenantId.Value,
+                occurredAtUtc = DateTime.UtcNow,
+                vipCheckinPricing = new
+                {
+                    configId = row.Id,
+                    row.Version,
+                    feeVnd,
+                    annualDiscountPercent,
+                    changedByUserId = userId
+                },
+                config = new
+                {
+                    row.Id, row.Version, mode = row.ServiceFeeMode.ToString(),
+                    row.ServiceFeePercent, row.ServiceFeeFixedVnd,
+                    row.EffectiveFrom, row.EffectiveTo, row.ChangedByUserId,
+                    row.EnableAiGuidance, row.VipCheckinFeeVnd, row.AnnualDiscountPercent
+                }
+            }, SyncJsonOpts);
+            await outbox.EnqueueAsync(new OutboxEvent(
+                tenantId, new ElectronicInvoiceId(Guid.Empty),
+                EventTypes.PriorityConfigChanged, payload, correlationId: row.Id), ct);
+        }
+
+        await db.SaveChangesAsync(ct);
+        logger?.LogInformation(
+            "Priority config tenant {TenantId}: VIP checkin fee {Fee}đ discount {Discount}% by {UserId}",
+            tenantId.Value, feeVnd, annualDiscountPercent, userId);
         return row;
     }
 }

@@ -2013,6 +2013,8 @@ namespace VanAn.Gateway
             // vanan.shoperp.priority.check.in.completed → TenantNotification (category
             // Priority=11), dedup via ProcessedSyncEvent, body không PII.
             _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityCheckInNotificationSubscriber>();
+            _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityCreditBurnSubscriber>();
+            _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityCreditExpiryWorker>();
 
             // PR2D (VanAn Priority service fee): resolve config từ PG replica (up-sync từ
             // ShopERP canonical qua vanan.shoperp.priority.config.changed). Consumed by
@@ -2033,6 +2035,8 @@ namespace VanAn.Gateway
             // PrioritySubscription:RenewalJobEnabled + toggle "PrioritySubscriptionRenewalJob".
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityPaymentLinkService, VanAn.CoreHub.Services.Priority.PriorityPaymentLinkService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPrioritySubscriptionService, VanAn.CoreHub.Services.Priority.PrioritySubscriptionService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityCreditWalletService, VanAn.CoreHub.Services.Priority.PriorityCreditWalletService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.PriorityCheckinBurnService>();
 
             // PR4B: guidance consent gate — Gateway-authoritative check (PR1B purposes)
             // cho internal endpoint; AI assist opt-in qua TenantAiForwarder priority caller.

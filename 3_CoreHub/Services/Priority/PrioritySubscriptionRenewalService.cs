@@ -112,6 +112,13 @@ public class PrioritySubscriptionRenewalService(
 
         if (now > periodEnd)
         {
+            // SRS v2.2 (PR6C): vé ngắn hạn non-renewable — KHÔNG grace, hết hạn expire ngay.
+            if (sub.Period == SubscriptionPeriod.Ticket)
+            {
+                sub.Expire();
+                await ExpireMembershipAsync(membership, sub, now, ct);
+                return;
+            }
             // Quá hạn chưa trả → Grace.
             sub.StartGrace(graceDays);
             membership?.SetStatus(PriorityMembershipStatus.Grace, now);

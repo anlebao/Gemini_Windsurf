@@ -189,3 +189,37 @@ Demo:  CF tunnel → nginx → demo-* containers (gateway, shoperp, khachlink,
 * **2026-12-15 (PRIORITY SRS v2.0 + 13 cards):** consent engine PR1A–D implemented + RV prod; PR2A/B/C done 16/12.
 
 > **Last Updated:** 2026-12-20 · **Current Branch:** `main` @ `e17b6ebd`
+
+
+---
+
+## RESUME POINT — 2026-12-23 (PR6C prepaid wallet, user tắt máy giữa chừng)
+
+### User decisions đã chốt (QUAN TRỌNG — không hỏi lại)
+- Vé pilot = **credit trả trước 50k, hết hạn 7 ngày** — cùng model ví với membership (user chọn qua ask_user_question)
+- Membership: annual 1.9tr / monthly 300k — nạp credit, KHÔNG hoàn tiền, rollover, KHÔNG x1.5 (đã hủy), KHÔNG lãi
+- Discount: annual passholder giảm 10–15% phí check-in, mức do tenant thiết lập
+- Settlement Vạn An ↔ tenant định kỳ tuần/tháng — **user defer: làm ví trước, settlement sau**
+- Thuật ngữ: CẤM "ký quỹ/tiền gửi/lãi" — gọi "nạp credit VIP"
+- OQ-3: grant = chi phí marketing tenant, platform audit-only
+
+### Đã xong trong session này (CHƯA COMMIT — files trên disk)
+1. `docs/specs/SRS_VanAn_Priority_v2.2_Prepaid_Wallet.md` — spec đầy đủ 11 sections, AC-2.2.x, phasing PR6C1-4
+2. Domain.cs: 3 entities mới `PriorityCreditAccount` + `PriorityCreditLedger` (append-only) + `PriorityCreditLot` (FEFO) + enums (CreditExpiryPolicy/CreditLedgerKind/CreditLotStatus) — insert trước StaffPushSubscription section (~line 8180). PlanCatalog extended: ExpiryPolicy/GrantsAnnualDiscount/SortOrder (ctor + Update optional params)
+3. `3_CoreHub/Infrastructure/Configurations/PriorityCreditWalletConfiguration.cs` — 3 EF configs (unique CustomerId, unique IdempotencyKey, settlement index)
+4. DbSet wired: IVanAnDbContext + VanAnDbContext + ShopERPDbContext Ignore x3
+5. `3_CoreHub/Services/Priority/PriorityCreditWalletService.cs` — Grant/Burn(FEFO, expired-lot-excluded, zero-burn→Skipped)/ExpireDueLots, idempotent keys purchase:{paymentId} / burn:{sessionId}:{lotId} / expiry:{lotId}
+6. `6_Tests/VanAn.Core.Tests/Priority/PriorityCreditWalletTests.cs` — 12 tests T1-T12
+
+### VIỆC TIẾP THEO KHI RESUME (theo thứ tự)
+1. ~~dotnet build 3_CoreHub~~ — **ĐÃ XANH (Build succeeded)** — resume bắt đầu từ bước 2
+2. Tạo PG migration: entities mới + PlanCatalog 3 cột mới (pattern: `3_CoreHub/Infrastructure/Migrations/20261223004531_*` — cần tìm lại lệnh ef đúng, có thể `dotnet ef migrations add AddPriorityCreditWallet --project 3_CoreHub --startup-project 2_Gateway` — kiểm tra cách migration trước đó tạo)
+3. Chạy `dotnet test 6_Tests/VanAn.Core.Tests --filter PriorityCreditWallet` — expect 12/12
+4. PR6C2: SubscribePlanAsync(planCode) trong PrioritySubscriptionService + grant credit trong HandlePaymentConfirmedAsync + PlanCode/DurationDays snapshot columns trên PrioritySubscription + vé không grace/renew (AutoRenew=false)
+5. PR6C3: burn hook vào check-in flow + TenantPriorityConfig.VipCheckinFeeVnd/AnnualDiscountPercent + tenant UI
+6. Seed 3 plans (vip-ticket-week 50k/7d, vip-member-monthly 300k/30d NeverExpires, vip-member-annual 1.9tr/365d NeverExpires+discount) — pattern seed-metering.sh
+7. CI trạng thái cuối: PR6A+PR6B push c024259c CI+CD Dev đã SUCCESS, demo host chưa verify được (SSH timeout transient) — retry ssh -i ~/.ssh/vanan_demo_key vanan@192.168.1.146
+8. Accounting Tests workflow pre-existing cancel bug — user chưa trả lời có fix không
+
+### Todo list còn lại
+PR6C1 migrations+tests → PR6C2 purchase flow → PR6C3 burn hook → verify/push/CI

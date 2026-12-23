@@ -1018,15 +1018,21 @@ namespace VanAn.Gateway.Services
                 && acProp.ValueKind == JsonValueKind.Object;
             var hasAiGuidance = data.TryGetProperty("aiGuidance", out var agProp)
                 && agProp.ValueKind == JsonValueKind.Object;
+            // PR6C3: in-place pricing update — version row đã tồn tại nên upsert skip,
+            // cần apply riêng theo pattern aiGuidance.
+            var hasVipPricing = data.TryGetProperty("vipCheckinPricing", out var vpProp)
+                && vpProp.ValueKind == JsonValueKind.Object;
 
             if (!data.TryGetProperty("config", out var cfgProp) || cfgProp.ValueKind != JsonValueKind.Object)
             {
-                if (!hasAccountantConfirm && !hasAiGuidance)
+                if (!hasAccountantConfirm && !hasAiGuidance && !hasVipPricing)
                     _logger.LogWarning("SyncTenantPriorityConfigAsync: missing config payload for tenant {TenantId}", tenantId);
                 if (hasAccountantConfirm)
                     await SyncAccountantConfirmAsync(acProp, tenantId, dbContext, scopeSp, ct);
                 if (hasAiGuidance)
                     await SyncAiGuidanceAsync(agProp, tenantId, dbContext, scopeSp, ct);
+                if (hasVipPricing)
+                    await SyncVipCheckinPricingAsync(vpProp, tenantId, dbContext, scopeSp, ct);
                 return;
             }
 
@@ -1090,6 +1096,13 @@ namespace VanAn.Gateway.Services
                 // event có thể tới trước upsert — snapshot đủ để apply flag luôn).
                 if (cfgProp.TryGetProperty("enableAiGuidance", out var ag) && ag.ValueKind == JsonValueKind.True)
                     entity.SetAiGuidanceEnabled(true, changedBy);
+                // PR6C3: VIP checkin pricing trong snapshot — burn subscriber đọc từ replica này.
+                decimal vipFee = cfgProp.TryGetProperty("vipCheckinFeeVnd", out var vf) && vf.ValueKind == JsonValueKind.Number
+                    ? vf.GetDecimal() : 0m;
+                int? discPct = cfgProp.TryGetProperty("annualDiscountPercent", out var dp) && dp.ValueKind == JsonValueKind.Number
+                    ? dp.GetInt32() : null;
+                if (vipFee > 0m || discPct is not null)
+                    entity.SetVipCheckinPricing(vipFee, discPct);
                 dbContext.TenantPriorityConfigs.Add(entity);
             }
 
@@ -1098,11 +1111,13 @@ namespace VanAn.Gateway.Services
                 "Synced TenantPriorityConfig for tenant {TenantId} → PG replica (v{Version}, mode={Mode})",
                 tenantId, version, mode);
 
-            // 3) Sau upsert — apply confirm-state + aiGuidance (row vừa tạo/tồn tại sẵn).
+            // 3) Sau upsert — apply confirm-state + aiGuidance + vipPricing (row vừa tạo/tồn tại sẵn).
             if (hasAccountantConfirm)
                 await SyncAccountantConfirmAsync(acProp, tenantId, dbContext, scopeSp, ct);
             if (hasAiGuidance)
                 await SyncAiGuidanceAsync(agProp, tenantId, dbContext, scopeSp, ct);
+            if (hasVipPricing)
+                await SyncVipCheckinPricingAsync(vpProp, tenantId, dbContext, scopeSp, ct);
         }
 
         /// <summary>PR4B: apply aiGuidance toggle-state lên row khớp (TenantId,Version) — idempotent.</summary>
@@ -1130,6 +1145,36 @@ namespace VanAn.Gateway.Services
             await dbContext.SaveChangesAsync(ct);
             _logger.LogInformation("Synced AI guidance toggle for config v{Version} tenant {TenantId} (enabled={Enabled})",
                 version, tenantId, enabled);
+        }
+
+        /// <summary>PR6C3: apply VIP checkin pricing lên row khớp (TenantId,Version) — idempotent, pattern aiGuidance.</summary>
+        private async Task SyncVipCheckinPricingAsync(
+            JsonElement vpProp, Guid tenantId, IVanAnDbContext dbContext, IServiceProvider scopeSp, CancellationToken ct)
+        {
+            int? version = vpProp.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.Number
+                ? v.GetInt32() : null;
+            Guid? byUserId = vpProp.TryGetProperty("changedByUserId", out var bu) && bu.ValueKind == JsonValueKind.String
+                ? bu.GetGuid() : null;
+            var feeVnd = vpProp.TryGetProperty("feeVnd", out var fv) && fv.ValueKind == JsonValueKind.Number
+                ? fv.GetDecimal() : 0m;
+            int? discPct = vpProp.TryGetProperty("annualDiscountPercent", out var dp) && dp.ValueKind == JsonValueKind.Number
+                ? dp.GetInt32() : null;
+
+            var tenantProvider = scopeSp.GetRequiredService<ITenantProvider>();
+            tenantProvider.SetTenant(tenantId);
+            var tenantIdObj = new TenantId(tenantId);
+            var row = await dbContext.TenantPriorityConfigs
+                .FirstOrDefaultAsync(c => version != null && c.TenantId == tenantIdObj && c.Version == version.Value, ct);
+            if (row is null)
+            {
+                _logger.LogWarning("SyncVipCheckinPricingAsync: config v{Version} not found in PG replica for tenant {TenantId} — lagged sync",
+                    version, tenantId);
+                return;
+            }
+            row.SetVipCheckinPricing(feeVnd, discPct);
+            await dbContext.SaveChangesAsync(ct);
+            _logger.LogInformation("Synced VIP checkin pricing for config v{Version} tenant {TenantId} (fee={Fee}, discount={Disc})",
+                version, tenantId, feeVnd, discPct);
         }
 
         /// <summary>PR3A: apply accountant confirm-state lên row khớp configId (idempotent).</summary>

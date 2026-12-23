@@ -82,7 +82,11 @@ public class PriorityMechanismsAdminController(
         try
         {
             plan = new PriorityPlanCatalog(code, request.NameVi ?? string.Empty,
-                request.DurationDays, request.PriceVnd, request.AutoRenew, userId);
+                request.DurationDays, request.PriceVnd, request.AutoRenew, userId,
+                expiryPolicy: request.ExpiryPolicy ?? CreditExpiryPolicy.ExpiresWithDuration,
+                grantsAnnualDiscount: request.GrantsAnnualDiscount ?? false,
+                sortOrder: request.SortOrder ?? 0,
+                mechanism: request.Mechanism);
         }
         catch (ArgumentException ex)
         {
@@ -110,7 +114,9 @@ public class PriorityMechanismsAdminController(
 
         try
         {
-            plan.Update(request.NameVi ?? plan.NameVi, request.DurationDays, request.PriceVnd, request.AutoRenew);
+            plan.Update(request.NameVi ?? plan.NameVi, request.DurationDays, request.PriceVnd, request.AutoRenew,
+                expiryPolicy: request.ExpiryPolicy, grantsAnnualDiscount: request.GrantsAnnualDiscount,
+                sortOrder: request.SortOrder, mechanism: request.Mechanism);
         }
         catch (ArgumentException ex)
         {
@@ -142,13 +148,19 @@ public class PriorityMechanismsAdminController(
         int DurationDays,
         decimal PriceVnd,
         bool AutoRenew,
-        bool? IsActive = null);
+        bool? IsActive = null,
+        CreditExpiryPolicy? ExpiryPolicy = null,
+        bool? GrantsAnnualDiscount = null,
+        int? SortOrder = null,
+        PriorityMechanism? Mechanism = null);
 
     public sealed record PriorityPlanDto(
         Guid Id, string Code, string NameVi, int DurationDays, decimal PriceVnd,
-        bool AutoRenew, bool IsActive)
+        bool AutoRenew, bool IsActive, CreditExpiryPolicy ExpiryPolicy,
+        bool GrantsAnnualDiscount, int SortOrder, PriorityMechanism? Mechanism)
     {
         public static PriorityPlanDto FromEntity(PriorityPlanCatalog p) =>
-            new(p.Id, p.Code, p.NameVi, p.DurationDays, p.PriceVnd, p.AutoRenew, p.IsActive);
+            new(p.Id, p.Code, p.NameVi, p.DurationDays, p.PriceVnd, p.AutoRenew, p.IsActive,
+                p.ExpiryPolicy, p.GrantsAnnualDiscount, p.SortOrder, p.Mechanism);
     }
 }
