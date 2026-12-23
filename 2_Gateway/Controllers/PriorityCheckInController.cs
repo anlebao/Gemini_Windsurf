@@ -37,6 +37,8 @@ public class PriorityCheckInController(
             return BadRequest(new { error = "idempotencyKey too long (max 100)." });
         if (request.DeviceId is { Length: > 64 })
             return BadRequest(new { error = "deviceId too long (max 64)." });
+        if (request.Source is { Length: > 20 })
+            return BadRequest(new { error = "source too long (max 20)." });
 
         var (customerId, tokenError) = await GetCustomerIdFromTokenAsync();
         if (tokenError is not null) return tokenError;
@@ -59,7 +61,8 @@ public class PriorityCheckInController(
                 method,
                 BookingId: request.BookingId,
                 IdempotencyKey: request.IdempotencyKey,
-                DeviceId: request.DeviceId), ct));
+                DeviceId: request.DeviceId,
+                Source: request.Source), ct));
     }
 
     /// <summary>POST /api/v1/priority/check-out {tenantId,sessionId} — idempotent.</summary>
@@ -186,7 +189,8 @@ public sealed record PriorityCheckInApiRequest(
     string? Method,
     Guid? BookingId = null,
     string? IdempotencyKey = null,
-    string? DeviceId = null);
+    string? DeviceId = null,
+    string? Source = null);
 
 public sealed record PriorityCheckOutApiRequest(
     Guid? TenantId,

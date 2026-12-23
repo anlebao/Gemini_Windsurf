@@ -95,7 +95,7 @@
                     </div>
                     <h5 class="card-title" data-testid="priority-display-name">@Greeting(item)</h5>
                     <p class="text-muted mb-2">
-                        <i class="fas fa-@MethodIcon(item.CheckInMethod) me-1"></i>@MethodLabel(item.CheckInMethod)
+                        <i class="fas fa-@MethodIcon(item.CheckInMethod) me-1"></i>@MethodLabel(item.CheckInMethod)@SourceBadge(item.CheckInSource)
                         · chờ @WaitLabel(item)
                         @if (item.Profile.VisitCount is int vc && vc > 0)
                         {
@@ -249,6 +249,15 @@
         "Geofence" => "location-dot",
         "Booking" => "calendar-check",
         _ => "user-check"
+    };
+
+    private static string SourceBadge(string? source) => source switch
+    {
+        "nfc" => " · NFC",
+        "door" => " · cửa",
+        "booking-auto" => " · tự động",
+        "booking" => " · lịch hẹn",
+        _ => string.Empty
     };
 
     private static string MethodLabel(string method) => method switch

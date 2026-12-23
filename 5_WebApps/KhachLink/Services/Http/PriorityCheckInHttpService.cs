@@ -26,13 +26,14 @@ public class PriorityCheckInHttpService(
         string? idempotencyKey,
         string? deviceId,
         string customerToken,
+        string? source = null,
         CancellationToken ct = default)
     {
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/priority/check-in");
             request.Headers.Add("X-Customer-Token", customerToken);
-            request.Content = JsonContent.Create(new { tenantId, method, bookingId, idempotencyKey, deviceId });
+            request.Content = JsonContent.Create(new { tenantId, method, bookingId, idempotencyKey, deviceId, source });
             var resp = await _httpClient.SendAsync(request, ct);
             var session = resp.IsSuccessStatusCode
                 ? await resp.Content.ReadFromJsonAsync<PrioritySessionModel>(_jsonOpts, ct)

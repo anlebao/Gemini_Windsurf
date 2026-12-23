@@ -83,6 +83,22 @@
         StateHasChanged();
     }
 
+    /// <summary>PR6B CI-B: parse ?src= — allowlist nfc/door/qr; giá trị lạ → null (default qr server-side).</summary>
+    private string? ParseSrc()
+    {
+        try
+        {
+            var uri = new Uri(Navigation.Uri);
+            var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+            var raw = query["src"]?.Trim().ToLowerInvariant();
+            return raw is "nfc" or "door" or "qr" ? raw : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private async Task RunCheckInAsync()
     {
         _loading = true;
@@ -106,10 +122,14 @@
                 return;
             }
 
+            // PR6B CI-B: ?src= query param (nfc/door tap tag) — entry-point tracking,
+            // validate allowlist cứng chống inject giá trị tự do vào CheckInSource.
+            var src = ParseSrc();
             var resp = await CheckInService.CheckInAsync(
                 TenantId, "Qr", bookingId: null,
                 idempotencyKey: $"khachlink-checkin:{TenantId:N}:{DateTime.UtcNow:yyyyMMddHH}",
-                deviceId: deviceId, customerToken: token);
+                deviceId: deviceId, customerToken: token,
+                source: src);
 
             switch (resp.StatusCode)
             {

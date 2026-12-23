@@ -17,7 +17,8 @@ public sealed record PriorityInboxItem(
     DateTime ExpiresAt,
     Guid? AcknowledgedByStaffUserId,
     Guid? AssignedToStaffUserId,
-    PriorityMiniProfile Profile);
+    PriorityMiniProfile Profile,
+    string? CheckInSource = null);
 
 /// <summary>FeatureEnabled=false → controller 403 / page deny-state (regression guard 1).</summary>
 public sealed record PriorityInboxResult(bool FeatureEnabled, IReadOnlyList<PriorityInboxItem> Items);
@@ -126,7 +127,8 @@ public sealed class PriorityStaffInboxService(
             items.Add(new PriorityInboxItem(
                 s.Id, s.Status.ToString(), s.CheckInMethod.ToString(),
                 s.CheckedInAt, s.ExpiresAt,
-                s.AcknowledgedByStaffUserId, s.AssignedToStaffUserId, profile));
+                s.AcknowledgedByStaffUserId, s.AssignedToStaffUserId, profile,
+                CheckInSource: s.CheckInSource));
         }
         return new PriorityInboxResult(true, items);
     }

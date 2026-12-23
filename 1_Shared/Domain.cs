@@ -7342,6 +7342,11 @@ namespace VanAn.Shared.Domain
         /// <summary>Logical booking reference khi CheckInMethod = Booking.</summary>
         public Guid? BookingId { get; protected set; }
 
+        /// <summary>PR6B CI-B (SRS v2.1 §4): nguồn vào của check-in — qr/nfc/door/booking-auto/staff.
+        /// Nullable additive; max 20 ký tự; null = legacy qr. Propagate vào staff inbox
+        /// để tenant đo kênh entry (NFC ROI).</summary>
+        public string? CheckInSource { get; protected set; }
+
         /// <summary>A5: unique-when-set (`priority-open:{tenant}:{customer}`); cleared on close.</summary>
         public string? OpenSessionKey { get; protected set; }
 
@@ -7370,7 +7375,8 @@ namespace VanAn.Shared.Domain
             TimeSpan timeout,
             string? openSessionKey,
             Guid? bookingId = null,
-            string? idempotencyKey = null)
+            string? idempotencyKey = null,
+            string? checkInSource = null)
         {
             if (tenantId.Value == Guid.Empty)
                 throw new ArgumentException("TenantId cannot be empty.", nameof(tenantId));
@@ -7384,6 +7390,8 @@ namespace VanAn.Shared.Domain
                 throw new ArgumentException("OpenSessionKey too long (max 100).", nameof(openSessionKey));
             if (idempotencyKey is not null && idempotencyKey.Length > 100)
                 throw new ArgumentException("IdempotencyKey too long (max 100).", nameof(idempotencyKey));
+            if (checkInSource is not null && checkInSource.Length > 20)
+                throw new ArgumentException("CheckInSource too long (max 20).", nameof(checkInSource));
 
             var session = new PriorityVisitSession
             {
@@ -7395,7 +7403,8 @@ namespace VanAn.Shared.Domain
                 ExpiresAt = checkedInAtUtc.ToUniversalTime() + timeout,
                 BookingId = bookingId,
                 OpenSessionKey = string.IsNullOrWhiteSpace(openSessionKey) ? null : openSessionKey.Trim(),
-                IdempotencyKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim()
+                IdempotencyKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim(),
+                CheckInSource = string.IsNullOrWhiteSpace(checkInSource) ? null : checkInSource.Trim().ToLowerInvariant()
             };
             session.Id = session.PriorityVisitSessionId.Value; // single-identity sync
             return session;

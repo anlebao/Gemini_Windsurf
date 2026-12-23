@@ -4769,6 +4769,10 @@ namespace VanAn.ShopERP.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("CheckInSource")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CheckedInAt")
                         .HasColumnType("TEXT");
 

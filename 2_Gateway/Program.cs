@@ -1968,6 +1968,7 @@ namespace VanAn.Gateway
             // (payment-confirm, net 511/3331/632) + WalletService COD/external-payment trigger.
 
             _ = builder.Services.AddHostedService<VanAn.Gateway.Services.DataSyncSubscriber>();
+            _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityBookingAutoCheckinWorker>(); // PR6B CI-A
 
 
 

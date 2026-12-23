@@ -453,6 +453,7 @@ namespace VanAn.ShopERP.Infrastructure
                 _ = b.Property(e => e.EndReason).HasConversion<string>().HasMaxLength(20);
                 _ = b.Property(e => e.OpenSessionKey).HasMaxLength(100);
                 _ = b.Property(e => e.IdempotencyKey).HasMaxLength(100);
+                _ = b.Property(e => e.CheckInSource).HasMaxLength(20); // PR6B CI-B
                 _ = b.HasIndex(e => e.OpenSessionKey).IsUnique();
                 _ = b.HasIndex(e => e.IdempotencyKey).IsUnique();
                 _ = b.HasIndex(e => new { e.TenantId, e.CustomerId, e.CheckedInAt });

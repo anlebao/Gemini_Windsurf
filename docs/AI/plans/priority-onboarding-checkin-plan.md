@@ -173,3 +173,25 @@ PR6A (foundation) ──→ PR6B (quick wins) ──→ PR6E (consent-sensitive)
 | Geofence prompt gây phiền | default tenant-OFF + dedupe 4h + dismiss persistent |
 | Staff-initiated vi phạm consent | double-gate cứng trong code (không config bypass được) + audit |
 | Vé VIP cannibalize subscription | để data pilot trả lời — catalog linh hoạt chỉnh giá không cần deploy |
+
+
+---
+
+## PROGRESS LOG
+
+### 2026-12-23 — PR6A hoàn tất (commit chờ push cùng PR6B)
+
+- IPriorityMechanismGate + global SystemSetting keys + audit fields — gate tests 12/12 PASS (T1-T4/T7/T8)
+- ShopFeatureSettings 5 nullable additive columns + migrations PG (`20261223004531`) + SQLite (`20261223010515`)
+- PriorityPlanCatalog entity + PG migration + SystemAdmin CRUD — seed rỗng đúng plan (chờ OQ-2)
+- SystemAdmin UI `/admin/priority-mechanisms` + tenant owner UI trong `/settings/shop-features` — bUnit 6/6 PASS (T5/T6 + T39 regression)
+- Wire gate: check-in method routing (Qr→CheckinNfc, Geofence→CheckinGeofencePrompt, Booking→CheckinBooking; Manual không gate) + subscribe endpoint — behavior-preserving
+- Architecture tests 9/9 PASS
+- Fix structural leak: credential/partner-network entities Ignore trong ShopERPDbContext (drift pre-existing, không phải scope nhưng chặn migration sạch)
+
+### 2026-12-23 — PR6B deviations so với plan gốc
+
+1. **Worker ở Gateway, KHÔNG ShopERP** — Booking là PG-only entity (`modelBuilder.Ignore<Booking>()` trong ShopERPDbContext), data locality bắt buộc worker phải scan ở Gateway. Lợi ích phụ: reuse sẵn `IPrioritySessionGatewayService.CheckInFromBookingAsync` + multi-VPS routing.
+2. **Phát hiện hook đã tồn tại**: `POST /bookings/{id}/check-in` (staff-initiated) đã gọi priority check-in từ PR2A §4.5 — PR6B chỉ bổ sung auto-scan worker cho zero-touch, không xây lại hook.
+3. Toggle worker qua config `Priority:AutoCheckinEnabled` thay vì BackgroundServiceToggleService (đơn giản hơn, worker tự no-op); mechanism gate vẫn enforce trong `CheckInFromBookingAsync` (điểm chung cho cả staff-hook lẫn auto-worker).
+4. Idempotency 2 tầng: in-memory processed-set (per-instance) + downstream key `booking-checkin:{bookingId}` — key này dùng chung với staff-hook nên khách đã check-in qua staff sẽ không bị auto-worker tạo duplicate (T4 cover bởi downstream dedupe).
