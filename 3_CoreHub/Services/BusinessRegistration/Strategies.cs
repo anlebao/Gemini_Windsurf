@@ -189,7 +189,7 @@ public sealed class NewTnhh1Strategy : RegistrationStrategyBase
         BusinessRegistrationCase.LegalForm.TnhhOneMember,
         "Thành lập TNHH một thành viên",
         new[] { "cccd_front" },
-        new[] { "DKDN_GIAYDENNGHI", "DKDN_DIEULE_TNHH1", "DKDN_DS_CSHL", "DKDN_UYQUYEN", "HD_NOP" },
+        new[] { "DKDN_GIAYDENNGHI_TNHH1", "DKDN_DIEULE_TNHH1", "DKDN_DS_CSHL", "DKDN_UYQUYEN", "HD_NOP" },
         new[] { "khac_dau", "treo_bien", "cks_token", "tk_ngan_hang", "khai_thue_dau", "gop_von_90n" });
 
     public override IReadOnlyList<string> ValidateProfile(
@@ -216,7 +216,7 @@ public sealed class NewTnhh2Strategy : RegistrationStrategyBase
         BusinessRegistrationCase.LegalForm.TnhhMultiMember,
         "Thành lập TNHH hai thành viên trở lên",
         new[] { "cccd_front" },
-        new[] { "DKDN_GIAYDENNGHI", "DKDN_DIEULE_TNHH2", "DKDN_DS_THANHVIEN", "DKDN_DS_CSHL", "DKDN_UYQUYEN", "HD_NOP" },
+        new[] { "DKDN_GIAYDENNGHI_TNHH2", "DKDN_DIEULE_TNHH2", "DKDN_DS_THANHVIEN", "DKDN_DS_CSHL", "DKDN_UYQUYEN", "HD_NOP" },
         new[] { "khac_dau", "treo_bien", "cks_token", "tk_ngan_hang", "khai_thue_dau", "gop_von_90n" });
 
     public override IReadOnlyList<string> ValidateProfile(
@@ -243,7 +243,7 @@ public sealed class NewCpStrategy : RegistrationStrategyBase
         BusinessRegistrationCase.LegalForm.JointStock,
         "Thành lập Công ty cổ phần",
         new[] { "cccd_front" },
-        new[] { "DKDN_GIAYDENNGHI", "DKDN_DIEULE_CP", "DKDN_DS_CODONG", "DKDN_DS_CSHL", "DKDN_UYQUYEN", "HD_NOP" },
+        new[] { "DKDN_GIAYDENNGHI_CP", "DKDN_DIEULE_CP", "DKDN_DS_CODONG", "DKDN_DS_CSHL", "DKDN_UYQUYEN", "HD_NOP" },
         new[] { "khac_dau", "treo_bien", "cks_token", "tk_ngan_hang", "khai_thue_dau", "niem_yet_neu_du_dk" });
 
     public override IReadOnlyList<string> ValidateProfile(
@@ -268,7 +268,7 @@ public sealed class NewDntnStrategy : RegistrationStrategyBase
         BusinessRegistrationCase.LegalForm.PrivateEnterprise,
         "Thành lập Doanh nghiệp tư nhân",
         new[] { "cccd_front" },
-        new[] { "DKDN_GIAYDENNGHI", "DKDN_DIEULE_DNTN", "DKDN_UYQUYEN", "HD_NOP" },
+        new[] { "DKDN_GIAYDENNGHI_DNTN", "DKDN_DIEULE_DNTN", "DKDN_UYQUYEN", "HD_NOP" },
         new[] { "treo_bien", "khai_thue_dau" });
 
     public override IReadOnlyList<string> ValidateProfile(

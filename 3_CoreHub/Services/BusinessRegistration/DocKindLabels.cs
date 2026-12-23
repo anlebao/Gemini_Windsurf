@@ -21,7 +21,10 @@ public static class DocKindLabels
         ["niem_yet_neu_du_dk"] = "Giấy tờ niêm yết (nếu đủ điều kiện)",
         ["other"] = "Giấy tờ khác",
         // Dossier templates — doanh nghiệp
-        ["DKDN_GIAYDENNGHI"] = "Giấy đề nghị đăng ký doanh nghiệp",
+        ["DKDN_GIAYDENNGHI_TNHH1"] = "Giấy đề nghị đăng ký doanh nghiệp (TNHH 1 thành viên)",
+        ["DKDN_GIAYDENNGHI_TNHH2"] = "Giấy đề nghị đăng ký doanh nghiệp (TNHH 2+ thành viên)",
+        ["DKDN_GIAYDENNGHI_CP"] = "Giấy đề nghị đăng ký doanh nghiệp (cổ phần)",
+        ["DKDN_GIAYDENNGHI_DNTN"] = "Giấy đề nghị đăng ký doanh nghiệp (tư nhân)",
         ["DKDN_DIEULE_TNHH1"] = "Điều lệ công ty TNHH một thành viên",
         ["DKDN_DIEULE_TNHH2"] = "Điều lệ công ty TNHH hai thành viên trở lên",
         ["DKDN_DIEULE_CP"] = "Điều lệ công ty cổ phần",

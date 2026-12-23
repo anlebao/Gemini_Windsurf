@@ -7,8 +7,9 @@ namespace VanAn.ShopERP.Services;
 
 /// <summary>
 /// B4: markdown → docx. Hỗ trợ: `#/##/###` heading, `- ` bullet, `**bold**` inline,
-/// `---` → bỏ, `*italic*` (footer mẫu tham khảo). Mọi output có footer trang
-/// "Mẫu tham khảo — Vạn An Cooperative OS" theo DoD B4.
+/// `---` → bỏ, `*italic*` (footer mẫu tham khảo), pipe table `| a | b |` → bảng Word
+/// (biểu mẫu ĐKDN/HKD/HTX dùng bảng cho danh sách thành viên/ngành nghề/checkbox).
+/// Mọi output có footer trang "Mẫu tham khảo — Vạn An Cooperative OS" theo DoD B4.
 /// </summary>
 public static partial class DocxExportService
 {
@@ -20,10 +21,27 @@ public static partial class DocxExportService
             var main = doc.AddMainDocumentPart();
             main.Document = new Document(new Body());
 
-            foreach (var raw in markdown.Split('\n'))
+            var lines = markdown.Split('\n');
+            for (var idx = 0; idx < lines.Length; idx++)
             {
-                var line = raw.TrimEnd('\r');
+                var line = lines[idx].TrimEnd('\r');
                 if (string.IsNullOrWhiteSpace(line) || line.Trim() == "---") continue;
+
+                // Pipe table: header row + separator |---| + data rows → bảng Word thật.
+                if (line.TrimStart().StartsWith('|') && idx + 1 < lines.Length
+                    && Regex.IsMatch(lines[idx + 1].TrimEnd('\r').Trim(), @"^\|[\s:\-|]+\|$"))
+                {
+                    var rows = new List<string[]> { SplitRow(line) };
+                    idx += 2; // skip separator
+                    while (idx < lines.Length && lines[idx].TrimEnd('\r').TrimStart().StartsWith('|'))
+                    {
+                        rows.Add(SplitRow(lines[idx].TrimEnd('\r')));
+                        idx++;
+                    }
+                    idx--; // for-loop sẽ tăng lại
+                    AppendTable(main.Document.Body!, rows);
+                    continue;
+                }
 
                 var (text, level, bullet) = Classify(line);
                 var p = new Paragraph();
@@ -53,6 +71,45 @@ public static partial class DocxExportService
             main.Document.Save();
         }
         return ms.ToArray();
+    }
+
+    /// <summary>Tách 1 dòng pipe table thành cells (bỏ pipe đầu/cuối, trim).</summary>
+    private static string[] SplitRow(string line)
+    {
+        var t = line.Trim();
+        if (t.StartsWith('|')) t = t[1..];
+        if (t.EndsWith('|')) t = t[..^1];
+        return t.Split('|').Select(c => c.Trim()).ToArray();
+    }
+
+    /// <summary>Bảng Word: row đầu = header (bold), border đơn, font Times New Roman.</summary>
+    private static void AppendTable(Body body, List<string[]> rows)
+    {
+        var cols = rows.Max(r => r.Length);
+        var tbl = new Table(
+            new TableProperties(
+                new TableBorders(
+                    new TopBorder { Val = BorderValues.Single, Size = 4 },
+                    new BottomBorder { Val = BorderValues.Single, Size = 4 },
+                    new LeftBorder { Val = BorderValues.Single, Size = 4 },
+                    new RightBorder { Val = BorderValues.Single, Size = 4 },
+                    new InsideHorizontalBorder { Val = BorderValues.Single, Size = 4 },
+                    new InsideVerticalBorder { Val = BorderValues.Single, Size = 4 }),
+                new TableWidth { Type = TableWidthUnitValues.Pct, Width = "5000" }));
+        for (var ri = 0; ri < rows.Count; ri++)
+        {
+            var tr = new TableRow();
+            for (var ci = 0; ci < cols; ci++)
+            {
+                var cellText = ci < rows[ri].Length ? rows[ri][ci] : "";
+                var p = new Paragraph();
+                AppendRuns(p, ri == 0 && cellText.Length > 0 && !cellText.Contains("**") ? $"**{cellText}**" : cellText);
+                tr.Append(new TableCell(p));
+            }
+            tbl.Append(tr);
+        }
+        body.Append(tbl);
+        body.Append(new Paragraph()); // spacing sau bảng
     }
 
     private static (string text, int level, bool bullet) Classify(string line)
