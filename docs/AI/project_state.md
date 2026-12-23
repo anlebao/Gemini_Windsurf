@@ -54,6 +54,15 @@
 
 ---
 
+### 2026-12-23 — PR6A + PR6B pushed `c024259c` (SRS v2.1 VIP onboarding & zero-friction check-in)
+
+- **SRS v2.1 + plan** `1088a00b` — 4 onboarding mechanisms (ONB-1..4) + 4 check-in upgrades (CI-A..D), toggle architecture 2 cấp linh hoạt (global SystemAdmin AND tenant owner), open questions OQ-1/2/3/5.
+- **PR6A toggle architecture** `7a8c929d`: `IPriorityMechanismGate` (cache 30s, fail-closed, kill-switch ≤30s) + SystemSetting PG keys + ShopFeatureSettings 5 nullable additive columns (migrations PG+SQLite) + `PriorityPlanCatalog` entity + SystemAdmin UI `/admin/priority-mechanisms` + tenant owner UI trong `/settings/shop-features` (global OFF → disabled+tooltip) + wire gate vào check-in method routing + subscribe (behavior-preserving). Tests: gate 12/12, bUnit 6/6, architecture 9/9.
+- **PR6B zero-touch check-in** `2c69c9b0`: `PriorityBookingAutoCheckinWorker` (Gateway — Booking PG-only) scan ±15min window → auto check-in method Booking, idempotency chung key với staff-hook → không duplicate. `CheckInSource` chain end-to-end (`?src=nfc` → persist + staff inbox hiển thị nguồn). NFC setup docs `deploy/docs/nfc-setup.md`. Tests: chain 5/5, regression 14/14 + 357/357 core priority suite.
+- **Deviations** (ghi trong plan file): worker ở Gateway thay ShopERP (data locality); toggle worker qua config thay BackgroundServiceToggleService.
+- **LESSON — đừng edit files khi pre-push smoke đang build:** MSBuild glob evaluate lúc build start → file tạo giữa chừng không vào compilation → CS0234 ghost error, smoke fail mất 10 phút. Lần 2 fail vì CS0854 Moq optional args (integration tests không build trong targeted verify) — lesson: sau khi đổi signature interface public, build LUÔN cả integration test project trước khi push.
+- **Next:** PR6C (vé VIP + subscription activation) — **blocked OQ-1/OQ-2** (giá trị membership + giá vé, product decision). PR6D blocked OQ-3. PR6E/F chưa block.
+
 ### 2026-12-22 (bổ sung cuối ngày) — PR5C MERGED + SW mobile-cache fix + voice concierge fix
 
 - **#206 MERGED vào develop** (squash, 13:09) sau khi CI xanh trên `ae1e69e8`. VanAn Priority UI completion xong.
