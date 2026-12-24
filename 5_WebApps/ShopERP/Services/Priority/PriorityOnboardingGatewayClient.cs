@@ -19,6 +19,7 @@ public interface IPriorityOnboardingGatewayClient
     Task<IReadOnlyList<GrantAuditRow>> ListGrantsAsync(Guid tenantId, int take = 50, CancellationToken ct = default);
     Task<StaffCheckinResult> StaffCheckinAsync(
         Guid tenantId, Guid staffUserId, string customerPhone, CancellationToken ct = default);
+    Task<LinkStatusResult> GetLinkStatusAsync(Guid subscriptionId, CancellationToken ct = default);
 }
 
 public sealed record OnboardingLinkResult(
@@ -32,6 +33,9 @@ public sealed record GrantQuotaResult(bool Success, int Used, int Quota, int Rem
 
 public sealed record StaffCheckinResult(
     bool Success, string? Error, Guid? SessionId, bool AlreadyCheckedIn);
+
+public sealed record LinkStatusResult(
+    bool Success, bool IsPaid, string? Status, DateTime? CurrentPeriodEnd);
 
 public sealed record GrantAuditRow(
     Guid SubscriptionId, Guid CustomerId, Guid GrantedByUserId, Guid GrantedTenantId,
@@ -137,6 +141,25 @@ public sealed class PriorityOnboardingGatewayClient(
         }
     }
 
+    public async Task<LinkStatusResult> GetLinkStatusAsync(Guid subscriptionId, CancellationToken ct = default)
+    {
+        try
+        {
+            var client = httpClientFactory.CreateClient("GatewayInternal");
+            var dto = await client.GetFromJsonAsync<LinkStatusDto>(
+                $"/api/internal/priority/subscriptions/{subscriptionId}/status", JsonOpts, ct);
+            return dto is null
+                ? new LinkStatusResult(false, false, null, null)
+                : new LinkStatusResult(true, dto.IsPaid, dto.Status, dto.CurrentPeriodEnd);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger?.LogWarning(ex, "Link status transport error");
+            return new LinkStatusResult(false, false, null, null);
+        }
+    }
+
+    private sealed record LinkStatusDto(string? Status, bool IsPaid, DateTime? CurrentPeriodEnd, string? PlanCode);
     private sealed record OnboardingLinkDto(
         Guid CustomerId, Guid SubscriptionId, string? CheckoutUrl, string? Error);
     private sealed record GrantDto(

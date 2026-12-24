@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Services.Priority;
 using VanAn.Gateway.Filters;
+using VanAn.Shared.Domain;
 
 namespace VanAn.Gateway.Controllers;
 
@@ -127,6 +128,28 @@ public class InternalPriorityOnboardingController(
     }
 
     public sealed record StaffCheckinRequest(Guid TenantId, Guid StaffUserId, string CustomerPhone);
+
+    /// <summary>
+    /// M3: GET /api/internal/priority/subscriptions/{id}/status — counter poll sau khi tạo link
+    /// để biết khách đã thanh toán chưa. Trả status + membership period end khi active.
+    /// </summary>
+    [HttpGet("subscriptions/{subscriptionId:guid}/status")]
+    public async Task<IActionResult> SubscriptionStatus(Guid subscriptionId, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var sub = await db.PrioritySubscriptions.IgnoreQueryFilters()
+            .Where(x => x.Id == subscriptionId)
+            .Select(x => new { x.Status, x.CurrentPeriodEnd, x.PlanCode })
+            .FirstOrDefaultAsync(ct);
+        if (sub is null) return NotFound(new { error = "subscription_not_found" });
+        return Ok(new
+        {
+            status = sub.Status.ToString(),
+            isPaid = sub.Status is PrioritySubscriptionStatus.Active or PrioritySubscriptionStatus.Grace,
+            currentPeriodEnd = sub.CurrentPeriodEnd,
+            planCode = sub.PlanCode,
+        });
+    }
 
     /// <summary>POST /api/internal/priority/staff-initiated-checkin — CI-D: staff check-in hộ khách.</summary>
     [HttpPost("staff-initiated-checkin")]

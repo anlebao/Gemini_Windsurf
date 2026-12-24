@@ -235,4 +235,45 @@ public class PriorityOnboardingLinkTests
             .Where(l => l.AccountId == account.Id).ToListAsync();
         lots.Should().HaveCount(1, "webhook replay không được double-grant credit");
     }
+    // M3-T1: status endpoint — pending trước payment, active + period end sau confirm
+    [Fact]
+    public async Task LinkStatus_PendingThenActive_AfterPayment()
+    {
+        using var fix = new Fixture();
+        var customerA = await SeedCustomerAsync(fix.Scope, PhoneA);
+        await SeedPlanAsync(fix.Scope);
+
+        var action = await fix.Controller.CreateOnboardingLink(
+            new InternalPriorityOnboardingController.OnboardingLinkRequest(
+                TenantX, Staff1, PhoneA, "vip-ticket-week", null), CancellationToken.None);
+        var ok = action.Should().BeOfType<OkObjectResult>().Subject;
+        var subscriptionId = (Guid)ok.Value!.GetType().GetProperty("subscriptionId")!.GetValue(ok.Value)!;
+
+        // Trước payment: pending, isPaid=false.
+        var before = await fix.Controller.SubscriptionStatus(subscriptionId, CancellationToken.None);
+        var beforeOk = before.Should().BeOfType<OkObjectResult>().Subject;
+        ((bool)beforeOk.Value!.GetType().GetProperty("isPaid")!.GetValue(beforeOk.Value)!).Should().BeFalse();
+        beforeOk.Value!.GetType().GetProperty("status")!.GetValue(beforeOk.Value)!.ToString()
+            .Should().Be("PendingPayment");
+
+        // Sau payment confirm: active, isPaid=true, có period end.
+        await ConfirmPaymentAsync(fix.Scope, fix.SubSvc, subscriptionId);
+        var after = await fix.Controller.SubscriptionStatus(subscriptionId, CancellationToken.None);
+        var afterOk = after.Should().BeOfType<OkObjectResult>().Subject;
+        ((bool)afterOk.Value!.GetType().GetProperty("isPaid")!.GetValue(afterOk.Value)!).Should().BeTrue();
+        afterOk.Value!.GetType().GetProperty("status")!.GetValue(afterOk.Value)!.ToString()
+            .Should().Be("Active");
+        var periodEnd = (DateTime?)afterOk.Value!.GetType().GetProperty("currentPeriodEnd")!.GetValue(afterOk.Value);
+        periodEnd.Should().NotBeNull();
+    }
+
+    // M3-T2: subscription id không tồn tại → 404
+    [Fact]
+    public async Task LinkStatus_UnknownId_Returns404()
+    {
+        using var fix = new Fixture();
+        var action = await fix.Controller.SubscriptionStatus(Guid.NewGuid(), CancellationToken.None);
+        action.Should().BeOfType<NotFoundObjectResult>();
+    }
+
 }

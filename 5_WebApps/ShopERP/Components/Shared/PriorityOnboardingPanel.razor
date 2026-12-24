@@ -10,6 +10,7 @@
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IJSRuntime JS
 @inject ILogger<PriorityOnboardingPanel> Logger
+@implements IDisposable
 
 @* PR6D (SRS v2.1 ONB-3): staff-assisted onboarding tại quầy — ≤3 thao tác.
    Luồng bán: SĐT khách → chọn gói → "Tạo mã thanh toán" → QR hiển thị, khách quét trả tiền.
@@ -67,6 +68,15 @@
                 <div class="small text-muted mb-2">Khách quét mã để thanh toán — VIP kích hoạt ngay sau khi trả.</div>
                 <div id="@QrCanvasId" class="mb-2"></div>
                 <div class="small text-break">@_checkoutUrl</div>
+                <div class="small mt-2 text-primary" data-testid="onboarding-payment-waiting">
+                    Đang chờ khách thanh toán… (tự cập nhật)
+                </div>
+            </div>
+        }
+        @if (_paymentConfirmed)
+        {
+            <div class="alert alert-success mt-2 mb-0" role="alert" data-testid="onboarding-payment-confirmed">
+                Khách đã thanh toán — VIP active đến @_paidPeriodEnd?.ToLocalTime().ToString("dd/MM/yyyy"). Có thể check-in hộ ngay.
             </div>
         }
 
@@ -117,6 +127,10 @@
     private QuotaDto? _quota;
     private Guid _tenantId;
     private Guid _staffUserId;
+    private Guid? _pendingSubscriptionId;
+    private bool _paymentConfirmed;
+    private DateTime? _paidPeriodEnd;
+    private CancellationTokenSource? _pollCts;
 
     private sealed record PlanDto(string Code, string NameVi, decimal PriceVnd, int DurationDays);
     private sealed record QuotaDto(int Used, int Quota, int Remaining);
@@ -201,13 +215,59 @@
                 return;
             }
             _checkoutUrl = result.CheckoutUrl;
+            _paymentConfirmed = false;
+            _paidPeriodEnd = null;
+            _pendingSubscriptionId = result.SubscriptionId;
             if (!string.IsNullOrWhiteSpace(_checkoutUrl))
             {
                 try { await JS.InvokeVoidAsync("vananQR.generate", QrCanvasId, _checkoutUrl, 220, 220); }
                 catch (Exception ex) { Logger.LogWarning(ex, "vananQR.generate failed"); }
             }
+            StartPaymentPolling();
         }
         finally { _busy = false; }
+    }
+
+    /// <summary>
+    /// M3: poll trạng thái subscription mỗi 5s (tối đa 10 phút) — counter biết ngay khi
+    /// khách thanh toán xong mà không cần hỏi khách. Hủy poll cũ khi tạo link mới.
+    /// </summary>
+    private void StartPaymentPolling()
+    {
+        _pollCts?.Cancel();
+        _pollCts?.Dispose();
+        if (_pendingSubscriptionId is null) return;
+        var subId = _pendingSubscriptionId.Value;
+        _pollCts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        var ct = _pollCts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                    var status = await OnboardingClient.GetLinkStatusAsync(subId, ct);
+                    if (status.Success && status.IsPaid)
+                    {
+                        _paymentConfirmed = true;
+                        _paidPeriodEnd = status.CurrentPeriodEnd;
+                        _checkoutUrl = null;
+                        await InvokeAsync(StateHasChanged);
+                        return;
+                    }
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { Logger.LogWarning(ex, "Payment polling failed"); }
+        }, ct);
+    }
+
+    public void Dispose()
+    {
+        _pollCts?.Cancel();
+        _pollCts?.Dispose();
     }
 
     private async Task CreateGrantAsync()

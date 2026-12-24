@@ -2038,6 +2038,7 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityGiftService, VanAn.CoreHub.Services.Priority.PriorityGiftService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityGiftPaymentLinkService, VanAn.CoreHub.Services.Priority.PriorityGiftPaymentLinkService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityCreditWalletService, VanAn.CoreHub.Services.Priority.PriorityCreditWalletService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.PriorityCreditExpiryNoticeService>(); // M1: T-2h vé expiry notice
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityGrantService, VanAn.CoreHub.Services.Priority.PriorityGrantService>();
             _ = builder.Services.AddSingleton<VanAn.Gateway.Services.Priority.StaffCheckinRateLimiter>();
             _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPriorityStaffCheckinService, VanAn.Gateway.Services.Priority.PriorityStaffCheckinService>();
