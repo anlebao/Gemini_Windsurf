@@ -118,7 +118,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "Status");
 
-                    b.ToTable("Lead", (string)null);
+                    b.ToTable("Lead");
 
                     b.HasDiscriminator().HasValue("Lead");
 
@@ -152,7 +152,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "BookingId");
 
-                    b.ToTable("BookingIdempotencyRecord", (string)null);
+                    b.ToTable("BookingIdempotencyRecord");
                 });
 
             modelBuilder.Entity("VanAn.CoreHub.Infrastructure.CellReceiptSequence", b =>
@@ -214,7 +214,7 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("TenantId", "CustomerId", "CardId")
                         .IsUnique();
 
-                    b.ToTable("CustomerContextDismissals", (string)null);
+                    b.ToTable("CustomerContextDismissals");
                 });
 
             modelBuilder.Entity("VanAn.CoreHub.Infrastructure.Entities.PlatformUser", b =>
@@ -538,7 +538,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "IngredientId", "MovementDate");
 
-                    b.ToTable("StockMovements", (string)null);
+                    b.ToTable("StockMovements");
                 });
 
             modelBuilder.Entity("VanAn.CoreHub.Infrastructure.Messaging.ProcessedWebhookKey", b =>
@@ -565,7 +565,7 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
 
-                    b.ToTable("ProcessedWebhookKey", (string)null);
+                    b.ToTable("ProcessedWebhookKey");
                 });
 
             modelBuilder.Entity("VanAn.CoreHub.Infrastructure.OutboxMessage", b =>
@@ -636,7 +636,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("Status", "NextRetryAt", "TenantId");
 
-                    b.ToTable("OutboxMessages", (string)null);
+                    b.ToTable("OutboxMessages");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.AddOn", b =>
@@ -677,7 +677,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("AddOn", (string)null);
+                    b.ToTable("AddOn");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CommunityAggregate.CollaboratorJoinRequest", b =>
@@ -797,7 +797,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("SpentAt");
 
-                    b.ToTable("CommunityFundSpendRecords", (string)null);
+                    b.ToTable("CommunityFundSpendRecords");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.CooperativeEconomicAggregate.CoopCapitalEntry", b =>
@@ -1751,7 +1751,7 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("TenantId", "ProductId")
                         .IsUnique();
 
-                    b.ToTable("ProductCostPrices", (string)null);
+                    b.ToTable("ProductCostPrices");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.SystemSettingAggregate.SystemSetting", b =>
@@ -1793,7 +1793,7 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("Key")
                         .IsUnique();
 
-                    b.ToTable("SystemSettings", (string)null);
+                    b.ToTable("SystemSettings");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", b =>
@@ -1973,7 +1973,7 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("TenantId", "Username")
                         .IsUnique();
 
-                    b.ToTable("Users", (string)null);
+                    b.ToTable("Users");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.UserAggregate.PermissionGroup", b =>
@@ -2072,7 +2072,7 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("UserId", "GroupId", "TenantId")
                         .IsUnique();
 
-                    b.ToTable("UserPermissionGroups", (string)null);
+                    b.ToTable("UserPermissionGroups");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.UserAggregate.UserTenant", b =>
@@ -2127,7 +2127,7 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("TenantId", "UserId")
                         .IsUnique();
 
-                    b.ToTable("UserTenants", (string)null);
+                    b.ToTable("UserTenants");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.ApiKey", b =>
@@ -2220,7 +2220,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "OfferingId");
 
-                    b.ToTable("AppointmentOfferingItem", (string)null);
+                    b.ToTable("AppointmentOfferingItem");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.AttributionSession", b =>
@@ -2280,7 +2280,7 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("TenantId", "QrId", "AnonymousSessionId")
                         .IsUnique();
 
-                    b.ToTable("AttributionSession", (string)null);
+                    b.ToTable("AttributionSession");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.BookingEvent", b =>
@@ -2334,7 +2334,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "BookingId", "OccurredAt");
 
-                    b.ToTable("BookingEvent", (string)null);
+                    b.ToTable("BookingEvent");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.BookingItem", b =>
@@ -2394,7 +2394,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "BookingId");
 
-                    b.ToTable("BookingItem", (string)null);
+                    b.ToTable("BookingItem");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.BookingStaffAssignment", b =>
@@ -2444,7 +2444,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "StaffId");
 
-                    b.ToTable("BookingStaffAssignment", (string)null);
+                    b.ToTable("BookingStaffAssignment");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.CampaignPushJob", b =>
@@ -2737,7 +2737,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "SourceType", "OrderId");
 
-                    b.ToTable("CommissionLedgerEntry", (string)null);
+                    b.ToTable("CommissionLedgerEntry");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.CommissionRule", b =>
@@ -2787,7 +2787,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "IsActive", "OfferingId");
 
-                    b.ToTable("CommissionRule", (string)null);
+                    b.ToTable("CommissionRule");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Customer", b =>
@@ -2914,7 +2914,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("PhoneNumberHash");
 
-                    b.ToTable("Customers", (string)null);
+                    b.ToTable("Customers");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.CustomerCombo", b =>
@@ -3294,7 +3294,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "Status");
 
-                    b.ToTable("ElectronicInvoice", (string)null);
+                    b.ToTable("ElectronicInvoice");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.FeaturedProduct", b =>
@@ -3444,7 +3444,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "Name");
 
-                    b.ToTable("Ingredients", (string)null);
+                    b.ToTable("Ingredients");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Inventory", b =>
@@ -3496,7 +3496,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "IngredientId");
 
-                    b.ToTable("Inventories", (string)null);
+                    b.ToTable("Inventories");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.InventoryCount", b =>
@@ -3557,7 +3557,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "ShiftId");
 
-                    b.ToTable("InventoryCounts", (string)null);
+                    b.ToTable("InventoryCounts");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.InvoiceIntegrationRecord", b =>
@@ -3612,7 +3612,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "BookingId");
 
-                    b.ToTable("InvoiceIntegrationRecord", (string)null);
+                    b.ToTable("InvoiceIntegrationRecord");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.InvoiceItem", b =>
@@ -3680,7 +3680,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("InvoiceId");
 
-                    b.ToTable("InvoiceItem", (string)null);
+                    b.ToTable("InvoiceItem");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.JournalEntry", b =>
@@ -3759,7 +3759,7 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("TenantId", "ReferenceType", "ReferenceId", "PostingPurpose")
                         .IsUnique();
 
-                    b.ToTable("JournalEntry", (string)null);
+                    b.ToTable("JournalEntry");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.JournalTemplate", b =>
@@ -3798,7 +3798,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("JournalTemplate", (string)null);
+                    b.ToTable("JournalTemplate");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.LoyaltyGlobalConfig", b =>
@@ -3851,7 +3851,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("LoyaltyGlobalConfigs", (string)null);
+                    b.ToTable("LoyaltyGlobalConfigs");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.LoyaltyIssuanceRecord", b =>
@@ -3905,7 +3905,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("OrderId");
 
-                    b.ToTable("LoyaltyIssuanceRecords", (string)null);
+                    b.ToTable("LoyaltyIssuanceRecords");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.LoyaltyReconcileCase", b =>
@@ -3974,7 +3974,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("Status", "FailedAt");
 
-                    b.ToTable("LoyaltyReconcileCases", (string)null);
+                    b.ToTable("LoyaltyReconcileCases");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.LoyaltyRewards", b =>
@@ -4026,7 +4026,7 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("TenantId", "CustomerId")
                         .IsUnique();
 
-                    b.ToTable("LoyaltyRewards", (string)null);
+                    b.ToTable("LoyaltyRewards");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Mission", b =>
@@ -4387,7 +4387,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("ShipperId");
 
-                    b.ToTable("Orders", (string)null);
+                    b.ToTable("Orders");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.OrderItem", b =>
@@ -4462,7 +4462,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "OrderId");
 
-                    b.ToTable("OrderItems", (string)null);
+                    b.ToTable("OrderItems");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.OrderStatusHistory", b =>
@@ -4614,7 +4614,7 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("TenantId", "GateCode")
                         .IsUnique();
 
-                    b.ToTable("ParkingCameras", (string)null);
+                    b.ToTable("ParkingCameras");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.PaymentTransaction", b =>
@@ -4673,7 +4673,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "BookingId");
 
-                    b.ToTable("PaymentTransaction", (string)null);
+                    b.ToTable("PaymentTransaction");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.PendingInvoiceQueue", b =>
@@ -4746,7 +4746,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "Status");
 
-                    b.ToTable("PendingInvoiceQueue", (string)null);
+                    b.ToTable("PendingInvoiceQueue");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.PriorityVisitSession", b =>
@@ -4925,7 +4925,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "Category");
 
-                    b.ToTable("Products", (string)null);
+                    b.ToTable("Products");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.PromoCampaign", b =>
@@ -5215,7 +5215,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("PushSubscriptions", (string)null);
+                    b.ToTable("PushSubscriptions");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.QRChannel", b =>
@@ -5270,7 +5270,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "IsActive");
 
-                    b.ToTable("QRChannel", (string)null);
+                    b.ToTable("QRChannel");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Recipe", b =>
@@ -5335,7 +5335,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "ProductId");
 
-                    b.ToTable("Recipes", (string)null);
+                    b.ToTable("Recipes");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.RecipeLine", b =>
@@ -5389,7 +5389,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "RecipeId");
 
-                    b.ToTable("RecipeLines", (string)null);
+                    b.ToTable("RecipeLines");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.RedemptionCatalogItem", b =>
@@ -5584,7 +5584,7 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("TenantId", "Name")
                         .IsUnique();
 
-                    b.ToTable("ServiceCategory", (string)null);
+                    b.ToTable("ServiceCategory");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Shift", b =>
@@ -5656,7 +5656,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "Status");
 
-                    b.ToTable("Shifts", (string)null);
+                    b.ToTable("Shifts");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.ShiftAlert", b =>
@@ -5735,7 +5735,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "ShiftId");
 
-                    b.ToTable("ShiftAlerts", (string)null);
+                    b.ToTable("ShiftAlerts");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.ShopInstance", b =>
@@ -5879,7 +5879,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TrackingCode");
 
-                    b.ToTable("SocialCampaigns", (string)null);
+                    b.ToTable("SocialCampaigns");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Staff", b =>
@@ -5931,7 +5931,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "IsActive");
 
-                    b.ToTable("Staff", (string)null);
+                    b.ToTable("Staff");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.StaffPushSubscription", b =>
@@ -6039,7 +6039,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("StaffId", "Date");
 
-                    b.ToTable("StaffScheduleOverride", (string)null);
+                    b.ToTable("StaffScheduleOverride");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.StaffService", b =>
@@ -6079,7 +6079,7 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("StaffId", "OfferingId")
                         .IsUnique();
 
-                    b.ToTable("StaffService", (string)null);
+                    b.ToTable("StaffService");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.StaffWorkingSchedule", b =>
@@ -6131,7 +6131,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("StaffId", "Weekday");
 
-                    b.ToTable("StaffWorkingSchedule", (string)null);
+                    b.ToTable("StaffWorkingSchedule");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.StoreVisitEvent", b =>
@@ -6483,7 +6483,7 @@ namespace VanAn.ShopERP.Migrations
 
                     b.HasIndex("TenantId", "ShiftId");
 
-                    b.ToTable("TheoreticalConsumptions", (string)null);
+                    b.ToTable("TheoreticalConsumptions");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.VaIIeTenantConfig", b =>
@@ -6554,7 +6554,7 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("TenantId")
                         .IsUnique();
 
-                    b.ToTable("VaIIeTenantConfigs", (string)null);
+                    b.ToTable("VaIIeTenantConfigs");
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.VenueSlot", b =>
@@ -6608,6 +6608,45 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("TenantId", "IsActive", "SortOrder");
 
                     b.ToTable("VenueSlots", (string)null);
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.VipStaffAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AssignedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("StaffUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "StaffUserId")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = 0");
+
+                    b.ToTable("VipStaffAssignments", (string)null);
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Voucher", b =>
@@ -6870,7 +6909,7 @@ namespace VanAn.ShopERP.Migrations
                         .HasForeignKey("ShopInstanceId")
                         .OnDelete(DeleteBehavior.Restrict);
 
-                    b.OwnsOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant.Settings#VanAn.Shared.Domain.Aggregates.TenantAggregate.TenantSettings", "Settings", b1 =>
+                    b.OwnsOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.TenantSettings", "Settings", b1 =>
                         {
                             b1.Property<Guid>("TenantId")
                                 .HasColumnType("TEXT");
@@ -6992,7 +7031,7 @@ namespace VanAn.ShopERP.Migrations
                             b1.HasIndex("Slug")
                                 .IsUnique();
 
-                            b1.ToTable("Tenants", (string)null);
+                            b1.ToTable("Tenants");
 
                             b1.WithOwner()
                                 .HasForeignKey("TenantId");
@@ -7045,7 +7084,7 @@ namespace VanAn.ShopERP.Migrations
 
             modelBuilder.Entity("VanAn.Shared.Domain.JournalEntry", b =>
                 {
-                    b.OwnsMany("VanAn.Shared.Domain.JournalEntry.Lines#VanAn.Shared.Domain.JournalEntryLine", "Lines", b1 =>
+                    b.OwnsMany("VanAn.Shared.Domain.JournalEntryLine", "Lines", b1 =>
                         {
                             b1.Property<Guid>("JournalEntryId")
                                 .HasColumnType("TEXT");
@@ -7072,7 +7111,7 @@ namespace VanAn.ShopERP.Migrations
 
                             b1.HasKey("JournalEntryId", "Id");
 
-                            b1.ToTable("JournalEntryLine", (string)null);
+                            b1.ToTable("JournalEntryLine");
 
                             b1.WithOwner()
                                 .HasForeignKey("JournalEntryId");
@@ -7083,7 +7122,7 @@ namespace VanAn.ShopERP.Migrations
 
             modelBuilder.Entity("VanAn.Shared.Domain.JournalTemplate", b =>
                 {
-                    b.OwnsMany("VanAn.Shared.Domain.JournalTemplate.Lines#VanAn.Shared.Domain.JournalTemplateLine", "Lines", b1 =>
+                    b.OwnsMany("VanAn.Shared.Domain.JournalTemplateLine", "Lines", b1 =>
                         {
                             b1.Property<Guid>("JournalTemplateId")
                                 .HasColumnType("TEXT");
@@ -7110,13 +7149,13 @@ namespace VanAn.ShopERP.Migrations
 
                             b1.HasKey("JournalTemplateId", "Id");
 
-                            b1.ToTable("JournalTemplateLine", (string)null);
+                            b1.ToTable("JournalTemplateLine");
 
                             b1.WithOwner()
                                 .HasForeignKey("JournalTemplateId");
                         });
 
-                    b.OwnsMany("VanAn.Shared.Domain.JournalTemplate.ValidationRules#VanAn.Shared.Domain.TemplateValidationRule", "ValidationRules", b1 =>
+                    b.OwnsMany("VanAn.Shared.Domain.TemplateValidationRule", "ValidationRules", b1 =>
                         {
                             b1.Property<Guid>("JournalTemplateId")
                                 .HasColumnType("TEXT");
@@ -7136,7 +7175,7 @@ namespace VanAn.ShopERP.Migrations
 
                             b1.HasKey("JournalTemplateId", "Id");
 
-                            b1.ToTable("TemplateValidationRule", (string)null);
+                            b1.ToTable("TemplateValidationRule");
 
                             b1.WithOwner()
                                 .HasForeignKey("JournalTemplateId");
@@ -7176,7 +7215,7 @@ namespace VanAn.ShopERP.Migrations
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.SetNull);
 
-                    b.OwnsOne("VanAn.Shared.Domain.Order.CustomerInfo#VanAn.Shared.Domain.CustomerInfo", "CustomerInfo", b1 =>
+                    b.OwnsOne("VanAn.Shared.Domain.CustomerInfo", "CustomerInfo", b1 =>
                         {
                             b1.Property<Guid>("OrderId")
                                 .HasColumnType("TEXT");
@@ -7206,7 +7245,7 @@ namespace VanAn.ShopERP.Migrations
 
                             b1.HasKey("OrderId");
 
-                            b1.ToTable("Orders", (string)null);
+                            b1.ToTable("Orders");
 
                             b1.WithOwner()
                                 .HasForeignKey("OrderId");

@@ -7140,6 +7140,48 @@ namespace VanAn.Shared.Domain
     /// per tenant trong các row chưa xoá; Label là tên hiển thị tuỳ chọn.
     /// IsActive=false giữ code nhưng ẩn khỏi picker.
     /// </summary>
+    /// <summary>
+    /// PR-D (VIP ops flow): đánh dấu nhân viên phục vụ VIP — phân luồng CỨNG (option a,
+    /// user chốt 2026-12-24): nhân viên không có assignment KHÔNG được gán/nhận khách VIP.
+    /// SQLite-only per-tenant (precedent VenueSlot — edge-owned, không sync PG): owner
+    /// quản trực tiếp trên thiết bị quán. Unique (TenantId, StaffUserId) — idempotent add.
+    /// </summary>
+    public class VipStaffAssignment : BaseEntity, IMustHaveTenant
+    {
+        public Guid StaffUserId { get; protected set; }
+
+        /// <summary>Owner/manager đã gán — audit trail ai quyết định nâng nhân viên lên VIP.</summary>
+        public Guid AssignedByUserId { get; protected set; }
+
+        protected VipStaffAssignment() { }
+
+        private VipStaffAssignment(TenantId tenantId) : base(tenantId) { }
+
+        public static VipStaffAssignment Create(TenantId tenantId, Guid staffUserId, Guid assignedByUserId)
+        {
+            if (staffUserId == Guid.Empty)
+                throw new ArgumentException("StaffUserId cannot be empty.", nameof(staffUserId));
+            if (assignedByUserId == Guid.Empty)
+                throw new ArgumentException("AssignedByUserId cannot be empty.", nameof(assignedByUserId));
+            return new VipStaffAssignment(tenantId)
+            {
+                Id = Guid.NewGuid(),
+                StaffUserId = staffUserId,
+                AssignedByUserId = assignedByUserId
+            };
+        }
+
+        /// <summary>Gỡ khỏi đội VIP — soft delete giữ audit row.</summary>
+        public void SoftDelete() => MarkAsDeleted();
+
+        /// <summary>Gán lại sau khi gỡ — revive row cũ (unique index IsDeleted=0 không cho insert trùng).</summary>
+        public void Restore()
+        {
+            IsDeleted = false;
+            UpdateAudit();
+        }
+    }
+
     public class VenueSlot : BaseEntity, IMustHaveTenant
     {
         public const int CodeMaxLength = 16;

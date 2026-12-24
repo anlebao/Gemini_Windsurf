@@ -30,6 +30,16 @@ public sealed class PriorityStaffEligibilityService(ShopERPDbContext db) : IPrio
         // B6: eligible = shift đang mở TRONG tenant này + user active + role Staff/Owner.
         // Không gate u.TenantId == tenant: user tenant A giữ ca ở tenant B vẫn phục vụ B
         // (multi-shop staff). Guard isolation: chỉ shift của tenant B mới đưa vào list B.
+        // PR-D: phân luồng CỨNG (option a) — chỉ nhân viên có VipStaffAssignment mới
+        // eligible phục vụ VIP. Owner set trong UserManagement. Chưa flag ai → list rỗng
+        // → khách VIP chờ cho tới khi owner đánh dấu ít nhất 1 người (đúng ý đồ phân luồng).
+        var vipStaffIds = await db.VipStaffAssignments.IgnoreQueryFilters()
+            .Where(v => v.TenantId == tenant && !v.IsDeleted)
+            .Select(v => v.StaffUserId)
+            .ToListAsync(ct);
+        if (vipStaffIds.Count == 0)
+            return Array.Empty<EligibleStaffMember>();
+
         var members = await (
             from s in db.Shifts.IgnoreQueryFilters()
             join u in db.Users.IgnoreQueryFilters() on s.StaffUserId equals u.Id
@@ -39,6 +49,7 @@ public sealed class PriorityStaffEligibilityService(ShopERPDbContext db) : IPrio
                && u.IsActive
                && !u.IsDeleted
                && (u.Role == UserRole.Staff || u.Role == UserRole.Owner)
+               && vipStaffIds.Contains(u.Id)
             select new EligibleStaffMember(u.Id, u.DisplayName, u.Role.ToString()))
             .Distinct()
             .ToListAsync(ct);
@@ -51,6 +62,11 @@ public sealed class PriorityStaffEligibilityService(ShopERPDbContext db) : IPrio
             return false;
 
         var tenant = new TenantId(tenantId);
+        var vipMarked = await db.VipStaffAssignments.IgnoreQueryFilters()
+            .AnyAsync(v => v.TenantId == tenant && v.StaffUserId == staffUserId && !v.IsDeleted, ct);
+        if (!vipMarked)
+            return false; // PR-D: cứng — không assignment thì khỏi query shift.
+
         return await (
             from s in db.Shifts.IgnoreQueryFilters()
             join u in db.Users.IgnoreQueryFilters() on s.StaffUserId equals u.Id

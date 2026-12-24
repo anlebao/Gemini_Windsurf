@@ -62,6 +62,14 @@
                    Message="Priority mode chưa được bật cho cửa hàng này. Bật trong Settings → Shop Features."
                    Dismissible="false" data-testid="priority-flag-off" />
     }
+    else if (!_vipEligible && !_isOwner)
+    {
+        @* PR-D: phân luồng cứng — nhân viên không được gán VIP không thấy inbox.
+           Owner luôn thấy (quản lý + tự gán mình nếu muốn phục vụ). *@
+        <VanAAlert Variant="info" Title="Khu vực nhân viên VIP"
+                   Message="Bạn chưa được gán phục vụ khách VIP. Liên hệ chủ quán nếu cần quyền này."
+                   Dismissible="false" data-testid="priority-not-vip-staff" />
+    }
     else if (_items.Count == 0)
     {
         <VanACard data-testid="priority-inbox-empty">
@@ -199,6 +207,7 @@
     private bool _pushOn;
     private bool _confirming;
     private bool _isOwner;
+    private bool _vipEligible = true; // PR-D: default true — check xong mới ẩn (tránh flash deny)
     private bool _disposed;
     private PriorityInboxItem? _pendingComplete;
     private Guid _tenantId;
@@ -221,7 +230,16 @@
             var tenantClaim = user.FindFirst("tenant_id")?.Value ?? user.FindFirst("TenantId")?.Value;
             _tenantId = Guid.TryParse(tenantClaim, out var t) ? t
                 : (TenantProvider.HasTenant ? TenantProvider.TenantId : Guid.Empty);
-            await ReloadAsync();
+            // PR-D: visibility check — non-owner không eligible → deny-state, không load inbox.
+            if (!_isOwner && _tenantId != Guid.Empty && _staffUserId != Guid.Empty)
+            {
+                try { _vipEligible = await Eligibility.IsEligibleAsync(_tenantId, _staffUserId, CancellationToken.None); }
+                catch (Exception ex) { Logger.LogWarning(ex, "PriorityInbox: eligibility check failed — fail-closed"); _vipEligible = false; }
+            }
+            if (_vipEligible || _isOwner)
+                await ReloadAsync();
+            else
+                _loaded = true;
         }
         catch (Exception ex)
         {

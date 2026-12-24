@@ -1,4 +1,4 @@
-﻿@page "/admin/users"
+@page "/admin/users"
 @rendermode InteractiveServer
 @layout AdminLayout
 @using Microsoft.AspNetCore.Authorization
@@ -16,6 +16,7 @@
 @inject ILogger<UserManagement> Logger
 @inject NavigationManager NavigationManager
 @inject AuthenticationStateProvider AuthStateProvider
+@inject VanAn.ShopERP.Modules.Priority.IVipStaffAssignmentService VipStaff
 @inject VanAn.CoreHub.Infrastructure.IVanAnDbContext DbContext
 
 @attribute [Authorize(Policy = "OwnerOnly", Roles = "Owner,SystemAdmin")]
@@ -90,6 +91,14 @@
                                 <VanAButton Variant="secondary" Size="small" OnClick="() => ReactivateUser(u)" Text="Kích hoạt" />
                             }
                             <VanAButton Variant="outline" Size="small" OnClick="() => OpenRoleModal(u)" Text="Vai trò" />
+                            @* PR-D: toggle nhân viên phục vụ VIP — phân luồng cứng (chỉ Staff/Owner mới eligible) *@
+                            @if (u.Role is VanAn.Shared.Domain.Aggregates.UserAggregate.UserRole.Staff or VanAn.Shared.Domain.Aggregates.UserAggregate.UserRole.Owner)
+                            {
+                                <VanAButton Variant="@(_vipStaffIds.Contains(u.Id) ? "success" : "outline")" Size="small"
+                                            OnClick="() => ToggleVipStaffAsync(u)"
+                                            data-testid="vip-staff-toggle"
+                                            Text="@(_vipStaffIds.Contains(u.Id) ? "VIP ✓" : "VIP")" />
+                            }
                         </Template>
                     </VanAnColumn>
                 </Columns>

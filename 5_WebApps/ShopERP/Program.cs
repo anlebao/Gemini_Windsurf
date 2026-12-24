@@ -782,6 +782,7 @@ namespace VanAn.ShopERP
             // composer (PR1B enforcement) + shared inbox service cho controller/page.
             _ = builder.Services.AddSingleton<VanAn.CoreHub.Services.Priority.IPriorityRealtimeTokenService, VanAn.CoreHub.Services.Priority.PriorityRealtimeTokenService>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityStaffEligibilityService, VanAn.ShopERP.Modules.Priority.PriorityStaffEligibilityService>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IVipStaffAssignmentService, VanAn.ShopERP.Modules.Priority.VipStaffAssignmentService>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityRealtimeNotifier, VanAn.ShopERP.Modules.Priority.PriorityRealtimeNotifier>();
             _ = builder.Services.AddSingleton<VanAn.ShopERP.Modules.Priority.IStaffPushSender, VanAn.ShopERP.Modules.Priority.StaffPushSender>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityStaffNotificationService, VanAn.ShopERP.Modules.Priority.PriorityStaffNotificationService>();

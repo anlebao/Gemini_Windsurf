@@ -153,6 +153,9 @@ public class PriorityStaffControllerTests : IDisposable
         typeof(DemoUser).GetProperty(nameof(DemoUser.Id))!.SetValue(u, id);
         db.Users.Add(u);
         if (onShift) db.Shifts.Add(new Shift(new TenantId(tenant), ShiftType.Morning, id));
+        // PR-D: eligibility cứng — seed assignment để giữ semantics "eligible khi đủ điều kiện
+        // khác". Case không-assignment cover ở VipStaffAssignmentTests.
+        db.VipStaffAssignments.Add(VipStaffAssignment.Create(new TenantId(tenant), id, Guid.NewGuid()));
     }
 
     private static int Status(IActionResult r) => r switch

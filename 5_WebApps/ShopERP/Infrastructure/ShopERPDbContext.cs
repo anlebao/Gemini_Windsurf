@@ -243,6 +243,7 @@ namespace VanAn.ShopERP.Infrastructure
         // VS2 (venue-slots): registry bàn/phòng/ghế — LOCAL ShopERP SQLite (D1).
         // Trạng thái không lưu; derive từ Orders.SlotCode + Status/PaymentStatus.
         public DbSet<VenueSlot> VenueSlots { get; set; }
+        public DbSet<VipStaffAssignment> VipStaffAssignments { get; set; } // PR-D: nhân viên phục vụ VIP — SQLite-only
 
         // PR2A (VanAn Priority, A1): visit session canonical — LOCAL ShopERP SQLite.
         // PG VanAnDbContext Ignore whole entity; no Customer FK (A13 logical reference).
@@ -444,6 +445,17 @@ namespace VanAn.ShopERP.Infrastructure
                 _ = b.HasIndex(e => new { e.TenantId, e.IsActive, e.SortOrder });
                 _ = b.HasQueryFilter(e => !e.IsDeleted);
                 _ = b.ToTable("VenueSlots");
+            });
+
+            // PR-D (VIP ops flow): VipStaffAssignment — unique (tenant, staff), query filter chuẩn.
+            _ = modelBuilder.Entity<VipStaffAssignment>(b =>
+            {
+                _ = b.HasKey(e => e.Id);
+                _ = b.HasIndex(e => new { e.TenantId, e.StaffUserId })
+                    .IsUnique()
+                    .HasFilter("\"IsDeleted\" = 0");
+                _ = b.HasQueryFilter(e => !e.IsDeleted);
+                _ = b.ToTable("VipStaffAssignments");
             });
 
             // PR2A (VanAn Priority): visit session — SQLite-only, tenant-scoped (A1/A6).

@@ -66,6 +66,10 @@ public class PriorityStaffEligibilityTests : IDisposable
         return u;
     }
 
+    /// <summary>PR-D: eligibility giờ yêu cầu VipStaffAssignment — seed cho user cần eligible.</summary>
+    private static void SeedVip(ShopERPDbContext db, Guid tenant, Guid staffUserId)
+        => db.VipStaffAssignments.Add(VipStaffAssignment.Create(new TenantId(tenant), staffUserId, Guid.NewGuid()));
+
     private static Shift SeedShift(ShopERPDbContext db, Guid tenant, Guid staffUserId, bool open = true)
     {
         var s = new Shift(new TenantId(tenant), ShiftType.Morning, staffUserId);
@@ -93,6 +97,8 @@ public class PriorityStaffEligibilityTests : IDisposable
 
         SeedShift(db, TenantA, staffOnShift.Id);
         SeedShift(db, TenantA, ownerOnShift.Id);
+        SeedVip(db, TenantA, staffOnShift.Id);
+        SeedVip(db, TenantA, ownerOnShift.Id);
         SeedShift(db, TenantA, staffShiftEnded.Id, open: false);
         SeedShift(db, TenantA, staffInactive.Id);         // shift open but user deactivated
         SeedShift(db, TenantA, guardOnShift.Id);
@@ -137,6 +143,11 @@ public class PriorityStaffEligibilityTests : IDisposable
         SeedShift(db, TenantB, ownerB.Id);
         // A staff user with a shift in ANOTHER tenant is not eligible in A either.
         SeedShift(db, TenantB, staffA.Id);
+        // PR-D: assignments theo tenant — staffA VIP ở cả A lẫn B; staffB/ownerB VIP ở B.
+        SeedVip(db, TenantA, staffA.Id);
+        SeedVip(db, TenantB, staffA.Id);
+        SeedVip(db, TenantB, staffB.Id);
+        SeedVip(db, TenantB, ownerB.Id);
         await db.SaveChangesAsync();
 
         var svc = scope.ServiceProvider.GetRequiredService<IPriorityStaffEligibilityService>();
