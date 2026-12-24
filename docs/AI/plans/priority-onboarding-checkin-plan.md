@@ -185,6 +185,12 @@ PR6A (foundation) ──→ PR6B (quick wins) ──→ PR6E (consent-sensitive)
 - Bugs found by RV: (1) ProcessedSyncEvents race condition — FIXED (composite key EventId+Subscriber, migration PG); (2) dev-token khong publish customer.created sync — RV tooling gap, production OTP/social paths dung.
 - Race fix: regression 449/449 priority suite PASS, 25/25 subscriber tests PASS.
 
+
+### 2026-12-24 (2) — M1 + M3 done
+- **M1**: T-2h vé expiry notification — PriorityCreditExpiryNoticeService (CoreHub, testable), worker orchestrate, idempotent pre-check + built-in dedupe.
+- **M3**: counter payment feedback — endpoint status + panel polling 5s/10min; paid → xác nhận VIP active + ẩn QR.
+- Regression 459/459. Remaining mainstream: M2 (e-invoice consumer), M4 (QR invite), S1/S2 nhỏ.
+
 ## PROGRESS LOG
 
 ### 2026-12-23 — PR6A hoàn tất (commit chờ push cùng PR6B)
@@ -269,9 +275,9 @@ hết hạn · membership annual 1.9tr/monthly 300k không hoàn không lãi rol
 
 | # | Item | Plan/SRS ref | Mức độ |
 |---|---|---|---|
-| M1 | **T-2h vé expiry notification** | PR6C scope 1 · SRS AC | Hoàn toàn thiếu — expiry worker chỉ expire, không notify trước hết hạn |
+| M1 | ✅ DONE — PriorityCreditExpiryNoticeService: scan T-2h window, in-app+push, idempotent 2 lớp. Tests 6/6 |
 | M2 | **E-invoice obligation consumer** | PR6C scope 5 · T8 · D-LEGAL.4/OQ-4 | `PrioritySubscriptionPaid` outbox event đã emit nhưng **không có consumer** enqueue e-invoice — chỉ là hook point |
-| M3 | **Counter UI payment confirmation** ("khách đã thanh toán, VIP active") | PR6D scope 2 | Panel hiển thị QR xong là hết — không poll/webhook feedback khi khách trả xong |
+| M3 | ✅ DONE — endpoint subscriptions/{id}/status + panel poll 5s/10min, QR ẩn khi paid. Tests 2 endpoint + 2 bUnit |
 | M4 | **CI-D reject → QR mời onboarding** | PR6E scope 3 | Reject có lỗi actionable (customer_not_found hint trong panel) nhưng không render QR mời tham gia |
 | ~~M5~~ | ~~bUnit tests geofence banner~~ | — | ✅ **RESOLVED 2026-12-24** — `PriorityGeofenceBannerTests` 12/12 |
 | M6 | **SystemAdmin cross-tenant audit UI** | PR6D scope 5 | Internal endpoint đã hỗ trợ tenantId=null — UI deferred |
