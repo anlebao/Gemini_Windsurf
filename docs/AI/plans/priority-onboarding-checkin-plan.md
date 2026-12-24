@@ -267,10 +267,10 @@ hết hạn · membership annual 1.9tr/monthly 300k không hoàn không lãi rol
 | M2 | **E-invoice obligation consumer** | PR6C scope 5 · T8 · D-LEGAL.4/OQ-4 | `PrioritySubscriptionPaid` outbox event đã emit nhưng **không có consumer** enqueue e-invoice — chỉ là hook point |
 | M3 | **Counter UI payment confirmation** ("khách đã thanh toán, VIP active") | PR6D scope 2 | Panel hiển thị QR xong là hết — không poll/webhook feedback khi khách trả xong |
 | M4 | **CI-D reject → QR mời onboarding** | PR6E scope 3 | Reject có lỗi actionable (customer_not_found hint trong panel) nhưng không render QR mời tham gia |
-| M5 | **bUnit tests geofence banner** (T1-T5 CI-C) | PR6E tests | Không có test file nào cho banner — logic client hoàn toàn untested |
+| ~~M5~~ | ~~bUnit tests geofence banner~~ | — | ✅ **RESOLVED 2026-12-24** — `PriorityGeofenceBannerTests` 12/12 |
 | M6 | **SystemAdmin cross-tenant audit UI** | PR6D scope 5 | Internal endpoint đã hỗ trợ tenantId=null — UI deferred |
 | M7 | **Rate-limit staff onboarding/grant endpoints** | PR6D scope 6 | Deferred pilot — chỉ staff-checkin (PR6E) có limiter 30/min |
-| M8 | **Architecture test cấm bypass gate** (check trực tiếp SystemSetting/ShopFeatureSettings trong priority flow) | Plan rủi ro mitigation | Không tồn tại trong Architecture tests |
+| ~~M8~~ | ~~Architecture test cấm bypass gate~~ | — | ✅ **RESOLVED 2026-12-24** — `PriorityMechanismGateEnforcementTests` 3/3 |
 | ~~M9~~ | ~~`deploy/docs/nfc-setup.md`~~ | — | ✅ Đã verify tồn tại — không phải gap |
 | M10 | **Settlement reporting PR6C4** | PR6C notes | Deferred — chờ quyết định chiều tiền + pháp chế |
 | M11 | **RV demo toàn bộ PR6C/D/E/F** | mọi RV sections | Blocked — chờ Tailscale bootstrap HP PC + set `Security__PhoneHashKey` |
@@ -282,9 +282,9 @@ hết hạn · membership annual 1.9tr/monthly 300k không hoàn không lãi rol
 |---|---|---|
 | S1 | `CheckInSource` propagation | Column tồn tại + NFC `?src=` parse hoạt động, nhưng **không propagation vào `PrioritySessionStarted` payload + staff inbox không hiển thị nguồn** (PR6B scope 3 chỉ xong 1/3) |
 | S2 | OQ-5 multi-tenant cùng tọa độ | Geofence banner implement nearest-only đơn giản — chưa có visit-history tiebreak như spec; OQ-5 vẫn mở |
-| S3 | T11 revoke-consent regression cho mechanism mới | `PriorityConsentInvalidationSubscriber` tồn tại nhưng chưa verify có đóng session của booking-auto/staff/geofence — test T11 chưa viết |
-| S4 | PII masked ở staff check-in result | Spec yêu cầu masked theo precedent scan panel — chưa verify masking trong response path |
-| S5 | T1 PR6D sale-link→payment→đúng customer | Payment chain đã test ở gift/subscription nhưng onboarding-link-specific end-to-end test chưa có |
+| ~~S3~~ | ~~T11 revoke-consent regression~~ | — | ✅ **RESOLVED 2026-12-24** — `PrioritySessionEndSubscriberTests` 10/10 (close path là `PrioritySessionEndSubscriber` ShopERP, method-agnostic nên cover mọi mechanism) |
+| ~~S4~~ | ~~PII masked staff response~~ | — | ✅ **RESOLVED 2026-12-24** — `PriorityOnboardingPiiTests` 5/5 (proxy strip customerId khỏi browser surface) |
+| ~~S5~~ | ~~T1 PR6D sale-link e2e~~ | — | ✅ **RESOLVED 2026-12-24** — `PriorityOnboardingLinkTests` 8/8 |
 
 ### C. CHANGES / deviations so với plan gốc (đã chốt, không phải thiếu)
 
@@ -305,6 +305,53 @@ hết hạn · membership annual 1.9tr/monthly 300k không hoàn không lãi rol
 - OQ-3: accounting treatment cho grant (chi phí marketing tenant — đã chốt implement nhưng chưa có hạch toán thực)
 - OQ-4/D-LEGAL.4: e-invoice obligation (xem M2)
 - OQ-5: geofence mall collision (xem S2)
+
+---
+
+## PROGRESS — bổ sung test gaps (2026-12-24 — hoàn tất)
+
+User directive: bổ sung test case còn thiếu (unit/integration/bUnit) trước khi làm tiếp feature.
+
+| Gap | Tests | Trạng thái |
+|---|---|---|
+| M8 architecture test cấm bypass gate | `PriorityMechanismGateEnforcementTests` GATE-1/2/3 (global keys + tenant columns confined, positive control) | ✅ **3/3 PASS** |
+| S3 T11 revoke-consent → session đóng cho mechanism mới | `PrioritySessionEndSubscriberTests` 10 tests (booking/staff/geofence close + scoped tenant + non-Presence purpose + mode-off + idempotent + malformed + other-customer) — phát hiện subscriber chưa có test nào từ PR2F | ✅ **10/10 PASS** |
+| S5 sale-link → payment → đúng customer | `PriorityOnboardingLinkTests` 8 tests (chain integration qua controller thật: correct-customer binding · phone format variants ×4 · 404 · cross-customer isolation · webhook replay) | ✅ **8/8 PASS** |
+| S4 PII minimization staff boundary | `PriorityOnboardingPiiTests` 5 tests (link/checkin/grant response strip customerId · staff grant 403 · toggle OFF reject) | ✅ **5/5 PASS** |
+| M5 geofence banner bUnit | `PriorityGeofenceBannerTests` 12 tests (hiện/ẩn đủ tổ hợp · 1-tap POST method+source đúng · server reject ẩn êm · dismiss dedupe · >4h hiện lại · no-coords no-op) — testability change: `GeoPosition` internal | ✅ **12/12 PASS** |
+| M1/M2/M3/M4… | chưa đụng — là feature work, không phải test gap | ⏸️ |
+
+---
+
+## DPDEFECT — shared-PG DataProtection keyring mismatch (2026-12-24)
+
+**Phát hiện khi RV demo:** `demo-shoperp-1` crash loop `CryptographicException` — customer ciphertext
+trong shared PG encrypt bởi keyring Gateway (`gateway_keys` volume), ShopERP keyring riêng
+(`shoperp_data`) → startup backfill throw → crash loop → 502. **Architectural defect:**
+keyring per-service nhưng database dùng chung — bất kỳ query nào chạm customer rows cũng crash,
+không riêng backfill. (Hệ quả của encryption fix `85b55364` — backfill là trigger, không phải root cause.)
+
+### Fix đã implement (chưa deploy — chờ RV window)
+
+1. **Shared keyring** — compose: volume `dp_keys` mount `/app/dp-keys` cả gateway+shoperp,
+   `DataProtection__KeyDirectory=/app/dp-keys` cả 2 (app name đã align sẵn "VanAnShopERP").
+   Ciphertext cũ decrypt được nhờ key-id embedded trong payload — KHÔNG cần re-encrypt.
+2. **migrate-dp-keys.sh** — one-shot copy union keys từ `gateway_keys` + `shoperp_data` vào `dp_keys`
+   (idempotent, không xóa volume cũ). BẮT BUỘC chạy trước compose up lần đầu.
+3. **Backfill resilient** — catch CryptographicException cả batch-materialize lẫn per-row,
+   log loud + skip, KHÔNG crash startup. Termination guard chống loop vô hạn trên poison rows
+   (tests T8/T9).
+4. **Security__PhoneHashKey wired vào compose** cả 2 service (trước chỉ có trong env.example —
+   containers đang dùng dev fallback). env.example note: set ngay lần deploy đầu + không đổi.
+5. **dev-backup.sh** backup thêm `dp_keys` ring — mất ring = mất khả năng decrypt toàn bộ PII.
+
+### Còn lại khi có RV window
+
+- Chạy migrate-dp-keys.sh → up compose → verify shoperp không còn crash loop
+- Set `SECURITY_PHONE_HASH_KEY` thật trong env demo — nếu trước đó chưa set (dev fallback),
+  cần `UPDATE Customers SET PhoneNumberHash = NULL` + restart để re-backfill bằng key mới
+- Tech-debt (defer): cân nhắc deterministic config-key encryption thay DataProtection cho
+  multi-service shared DB — redesign lớn, không làm trong scope này
 
 ### E. Đề xuất thứ tự xử lý tiếp
 

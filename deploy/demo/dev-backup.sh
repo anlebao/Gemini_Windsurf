@@ -15,6 +15,9 @@ docker exec demo-postgres-1 sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U "$
 # ShopERP SQLite (per-tenant DB nằm trong /app/keys)
 docker cp demo-shoperp-1:/app/keys "$DIR/shoperp-keys" 2>/dev/null || true
 
+# SHARED DataProtection keyring (dp_keys) — ciphertext KHÔNG decrypt được nếu mất ring này.
+docker cp demo-shoperp-1:/app/dp-keys "$DIR/dp-keys" 2>/dev/null || true
+
 # Rotate: giữ 7 ngày
 find "$HOME/backups" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} +
 

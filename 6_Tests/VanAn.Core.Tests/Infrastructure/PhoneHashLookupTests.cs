@@ -119,4 +119,49 @@ public class PhoneHashLookupTests
         await db.SaveChangesAsync();
         c.PhoneNumberHash.Should().BeNull("phone invalid → null hash, không crash");
     }
+
+    [Fact]
+    public async Task T8_Backfill_InvalidPhoneRows_TerminatesWithoutLoop()
+    {
+        // DPDEFECT resilience follow-up: rows có phone không hash được (<9 digits → ComputeHash null)
+        // không bao giờ update được — backfill phải break thay vì loop vô hạn.
+        using var scope = VanAnDbContextTestFactory.Create();
+        var db = scope.Context;
+        var c = new Customer(new TenantId(Guid.Empty), "ShortPhone", "12345", null);
+        db.Customers.Add(c);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE Customers SET PhoneNumberHash = NULL WHERE Id = {0}", c.Id);
+        db.Entry(c).State = Microsoft.EntityFrameworkCore.EntityState.Detached;
+
+        // Nếu logic termination sai → test này hang/timeout. Hoàn thành = pass.
+        var updated = await VanAn.CoreHub.Infrastructure.Security.CustomerPhoneHashBackfill.RunAsync(db);
+        updated.Should().Be(0, "row phone invalid không update được");
+
+        // Row vẫn null hash nhưng không crash/loop.
+        var stillNull = await db.Customers.IgnoreQueryFilters()
+            .CountAsync(x => x.PhoneNumberHash == null);
+        stillNull.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task T9_Backfill_MixedRows_ValidUpdatedInvalidSkipped()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var db = scope.Context;
+        var valid = new Customer(new TenantId(Guid.Empty), "Valid", "0901234567", null);
+        var invalid = new Customer(new TenantId(Guid.Empty), "Invalid", "12345", null);
+        db.Customers.AddRange(valid, invalid);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlRawAsync("UPDATE Customers SET PhoneNumberHash = NULL");
+        db.Entry(valid).State = Microsoft.EntityFrameworkCore.EntityState.Detached;
+        db.Entry(invalid).State = Microsoft.EntityFrameworkCore.EntityState.Detached;
+
+        var updated = await VanAn.CoreHub.Infrastructure.Security.CustomerPhoneHashBackfill.RunAsync(db);
+        updated.Should().Be(1, "chỉ row valid được vá — invalid skip, không chặn batch");
+
+        var hash = PhoneHashAccessor.ComputeHash("0901234567");
+        var found = await db.Customers.IgnoreQueryFilters().CountAsync(x => x.PhoneNumberHash == hash);
+        found.Should().Be(1);
+    }
 }

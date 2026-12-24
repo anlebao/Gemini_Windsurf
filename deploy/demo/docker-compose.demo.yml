@@ -163,8 +163,12 @@ services:
       - ReverseProxy__Clusters__khachlink-cluster__Destinations__destination1__Address=http://khachlink:80/
       - ReverseProxy__Clusters__atrs-cluster__Destinations__destination1__Address=http://atrs:5080/
       - ConnectionStrings__Redis=redis:6379
+      - Security__PhoneHashKey=${SECURITY_PHONE_HASH_KEY:-}
+      - DataProtection__KeyDirectory=/app/dp-keys
     volumes:
-      - gateway_keys:/app/keys
+      # SHARED keyring (DPDEFECT fix 2026-12-24): customer ciphertext trong PG dùng chung
+      # cho gateway+shoperp — cả 2 PHẢI đọc cùng keyring + cùng app name.
+      - dp_keys:/app/dp-keys
     networks:
       - vanan-net
     depends_on:
@@ -223,7 +227,8 @@ services:
       - Seed__OwnerPassword=${SHOPERP_OWNER_PASSWORD}
       - Seed__TenantId=${SHOPERP_TENANT_ID}
       - Seed__SysAdminPassword=${SHOPERP_SYSADMIN_PASSWORD}
-      - DataProtection__KeyDirectory=/app/keys
+      - Security__PhoneHashKey=${SECURITY_PHONE_HASH_KEY:-}
+      - DataProtection__KeyDirectory=/app/dp-keys   # SHARED keyring với gateway (DPDEFECT fix)
       - Brevo__ApiKey=${BREVO_API_KEY:-not-configured}
       - Brevo__SenderEmail=${BREVO_SENDER_EMAIL:-noreply@${VANAN_DOMAIN}}
       - Esms__ApiKey=not-configured
@@ -243,7 +248,8 @@ services:
       - DevToken__Secret=${DEV_TOKEN_SECRET:-}
       - SmartEntryLlm__ApiKey=${SMART_ENTRY_LLM_API_KEY:-}
     volumes:
-      - shoperp_data:/app/keys   # SQLite + DP keys — copy/khôi phục nguyên vẹn nếu đổi máy
+      - shoperp_data:/app/keys   # SQLite db file — copy/khôi phục nguyên vẹn nếu đổi máy
+      - dp_keys:/app/dp-keys     # SHARED DataProtection keyring với gateway
     networks:
       - vanan-net
     depends_on:
@@ -670,7 +676,8 @@ volumes:
   nats_data:
   shoperp_data:
   metering_data:
-  gateway_keys:
+  dp_keys:
+  gateway_keys:  # legacy — giữ để migrate keys một lần vào dp_keys, xóa sau
   certbot_www:
   certbot_conf:
   directory_keys:

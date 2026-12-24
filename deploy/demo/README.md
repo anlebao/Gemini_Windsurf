@@ -106,3 +106,33 @@ curl https://diemthuong2-demo.timlathay.com/          # KhachLink PWA
 - Email OTP off (Brevo trống) → dùng DevToken.
 - ATRS absent → `Atrs__BaseUrl` → `127.0.0.1:9`, lỗi sync trong log là benign.
 - Tunnel phụ thuộc WiFi nhà — WiFi rớt = public down (LAN fallback vẫn sống).
+
+## DPDEFECT migration — shared DataProtection keyring (2026-12-24, BẮT BUỘC một lần)
+
+**Triệu chứng:** `demo-shoperp-1` crash loop `CryptographicException` sau deploy encryption fix —
+customer ciphertext trong shared PG được encrypt bởi keyring của Gateway, ShopERP có keyring RIÊNG
+→ không decrypt được → startup backfill throw → crash loop → 502.
+
+**Root cause (architectural):** DataProtection keyring per-service nhưng database dùng chung.
+Fix = shared keyring volume `dp_keys` mount `/app/dp-keys` cho cả gateway + shoperp
+(đã sửa trong `docker-compose.demo.yml`).
+
+**Migrate một lần trước khi up compose mới** — copy union keys cũ vào shared volume
+(ciphertext cũ vẫn decrypt được nhờ key-id embedded trong payload):
+
+```bash
+bash deploy/demo/migrate-dp-keys.sh
+# sau đó
+cd deploy/demo && docker compose -f docker-compose.demo.yml up -d gateway shoperp
+# verify KHÔNG còn crash:
+docker logs demo-shoperp-1 2>&1 | grep -i cryptographic | head -3   # expect: rỗng
+docker ps --filter name=shoperp --format "{{.Status}}"              # expect: Up, không restarting
+```
+
+**Lưu ý vận hành:**
+- `gateway_keys` giờ là legacy — giữ vài ngày phòng rollback rồi xóa (backup trước).
+- `shoperp_data` vẫn còn SQLite db file — KHÔNG xóa.
+- Backup/restore host mới phải copy thêm volume `dp_keys` (cập nhật dev-backup.sh nếu cần).
+- Nếu thấy log `PHONE-HASH backfill: ciphertext không decrypt được` — nghĩa là còn rows encrypt
+  bởi key ngoài union (không thể xảy ra nếu migrate đủ) — rows đó invisible với phone lookup,
+  cần re-encrypt migration riêng.
