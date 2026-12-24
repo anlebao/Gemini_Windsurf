@@ -166,9 +166,32 @@ Owner tenant HTX đăng nhập ShopERP thấy nhóm menu **"Thành viên HTX"** 
 
 > ⚠️ Officer phải thuộc đúng tenant HTX của hồ sơ — hệ thống kiểm tra tenant claim, không duyệt chéo được.
 
+**Kiểm tra điều kiện kết nạp tự động (admission rules):** khi bấm **Approve**, hệ thống tự đánh giá hồ sơ theo điều kiện HTX đã cấu hình (xem 5.A.2):
+
+- **Không vi phạm** (hoặc HTX chưa cấu hình điều kiện nào) → duyệt ngay như cũ.
+- **Vi phạm điều kiện CHẶN** (vd: chưa đạt mức xác minh danh tính yêu cầu, vượt trần thành viên) → dialog **"Duyệt ngoại lệ"** hiện ra, liệt kê rõ vi phạm điều kiện nào. Officer vẫn có thể duyệt theo thẩm quyền điều lệ, nhưng **bắt buộc nhập lý do override** — lý do cùng snapshot vi phạm được ghi vĩnh viễn vào hồ sơ (audit, không được âm thầm — cùng triết lý maker-checker).
+- **Chỉ vi phạm CẢNH BÁO** (khu vực ngoài danh sách ưu tiên) → vẫn duyệt được bình thường, hệ thống chỉ ghi snapshot cảnh báo vào hồ sơ.
+
 #### 5.A.2. Cấu hình HTX (Điều lệ) — `/admin/membership/htx-profile` (MembershipHtxProfile)
 
 Bật chế độ HTX cho tenant + cập nhật **phiên bản Điều lệ** (consent — thành viên đồng ý điều lệ phiên bản nào khi đăng ký). Đây là bước bắt buộc khi onboard — mọi nghiệp vụ khác đều cần profile này tồn tại.
+
+**Card "Điều kiện kết nạp thành viên"** — Owner HTX tự cấu hình điều kiện machine-checkable, hệ thống tự kiểm tra khi duyệt hồ sơ (5.A.1):
+
+| Điều kiện | Mức | Ý nghĩa |
+|---|---|---|
+| **Xác minh danh tính tối thiểu** | CHẶN | OTP (L1) → Thông tin cá nhân (L2) → KYC (L3) → Thủ công (L4). Hồ sơ thấp hơn mức này bị chặn |
+| **Phí/vốn gia nhập phải hoàn tất** | CHẶN | Bật khi điều lệ yêu cầu nộp phí/vốn trước khi kết nạp |
+| **Vai trò đang tuyển** | CHẶN | Chỉ nhận hồ sơ có vai trò dự kiến trong danh sách (VD: `Seller;Supplier`) |
+| **Trần thành viên** | CHẶN | Không kết nạp thêm khi đã đạt số thành viên active cùng loại |
+| **Khu vực ưu tiên** | CẢNH BÁO (mềm) | Chỉ cảnh báo cho officer kiểm tra tay — vì khu vực là text tự do, không chặn cứng |
+
+Nguyên tắc vận hành:
+
+- Cấu hình **theo từng loại thành viên** (chính thức / liên kết góp vốn / liên kết không vốn) — thường chỉ loại chính thức cần điều kiện chặt.
+- Tạo điều kiện mới cùng loại sẽ **thay thế** bộ đang áp dụng (bộ cũ chuyển "Ngừng", vẫn xem được — versioned).
+- **Không retroactive**: điều kiện chỉ áp cho hồ sơ duyệt sau ngày hiệu lực — thành viên đã kết nạp trước đó không bị ảnh hưởng.
+- HTX chưa cấu hình điều kiện nào → duyệt thủ công hoàn toàn như trước.
 
 ### 5.B. Màn hình SystemAdmin — vận hành hộ economic engine
 
@@ -284,6 +307,7 @@ Ngoài việc vận hành hộ economic engine (chương 5.B), sysadmin còn cá
 3. Nhap muc cam ket von o man members (/admin/membership/members) + ghi von gop thuc nop (/admin/htx/capital — sysadmin)
 4. Tạo nhiệm kỳ + bổ nhiệm chức danh (/admin/htx/governance)
 5. Sinh bộ hồ sơ đăng ký (/admin/htx/documents) → nộp Phòng Tài chính
+6. (Tùy chọn) Owner cấu hình điều kiện kết nạp tại /admin/membership/htx-profile — nên làm trước khi mở đăng ký thành viên mới
 ```
 
 ### 7.2. Vận hành trong kỳ (lặp lại hàng ngày/tuần)
@@ -326,6 +350,7 @@ Dùng chức năng `dissolution` trong màn Quỹ — xử lý quỹ chung khôn
 | Tối thiểu 5 thành viên thành lập | Validation chặn sinh bộ hồ sơ khi <5 (luật 2023, thay ngưỡng 7 cũ) |
 | Tính minh họa vs chính thức | Estimated benefit luôn kèm disclaimer "chưa quyết toán"; chỉ run đã Paid mới thành số chính thức |
 | Thuế TNCN | Số "thực nhận" trong quyết toán đã khấu trừ TNCN |
+| Điều kiện kết nạp (admission rules) | Hệ thống tự kiểm tra hồ sơ theo cấu hình HTX khi duyệt — vi phạm chặn phải override kèm lý do ghi audit, không được âm thầm |
 
 ---
 
@@ -349,6 +374,12 @@ Dùng chức năng `dissolution` trong màn Quỹ — xử lý quỹ chung khôn
 **H: Sinh bộ hồ sơ báo lỗi validation?**
 Đ: Đọc kỹ thông báo — hệ thống liệt kê chính xác thiếu gì (vd "thiếu chương trình dự kiến hoạt động", "chưa đủ 5 thành viên"). Bổ sung xong sinh lại.
 
+**H: Bấm Duyệt nhưng hiện dialog "Duyệt ngoại lệ" là sao?**
+Đ: Hồ sơ vi phạm điều kiện kết nạp HTX đã cấu hình (vd: applicant mới xác minh OTP nhưng điều lệ đòi KYC). Đọc kỹ danh sách vi phạm trong dialog. Nếu HTX quyết định kết nạp ngoại lệ theo thẩm quyền điều lệ: nhập lý do rõ ràng (vd "HĐQT họp ngày X quyết định...") rồi xác nhận — lý do được ghi audit vĩnh viễn. Nếu không chắc: hủy dialog, dùng "Yêu cầu bổ sung" để applicant nâng cấp xác minh/hoàn thiện hồ sơ.
+
+**H: Điều kiện kết nạp có áp dụng cho thành viên đã vào từ trước không?**
+Đ: Không — điều kiện chỉ kiểm tra hồ sơ duyệt sau ngày hiệu lực (không retroactive). Thành viên hiện hữu không bị ảnh hưởng khi HTX thay đổi điều kiện.
+
 ---
 
 ## 10. Xử lý sự cố
@@ -360,6 +391,7 @@ Dùng chức năng `dissolution` trong màn Quỹ — xử lý quỹ chung khôn
 | Điểm đóng góp = 0 dù đã mua hàng | Classification chưa chạy hoặc order trước JoinedAt | Chạy run classification; kiểm tra ngày gia nhập member |
 | Distribution run hiện warning "chưa phân bổ" | Tổng tỷ lệ trong nghị quyết ≠ 100% phần còn lại | Điều chỉnh tỷ lệ trong nghị quyết — warning hiện đúng số tiền chưa phân bổ |
 | Văn bản .docx thiếu thông tin | Trường đó chưa có trong dữ liệu HTX | Điền tay vào dòng "…………" — thiết kế có chủ đích |
+| Duyệt hồ sơ bị chặn "vi phạm điều kiện kết nạp" | Admission rules đang enforce — hồ sơ không đạt điều kiện CHẶN | Override kèm lý do nếu có thẩm quyền; hoặc yêu cầu applicant bổ sung; hoặc xem lại cấu hình tại htx-profile nếu rule sai |
 | Lỗi đăng nhập ShopERP admin | Sai tài khoản/mật khẩu hoặc tài khoản chưa gán tenant HTX | Liên hệ sysadmin kiểm tra user-tenant mapping |
 
 ---
