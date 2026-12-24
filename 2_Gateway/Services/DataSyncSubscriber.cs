@@ -26,6 +26,7 @@ namespace VanAn.Gateway.Services
     /// </summary>
     public class DataSyncSubscriber : BackgroundService
     {
+        private const string SyncSubscriberName = "DataSync";
         private readonly IServiceProvider _serviceProvider;
         private readonly IConfiguration _configuration;
         private readonly ILogger<DataSyncSubscriber> _logger;
@@ -124,7 +125,7 @@ namespace VanAn.Gateway.Services
                 if (eventId.HasValue
                     && await dbContext.ProcessedSyncEvents
                         .IgnoreQueryFilters()
-                        .AnyAsync(e => e.EventId == eventId.Value, cancellationToken))
+                        .AnyAsync(e => e.EventId == eventId.Value && e.Subscriber == SyncSubscriberName, cancellationToken))
                 {
                     _logger.LogDebug("DataSyncSubscriber: duplicate event {EventId} — skip + re-ack", eventId);
                     await PublishSyncAckAsync(eventId.Value, eventType, routingKey, scopeSp, cancellationToken);
@@ -211,6 +212,7 @@ namespace VanAn.Gateway.Services
                         dbContext.ProcessedSyncEvents.Add(new ProcessedSyncEvent
                         {
                             EventId = eventId.Value,
+                            Subscriber = SyncSubscriberName,
                             Subject = subject,
                             EventType = eventType,
                             RoutingKey = routingKey,

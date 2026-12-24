@@ -9,7 +9,8 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
         public void Configure(EntityTypeBuilder<ProcessedSyncEvent> builder)
         {
             _ = builder.ToTable("ProcessedSyncEvents");
-            _ = builder.HasKey(e => e.EventId);
+            _ = builder.HasKey(e => new { e.EventId, e.Subscriber });
+            _ = builder.Property(e => e.Subscriber).HasMaxLength(100).IsRequired().HasDefaultValue("");
             _ = builder.Property(e => e.Subject).HasMaxLength(300).IsRequired();
             _ = builder.Property(e => e.EventType).HasMaxLength(200).IsRequired();
             _ = builder.Property(e => e.RoutingKey).HasMaxLength(100).IsRequired(false);

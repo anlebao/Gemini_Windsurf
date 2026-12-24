@@ -1719,8 +1719,13 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
             modelBuilder.Entity("VanAn.CoreHub.Infrastructure.ProcessedSyncEvent", b =>
                 {
                     b.Property<Guid>("EventId")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Subscriber")
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasDefaultValue("");
 
                     b.Property<string>("EventType")
                         .IsRequired()
@@ -1741,7 +1746,7 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
-                    b.HasKey("EventId");
+                    b.HasKey("EventId", "Subscriber");
 
                     b.HasIndex("ProcessedAt");
 
