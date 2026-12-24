@@ -227,3 +227,89 @@ hết hạn · membership annual 1.9tr/monthly 300k không hoàn không lãi rol
 - T-2h vé expiry notification (spec v2.1 — chưa có)
 - RV end-to-end trên demo host sau deploy
 - Settlement reporting (PR6C4 — chờ quyết định chiều tiền + pháp chế)
+
+### 2026-12-24 — PR6C-UI hoàn tất (pushed `1bde317e`, CI+CD xanh)
+
+- `PriorityPlanPicker` + `PriorityWalletCard` (KhachLink) wire vào cả 2 branches PriorityHub — fail-open
+- Tenant owner card "Phí check-in VIP" trong `/settings/priority` — fee 0–1tr + discount annual 10–15% + validation
+- bUnit 3/3 · regression 152/152 · fix `HasAccount`/`Exists` mirror DTO mismatch + `SetVipCheckinPricingAsync` interface
+
+### 2026-12-24 — PR6D pushed `45780a39` (rebase sạch)
+
+- Grant = credit 50k/30d + membership trial 30d · quota 20/tenant/tháng · owner-only · lý do ≥10 ký tự
+- Anti-abuse: chặn grant chồng gói active + chặn cùng-khách-cross-tenant trong tháng · idempotency `grant:{subscriptionId}`
+- Gateway internal endpoints + ShopERP proxy feature-gated · PII minimization (không trả customerId về browser)
+- Tests grant 9/9 · regression 394/395 (fail duy nhất T30b = flake pre-existing, pass isolated)
+
+### 2026-12-24 — PR6E pushed `d4f64658` + encryption latent-bug fix `85b55364`
+
+- CI-D staff check-in: double-gate VIP+eligibility · audit append-only `PriorityStaffCheckinAudit` · rate limit 30/min/staff · nút counter panel
+- CI-C geofence banner 1-tap trong Store page: no-prompt GPS · 500m radius · dedupe 4h · fail-open
+- **Root cause lớn phát hiện:** `Customers.PhoneNumber` encrypt random-IV → mọi SQL equality query không bao giờ match (latent từ Wave 2 PII — ảnh hưởng `GetByPhoneAsync`, lead conversion, onboarding). Fix đúng cách bằng `PhoneNumberHash` (HMAC-SHA256 canonical tail-9): auto-compute SaveChanges hook cả 2 DbContext · migrations PG+SQLite · startup backfill idempotent · rewrite mọi lookup dùng hash · config `Security:PhoneHashKey` (phải set + giữ nguyên trên demo/prod)
+- Tests: staff-checkin 10/10 · hash 7/7 · regression 525/525 PASS
+
+### 2026-12-24 — PR6F pushed `d97b13c3` — PLAN HOÀN THIỆN 100% (PR6A→PR6F)
+
+- Gift VIP: mua → code `XXXXX-XXXXX` (50-bit entropy, unique, single-use, claim window 30d) → redeem `/priority/claim/{code}` → activate subscription+credit cho người nhận
+- Payment chain nhánh riêng `ReferenceType priority-gift` (cùng idempotency semantics) · overlap reject (claimable, redeem sau)
+- UI: nút "Tặng" trong plan picker · claim page public no-PII + login gate · lỗi actionable từng trạng thái
+- Tests gift 10/10 · regression 512/512 PASS · rule T2 fix (PriorityGiftHttpService trong bUnit base)
+
+---
+
+## AUDIT ĐỐI CHIẾU PLAN ↔ CODE (2026-12-24 — user yêu cầu)
+
+### A. MISSING — chưa implement
+
+| # | Item | Plan/SRS ref | Mức độ |
+|---|---|---|---|
+| M1 | **T-2h vé expiry notification** | PR6C scope 1 · SRS AC | Hoàn toàn thiếu — expiry worker chỉ expire, không notify trước hết hạn |
+| M2 | **E-invoice obligation consumer** | PR6C scope 5 · T8 · D-LEGAL.4/OQ-4 | `PrioritySubscriptionPaid` outbox event đã emit nhưng **không có consumer** enqueue e-invoice — chỉ là hook point |
+| M3 | **Counter UI payment confirmation** ("khách đã thanh toán, VIP active") | PR6D scope 2 | Panel hiển thị QR xong là hết — không poll/webhook feedback khi khách trả xong |
+| M4 | **CI-D reject → QR mời onboarding** | PR6E scope 3 | Reject có lỗi actionable (customer_not_found hint trong panel) nhưng không render QR mời tham gia |
+| M5 | **bUnit tests geofence banner** (T1-T5 CI-C) | PR6E tests | Không có test file nào cho banner — logic client hoàn toàn untested |
+| M6 | **SystemAdmin cross-tenant audit UI** | PR6D scope 5 | Internal endpoint đã hỗ trợ tenantId=null — UI deferred |
+| M7 | **Rate-limit staff onboarding/grant endpoints** | PR6D scope 6 | Deferred pilot — chỉ staff-checkin (PR6E) có limiter 30/min |
+| M8 | **Architecture test cấm bypass gate** (check trực tiếp SystemSetting/ShopFeatureSettings trong priority flow) | Plan rủi ro mitigation | Không tồn tại trong Architecture tests |
+| ~~M9~~ | ~~`deploy/docs/nfc-setup.md`~~ | — | ✅ Đã verify tồn tại — không phải gap |
+| M10 | **Settlement reporting PR6C4** | PR6C notes | Deferred — chờ quyết định chiều tiền + pháp chế |
+| M11 | **RV demo toàn bộ PR6C/D/E/F** | mọi RV sections | Blocked — chờ Tailscale bootstrap HP PC + set `Security__PhoneHashKey` |
+| M12 | **T8 PR6D: khách chưa có tài khoản → link kèm onboarding** | PR6D tests | Partial — có hint actionable, chưa có flow mời đăng ký hoàn chỉnh |
+
+### B. STUB / partial — có nhưng chưa đủ 100%
+
+| # | Item | Tình trạng |
+|---|---|---|
+| S1 | `CheckInSource` propagation | Column tồn tại + NFC `?src=` parse hoạt động, nhưng **không propagation vào `PrioritySessionStarted` payload + staff inbox không hiển thị nguồn** (PR6B scope 3 chỉ xong 1/3) |
+| S2 | OQ-5 multi-tenant cùng tọa độ | Geofence banner implement nearest-only đơn giản — chưa có visit-history tiebreak như spec; OQ-5 vẫn mở |
+| S3 | T11 revoke-consent regression cho mechanism mới | `PriorityConsentInvalidationSubscriber` tồn tại nhưng chưa verify có đóng session của booking-auto/staff/geofence — test T11 chưa viết |
+| S4 | PII masked ở staff check-in result | Spec yêu cầu masked theo precedent scan panel — chưa verify masking trong response path |
+| S5 | T1 PR6D sale-link→payment→đúng customer | Payment chain đã test ở gift/subscription nhưng onboarding-link-specific end-to-end test chưa có |
+
+### C. CHANGES / deviations so với plan gốc (đã chốt, không phải thiếu)
+
+| # | Deviation | Lý do |
+|---|---|---|
+| C1 | **Economic model đổi hoàn toàn**: flat subscription → prepaid credit burn-down (SRS v2.2) | User decision — vé 50k/7d, membership rollover không hoàn không lãi |
+| C2 | Grant quota default **20**/tháng (plan ghi 10) | User chốt khi implement PR6D |
+| C3 | Grant = credit + membership trial 30d (plan ghi flat VIP grant) | Hệ quả model prepaid v2.2 |
+| C4 | QR render client-side vananQR vendored (plan: API trả QR image) | Tránh binary qua proxy chain |
+| C5 | Worker auto-checkin ở **Gateway** không phải ShopERP | Data locality — Booking là PG-only |
+| C6 | Worker toggle qua config `Priority:AutoCheckinEnabled` thay vì BackgroundServiceToggleService | Đơn giản hơn, đã document |
+| C7 | Event `PriorityMembershipChanged` thay vì `PriorityMembershipGranted` cho grant | Reuse emit path có sẵn — semantic tương đương |
+| C8 | **Encryption fix ngoài plan** (`85b55364`) — PhoneNumberHash toàn hệ thống | Latent bug nghiêm trọng phát hiện trong PR6E — buộc phải fix trước khi scale |
+| C9 | OQ-2 pricing chốt qua seed script `seed-priority-plans.sh` thay vì task card riêng | Repeatable theo pattern seed-metering |
+
+### D. OQ còn mở
+
+- OQ-3: accounting treatment cho grant (chi phí marketing tenant — đã chốt implement nhưng chưa có hạch toán thực)
+- OQ-4/D-LEGAL.4: e-invoice obligation (xem M2)
+- OQ-5: geofence mall collision (xem S2)
+
+### E. Đề xuất thứ tự xử lý tiếp
+
+1. **M11 RV demo** — unblock bằng Tailscale bootstrap (5 phút HP PC) — 4 PR chưa verify runtime
+2. **M1 + M3** — notification/feedback loops ảnh hưởng UX pilot trực tiếp
+3. **M2 e-invoice** — compliance, cần trước khi bán thật
+4. **M5 + S3** — test gaps consent-sensitive
+5. M4/M6/M7/M8 — hardening, có thể theo pilot feedback
