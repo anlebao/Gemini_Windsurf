@@ -50,6 +50,21 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
         }
     }
 
+    /// <summary>PR6F (ONB-4): gift claim code — unique index Code, lookup theo purchaser/status.</summary>
+    public class PriorityGiftCodeConfiguration : IEntityTypeConfiguration<PriorityGiftCode>
+    {
+        public void Configure(EntityTypeBuilder<PriorityGiftCode> builder)
+        {
+            _ = builder.HasKey(e => e.Id);
+            _ = builder.Ignore(e => e.PriorityGiftCodeId);
+            _ = builder.Property(e => e.Code).IsRequired().HasMaxLength(20);
+            _ = builder.HasIndex(e => e.Code).IsUnique();
+            _ = builder.Property(e => e.PlanCode).IsRequired().HasMaxLength(50);
+            _ = builder.HasIndex(e => new { e.PurchaserCustomerId, e.Status });
+            _ = builder.HasIndex(e => new { e.Status, e.ClaimExpiresAtUtc }); // expiry scan
+        }
+    }
+
     /// <summary>PR6E (CI-D): staff check-in audit — append-only, index theo tenant/staff cho audit query.</summary>
     public class PriorityStaffCheckinAuditConfiguration : IEntityTypeConfiguration<PriorityStaffCheckinAudit>
     {

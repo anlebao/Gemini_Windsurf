@@ -41,6 +41,7 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<PriorityPlanCatalog> PriorityPlanCatalogs { get; set; }
         public DbSet<PriorityCreditAccount> PriorityCreditAccounts { get; set; } // PR6C — PG-only, Ignored below
         public DbSet<PriorityStaffCheckinAudit> PriorityStaffCheckinAudits { get; set; } // PR6E — PG-only, Ignored below
+        public DbSet<PriorityGiftCode> PriorityGiftCodes { get; set; } // PR6F — PG-only, Ignored below
         public DbSet<PriorityCreditLedger> PriorityCreditLedgerEntries { get; set; } // PR6C — PG-only
         public DbSet<PriorityCreditLot> PriorityCreditLots { get; set; } // PR6C — PG-only
         // PA-7: interface contract only — Ignored in SQLite model below (central PG-only).
@@ -584,6 +585,7 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<PriorityPlanCatalog>(); // PR6A — PG platform-owned (SRS v2.1 §5.1)
             _ = modelBuilder.Ignore<PriorityCreditAccount>(); // PR6C — PG-only (SRS v2.2)
             _ = modelBuilder.Ignore<PriorityStaffCheckinAudit>(); // PR6E — PG-only
+            _ = modelBuilder.Ignore<PriorityGiftCode>(); // PR6F — PG-only
             _ = modelBuilder.Ignore<PriorityCreditLedger>(); // PR6C — PG-only
             _ = modelBuilder.Ignore<PriorityCreditLot>(); // PR6C — PG-only
             _ = modelBuilder.Ignore<PriorityPlanCatalogId>();

@@ -179,6 +179,27 @@ Demo:  CF tunnel → nginx → demo-* containers (gateway, shoperp, khachlink,
 
 ---
 
+## PR6F STATUS — 2026-12-24 (ONB-4 gift VIP, backend+UI xong chua push)
+
+DONE:
+- PriorityGiftCode entity (global, PG-only): code XXXXX-XXXXX alphabet khong nham lan
+  (32 chars, 50 bits entropy), single-use, claim window 30d, lazy expiry.
+- PriorityGiftService: create (mechanism gate + plan validate) -> payment link ref
+  PG{giftId} -> webhook confirm -> claimable -> redeem kich hoat subscription+credit
+  cho NGUOI NHAN (mirror purchase activation, overlap reject already_subscribed).
+- GatewayPayment.CreateForGift + ReferenceType priority-gift + webhook dispatch nhanh
+  rieng trong PaymentGatewayService (serviceProvider optional pattern nhu subscription).
+- Endpoints: POST /api/v1/priority/gifts, GET /{code} public no-PII, POST /{code}/redeem
+  — X-Customer-Token boundary, rate-limit priority-write.
+- KhachLink UI: nut "Tang" trong PriorityPlanPicker (hien ma + link thanh toan inline,
+  ma luu trong notification inbox), trang /priority/claim/{code} public info + redeem.
+- Migration PG 20261224000224 sach (1 table + 3 index).
+
+TESTS: 10/10 PriorityGiftTests (create format+pending · payment confirm+replay · redeem
+happy full chain subscription/credit/membership · wrong code · twice rejected · expired ·
+pending-payment reject · active-sub reject gift van claimable · mechanism gate · info
+no-PII normalize). Builds Gateway+KhachLink+CoreHub xanh.
+
 ## PHONE-HASH FIX — 2026-12-23 (latent encryption bug fix dung cach)
 
 ROOT CAUSE: Customers.PhoneNumber encrypt random-IV DataProtection -> ciphertext khac

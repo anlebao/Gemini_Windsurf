@@ -132,6 +132,7 @@ public class GatewayPayment : BaseEntity, IMustHaveTenant
     public static class ReferenceTypes
     {
         public const string PrioritySubscription = "priority-subscription";
+        public const string PriorityGift = "priority-gift";
     }
 
     /// <summary>
@@ -159,8 +160,35 @@ public class GatewayPayment : BaseEntity, IMustHaveTenant
         return gp;
     }
 
+    /// <summary>
+    /// PR6F (ONB-4): payment link cho gift VIP — ReferenceId = giftCode id. Webhook dispatch
+    /// theo ReferenceType → gift handler (KHÔNG activate subscription cho người mua).
+    /// </summary>
+    public static GatewayPayment CreateForGift(
+        TenantId tenantId, Guid giftCodeId, string provider, string providerOrderRef,
+        decimal amount, string checkoutUrl, string? qrCodeContent = null)
+    {
+        if (giftCodeId == Guid.Empty)
+            throw new ArgumentException("GiftCodeId cannot be empty", nameof(giftCodeId));
+        ArgumentException.ThrowIfNullOrWhiteSpace(provider);
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerOrderRef);
+        ArgumentException.ThrowIfNullOrWhiteSpace(checkoutUrl);
+        if (amount <= 0)
+            throw new ArgumentOutOfRangeException(nameof(amount), "Amount must be positive");
+        var gp = new GatewayPayment(tenantId, Guid.Empty, provider, providerOrderRef,
+            amount, checkoutUrl, qrCodeContent)
+        {
+            ReferenceType = ReferenceTypes.PriorityGift,
+            ReferenceId = giftCodeId,
+        };
+        return gp;
+    }
+
     /// <summary>Order link legacy → OrderId = guid thật; subscription link → OrderId = Empty.</summary>
     public bool IsSubscriptionPayment => ReferenceType == ReferenceTypes.PrioritySubscription;
+
+    /// <summary>PR6F: gift payment → webhook route sang gift handler.</summary>
+    public bool IsGiftPayment => ReferenceType == ReferenceTypes.PriorityGift;
 
     public void MarkPaid(string? providerReference)
     {

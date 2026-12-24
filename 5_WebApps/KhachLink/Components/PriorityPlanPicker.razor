@@ -1,6 +1,7 @@
 @using VanAn.UI.Platform.Components.Atomic
 @using VanAn.KhachLink.Services.Http
 @inject PriorityMembershipHttpService MembershipHttp
+@inject PriorityGiftHttpService GiftHttp
 @inject NavigationManager Navigation
 
 @* PR6C (SRS v2.2): plan picker — vé VIP ngắn hạn + membership từ plan catalog.
@@ -45,6 +46,33 @@
                                  data-testid="@($"plan-buy-{plan.Code}")">
                         @(_busyCode == plan.Code ? "Đang tạo..." : "Mua")
                     </VanAnButton>
+                    <button type="button" class="btn btn-sm btn-outline-primary ms-1"
+                            @onclick="() => GiftAsync(plan.Code)"
+                            disabled="@(_busyCode is not null)"
+                            title="Mua tặng người khác qua mã nhận quà"
+                            data-testid="@($"plan-gift-{plan.Code}")">
+                        Tặng
+                    </button>
+                </div>
+            </div>
+        }
+
+        @if (_giftCode is not null)
+        {
+            <div class="alert alert-success small mt-3 mb-0" data-testid="gift-created">
+                <div class="fw-semibold mb-1">🎁 Mã quà của bạn (gửi cho người nhận):</div>
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <code class="fs-5 fw-bold" data-testid="gift-code-value">@_giftCode</code>
+                </div>
+                @if (!string.IsNullOrEmpty(_giftCheckoutUrl))
+                {
+                    <a href="@_giftCheckoutUrl" class="btn btn-sm btn-primary" data-testid="gift-pay-link">
+                        Thanh toán để kích hoạt mã
+                    </a>
+                }
+                <div class="mt-2" style="color:var(--vanan-priority-text-secondary);">
+                    Mã chỉ dùng được sau khi bạn thanh toán. Người nhận nhập mã tại mục Priority → Nhận quà,
+                    hoặc mở link <code>/priority/claim/@_giftCode</code>. Mã cũng được lưu trong hộp thư thông báo của bạn.
                 </div>
             </div>
         }
@@ -94,6 +122,41 @@
         catch
         {
             _error = "Không tạo được link thanh toán — vui lòng thử lại.";
+        }
+        finally
+        {
+            _busyCode = null;
+        }
+    }
+
+    private string? _giftCode;
+    private string? _giftCheckoutUrl;
+
+    private async Task GiftAsync(string planCode)
+    {
+        if (_busyCode is not null || string.IsNullOrEmpty(CustomerToken)) return;
+        _busyCode = planCode;
+        _error = null;
+        _giftCode = null;
+        try
+        {
+            var result = await GiftHttp.CreateGiftAsync(planCode, CustomerToken);
+            if (result.Success && !string.IsNullOrEmpty(result.Code))
+            {
+                _giftCode = result.Code;
+                _giftCheckoutUrl = result.CheckoutUrl;
+                return;
+            }
+            _error = result.Error switch
+            {
+                "mechanism_disabled" or "plan_inactive" or "price_not_configured"
+                    => "Gói này tạm chưa mở bán — vui lòng quay lại sau.",
+                _ => "Không tạo được quà — vui lòng thử lại."
+            };
+        }
+        catch
+        {
+            _error = "Không tạo được quà — vui lòng thử lại.";
         }
         finally
         {

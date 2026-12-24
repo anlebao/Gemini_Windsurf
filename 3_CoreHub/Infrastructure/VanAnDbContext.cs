@@ -224,6 +224,7 @@ namespace VanAn.CoreHub.Infrastructure
         public DbSet<PriorityPlanCatalog> PriorityPlanCatalogs { get; set; } // PR6A: VIP plan catalog — global, platform-owned (TenantId = Empty)
         public DbSet<PriorityCreditAccount> PriorityCreditAccounts { get; set; } // PR6C: prepaid wallet — global (SRS v2.2)
         public DbSet<PriorityStaffCheckinAudit> PriorityStaffCheckinAudits { get; set; } // PR6E: CI-D staff check-in audit — global
+        public DbSet<PriorityGiftCode> PriorityGiftCodes { get; set; } // PR6F: ONB-4 gift VIP claim codes — global
         public DbSet<PriorityCreditLedger> PriorityCreditLedgerEntries { get; set; } // PR6C: append-only ledger
         public DbSet<PriorityCreditLot> PriorityCreditLots { get; set; } // PR6C: credit lots FEFO
         public DbSet<LoyaltyTenantConfig> LoyaltyTenantConfigs { get; set; } // per-tenant override (tenant-scoped)

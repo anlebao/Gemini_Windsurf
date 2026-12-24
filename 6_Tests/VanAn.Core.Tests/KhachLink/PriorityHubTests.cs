@@ -78,6 +78,8 @@ public class PriorityHubTests : TestContext
             factory.Object, NullLogger<CommunityHttpService>.Instance));
         Services.AddSingleton(new PriorityMembershipHttpService(
             factory.Object, NullLogger<PriorityMembershipHttpService>.Instance));
+        Services.AddSingleton(new PriorityGiftHttpService(
+            factory.Object, NullLogger<PriorityGiftHttpService>.Instance));
         Services.AddSingleton(new Mock<VanAn.KhachLink.Services.Http.IPriorityConciergeHttpService>().Object);
         Services.AddSingleton(sp => new PWAService(
             JSInterop.JSRuntime,

@@ -8350,6 +8350,110 @@ namespace VanAn.Shared.Domain
         }
     }
 
+    // ============ PR6F (SRS v2.1 ONB-4): GIFT VIP — mua tặng qua claim code ============
+
+    public enum PriorityGiftStatus
+    {
+        /// <summary>Đã tạo + chờ thanh toán.</summary>
+        PendingPayment = 0,
+        /// <summary>Đã thanh toán — code claim được.</summary>
+        Claimable = 1,
+        /// <summary>Đã có người redeem.</summary>
+        Redeemed = 2,
+        /// <summary>Quá hạn claim (30 ngày sau thanh toán) — không redeem được nữa.</summary>
+        Expired = 3,
+    }
+
+    public record PriorityGiftCodeId(Guid Value);
+
+    /// <summary>
+    /// PR6F (ONB-4): gift VIP — người mua trả tiền, nhận claim code gửi cho người nhận;
+    /// người nhận redeem → kích hoạt subscription + credit cho CHÍNH MÌNH (không phải người mua).
+    /// Global entity (TenantId.Empty) — platform-level như subscription. Code entropy 50 bits
+    /// (10 ký tự alphabet 32) — brute-force bất khả thi, vẫn kèm rate-limit redeem phía service.
+    /// Append-mostly: chỉ transition một chiều PendingPayment → Claimable → Redeemed/Expired.
+    /// </summary>
+    public class PriorityGiftCode : BaseEntity
+    {
+        public PriorityGiftCodeId PriorityGiftCodeId { get; protected set; } = new PriorityGiftCodeId(Guid.NewGuid());
+
+        /// <summary>Claim code public — unique, uppercase, alphabet không nhầm lẫn (bỏ 0/O/1/I).</summary>
+        public string Code { get; protected set; } = string.Empty;
+        public string PlanCode { get; protected set; } = string.Empty;
+        public Guid PurchaserCustomerId { get; protected set; }
+        public PriorityGiftStatus Status { get; protected set; }
+
+        /// <summary>GatewayPayment id của link thanh toán — trace + idempotency.</summary>
+        public Guid? GatewayPaymentId { get; protected set; }
+
+        public Guid? RedeemedByCustomerId { get; protected set; }
+        public DateTime? RedeemedAtUtc { get; protected set; }
+
+        /// <summary>Subscription tạo ra khi redeem — trace chuỗi kích hoạt.</summary>
+        public Guid? RedeemedSubscriptionId { get; protected set; }
+
+        /// <summary>Hạn claim — 30 ngày sau khi thanh toán thành công.</summary>
+        public DateTime? ClaimExpiresAtUtc { get; protected set; }
+
+        public static PriorityGiftCode Create(
+            string code, string planCode, Guid purchaserCustomerId, DateTime nowUtc)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(code);
+            ArgumentException.ThrowIfNullOrWhiteSpace(planCode);
+            if (purchaserCustomerId == Guid.Empty)
+                throw new ArgumentException("PurchaserCustomerId cannot be empty.", nameof(purchaserCustomerId));
+            var g = new PriorityGiftCode
+            {
+                TenantId = TenantId.Empty,
+                PriorityGiftCodeId = new PriorityGiftCodeId(Guid.NewGuid()),
+                Code = code,
+                PlanCode = planCode,
+                PurchaserCustomerId = purchaserCustomerId,
+                Status = PriorityGiftStatus.PendingPayment,
+            };
+            g.Id = g.PriorityGiftCodeId.Value;
+            return g;
+        }
+
+        /// <summary>Webhook payment confirm → claimable. Idempotent-guard ở service layer.</summary>
+        public void MarkClaimable(Guid gatewayPaymentId, DateTime nowUtc, int claimWindowDays = 30)
+        {
+            if (Status != PriorityGiftStatus.PendingPayment)
+                throw new InvalidOperationException($"Gift {Id} is {Status} — only PendingPayment can become Claimable.");
+            Status = PriorityGiftStatus.Claimable;
+            GatewayPaymentId = gatewayPaymentId;
+            ClaimExpiresAtUtc = nowUtc.ToUniversalTime().AddDays(claimWindowDays);
+            UpdateAudit();
+        }
+
+        public void Redeem(Guid customerId, Guid subscriptionId, DateTime nowUtc)
+        {
+            if (Status != PriorityGiftStatus.Claimable)
+                throw new InvalidOperationException($"Gift {Id} is {Status} — only Claimable can be redeemed.");
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            Status = PriorityGiftStatus.Redeemed;
+            RedeemedByCustomerId = customerId;
+            RedeemedSubscriptionId = subscriptionId;
+            RedeemedAtUtc = nowUtc.ToUniversalTime();
+            UpdateAudit();
+        }
+
+        /// <summary>Quá hạn claim → Expired. Trả true nếu transition xảy ra.</summary>
+        public bool ExpireIfOverdue(DateTime nowUtc)
+        {
+            if (Status == PriorityGiftStatus.Claimable
+                && ClaimExpiresAtUtc.HasValue
+                && nowUtc.ToUniversalTime() > ClaimExpiresAtUtc.Value)
+            {
+                Status = PriorityGiftStatus.Expired;
+                UpdateAudit();
+                return true;
+            }
+            return false;
+        }
+    }
+
     public class PriorityCreditAccount : BaseEntity
     {
         public PriorityCreditAccountId PriorityCreditAccountId { get; protected set; } = new PriorityCreditAccountId(Guid.NewGuid());

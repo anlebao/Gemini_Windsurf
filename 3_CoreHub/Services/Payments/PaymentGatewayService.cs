@@ -168,6 +168,45 @@ public sealed class PaymentGatewayService
     }
 
     /// <summary>
+    /// PR6F (ONB-4): payment link cho gift VIP — orderRef "PG{giftId:N}", ReferenceType
+    /// priority-gift → webhook route sang gift handler, KHÔNG activate subscription.
+    /// Platform-level (TenantId.Empty) — Vạn An là bên thu.
+    /// </summary>
+    public async Task<GatewayPayment> CreateGiftLinkAsync(
+        Guid giftCodeId, decimal amountVnd, string description,
+        string? returnUrl = null, CancellationToken ct = default)
+    {
+        if (amountVnd <= 0)
+            throw new ArgumentOutOfRangeException(nameof(amountVnd), "Amount must be positive.");
+
+        var cfg = await _db.PaymentProviderConfigs.IgnoreQueryFilters()
+            .Where(c => c.TenantId == TenantId.Empty && c.IsActive)
+            .FirstOrDefaultAsync(ct)
+            ?? throw new InvalidOperationException(
+                "No platform-level payment provider config (TenantId.Empty) — " +
+                "seed Tingee config for Vạn An platform trước khi bán gift.");
+
+        var giftRef = $"PG{giftCodeId:N}";
+        var existing = await _db.GatewayPayments.IgnoreQueryFilters()
+            .Where(g => g.Provider == cfg.Provider && g.ProviderOrderRef == giftRef
+                && g.Status == GatewayPaymentStatus.Pending && g.Amount == amountVnd)
+            .FirstOrDefaultAsync(ct);
+        if (existing != null) return existing;
+
+        var paymentProvider = ResolveProvider(cfg.Provider);
+        var link = await paymentProvider.CreatePaymentLinkAsync(
+            cfg, giftRef, amountVnd, description, returnUrl, ct);
+        if (!link.Success || string.IsNullOrWhiteSpace(link.CheckoutUrl))
+            throw new InvalidOperationException($"Payment provider error: {link.ErrorCode} {link.ErrorMessage}");
+
+        var gp = GatewayPayment.CreateForGift(TenantId.Empty, giftCodeId,
+            cfg.Provider, giftRef, amountVnd, link.CheckoutUrl, link.QrContent);
+        _db.GatewayPayments.Add(gp);
+        await _db.SaveChangesAsync(ct);
+        return gp;
+    }
+
+    /// <summary>
     /// Xử lý webhook bất kỳ provider nào (route /api/payments/{provider}/webhook).
     /// providerId từ route — quyết định adapter nào verify+parse và lọc
     /// GatewayPayment theo cùng provider (2 provider cùng ref không đụng nhau).
@@ -230,6 +269,34 @@ public sealed class PaymentGatewayService
             catch (InvalidOperationException ex)
             {
                 _logger.LogWarning(ex, "{Provider} webhook subscription confirm failed for ref={Ref}", pid, evt.OrderRef);
+                return WebhookResult.AlreadyProcessed;
+            }
+            return WebhookResult.Success;
+        }
+
+        // PR6F: gift payment → gift handler đánh dấu claimable (NGƯỜI NHẬN redeem sau —
+        // không activate cho người mua). Cùng idempotency semantics như subscription.
+        if (gp.IsGiftPayment)
+        {
+            try
+            {
+                var giftHandler = _serviceProvider?
+                    .GetService<VanAn.CoreHub.Services.Priority.IPriorityGiftService>();
+                if (giftHandler == null)
+                {
+                    _logger.LogWarning(
+                        "Gift payment {Id} confirmed nhưng không có IPriorityGiftService — skip", gp.Id);
+                    return WebhookResult.Ignored;
+                }
+                gp.MarkPaid(evt.ProviderTransactionCode);
+                var confirm = await giftHandler.HandlePaymentConfirmedAsync(gp.Id, ct: ct);
+                if (confirm == VanAn.CoreHub.Services.Priority.GiftPaymentConfirmResult.AlreadyProcessed)
+                    return WebhookResult.AlreadyProcessed;
+                await _db.SaveChangesAsync(ct);
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogWarning(ex, "{Provider} webhook gift confirm failed for ref={Ref}", pid, evt.OrderRef);
                 return WebhookResult.AlreadyProcessed;
             }
             return WebhookResult.Success;
