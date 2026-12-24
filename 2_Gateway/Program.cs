@@ -1655,6 +1655,7 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Cooperative.ICoopDistributionService, VanAn.CoreHub.Services.Cooperative.CoopDistributionService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IConsentService, VanAn.CoreHub.Services.Membership.ConsentService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IHtxProfileService, VanAn.CoreHub.Services.Membership.HtxProfileService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IHtxAdmissionRuleService, VanAn.CoreHub.Services.Membership.HtxAdmissionRuleService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Membership.IMembershipDocumentService, VanAn.CoreHub.Services.Membership.MembershipDocumentService>();
             // DV-1 (2026-12-10): Customer Document Vault — giấy tờ gắn người, tái dùng cross-flow.
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IdentityDocument.IIdentityDocumentService, VanAn.CoreHub.Services.IdentityDocument.IdentityDocumentService>();

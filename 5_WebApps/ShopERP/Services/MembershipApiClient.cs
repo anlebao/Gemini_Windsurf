@@ -32,10 +32,12 @@ public sealed class MembershipApiClient : GatewayAdminApiClientBase
         return await SendAndReadAsync<List<MembershipApplicationApiDto>>(HttpClient, req, ct) ?? new();
     }
 
-    /// <summary>POST /api/membership/applications/{id}/approve — duyệt + kích hoạt Member.</summary>
-    public async Task<Guid> ApproveAsync(Guid applicationId, CancellationToken ct = default)
+    /// <summary>POST /api/membership/applications/{id}/approve — duyệt + kích hoạt Member.
+    /// overrideReason (HTX Admission Rules 2026-12-24): bắt buộc khi hồ sơ vi phạm blocker rule — ghi audit.</summary>
+    public async Task<Guid> ApproveAsync(Guid applicationId, string? overrideReason = null, CancellationToken ct = default)
     {
-        var req = await CreateRequestAsync(HttpMethod.Post, $"api/membership/applications/{applicationId}/approve");
+        var req = await CreateRequestAsync(HttpMethod.Post, $"api/membership/applications/{applicationId}/approve",
+            new { OverrideReason = overrideReason });
         var result = await SendAndReadAsync<ApproveResultApiDto>(HttpClient, req, ct)
             ?? throw new InvalidOperationException("Approve returned empty response.");
         return result.MemberId;
@@ -113,6 +115,39 @@ public sealed class MembershipApiClient : GatewayAdminApiClientBase
         resp.EnsureSuccessStatusCode();
     }
 
+    // ── HTX Admission Rules (2026-12-24 — OQ#4: Owner HTX tự cấu hình) ─────────
+    /// <summary>GET /api/membership/admission-rules — rulesets của HTX (gồm inactive history).</summary>
+    public async Task<List<AdmissionRuleSetApiDto>> ListAdmissionRulesAsync(CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get, "api/membership/admission-rules");
+        return await SendAndReadAsync<List<AdmissionRuleSetApiDto>>(HttpClient, req, ct) ?? new();
+    }
+    /// <summary>POST /api/membership/admission-rules — tạo ruleset version mới (ruleset cũ cùng loại tự deactivate).</summary>
+    public async Task CreateAdmissionRuleAsync(UpsertAdmissionRuleApiRequest request, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, "api/membership/admission-rules", request);
+        var resp = await HttpClient.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            throw new InvalidOperationException($"Create admission rule failed ({(int)resp.StatusCode}): {body}");
+        }
+    }
+    /// <summary>POST /api/membership/admission-rules/{id}/deactivate — ngừng enforce.</summary>
+    public async Task DeactivateAdmissionRuleAsync(Guid ruleSetId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, $"api/membership/admission-rules/{ruleSetId}/deactivate");
+        var resp = await HttpClient.SendAsync(req, ct);
+        resp.EnsureSuccessStatusCode();
+    }
+    /// <summary>GET /api/membership/applications/{id}/rule-check — preview violations (null = HTX chưa cấu hình rule).</summary>
+    public async Task<AdmissionRuleCheckApiDto?> GetRuleCheckAsync(Guid applicationId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get, $"api/membership/applications/{applicationId}/rule-check");
+        var resp = await HttpClient.SendAsync(req, ct);
+        resp.EnsureSuccessStatusCode();
+        return await resp.Content.ReadFromJsonAsync<AdmissionRuleCheckApiDto>(GatewayJsonOptions, ct);
+    }
     // ── Member registry (SRS §17) ───────────────────────────────────────────
 
     /// <summary>GET /api/membership/members — sổ đăng ký thành viên của HTX.</summary>
@@ -164,6 +199,8 @@ public sealed record MembershipApplicationApiDto(
     DateTime? ReviewedAt,
     string? RejectionReason,
     string? NeedInfoReason,
+    string? AdmissionOverrideReason,
+    string? AdmissionRuleViolationsSnapshot,
     DateTime CreatedAt);
 
 public sealed record MemberApiDto(
@@ -201,3 +238,32 @@ public sealed record HtxProfileApiDto(
     string CharterVersion,
     string TermsVersion,
     string? CharterUrl);
+
+// ── HTX Admission Rules DTOs (2026-12-24) ──
+public sealed record AdmissionRuleSetApiDto(
+    Guid Id,
+    string MembershipType,
+    string? RequiredVerificationLevel,
+    bool CapitalFeeMustBeSatisfied,
+    string? AllowedRegions,
+    string? AllowedExpectedRoles,
+    int? MaxActiveMembers,
+    DateTime EffectiveFrom,
+    bool IsActive,
+    DateTime CreatedAt);
+public sealed record UpsertAdmissionRuleApiRequest(
+    string MembershipType,
+    string? RequiredVerificationLevel,
+    bool CapitalFeeMustBeSatisfied,
+    string? AllowedRegions,
+    string? AllowedExpectedRoles,
+    int? MaxActiveMembers,
+    DateTime EffectiveFrom);
+public sealed record AdmissionRuleCheckApiDto(
+    bool HasViolations,
+    bool HasBlockers,
+    List<AdmissionRuleCheckItemApiDto> Violations);
+public sealed record AdmissionRuleCheckItemApiDto(
+    string Code,
+    string Severity,
+    string Message);
