@@ -2721,6 +2721,24 @@ namespace VanAn.Shared.Domain
         public Guid? PrioritySessionId { get; protected set; }
 
         /// <summary>
+        /// PR-C (VIP ops flow): gắn order vào priority session ĐỘC LẬP với fee — trước PR-C
+        /// link chỉ persist khi fee áp (trong ApplyPriorityServiceFee), khiến order của khách
+        /// VIP không link được nếu fee không áp (config thiếu/flag off) → inbox không tracking
+        /// được. Idempotent: cùng session → no-op; session khác → error (không bao giờ ghi đè).
+        /// </summary>
+        public void LinkPrioritySession(Guid sessionId)
+        {
+            if (sessionId == Guid.Empty)
+                throw new ArgumentException("SessionId cannot be empty.", nameof(sessionId));
+            if (PrioritySessionId == sessionId)
+                return;
+            if (PrioritySessionId is not null)
+                throw new InvalidOperationException("Order already linked to another priority session.");
+            PrioritySessionId = sessionId;
+            UpdateAudit();
+        }
+
+        /// <summary>
         /// PR2D: áp phụ thu priority — snapshot-only, KHÔNG recalc item lines.
         /// Idempotent-guard: gọi 2 lần → InvalidOperationException (fee đã snapshot).
         /// feeAmount là VAT-inclusive và được cộng thẳng vào TotalAmount.

@@ -1,4 +1,4 @@
-﻿@page "/pos"
+@page "/pos"
 @rendermode InteractiveServer
 @attribute [Authorize(Policy = "StaffOrAbove")]
 @using Microsoft.AspNetCore.Authorization
@@ -12,6 +12,7 @@
 @using VanAn.Shared.DTOs
 @using VanAn.CoreHub.Services
 @using VanAn.CoreHub.Commands
+@using Microsoft.EntityFrameworkCore
 @inject IOrderService OrderService
 @inject IProductService ProductService
 @inject IShopFeatureSettingsService FeatureSettings
@@ -21,6 +22,7 @@
 @inject NavigationManager NavigationManager
 @inject IThemeProvider ThemeProvider
 @inject IJSRuntime JSRuntime
+@inject VanAn.ShopERP.Infrastructure.ShopERPDbContext PriorityDb
 
 <div class="pos-page @ThemeProvider.CurrentTheme">
     <header class="page-header">
@@ -151,6 +153,13 @@
                 </VanACard>
 
                 <VanACard Header="📝 Thông tin khách hàng (tùy chọn)">
+                    @if (_prioritySessionId is not null)
+                    {
+                        @* PR-C: order gắn VIP session — fee phụ thu áp server-side, inbox tracking *@
+                        <div class="alert alert-warning py-1 px-2 mb-2" data-testid="pos-priority-badge">
+                            <i class="fas fa-crown me-1"></i>Khách VIP đang trong phiên — order tự gắn session + phụ thu áp server-side.
+                        </div>
+                    }
                     <div class="pos-form">
                         <div class="mb-2">
                             <label class="form-label">Tên khách hàng</label>
@@ -362,6 +371,15 @@
     [Microsoft.AspNetCore.Components.SupplyParameterFromQuery(Name = "slot")]
     public string? SlotParam { get; set; }
 
+    // PR-C (VIP ops flow): /pos?prioritySession={id} từ inbox "Tạo order" — staff lên đơn hộ
+    // khách VIP đang trong session. Privacy by design: inbox KHÔNG expose customerId —
+    // POS tự resolve từ session (canonical SQLite, cùng store) server-side.
+    [Microsoft.AspNetCore.Components.SupplyParameterFromQuery(Name = "prioritySession")]
+    public string? PrioritySessionParam { get; set; }
+
+    private Guid? _prioritySessionId;
+    private Guid? _priorityCustomerId;
+
     // Visual feedback: toast + cart flash
     private string? _toastMessage;
     private string _toastType = "success";
@@ -391,6 +409,34 @@
             catch (Exception ex)
             {
                 Logger.LogWarning(ex, "Venue slots unavailable — POS slot picker empty, free-text only");
+            }
+
+            // PR-C: resolve priority session — chỉ chấp nhận session còn mở, đúng tenant.
+            // Fail-open: session hết hạn/không tồn tại → order thường, không chặn POS.
+            if (Guid.TryParse(PrioritySessionParam, out var psid) && psid != Guid.Empty)
+            {
+                try
+                {
+                    var sess = await PriorityDb.PriorityVisitSessions
+                        .IgnoreQueryFilters()
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(x => x.Id == psid);
+                    if (sess != null
+                        && sess.TenantId == new TenantId(TenantProvider.TenantId)
+                        && sess.IsOpen() && !sess.IsExpiredAt(DateTime.UtcNow))
+                    {
+                        _prioritySessionId = psid;
+                        _priorityCustomerId = sess.CustomerId;
+                    }
+                    else
+                    {
+                        Logger.LogWarning("POS priority session {SessionId} invalid/expired/tenant-mismatch — order tạo không link", psid);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "POS priority session resolve failed — order tạo không link");
+                }
             }
 
             // VS4: prefill từ /pos/tables (bàn trống → "+ Lên đơn")
@@ -560,6 +606,10 @@
                 // CustomerAddress → kitchen không hiển thị badge (extractor đọc "[Bàn số:" từ notes).
                 SlotCode = string.IsNullOrWhiteSpace(tableNumber) ? null : tableNumber,
                 CustomerNotes = string.IsNullOrWhiteSpace(customerNotes) ? null : customerNotes.Trim(),  // #114 r2
+                // PR-C: link VIP session — customerId resolve server-side từ session,
+                // fee phụ thu VIP áp qua ApplyPriorityServiceFeeIfEligible trong OrderService.
+                CustomerId = _priorityCustomerId,
+                PrioritySessionId = _prioritySessionId,
                 Items = cartItems.Select(c => new OrderItemRequest
                 {
                     ProductId = c.ProductId,

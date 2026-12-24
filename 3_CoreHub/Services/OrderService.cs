@@ -1366,6 +1366,14 @@ namespace VanAn.CoreHub.Services
                 // R2.2: Pass SourceDomain to look up KhachLinkInstance.OwnerTenantId (Reseller tenant).
                 await SnapshotCommerceModeAsync(order, tenantId, command.Items, command.SourceDomain);
 
+                // PR-C (VIP ops flow): link session ĐỘC LẬP fee — order của khách đang trong
+                // session phải tracking được trong inbox kể cả khi fee không áp. Idempotent
+                // domain-side; ApplyPriorityServiceFee set lại cùng giá trị khi fee áp → no-op.
+                if (command.PrioritySessionId is Guid linkSid && linkSid != Guid.Empty)
+                {
+                    order.LinkPrioritySession(linkSid);
+                }
+
                 // PR2D (VanAn Priority): phụ thu dịch vụ — flag ON + opt-in + config → snapshot fee.
                 // Fail-safe: bất kỳ lỗi resolve nào cũng KHÔNG chặn order (log + skip fee).
                 await ApplyPriorityServiceFeeIfEligibleAsync(order, tenantIdObj, command);
