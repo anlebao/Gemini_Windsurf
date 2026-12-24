@@ -22,6 +22,8 @@ ingress:
     service: http://nginx:80
   - hostname: trading-demo.timlathay.com
     service: http://nginx:80
+  - hostname: priority-demo.timlathay.com  # PR-A1: VIP entry point
+    service: http://nginx:80
   - hostname: voice-demo.timlathay.com
     service: http://nginx:80
   - hostname: live-demo.timlathay.com
