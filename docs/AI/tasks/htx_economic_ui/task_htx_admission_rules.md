@@ -1,7 +1,13 @@
 # TASK CARD: HTX Admission Rules — cấu hình + enforce điều kiện kết nạp thành viên
 
 > **Nguồn:** câu hỏi user 2026-12-24 — "có chỗ thiết lập quy định điều kiện chấp nhận 1 thành viên chính thức chưa?" → khảo sát xác nhận CHƯA có rule engine
-> **Status:** 🔲 OPEN — chưa bắt đầu · cần Gate 5 (đụng Domain)
+> **Status:** ✅ DONE — IMPLEMENTED + DEPLOYED + RV PASS (2026-12-25)
+>
+> **Commits:** 3 phase main (`d00987c8`/`6ea3cf4a`/`6b6804e8` + W12-G7 fix `1028744f`) · cherry-pick develop `c84b7774` · cd-dev deployed.
+> **OQ answers:** capital commitment nhập post-approve (không rule capital lúc approve) · region rule = soft warning · non-retroactive · Owner HTX tự cấu hình.
+> **RV demo positive asserts (T4):** backward-compat approve 200 khi chưa có rules · rule-check violation Blocker message VN rõ ràng · approve-no-override → **409** · approve+overrideReason → 200 + audit columns persisted (DB-verified `AdmissionOverrideReason`+snapshot) · rule CRUD round-trip · migrations applied trên demo PG.
+> **Tests:** 15 evaluator + 9 enforcement integration + 8 service + 3 bUnit — CI xanh main.
+> **Demo data:** HTX tenant `3c0b2535` có rule active Level2 + application Submitted sẵn (`11111111-1111-1111-1111-111111111103` — Nguyễn Văn Demo) cho approve-flow demo.
 
 ## 1. OBJECTIVE
 
