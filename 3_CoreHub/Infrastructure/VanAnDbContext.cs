@@ -304,6 +304,10 @@ namespace VanAn.CoreHub.Infrastructure
         // PG-only. 1 HtxProfile per tenant (unique index).
         public DbSet<HtxProfile> HtxProfiles { get; set; }
 
+        // HTX Admission Rules (task card: htx_admission_rules — 2026-12-24): điều kiện kết nạp machine-checkable
+        // per-HTX + per-loại-thành-viên, versioned theo EffectiveFrom. PG-only.
+        public DbSet<HtxAdmissionRuleSet> HtxAdmissionRuleSets { get; set; }
+
         // Membership Infrastructure (2026-09-29): Tài liệu đính kèm hồ sơ (SRS §17.2 — chữ ký online,
         // form giấy scan). PG-only. Append-only evidence.
         public DbSet<MembershipDocument> MembershipDocuments { get; set; }

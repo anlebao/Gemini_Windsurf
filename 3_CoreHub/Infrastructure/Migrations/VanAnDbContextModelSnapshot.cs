@@ -3700,6 +3700,64 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("ConsentRecords", (string)null);
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.MembershipAggregate.HtxAdmissionRuleSet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AllowedExpectedRoles")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("AllowedRegions")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("AppliesToMembershipType")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("CapitalFeeMustBeSatisfied")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("EffectiveFrom")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("MaxActiveMembers")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("RequiredVerificationLevel")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "AppliesToMembershipType", "EffectiveFrom")
+                        .HasDatabaseName("IX_HtxAdmissionRuleSets_Tenant_Type_Effective");
+
+                    b.ToTable("HtxAdmissionRuleSets", (string)null);
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.MembershipAggregate.HtxProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12635,6 +12693,15 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.MembershipAggregate.ConsentRecord", b =>
+                {
+                    b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.MembershipAggregate.HtxAdmissionRuleSet", b =>
                 {
                     b.HasOne("VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant", null)
                         .WithMany()

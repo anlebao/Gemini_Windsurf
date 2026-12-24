@@ -226,6 +226,7 @@ namespace VanAn.CoreHub.Infrastructure
 
         // Membership Infrastructure (2026-09-29): Hồ sơ HTX — đánh dấu tenant + phiên bản Điều lệ (PG-only).
         DbSet<HtxProfile> HtxProfiles { get; }
+        DbSet<HtxAdmissionRuleSet> HtxAdmissionRuleSets { get; }
 
         // Membership Infrastructure (2026-09-29): Tài liệu đính kèm hồ sơ (PG-only, append-only evidence).
         DbSet<MembershipDocument> MembershipDocuments { get; }
