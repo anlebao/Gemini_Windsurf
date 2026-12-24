@@ -76,6 +76,7 @@
 - **✅ VANAN DEMO HOST LIVE + DEV-ENV READY (2026-12-20).** Full chain `*-demo.timlathay.com` qua CF tunnel → 16 containers healthy. RV sweep 26+17 PASS 0 FAIL. **Session fixes:** O22 env inline-comment pollution (DevToken was LIVE — fixed `92d42837` + fail-closed verified) · O23 khachlink-nginx thiếu `/api/`+`/hubs/` → SignalR 405, order-status sync chỉ 1 chiều (fixed `5bda3f71`, negotiate 200) · cart badge MainLayout `5c697111` (deployed + badge=1 verified) · O24 ATRS WebAuthn Origins thiếu demo domains → passkey login 400 (fixed `e50fb22d`, 5 origins allowlisted, evil.example.com vẫn 400) · **Brevo mail live end-to-end**: account mới `dkkd.vanan@gmail.com` free tier 300/ngày, restricted key `vanan-demo-smtp`, domain `mail.timlathay.com` authenticated (7 DNS records Cloudflare), sender `noreply@mail.timlathay.com` verified, smoke mail vào inbox thật — `BREVO_API_KEY`+`BREVO_SENDER_EMAIL` trong `.env.demo` host (key cũ truncated đã delete). **Seeded:** KhachLinkInstance diemthuong2-demo + metering 100k credits + 2 tenants/5 users/9 products.
 - **⚠️ Demo gotchas:** scripts host cần `sed -i 's/\r$//'` sau scp (CRLF) · health check cần retry loop · `~/repo` phải `git pull` trước dev-deploy · `demo-khachlink-1` đang artifact-mount — revert = compose up không `-f artifacts.yml` · `DevToken__Secret` trống (governance — dev-token 404) · **artifact dir mount shadow file-mount `appsettings.demo.json`** — dev-deploy giờ tự overwrite (fix `e17b6ebd`) · bcrypt phải `$2b$` (BCrypt.Net reject `$2a$` → SaltParse 500) · sqlite3 UPDATE qua 2-shell quoting ăn `$` — pipe SQL qua stdin file · demo sysadmin pass đã reset → `RvDemo2026!x` (RV-only, KHÔNG commit) · demo tenant `be8afcb1-bdd3-4f24-9147-c1568c90b9b9` Priority_Enabled=1 + VIP thresholds 100/500/2000 (pilot) · PG `Customers.DeviceId` cần set cho my-stores (dev-token mint trước khi gán → re-resolve ok).
 - **✅ ATRS — Waves 1–5 + Wave 16 guest device identity ALL DEPLOYED + RV PASS.** Wave 5d notifications + metrics, W5c security policy maker-checker, guest recovery cap 3/day. Next: Wave 5 phần còn lại → Wave 6 (ATRS-14 hardening + ATRS-15 rollout).
+- **🚧 HTX ECONOMIC ENGINE + ADMISSION RULES (session 2026-12-24) — seed full chuỗi kinh tế demo xong + RV member statement PASS; admission rules feature merged main, chờ CI xanh → cherry-pick develop.** HTX tenant `3c0b2535-7366-40ea-9e46-6c68bfac5180` seeded đầy đủ: 5 members (4 official + 1 linked), vốn góp 65tr, 9 orders classified (usage 75tr), resolution 2026-Q4 thặng dư 30tr, distribution run **Paid** (voucher `PC-2026-00001` thật + 4-eyes enforced), quỹ chung 9.75tr. **Economic engine UI hiện SystemAdmin-only (pilot ghi hộ)** — Owner HTX chỉ có htx-profile + applications. **Admission rules 3-phase merged main:** `d00987c8` domain `HtxAdmissionRuleSet`+evaluator (15 tests) · `6ea3cf4a` enforcement trong `ApproveAsync` + override audit (9 tests) · `6b6804e8` CRUD service+controller+UI config+rule-check dialog (8+3 tests) · `f1557e4e` fix pre-existing CI fail `BizRegSeed_Backfills` (test seed v1 legacy thay vì SeedVersion — BR-12 versioned-insert semantics). Design: capital commitment nhập post-approve · region rule = soft warning · non-retroactive · Owner HTX tự cấu hình · no-rules→backward compatible. Docs: `docs/guides/htx-user-guide.md` (10 chương, verify theo code thật) · task cards + STRATEGY.md trong `docs/AI/tasks/htx_economic_ui/`. ⚠️ Gotcha: `docker compose` trên demo PHẢI kèm `--env-file deploy/demo/.env.demo` (thiếu → gateway crash Jwt__Secret rỗng).
 - **✅ ENTRY POINTS RETENTION — W1+W2+W3 100% done + deployed + RV pass.** `hoptacxa.timlathay.com` live. M1 sàn việc + M2 mua chung ⏸ deferred (user 2026-11-15). Ops còn: hoptacxa icon/branding.
 - **✅ CAFE TAKEAWAY — W0–W5 code done + deployed; pivot multi-storefront `/store/{slug}/order`.** Next: L4 RV pilot thật (flag ON, place-order e2e) · FR-PM8 KPI events · W6 dashboard · gates D11/D2/PM7 theo data pilot.
 - **✅ CE-2.4 + CE-2.5 membership/collaborator self-service — deployed + RV prod pass.** Residual: `CollaboratorJoinRequest.CustomerId` còn FK cứng kiểu cũ; customer NATS sync miss vào PG chưa điều tra.
@@ -91,18 +92,19 @@
 
 | # | Việc | Context |
 |---|---|---|
-| 1 | **VANAN PRIORITY PR3C+** | cards `docs/AI/tasks/vanan_priority/` — PR2D/E/F/PR3A done + RV demo |
-| 2 | **BC3 combo pilot** | Tingee merchant + purchase→redeem e2e + QR camera test; đổi `.env.test` KHACHLINK_URL |
-| 3 | **Dev-env deferred items** | theo `docs/AI/plans/dev-environment-plan.md` Phase 3–4 khi cần |
-| 4 | **Identity roadmap** | ID-P1 → MFA-1 → P4 → AF1 → ID-P2 (cards approved) |
-| 5 | **BizReg portal RV thật** | cần user VNeID session trên dkkd.gov.vn |
-| 6 | **Voice manual real-call RV** | user device, 2 browser; sau đó ≥100 calls pilot |
-| 7 | **Edge-Cell latency probe → D-3** | WG tunnel RTT/loss giờ cao điểm |
-| 8 | **Guard/delivery edge ops** | ffmpeg record:true + clip e2e + camera thật |
-| 9 | **TenantAI CP1 deploy** | cần user provision VPS + secrets |
-| 10 | **DV-1 RV prod** | migration apply + smoke |
-| 11 | **Cafe takeaway L4 pilot** | flag ON thật trên Vạn An Cafe |
-| 12 | **⏰ 2026-03-02 cleanup** | F2 degrade test trước; slim DbContext + drop legacy tables |
+| 1 | **HTX admission rules → develop → RV demo** | CI `f1557e4e` xanh → cherry-pick `d00987c8`+`6ea3cf4a`+`6b6804e8`+`3f922cba`+`f1557e4e` (temp worktree, pr5 chiếm develop) → cd-dev → RV approve flow với HTX tenant `3c0b2535` |
+| 2 | **VANAN PRIORITY PR3C+** | cards `docs/AI/tasks/vanan_priority/` — PR2D/E/F/PR3A done + RV demo |
+| 3 | **BC3 combo pilot** | Tingee merchant + purchase→redeem e2e + QR camera test; đổi `.env.test` KHACHLINK_URL |
+| 4 | **Dev-env deferred items** | theo `docs/AI/plans/dev-environment-plan.md` Phase 3–4 khi cần |
+| 5 | **Identity roadmap** | ID-P1 → MFA-1 → P4 → AF1 → ID-P2 (cards approved) |
+| 6 | **BizReg portal RV thật** | cần user VNeID session trên dkkd.gov.vn |
+| 7 | **Voice manual real-call RV** | user device, 2 browser; sau đó ≥100 calls pilot |
+| 8 | **Edge-Cell latency probe → D-3** | WG tunnel RTT/loss giờ cao điểm |
+| 9 | **Guard/delivery edge ops** | ffmpeg record:true + clip e2e + camera thật |
+| 10 | **TenantAI CP1 deploy** | cần user provision VPS + secrets |
+| 11 | **DV-1 RV prod** | migration apply + smoke |
+| 12 | **Cafe takeaway L4 pilot** | flag ON thật trên Vạn An Cafe |
+| 13 | **⏰ 2026-03-02 cleanup** | F2 degrade test trước; slim DbContext + drop legacy tables |
 
 **Ops notes:** owner JWT mint on-box = openssl HS256 + `JWT_SECRET_KEY` từ `.env.gateway` · metering sqlite3 trên `vanan-metering` host `/var/lib/docker/volumes/vanan-metering_metering-data/_data/metering.db` · BCrypt chỉ nhận `$2a$` (`$2b$`→500) · `$2a$` hash không inline qua ssh (shell ăn `$`) — scp script · rv account `rv-sysadmin@vanan.vn` disposable · dev-token window: inline env → verify 404 sau + log `task_card_04`.
 
@@ -173,9 +175,10 @@ Demo:  CF tunnel → nginx → demo-* containers (gateway, shoperp, khachlink,
 
 > Full log: `docs/AI/project_state_archive.md`
 
+* **2026-12-24 (HTX economic seed + admission rules feature):** seed full chuỗi kinh tế HTX demo + RV member statement pass (positive+negative asserts) · user guide 10 chương verify-theo-code · RV audit phát hiện + sửa 8 findings (2 false-positive do grep methodology — URLs nằm trong API client không phải razor) · admission rules 3-phase merged main (`d00987c8`/`6ea3cf4a`/`6b6804e8`) + bizreg test fix `f1557e4e` · chờ CI xanh → cherry-pick develop.
 * **2026-12-21 (PR3A/PR3B/PR4B + realtime fix):** Priority Phase 3 done flag-off + PR4B RV pass — details in section 2. Realtime chat ShopERP↔KhachLink domain-agnostic fix `201969e3` (`Gateway:BaseUrl` config override, no domain hardcode).
 * **2026-12-20 (DEMO → DEV ENV + session fixes):** dev inner-loop core shipped (`082247b2` + plan `c03ed9e9`) · O22 env comment-pollution + DevToken LIVE fix (`92d42837`) · O23 order realtime sync fix (`5bda3f71`) · cart badge `5c697111` · O24 WebAuthn demo origins (`e50fb22d`) · Brevo account+domain+sender verified end-to-end (`c4919e22`) · **state file compressed 573→~150 lines + full snapshot archived.**
 * **2026-12-19 (VANAN DEMO HOST LIVE):** Debian 13 unattended trên HP 4GB + CF tunnel · mass-provision + firstboot + make-demo-usb v3 · RV sweep 26+17 PASS · seeding done (instance + metering 100k + tenants).
 * **2026-12-15 (PRIORITY SRS v2.0 + 13 cards):** consent engine PR1A–D implemented + RV prod; PR2A/B/C done 16/12.
 
-> **Last Updated:** 2026-12-20 · **Current Branch:** `main` @ `e17b6ebd`
+> **Last Updated:** 2026-12-24 · **Current Branch:** `main` @ `f1557e4e`
