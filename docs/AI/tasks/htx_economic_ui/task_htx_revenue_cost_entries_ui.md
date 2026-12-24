@@ -1,7 +1,11 @@
 # TASK CARD: HTX Revenue/Cost Entries UI — form ghi thu/chi nội bộ HTX
 
 > **Nguồn:** RV audit `docs/guides/htx-user-guide.md` (2026-12-24) — Finding #3
-> **Status:** 🔲 OPEN — chưa bắt đầu
+> **Status:** ❌ INVALID — ĐÓNG 2026-12-24: tính năng đã tồn tại sẵn. Audit finding là FALSE POSITIVE do grep methodology sai (tìm URL string trong razor nhưng URL nằm trong API client — razor gọi method name).
+>
+> **Bằng chứng:** Revenue/cost entries UI ĐÃ CÓ SẴN trong HtxDistributions.razor: form "Ghi thu tay" (line ~232), "Ghi chi tay" (line ~248), nút collect gọi CollectCommissionsAsync (line ~469). Không có gì phải làm.
+>
+> *Giữ file này làm ký lục — bài học: audit phải grep cả method-name usages của API client, không chỉ URL strings.*
 
 ## 1. OBJECTIVE
 

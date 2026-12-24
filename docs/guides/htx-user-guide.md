@@ -196,7 +196,7 @@ Nghiệp vụ nền tảng của cả cỗ máy kinh tế: phân loại đơn h�
 #### 5.B.4. Thu/chi nội bộ + Báo cáo Patronage — `/admin/patronage` (HtxPatronage)
 
 - **Báo cáo Patronage (Đ86.3a)**: pool phân phối theo kỳ — tổng usage, điểm weighted từng thành viên chính thức. Thành viên liên kết tự động bị loại khỏi bảng này
-- **Revenue/cost entries** (ghi phần doanh thu dịch vụ HTX giữ lại — không ghi doanh số shop thành viên; và chi phí hoạt động chung): ⚠️ **hiện chưa có UI** — API `/api/admin/htx/revenue-entries` (+`/collect`) và `/cost-entries` đã sẵn sàng nhưng phải gọi trực tiếp. Grid read-only xem lại revenues nằm trong màn Distributions. UI form đang ở task card `htx_revenue_cost_entries_ui`
+- **Revenue/cost entries** — form ghi thu/chi tay + nút tập hợp hoa hồng tự động nằm trong màn **Distributions** (`/admin/htx/distributions`, khối "Ghi thu tay"/"Ghi chi tay" ở phần nhập liệu kỳ): ghi phần doanh thu dịch vụ HTX giữ lại (KHÔNG ghi doanh số shop thành viên — UC-ECO-02) và chi phí hoạt động chung
 
 #### 5.B.5. Nghị quyết phân phối — `/admin/htx/resolutions` (HtxResolutions)
 
@@ -204,7 +204,7 @@ Quản lý nghị quyết Đại hội về phân phối thặng dư cuối kỳ
 
 1. **Tạo nghị quyết**: kỳ (vd "2026-Q4"), tổng thặng dư, các tỷ lệ theo nghị quyết Đại hội
 2. **Phê duyệt nghị quyết** (approved): nghị quyết phải ở trạng thái approved mới generate distribution run được
-3. ⚠️ **Cấu hình phân phối mặc định** (tỷ lệ trích quỹ/patronage/vốn, trọng số usage-thù lao — dùng cho số "dự kiến" trên member statement): **chưa có UI** — API `/api/admin/htx/resolutions/config` đã sẵn sàng nhưng phải gọi trực tiếp. UI đang ở task card `htx_distribution_config_ui`
+3. **Cấu hình phân phối mặc định** (nút **"Config Điều lệ"** trên cùng trang): sàn % pool đóng góp, sàn % trích quỹ nguồn ngoại, trọng số sử dụng/lao động (tổng phải = 100%), hiệu lực từ ngày — versioned, mỗi lần lưu là 1 version mới (audit theo Đ64.5). Config này chi phối số **"dự kiến"** trên member statement; card "Config tỷ lệ Điều lệ" trên trang hiển thị config hiện hành hoặc badge "Mặc định luật (chưa cấu hình)"
 
 #### 5.B.6. Distribution run — `/admin/htx/distributions` (HtxDistributions)
 
@@ -266,7 +266,7 @@ Ngoài việc vận hành hộ economic engine (chương 5.B), sysadmin còn cá
 | Nghiệp vụ | Ghi chú |
 |---|---|
 | Tạo tenant HTX mới + HtxProfile ban đầu | Onboard HTX lên nền tảng |
-| Cấu hình distribution mặc định | Tỷ lệ tham chiếu trước khi HTX có nghị quyết riêng — ⚠️ hiện phải gọi API trực tiếp, xem task card `htx_distribution_config_ui` |
+| Cấu hình distribution mặc định | Nút "Config Điều lệ" trong `/admin/htx/resolutions` — tỷ lệ tham chiếu trước khi HTX có nghị quyết riêng |
 | Approve cross-check trong maker-checker | Là người approve thứ 2 trong kiểm soát 4-mắt — cần 2 tài khoản khác nhau |
 | Quản lý kho mẫu văn bản | `/admin/documents` — cập nhật biểu mẫu khi thông tư thay đổi (seed version) |
 
@@ -292,7 +292,7 @@ Ngoài việc vận hành hộ economic engine (chương 5.B), sysadmin còn cá
 1. Người dân nộp đơn gia nhập (KhachLink, tu nut "Gia nhap HTX" tren trang chu storefront) → Owner/officer HTX duyet (/admin/membership)
 2. Thành viên góp vốn → ghi vào sổ vốn (/admin/htx/capital)
 3. Đơn hàng phát sinh → chạy classification định kỳ (/admin/htx/classification)
-4. Ghi thu/chi nội bộ HTX (revenue/cost entries — hien API-only)
+4. Ghi thu/chi nội bộ HTX (form "Ghi thu tay"/"Ghi chi tay" trong /admin/htx/distributions)
 5. Thành viên tự theo dõi quyền lợi dự kiến trên /coop/statement
 ```
 
