@@ -179,6 +179,12 @@ PR6A (foundation) ──→ PR6B (quick wins) ──→ PR6E (consent-sensitive)
 
 ---
 
+
+### 2026-12-24 — RV M11 PASS + race condition fix
+- **M11 RV end-to-end PASSED** tren demo host: plans API → cross-service token → subscribe-plan → webhook → membership+credit → consents gate → check-in 201 → burn 20k (50k→30k) → checkout 200.
+- Bugs found by RV: (1) ProcessedSyncEvents race condition — FIXED (composite key EventId+Subscriber, migration PG); (2) dev-token khong publish customer.created sync — RV tooling gap, production OTP/social paths dung.
+- Race fix: regression 449/449 priority suite PASS, 25/25 subscriber tests PASS.
+
 ## PROGRESS LOG
 
 ### 2026-12-23 — PR6A hoàn tất (commit chờ push cùng PR6B)

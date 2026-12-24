@@ -103,7 +103,7 @@
 
 | # | Việc | Context |
 |---|---|---|
-| 1 | **VANAN PRIORITY PR3C+** | cards `docs/AI/tasks/vanan_priority/` — PR2D/E/F/PR3A done + RV demo |
+| 1 | **PRIORITY mainstream gaps** | plan `priority-onboarding-checkin-plan.md` — PR6A→F + RV M11 done; còn M1 (T-2h notify), M3 (counter payment feedback), M2 (e-invoice consumer), M4 (QR invite) |
 | 2 | **BC3 combo pilot** | Tingee merchant + purchase→redeem e2e + QR camera test; đổi `.env.test` KHACHLINK_URL |
 | 3 | **Dev-env deferred items** | theo `docs/AI/plans/dev-environment-plan.md` Phase 3–4 khi cần |
 | 4 | **Identity roadmap** | ID-P1 → MFA-1 → P4 → AF1 → ID-P2 (cards approved) |
