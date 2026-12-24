@@ -131,3 +131,8 @@ tương tác chat/voice/video → thanh toán + phụ thu VIP → checkout → t
 - Preferences/notes timeline (PR-E) · rating nhân viên (PR-F)
 - M2 e-invoice consumer · M4 QR invite trong reject · S1/S2 nâng cao
 - Video call (voice đã có nền, video đánh giá sau)
+
+## Progress log
+
+- 2026-12-24: **PR-A code done + pushed `1af37cd2`** — returnUrl login (PostLoginRedirect.Sanitize + 4 navigate sites + OAuth localStorage bridge), nginx/cloudflared config cho priority-demo host, 11/11 tests PASS. A3 verify-only: chain realtime inbox đã đủ từ PR2B. **Còn deploy-side**: cần SSH host để git pull config + `cloudflared tunnel route dns` — SSH key đang bị reject, chờ user.
+- 2026-12-24 (2): **PR-A DEPLOYED end-to-end** — `priority-demo.timlathay.com` LIVE (DNS route qua cloudflared automation từ máy dev, tunnel ingress + nginx redirect https verified). SSH non-issue: user đúng là `vanan` không phải `ubuntu`. PR-C bắt đầu: server-authoritative session resolution (gap #1) — `PriorityOrderSessionResolver` + wire PublicOrdersController, 13/13 tests PASS.

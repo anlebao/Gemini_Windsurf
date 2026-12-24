@@ -34,6 +34,8 @@ namespace VanAn.Gateway.Controllers
         ILivestreamService? livestreamService,
         // PR2D (VanAn Priority): fee preview — resolve TenantPriorityConfig replica (PG).
         VanAn.CoreHub.Services.Priority.ITenantPriorityConfigService? priorityConfigService,
+        // PR-C (VIP ops flow): server-side auto-resolution active session khi tạo order.
+        VanAn.Gateway.Services.Priority.IPriorityOrderSessionResolver? prioritySessionResolver,
         ILogger<PublicOrdersController> logger) : ControllerBase
     {
         private readonly IOrderService _orderService = orderService;
@@ -47,6 +49,7 @@ namespace VanAn.Gateway.Controllers
         private readonly IPickupCodeService? _pickupCodeService = pickupCodeService;
         private readonly ILivestreamService? _livestreamService = livestreamService;
         private readonly VanAn.CoreHub.Services.Priority.ITenantPriorityConfigService? _priorityConfigService = priorityConfigService;
+        private readonly VanAn.Gateway.Services.Priority.IPriorityOrderSessionResolver? _prioritySessionResolver = prioritySessionResolver;
         private readonly ILogger<PublicOrdersController> _logger = logger;
 
         [HttpPost]
@@ -406,6 +409,20 @@ namespace VanAn.Gateway.Controllers
                     // Set tenant context for VanAnDbContext multi-tenancy filters
                     _tenantProvider.SetTenant(tenantId);
 
+                    // PR-C: server-authoritative session resolution. Client KHÔNG được tự claim
+                    // sessionId (fraud vector: claim session người khác/expired) — Gateway tự
+                    // resolve active session của customer tại tenant này từ canonical store
+                    // (ShopERP SQLite qua internal API). Fail-open null → order vẫn tạo,
+                    // không link/fee. request.PrioritySessionId giữ trong DTO cho backward
+                    // compat nhưng không còn được tin.
+                    Guid? prioritySessionId = null;
+                    if (request.CustomerId is Guid priorityCid && priorityCid != Guid.Empty
+                        && _prioritySessionResolver is not null)
+                    {
+                        prioritySessionId = await _prioritySessionResolver.ResolveActiveSessionIdAsync(
+                            tenantId, priorityCid, HttpContext.RequestAborted);
+                    }
+
                     var command = new CreateOrderCommand
                     {
                         CustomerDeviceId = customerDeviceId,
@@ -439,7 +456,7 @@ namespace VanAn.Gateway.Controllers
                         ReferralProductId = referralProductId,
                         ReferralCode = referralCode,
                         // PR2D: priority opt-in + session → Gateway resolve fee server-side.
-                        PrioritySessionId = request.PrioritySessionId,
+                        PrioritySessionId = prioritySessionId,
                         CustomerPriorityOptIn = request.CustomerPriorityOptIn,
                         SourceType = "checkout" // Issue #195
                     };

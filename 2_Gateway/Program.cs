@@ -2025,6 +2025,7 @@ namespace VanAn.Gateway
             // (tenant flag + opt-in/mode + consent Presence) + multi-VPS routing
             // tới ShopERP internal endpoint. Dùng chung cho public API + booking hook.
             _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPrioritySessionGatewayService, VanAn.Gateway.Services.Priority.PrioritySessionGatewayService>();
+            _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPriorityOrderSessionResolver, VanAn.Gateway.Services.Priority.PriorityOrderSessionResolver>();
             // PR2C: hub experience + presentation-pass orchestration.
             _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPriorityExperienceGatewayService, VanAn.Gateway.Services.Priority.PriorityExperienceGatewayService>();
 
