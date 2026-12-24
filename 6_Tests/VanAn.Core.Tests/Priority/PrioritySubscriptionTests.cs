@@ -66,7 +66,7 @@ public class PrioritySubscriptionTests
         public int Counter;
 
         public async Task<PriorityPaymentLink> CreateLinkAsync(
-            Guid subscriptionId, decimal amountVnd, SubscriptionPeriod period, CancellationToken ct = default)
+            Guid subscriptionId, decimal amountVnd, SubscriptionPeriod period, string? returnUrl = null, CancellationToken ct = default)
         {
             Calls.Add((subscriptionId, amountVnd, period));
             Counter++;

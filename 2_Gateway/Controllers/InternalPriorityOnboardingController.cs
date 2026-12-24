@@ -27,7 +27,9 @@ public class InternalPriorityOnboardingController(
     IVanAnDbContext db,
     IPrioritySubscriptionService subscriptionService,
     IPriorityGrantService grantService,
-    VanAn.Gateway.Services.Priority.IPriorityStaffCheckinService staffCheckins) : ControllerBase
+    VanAn.Gateway.Services.Priority.IPriorityStaffCheckinService staffCheckins,
+    VanAn.Gateway.Services.Priority.IPrioritySessionGatewayService sessionGateway,
+    IConfiguration configuration) : ControllerBase
 {
     public sealed record OnboardingLinkRequest(
         Guid TenantId, Guid StaffUserId, string CustomerPhone, string PlanCode, string? ReturnUrl);
@@ -45,28 +47,45 @@ public class InternalPriorityOnboardingController(
         if (string.IsNullOrWhiteSpace(req.PlanCode))
             return BadRequest(new { error = "plan_required" });
 
-        var customerId = await ResolveCustomerByPhoneAsync(req.CustomerPhone, ct);
-        if (customerId is null)
-            return NotFound(new { error = "customer_not_found", hint = "Khách chưa có tài khoản KhachLink với SĐT này." });
+        // PR-B (magic QR): luôn mint bootstrap token qua ShopERP — khách quét là auto-login,
+        // không cần OTP, kể cả khách đã có tài khoản. Subscribe xảy ra lúc consume
+        // (uniform path — không race PG-sync, không cần lưu checkoutUrl).
+        var bootstrapResp = await sessionGateway.ForwardCreateBootstrapAsync(
+            req.TenantId, req.StaffUserId, req.CustomerPhone, null, req.PlanCode, ct);
+        if (!bootstrapResp.IsSuccessStatusCode)
+        {
+            var body = await bootstrapResp.Content.ReadAsStringAsync(ct);
+            return StatusCode((int)bootstrapResp.StatusCode == 200 ? 502 : (int)bootstrapResp.StatusCode,
+                new { error = "bootstrap_failed", detail = body.Length <= 300 ? body : body[..300] });
+        }
 
-        var result = await subscriptionService.SubscribePlanAsync(
-            customerId.Value, req.PlanCode, req.ReturnUrl, ct: ct);
-        if (!result.Success)
-            return result.Error switch
-            {
-                "already_subscribed" => Conflict(new { error = result.Error }),
-                "mechanism_disabled" or "membership_disabled" or "price_not_configured"
-                    => StatusCode(503, new { error = result.Error }),
-                _ => BadRequest(new { error = result.Error })
-            };
+        var payload = await bootstrapResp.Content.ReadFromJsonAsync<BootstrapWireResponse>(cancellationToken: ct);
+        if (payload is null || string.IsNullOrWhiteSpace(payload.BootstrapToken))
+            return StatusCode(502, new { error = "bootstrap_bad_response" });
+
+        var baseUrl = configuration["PriorityOnboarding:MagicBaseUrl"]?.TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(baseUrl))
+            return StatusCode(503, new { error = "magic_base_url_not_configured" });
+
+        // tenantId nhúng trong path để consume routing multi-VPS đúng ShopERP instance.
+        var magicUrl = $"{baseUrl}/priority/magic/{req.TenantId}/{payload.BootstrapToken}";
 
         return Ok(new
         {
-            customerId = customerId.Value,
-            subscriptionId = result.SubscriptionId,
-            checkoutUrl = result.CheckoutUrl,
-            paymentId = result.GatewayPaymentId,
+            customerId = payload.CustomerId,
+            isNewCustomer = payload.IsNewCustomer,
+            magicUrl,
+            expiresInSeconds = payload.ExpiresInSeconds,
         });
+    }
+
+    /// <summary>Wire shape từ ShopERP internal bootstrap (camelCase JSON).</summary>
+    private sealed class BootstrapWireResponse
+    {
+        public string? BootstrapToken { get; set; }
+        public Guid CustomerId { get; set; }
+        public bool IsNewCustomer { get; set; }
+        public int ExpiresInSeconds { get; set; }
     }
 
     /// <summary>POST /api/internal/priority/grants — owner tặng VIP (credit + trial 30d).</summary>

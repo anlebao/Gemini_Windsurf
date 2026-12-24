@@ -14,15 +14,13 @@ using Xunit;
 namespace VanAn.ShopERP.Tests.Components;
 
 /// <summary>
-/// M3 TDD: counter payment feedback — sau khi tạo link, panel poll trạng thái và hiện
-/// "Khách đã thanh toán — VIP active" khi webhook activate, không cần hỏi khách.
+/// PR-B: magic QR onboarding panel — sau khi tạo link, panel hiện QR encode magic URL
+/// (auto-login không OTP) + badge khách mới. Polling theo subscription đã bỏ vì subscribe
+/// xảy ra lúc consume phía khách — staff nhận tín hiệu qua Priority Inbox (auto check-in).
 /// </summary>
 public class PriorityOnboardingPanelTests : ComponentTestBase
 {
-    private static readonly Guid Sub1 = Guid.Parse("50000000-0000-0000-0000-000000000001");
-
-    private Mock<IPriorityOnboardingGatewayClient> SetupPanel(
-        bool linkPaidImmediately = false, bool featureOn = true)
+    private Mock<IPriorityOnboardingGatewayClient> SetupPanel(bool isNewCustomer = true, bool featureOn = true)
     {
         // Feature flag ON.
         var mockSettings = new Mock<IShopFeatureSettingsService>();
@@ -33,14 +31,12 @@ public class PriorityOnboardingPanelTests : ComponentTestBase
         // Plans fetch qua GatewayInternal — 1 plan đủ để hiện nút.
         Services.AddSingleton<IHttpClientFactory>(new FakeHttpFactory());
 
-        // Onboarding client mock.
+        // Onboarding client mock — magic contract.
         var mockClient = new Mock<IPriorityOnboardingGatewayClient>();
         mockClient.Setup(c => c.CreateOnboardingLinkAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OnboardingLinkResult(true, null, Guid.NewGuid(), Sub1, "https://pay.test/checkout/abc"));
-        mockClient.Setup(c => c.GetLinkStatusAsync(Sub1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LinkStatusResult(true, linkPaidImmediately, linkPaidImmediately ? "Active" : "PendingPayment",
-                linkPaidImmediately ? DateTime.UtcNow.AddDays(7) : null));
+            .ReturnsAsync(new OnboardingLinkResult(true, null, Guid.NewGuid(),
+                "https://priority-demo.timlathay.com/priority/magic/tenant/token123", isNewCustomer, 1800));
         Services.AddSingleton(mockClient.Object);
 
         JSInterop.Mode = JSRuntimeMode.Loose;
@@ -66,13 +62,48 @@ public class PriorityOnboardingPanelTests : ComponentTestBase
         }
     }
 
-    [Fact(DisplayName = "M3-UI-T1: tạo link thành công → QR + chỉ báo đang chờ thanh toán hiện")]
-    public async Task CreateLink_ShowsQrAndWaiting()
+    [Fact(DisplayName = "PR-B-UI-T1: tạo link thành công → QR + magic URL + hướng dẫn auto-login hiện")]
+    public async Task CreateLink_ShowsQrAndMagicUrl()
     {
-        SetupPanel();
+        SetupPanel(isNewCustomer: true);
         var cut = RenderComponent<PriorityOnboardingPanel>();
 
-        // Nhập SĐT + bấm tạo link.
+        cut.Find("[data-testid='onboarding-phone']").Input("0901234567");
+        cut.Find("[data-testid='onboarding-create-link']").Click();
+        await Task.Delay(300);
+
+        cut.WaitForAssertion(() =>
+        {
+            var qr = cut.Find("[data-testid='onboarding-qr-result']");
+            qr.Should().NotBeNull();
+            qr.TextContent.Should().Contain("tự đăng nhập");
+            qr.TextContent.Should().Contain("/priority/magic/");
+        }, TimeSpan.FromSeconds(5));
+    }
+
+    [Fact(DisplayName = "PR-B-UI-T2: khách mới → badge 'Khách mới' hiện; khách quen thì không")]
+    public async Task NewCustomer_Badge()
+    {
+        SetupPanel(isNewCustomer: true);
+        var cut = RenderComponent<PriorityOnboardingPanel>();
+
+        cut.Find("[data-testid='onboarding-phone']").Input("0901234567");
+        cut.Find("[data-testid='onboarding-create-link']").Click();
+        await Task.Delay(300);
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[data-testid='onboarding-new-customer']").TextContent
+                .Should().Contain("Khách mới");
+        }, TimeSpan.FromSeconds(5));
+    }
+
+    [Fact(DisplayName = "PR-B-UI-T3: khách quen (isNewCustomer=false) → không hiện badge khách mới")]
+    public async Task ExistingCustomer_NoBadge()
+    {
+        SetupPanel(isNewCustomer: false);
+        var cut = RenderComponent<PriorityOnboardingPanel>();
+
         cut.Find("[data-testid='onboarding-phone']").Input("0901234567");
         cut.Find("[data-testid='onboarding-create-link']").Click();
         await Task.Delay(300);
@@ -80,26 +111,7 @@ public class PriorityOnboardingPanelTests : ComponentTestBase
         cut.WaitForAssertion(() =>
         {
             cut.Find("[data-testid='onboarding-qr-result']").Should().NotBeNull();
-            cut.Find("[data-testid='onboarding-payment-waiting']").TextContent
-                .Should().Contain("Đang chờ khách thanh toán");
         }, TimeSpan.FromSeconds(5));
-    }
-
-    [Fact(DisplayName = "M3-UI-T2: khách đã trả → panel hiện xác nhận VIP active, QR biến mất")]
-    public async Task PaymentConfirmed_ShowsSuccess_HidesQr()
-    {
-        SetupPanel(linkPaidImmediately: true);
-        var cut = RenderComponent<PriorityOnboardingPanel>();
-
-        cut.Find("[data-testid='onboarding-phone']").Input("0901234567");
-        cut.Find("[data-testid='onboarding-create-link']").Click();
-
-        // Poll chạy mỗi 5s — chờ tối đa 12s để bắt confirmed state.
-        cut.WaitForAssertion(() =>
-        {
-            cut.Find("[data-testid='onboarding-payment-confirmed']").TextContent
-                .Should().Contain("Khách đã thanh toán");
-        }, TimeSpan.FromSeconds(12));
-        cut.FindAll("[data-testid='onboarding-qr-result']").Should().BeEmpty("QR phải ẩn sau khi thanh toán xong");
+        cut.FindAll("[data-testid='onboarding-new-customer']").Should().BeEmpty();
     }
 }

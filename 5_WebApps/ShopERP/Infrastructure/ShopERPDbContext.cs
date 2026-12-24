@@ -244,6 +244,7 @@ namespace VanAn.ShopERP.Infrastructure
         // Trạng thái không lưu; derive từ Orders.SlotCode + Status/PaymentStatus.
         public DbSet<VenueSlot> VenueSlots { get; set; }
         public DbSet<VipStaffAssignment> VipStaffAssignments { get; set; } // PR-D: nhân viên phục vụ VIP — SQLite-only
+        public DbSet<PriorityBootstrapToken> PriorityBootstrapTokens { get; set; } // PR-B: magic QR onboarding bootstrap — SQLite-only
 
         // PR2A (VanAn Priority, A1): visit session canonical — LOCAL ShopERP SQLite.
         // PG VanAnDbContext Ignore whole entity; no Customer FK (A13 logical reference).
@@ -457,6 +458,19 @@ namespace VanAn.ShopERP.Infrastructure
                     .HasFilter("\"IsDeleted\" = 0");
                 _ = b.HasQueryFilter(e => !e.IsDeleted);
                 _ = b.ToTable("VipStaffAssignments");
+            });
+
+            // PR-B (magic QR onboarding): bootstrap token — hash lookup unique-when-set,
+            // consume query theo hash. TTL + single-use enforce ở service layer.
+            _ = modelBuilder.Entity<PriorityBootstrapToken>(b =>
+            {
+                _ = b.HasKey(e => e.Id);
+                _ = b.Property(e => e.TokenHash).HasMaxLength(PriorityBootstrapToken.TokenHashLength);
+                _ = b.Property(e => e.PlanCode).HasMaxLength(PriorityBootstrapToken.PlanCodeMaxLength);
+                _ = b.HasIndex(e => e.TokenHash);
+                _ = b.HasIndex(e => new { e.TenantId, e.CustomerId });
+                _ = b.HasQueryFilter(e => !e.IsDeleted);
+                _ = b.ToTable("PriorityBootstrapTokens");
             });
 
             // PR2A (VanAn Priority): visit session — SQLite-only, tenant-scoped (A1/A6).

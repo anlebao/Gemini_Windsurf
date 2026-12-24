@@ -53,7 +53,7 @@ public class PriorityOnboardingPiiTests
         var gateway = new Mock<IPriorityOnboardingGatewayClient>();
         // Gateway internal surface trả customerId (service-to-service) — proxy phải strip.
         gateway.Setup(g => g.CreateOnboardingLinkAsync(TenantX, Staff1, "0901234567", "vip-ticket-week", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OnboardingLinkResult(true, null, CustomerX, Guid.NewGuid(), "https://pay.test/x"));
+            .ReturnsAsync(new OnboardingLinkResult(true, null, CustomerX, "https://priority-demo.timlathay.com/priority/magic/t/tok", false, 1800));
 
         var controller = CreateController(gateway);
         var action = await controller.CreateLink(
@@ -63,7 +63,7 @@ public class PriorityOnboardingPiiTests
         var json = Serialize(ok.Value);
         json.Should().NotContain(CustomerX.ToString(), "customerId không được leak về browser");
         json.Should().NotContain("customerId");
-        json.Should().Contain("checkoutUrl");
+        json.Should().Contain("magicUrl");
     }
 
     // T6b: staff check-in response chỉ session status — không customerId/phone

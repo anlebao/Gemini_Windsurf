@@ -62,7 +62,7 @@ public enum PaymentConfirmResult
 public interface IPriorityPaymentLinkService
 {
     Task<PriorityPaymentLink> CreateLinkAsync(
-        Guid subscriptionId, decimal amountVnd, SubscriptionPeriod period, CancellationToken ct = default);
+        Guid subscriptionId, decimal amountVnd, SubscriptionPeriod period, string? returnUrl = null, CancellationToken ct = default);
 }
 
 public sealed record PriorityPaymentLink(Guid GatewayPaymentId, string CheckoutUrl);
@@ -172,7 +172,7 @@ public class PrioritySubscriptionService(
         db.PrioritySubscriptions.Add(sub);
         try
         {
-            var link = await paymentLinks.CreateLinkAsync(sub.Id, price, period, ct);
+            var link = await paymentLinks.CreateLinkAsync(sub.Id, price, period, returnUrl, ct);
             sub.AttachPendingPayment(link.GatewayPaymentId, link.CheckoutUrl);
         }
         catch (Exception ex)
@@ -338,7 +338,7 @@ public class PrioritySubscriptionService(
         db.PrioritySubscriptions.Add(sub);
         try
         {
-            var link = await paymentLinks.CreateLinkAsync(sub.Id, plan.PriceVnd, period, ct);
+            var link = await paymentLinks.CreateLinkAsync(sub.Id, plan.PriceVnd, period, returnUrl, ct);
             sub.AttachPendingPayment(link.GatewayPaymentId, link.CheckoutUrl);
         }
         catch (Exception ex)

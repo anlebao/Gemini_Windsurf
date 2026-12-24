@@ -58,8 +58,9 @@ public class PriorityOnboardingController(
                     => StatusCode(503, new { error = result.Error }),
                 _ => BadRequest(new { error = result.Error })
             };
-        // T6: không trả CustomerId về browser — staff chỉ cần checkoutUrl.
-        return Ok(new { result.SubscriptionId, result.CheckoutUrl });
+        // T6: không trả CustomerId về browser — staff chỉ cần magicUrl để render QR.
+        // PR-B: magic URL = auto-login bootstrap (không OTP) cho cả khách mới lẫn khách cũ.
+        return Ok(new { result.MagicUrl, result.IsNewCustomer, result.ExpiresInSeconds });
     }
 
     /// <summary>POST /api/v1/priority/staff/onboarding/grant — OWNER-ONLY tặng VIP.</summary>

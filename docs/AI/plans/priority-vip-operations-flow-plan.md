@@ -59,18 +59,23 @@ tương tác chat/voice/video → thanh toán + phụ thu VIP → checkout → t
 
 ## 4. PR-B — Magic QR onboarding tại quầy
 
-### B1. QR chứa identity bootstrap
-- Staff tạo link (flow PR6D hiện có) nhưng response thêm `bootstrapToken` (one-time, TTL ngắn,
-  gắn subscription pending)
-- QR encode magic URL `https://priority-demo.timlathay.com/welcome?bt={token}`
-- Khách quét → nếu chưa cài app: trang web dẫn cài PWA rồi tiếp tục; đã cài: mở thẳng
-- Trang `/welcome` dùng bootstrapToken đổi lấy customer session (auto-login, không OTP) →
-  chuyển thẳng trang thanh toán Tingee → trả xong webhook activate như hiện có
-- M3 polling tại quầy báo staff ngay khi khách trả xong — staff đón khách vào VIP flow
+> **Thiết kế chốt khi implement (2026-12-24):**
+> - **Uniform consume-time subscribe**: QR KHÔNG encode payment link nữa. QR encode magic URL
+>   `{MagicBaseUrl}/priority/magic/{tenantId}/{token}` — tenantId nhúng path để consume routing
+>   đúng ShopERP instance multi-VPS. Subscribe xảy ra khi khách consume (client tự gọi
+>   subscribe-plan bằng customer token vừa nhận) — correctness bằng token binding, không còn
+>   race PG-sync, không cần lưu checkoutUrl.
+> - **Bootstrap token**: `PriorityBootstrapToken` SQLite-only (theo precedent VipStaffAssignment)
+>   — SHA256 hash persist, raw token trả 1 lần lúc mint, TTL 30', single-use enforce DB.
+> - **Auto-provision**: customer chưa có tài khoản → tạo mới trong SQLite (KHÔNG mark Verified
+>   vì chưa qua OTP — upgrade đúng flow khi OTP sau này) + CustomerCreated outbox sync PG.
+> - **Loop closure**: returnUrl sau thanh toán Tingee = `/priority/checkin/{tenantId}` —
+>   khách trả xong tự check-in → quầy alert realtime trong inbox (thay thế M3 polling —
+>   polling theo subscriptionId không còn khả thi vì subscription chưa tồn tại lúc gen QR).
+> - Config: `PriorityOnboarding:MagicBaseUrl` (demo = https://priority-demo.timlathay.com).
+> - Scope note: grant flow (tặng VIP) chưa auto-provision — khách mới muốn tặng vẫn cần
+>   có tài khoản trước; defer.
 
-### B2. An toàn bootstrap token
-- One-time use, TTL ≤ 24h, gắn customerId server-side, không chứa quyền gì ngoài hoàn tất
-  onboarding cho chính subscription đó; revoke khi subscription expire/cancel
 
 ### Tests B
 - Unit: token mint/validate/one-time/TTL

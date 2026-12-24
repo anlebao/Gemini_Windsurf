@@ -16,7 +16,8 @@ namespace VanAn.Gateway.Controllers;
 [Route("api/v1/priority")]
 public class PriorityOnboardingController(
     IPriorityOnboardingService onboardingService,
-    IHttpClientFactory httpClientFactory) : ControllerBase
+    IHttpClientFactory httpClientFactory,
+    VanAn.Gateway.Services.Priority.IPrioritySessionGatewayService sessionGateway) : ControllerBase
 {
     /// <summary>Current Priority status for the authenticated customer at a tenant.</summary>
     [HttpGet("me")]
@@ -121,6 +122,41 @@ public class PriorityOnboardingController(
         catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
     }
 
+    /// <summary>
+    /// PR-B (magic QR onboarding): consume bootstrap token — anonymous vì khách chưa login.
+    /// Forward tới ShopERP public consume (routing multi-VPS theo tenantId nhúng trong magic URL).
+    /// Không cần X-Customer-Token: chính bootstrap token là proof-of-possession.
+    /// </summary>
+    [HttpPost("bootstrap/consume")]
+    [AllowAnonymous]
+    [EnableRateLimiting("priority-write")]
+    public async Task<IActionResult> ConsumeBootstrap([FromBody] ConsumeBootstrapRequest request, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (request.TenantId == Guid.Empty)
+            return BadRequest(new { error = "tenant_required" });
+        if (string.IsNullOrWhiteSpace(request.Token))
+            return BadRequest(new { error = "token_required" });
+
+        HttpResponseMessage resp;
+        try
+        {
+            resp = await sessionGateway.ForwardConsumeBootstrapAsync(request.TenantId, request.Token, ct);
+        }
+        catch (KeyNotFoundException) { return NotFound(new { error = "tenant_not_found" }); }
+        catch (InvalidOperationException) { return StatusCode(503, new { error = "shop_unavailable" }); }
+
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        // Pass-through nguyên body (success: customerToken+planCode; fail: error enum) — Gateway không
+        // thêm/bớt field nào để tránh leak surface khác nhau giữa 2 tầng.
+        return new ContentResult
+        {
+            Content = body,
+            ContentType = "application/json",
+            StatusCode = (int)resp.StatusCode
+        };
+    }
+
     private IActionResult MapOnboardingError(PriorityOnboardingException ex) => ex.Code switch
     {
         "priority_feature_disabled" => StatusCode(StatusCodes.Status403Forbidden,
@@ -173,3 +209,5 @@ public sealed record PriorityModeRequest(
     Guid? TenantId,
     bool Enabled,
     string? IdempotencyKey = null);
+
+public sealed record ConsumeBootstrapRequest(Guid TenantId, string? Token);

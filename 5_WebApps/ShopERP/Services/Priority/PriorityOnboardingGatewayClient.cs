@@ -23,7 +23,7 @@ public interface IPriorityOnboardingGatewayClient
 }
 
 public sealed record OnboardingLinkResult(
-    bool Success, string? Error, Guid? CustomerId, Guid? SubscriptionId, string? CheckoutUrl);
+    bool Success, string? Error, Guid? CustomerId, string? MagicUrl, bool IsNewCustomer, int ExpiresInSeconds);
 
 public sealed record GrantResult(
     bool Success, string? Error, Guid? SubscriptionId, decimal CreditGrantedVnd,
@@ -57,13 +57,14 @@ public sealed class PriorityOnboardingGatewayClient(
                 new { tenantId, staffUserId, customerPhone, planCode, returnUrl = (string?)null }, JsonOpts, ct);
             var body = await resp.Content.ReadFromJsonAsync<OnboardingLinkDto>(JsonOpts, ct);
             if (!resp.IsSuccessStatusCode)
-                return new OnboardingLinkResult(false, body?.Error ?? $"http_{(int)resp.StatusCode}", null, null, null);
-            return new OnboardingLinkResult(true, null, body?.CustomerId, body?.SubscriptionId, body?.CheckoutUrl);
+                return new OnboardingLinkResult(false, body?.Error ?? $"http_{(int)resp.StatusCode}", null, null, false, 0);
+            return new OnboardingLinkResult(true, null, body?.CustomerId, body?.MagicUrl,
+                body?.IsNewCustomer ?? false, body?.ExpiresInSeconds ?? 0);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger?.LogWarning(ex, "Onboarding link transport error");
-            return new OnboardingLinkResult(false, "unavailable", null, null, null);
+            return new OnboardingLinkResult(false, "unavailable", null, null, false, 0);
         }
     }
 
@@ -161,7 +162,7 @@ public sealed class PriorityOnboardingGatewayClient(
 
     private sealed record LinkStatusDto(string? Status, bool IsPaid, DateTime? CurrentPeriodEnd, string? PlanCode);
     private sealed record OnboardingLinkDto(
-        Guid CustomerId, Guid SubscriptionId, string? CheckoutUrl, string? Error);
+        Guid CustomerId, string? MagicUrl, bool IsNewCustomer, int ExpiresInSeconds, string? Error);
     private sealed record GrantDto(
         Guid? SubscriptionId, decimal CreditGrantedVnd, DateTime? MembershipEndsAt,
         int QuotaUsed, int QuotaLimit, string? Error);

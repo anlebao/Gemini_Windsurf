@@ -7182,6 +7182,75 @@ namespace VanAn.Shared.Domain
         }
     }
 
+
+    /// <summary>
+    /// PR-B (magic QR onboarding): bootstrap token one-time cho khách lần đầu tại quầy.
+    /// Staff tạo QR → khách quét → consume token → auto-login không OTP. Server state
+    /// bắt buộc vì single-use enforcement — khác presentation pass (stateless, multi-use
+    /// trong TTL ngắn). Raw token KHÔNG bao giờ persist — chỉ SHA256 hash.
+    /// SQLite-only per-tenant (theo precedent VipStaffAssignment/VenueSlot).
+    /// </summary>
+    public class PriorityBootstrapToken : BaseEntity, IMustHaveTenant
+    {
+        public const int TokenHashLength = 64;
+        public const int PlanCodeMaxLength = 50;
+
+        /// <summary>Canonical customer reference — logical only, no FK (theo precedent session).</summary>
+        public Guid CustomerId { get; protected set; }
+
+        public Guid? CreatedByStaffUserId { get; protected set; }
+
+        /// <summary>Gói VIP khách sẽ subscribe sau khi consume — lowercase invariant.</summary>
+        public string PlanCode { get; protected set; } = string.Empty;
+
+        /// <summary>SHA256 hex (64 chars) của raw token — raw token chỉ trả về 1 lần lúc mint.</summary>
+        public string TokenHash { get; protected set; } = string.Empty;
+
+        public DateTime ExpiresAtUtc { get; protected set; }
+        public DateTime? ConsumedAtUtc { get; protected set; }
+
+        protected PriorityBootstrapToken() { }
+
+        private PriorityBootstrapToken(TenantId tenantId) : base(tenantId) { }
+
+        public static PriorityBootstrapToken Create(
+            TenantId tenantId,
+            Guid customerId,
+            string planCode,
+            string tokenHash,
+            DateTime expiresAtUtc,
+            Guid? createdByStaffUserId = null)
+        {
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            if (string.IsNullOrWhiteSpace(planCode))
+                throw new ArgumentException("PlanCode is required.", nameof(planCode));
+            if (string.IsNullOrWhiteSpace(tokenHash) || tokenHash.Length != TokenHashLength)
+                throw new ArgumentException("TokenHash must be a 64-char SHA256 hex.", nameof(tokenHash));
+            return new PriorityBootstrapToken(tenantId)
+            {
+                Id = Guid.NewGuid(),
+                CustomerId = customerId,
+                PlanCode = planCode.Trim().ToLowerInvariant(),
+                TokenHash = tokenHash,
+                ExpiresAtUtc = expiresAtUtc,
+                CreatedByStaffUserId = createdByStaffUserId
+            };
+        }
+
+        public bool IsExpired(DateTime utcNow) => utcNow >= ExpiresAtUtc;
+        public bool IsConsumed => ConsumedAtUtc.HasValue;
+
+        /// <summary>Single-use enforcement — mark consumed atomically với validate ở service layer.</summary>
+        public void Consume(DateTime utcNow)
+        {
+            if (IsConsumed)
+                throw new InvalidOperationException("Bootstrap token đã được sử dụng.");
+            ConsumedAtUtc = utcNow;
+            UpdateAudit();
+        }
+    }
+
     public class VenueSlot : BaseEntity, IMustHaveTenant
     {
         public const int CodeMaxLength = 16;

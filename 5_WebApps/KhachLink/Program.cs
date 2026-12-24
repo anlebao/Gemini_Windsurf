@@ -128,6 +128,7 @@ namespace VanAn.KhachLink
 
             // 2026-11-26: Customer email-OTP login (Brevo) — anonymous otp/send + otp/verify
             _ = builder.Services.AddScoped<Services.Http.CustomerAuthHttpService>();
+            _ = builder.Services.AddScoped<Services.Http.PriorityMagicHttpService>(); // PR-B: magic QR onboarding
 
             // CC-S1-T1/T2 (Sprint 1): Community Commerce HTTP service (nearby orders + accept)
             _ = builder.Services.AddScoped<Services.Http.CommunityHttpService>();

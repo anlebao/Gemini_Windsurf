@@ -138,7 +138,7 @@ public class PrioritySubscriptionRenewalService(
         // Phát link renewal 1 lần duy nhất (PendingGatewayPaymentId guard — T9).
         if (!sub.PendingGatewayPaymentId.HasValue)
         {
-            var link = await paymentLinks.CreateLinkAsync(sub.Id, sub.PriceVnd, sub.Period, ct);
+            var link = await paymentLinks.CreateLinkAsync(sub.Id, sub.PriceVnd, sub.Period, ct: ct);
             sub.AttachPendingPayment(link.GatewayPaymentId, link.CheckoutUrl);
         }
 

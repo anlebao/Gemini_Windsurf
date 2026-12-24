@@ -455,6 +455,8 @@ namespace VanAn.CoreHub.Infrastructure
             // không map sang PG. VO Ignored (single-identity).
             modelBuilder.Ignore<VenueSlot>();
             modelBuilder.Ignore<VenueSlotId>();
+            // PR-B: PriorityBootstrapToken — ShopERP SQLite-only, không map sang PG.
+            modelBuilder.Ignore<PriorityBootstrapToken>();
             // Order.PaidByComboId: map CẢ PG — Orders là shared entity, integration tests
             // EnsureCreated schema từ VanAnDbContext (superset model) cho cùng DB SQLite
             // mà ShopERPDbContext cũng ghi vào → Ignore gây "no column named PaidByComboId".

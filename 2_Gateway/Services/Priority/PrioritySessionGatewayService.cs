@@ -66,6 +66,13 @@ public interface IPrioritySessionGatewayService
     Task<HttpResponseMessage> ForwardConciergeRouteAsync(
         Guid tenantId, Guid sessionId, Guid? customerId, Guid? staffUserId, int escalationLevel, CancellationToken ct);
 
+    /// <summary>PR-B: forward tạo bootstrap token (find-or-create customer) tới ShopERP internal.</summary>
+    Task<HttpResponseMessage> ForwardCreateBootstrapAsync(
+        Guid tenantId, Guid staffUserId, string customerPhone, string? displayName, string planCode, CancellationToken ct);
+
+    /// <summary>PR-B: forward consume bootstrap token tới ShopERP public endpoint (routing cần tenant).</summary>
+    Task<HttpResponseMessage> ForwardConsumeBootstrapAsync(Guid tenantId, string token, CancellationToken ct);
+
     /// <summary>Booking hook (§4.5): eligibility no-op khi fail; method Booking + idempotency booking-checkin:{id}.</summary>
     Task CheckInFromBookingAsync(TenantId tenantId, Guid bookingId, Guid customerId, CancellationToken ct, string? source = null);
 }
@@ -217,6 +224,32 @@ public sealed class PrioritySessionGatewayService : IPrioritySessionGatewayServi
             + (staffUserId is Guid s ? $"&staffUserId={s}" : string.Empty);
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.Add("X-Internal-Api-Key", InternalKey());
+        return await client.SendAsync(req, ct);
+    }
+
+    public async Task<HttpResponseMessage> ForwardCreateBootstrapAsync(
+        Guid tenantId, Guid staffUserId, string customerPhone, string? displayName, string planCode, CancellationToken ct)
+    {
+        var (client, prefix) = await ResolveShopAsync(tenantId, ct);
+        using var req = new HttpRequestMessage(HttpMethod.Post, prefix + "api/internal/priority/bootstrap");
+        req.Headers.Add("X-Internal-Api-Key", InternalKey());
+        req.Content = JsonContent.Create(new
+        {
+            tenantId,
+            staffUserId,
+            customerPhone,
+            displayName,
+            planCode
+        }, options: WireJson);
+        return await client.SendAsync(req, ct);
+    }
+
+    public async Task<HttpResponseMessage> ForwardConsumeBootstrapAsync(
+        Guid tenantId, string token, CancellationToken ct)
+    {
+        var (client, prefix) = await ResolveShopAsync(tenantId, ct);
+        using var req = new HttpRequestMessage(HttpMethod.Post, prefix + "api/priority/bootstrap/consume");
+        req.Content = JsonContent.Create(new { token }, options: WireJson);
         return await client.SendAsync(req, ct);
     }
 

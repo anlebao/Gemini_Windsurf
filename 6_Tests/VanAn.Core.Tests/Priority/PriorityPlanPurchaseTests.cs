@@ -38,7 +38,7 @@ public class PriorityPlanPurchaseTests
     {
         public int Counter;
         public async Task<PriorityPaymentLink> CreateLinkAsync(
-            Guid subscriptionId, decimal amountVnd, SubscriptionPeriod period, CancellationToken ct = default)
+            Guid subscriptionId, decimal amountVnd, SubscriptionPeriod period, string? returnUrl = null, CancellationToken ct = default)
         {
             Counter++;
             var url = $"https://pay.test/checkout/{subscriptionId:N}-{Counter}";
