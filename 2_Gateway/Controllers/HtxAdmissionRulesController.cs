@@ -13,6 +13,7 @@ namespace VanAn.Gateway.Controllers
     /// </summary>
     [ApiController]
     [Route("api/membership")]
+    [Authorize(Policy = "HtxMembershipOfficer")]
     public class HtxAdmissionRulesController(
         IHtxAdmissionRuleService ruleService,
         ILogger<HtxAdmissionRulesController> logger) : ControllerBase
@@ -27,7 +28,6 @@ namespace VanAn.Gateway.Controllers
 
         /// <summary>Danh sách rulesets của HTX (mọi loại thành viên, gồm cả inactive history).</summary>
         [HttpGet("admission-rules")]
-        [Authorize(Policy = "HtxMembershipOfficer")]
         public async Task<IActionResult> List([FromQuery] Guid? htxTenantId = null)
         {
             var htxId = ResolveHtxTenantId(htxTenantId);
@@ -38,7 +38,6 @@ namespace VanAn.Gateway.Controllers
 
         /// <summary>Tạo ruleset version mới — ruleset active cũ cùng loại tự deactivate (versioned).</summary>
         [HttpPost("admission-rules")]
-        [Authorize(Policy = "HtxMembershipOfficer")]
         public async Task<IActionResult> Create([FromBody] UpsertHtxAdmissionRuleSetRequest request, [FromQuery] Guid? htxTenantId = null)
         {
             var htxId = ResolveHtxTenantId(htxTenantId);
@@ -57,7 +56,6 @@ namespace VanAn.Gateway.Controllers
 
         /// <summary>Cập nhật ruleset hiện có.</summary>
         [HttpPut("admission-rules/{ruleSetId:guid}")]
-        [Authorize(Policy = "HtxMembershipOfficer")]
         public async Task<IActionResult> Update(Guid ruleSetId, [FromBody] UpsertHtxAdmissionRuleSetRequest request, [FromQuery] Guid? htxTenantId = null)
         {
             var htxId = ResolveHtxTenantId(htxTenantId);
@@ -79,7 +77,6 @@ namespace VanAn.Gateway.Controllers
 
         /// <summary>Deactivate ruleset — ngừng enforce ngay, giữ audit history.</summary>
         [HttpPost("admission-rules/{ruleSetId:guid}/deactivate")]
-        [Authorize(Policy = "HtxMembershipOfficer")]
         public async Task<IActionResult> Deactivate(Guid ruleSetId, [FromQuery] Guid? htxTenantId = null)
         {
             var htxId = ResolveHtxTenantId(htxTenantId);
@@ -100,7 +97,6 @@ namespace VanAn.Gateway.Controllers
         /// KHÔNG side effect. 200 với body null nghĩa là HTX chưa cấu hình rule (backward compatible).
         /// </summary>
         [HttpGet("applications/{applicationId:guid}/rule-check")]
-        [Authorize(Policy = "HtxMembershipOfficer")]
         public async Task<IActionResult> RuleCheck(Guid applicationId)
         {
             try
