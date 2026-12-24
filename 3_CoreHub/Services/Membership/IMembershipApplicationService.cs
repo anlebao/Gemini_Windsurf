@@ -24,8 +24,10 @@ namespace VanAn.CoreHub.Services.Membership
         /// <summary>
         /// HTX duyệt: Submitted → Approved + tạo Member Active trong cùng unit of work (D2).
         /// Trả về MemberId.
+        /// HTX Admission Rules (2026-12-24): nếu hồ sơ vi phạm blocker rule mà không có overrideReason
+        /// → throw AdmissionRuleViolationException. Override luôn được ghi audit trên application.
         /// </summary>
-        Task<Guid> ApproveAsync(Guid applicationId, Guid reviewedByUserId, CancellationToken ct = default);
+        Task<Guid> ApproveAsync(Guid applicationId, Guid reviewedByUserId, string? overrideReason = null, CancellationToken ct = default);
 
         /// <summary>HTX từ chối: Submitted → Rejected (kèm lý do — audit trail).</summary>
         Task RejectAsync(Guid applicationId, RejectApplicationRequest request, CancellationToken ct = default);

@@ -27,6 +27,12 @@ namespace VanAn.CoreHub.Services.Membership
     /// <summary>HTX từ chối hồ sơ (Submitted → Rejected) — reason bắt buộc (audit, SRS §28).</summary>
     public record RejectApplicationRequest(Guid ReviewedByUserId, string Reason);
 
+    /// <summary>
+    /// HTX Admission Rules (2026-12-24): body cho POST approve — OverrideReason chỉ cần khi
+    /// hồ sơ vi phạm blocker rule mà HTX vẫn muốn kết nạp ngoại lệ (ghi audit, anti-gaming).
+    /// </summary>
+    public record ApproveApplicationRequest(string? OverrideReason);
+
     public record MembershipApplicationDto(
         Guid Id,
         Guid HtxTenantId,
@@ -48,6 +54,8 @@ namespace VanAn.CoreHub.Services.Membership
         DateTime? ReviewedAt,
         string? RejectionReason,
         string? NeedInfoReason,
+        string? AdmissionOverrideReason,
+        string? AdmissionRuleViolationsSnapshot,
         DateTime CreatedAt);
 
     public record MemberDto(
