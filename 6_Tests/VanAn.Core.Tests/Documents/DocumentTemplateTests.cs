@@ -311,8 +311,11 @@ public class DocumentTemplateTests
     public async Task BizRegSeed_Backfills_Scope_For_Existing_Rows()
     {
         using var scope = VanAnDbContextTestFactory.Create();
+        // BR-12 semantics: backfill in-place CHỈ áp cho rows đã ở SeedVersion hiện hành
+        // (rows version cũ hơn → seed insert version mới + deactivate bản cũ, không backfill).
+        // Test scenario đúng: production đã ở SeedVersion nhưng scope drift (spec refine sau) → backfill sửa in-place.
         scope.Context.DocumentTemplates.Add(NewTemplate(TenantId.Empty, "DKDN_DIEULE_CP",
-            scope: LegalFormScope.All));
+            version: BizRegTemplateCatalog.SeedVersion, scope: LegalFormScope.All));
         await scope.Context.SaveChangesAsync();
 
         await BizRegTemplateCatalog.EnsureSeededAsync(scope.Context);
