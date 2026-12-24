@@ -1,5 +1,14 @@
 # STRATEGY: HTX Economic Engine UI + Admission Rules — lộ trình triển khai an toàn
 
+# STRATEGY: HTX Economic Engine UI + Admission Rules — lộ trình triển khai an toàn
+
+> ⚠️ **CẬP NHẬT 2026-12-24 — CORRECTION LỚN:** Phase 1a + 1b **HỦY** — kiểm chứng lại trước khi implement
+> phát hiện cả 2 tính năng ĐÃ TỒN TẠI trong code: config UI trong `HtxResolutions.razor` (modal "Config Điều lệ"),
+> revenue/cost entry forms trong `HtxDistributions.razor` ("Ghi thu tay"/"Ghi chi tay" + collect).
+> Audit findings #2/#3 là FALSE POSITIVE — grep tìm URL string trong razor nhưng URL nằm trong API client.
+> 2 task cards đã đánh dấu INVALID. **Strategy còn lại: chỉ Phase 2 (admission rules) + Phase 0 docs.**
+> Nội dung Phase 1 giữ lại dưới đây làm ký lục, KHÔNG thực thi.
+
 > **Phạm vi:** 3 task cards trong `docs/AI/tasks/htx_economic_ui/`
 > **Ràng buộc:** không conflict với session song song (pr5 worktree — Priority tests) · Gate 5 cho Domain · TDD tests-in-commit · deploy chain main → develop → cd-dev → RV
 > **Ngày lập:** 2026-12-24

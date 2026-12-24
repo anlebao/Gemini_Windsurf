@@ -1,7 +1,11 @@
 # TASK CARD: HTX Distribution Config UI — màn cấu hình tỷ lệ phân phối
 
 > **Nguồn:** RV audit `docs/guides/htx-user-guide.md` (2026-12-24) — Finding #2
-> **Status:** 🔲 OPEN — chưa bắt đầu
+> **Status:** ❌ INVALID — ĐÓNG 2026-12-24: tính năng đã tồn tại sẵn. Audit finding là FALSE POSITIVE do grep methodology sai (tìm URL string trong razor nhưng URL nằm trong API client — razor gọi method name).
+>
+> **Bằng chứng:** Config UI ĐÃ CÓ SẴN trong HtxResolutions.razor: nút "Config Điều lệ" + modal đủ 5 fields + display card + ConfirmConfig gọi SaveDistributionConfigAsync (line ~439). Không có gì phải làm.
+>
+> *Giữ file này làm ký lục — bài học: audit phải grep cả method-name usages của API client, không chỉ URL strings.*
 
 ## 1. OBJECTIVE
 
