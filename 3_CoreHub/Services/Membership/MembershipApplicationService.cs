@@ -101,12 +101,16 @@ namespace VanAn.CoreHub.Services.Membership
         public async Task<Guid> ApproveAsync(
             Guid applicationId,
             Guid reviewedByUserId,
+            string? overrideReason = null,
             CancellationToken ct = default)
         {
             var application = await LoadAsync(applicationId, ct);
 
+            // HTX Admission Rules (2026-12-24): evaluate TRƯỚC khi approve — fail-closed với override có audit.
+            var (violationsSnapshot, admissionOverrideReason) = await EvaluateAdmissionRulesAsync(application, reviewedByUserId, overrideReason, ct);
+
             // 1. HTX duyệt (domain guard: chỉ Submitted → Approved) + raise MembershipApplicationApprovedEvent
-            application.Approve(reviewedByUserId);
+            application.Approve(reviewedByUserId, admissionOverrideReason, violationsSnapshot);
 
             // 2. Tạo Member Active trong CÙNG unit of work (D2) — polymorphic party (Data Integrity Contract mục 1)
             var memberNumber = await GenerateMemberNumberAsync(application.TenantId, ct);
@@ -188,6 +192,64 @@ namespace VanAn.CoreHub.Services.Membership
             return applications.Select(MapToDto).ToList();
         }
 
+        /// <summary>
+        /// HTX Admission Rules (task card: htx_admission_rules — 2026-12-24):
+        /// load ruleset active mới nhất cho (htx, membershipType) → evaluate → enforce.
+        /// - Không có ruleset → backward compatible (HTX chưa cấu hình rule thì approve như hiện tại).
+        /// - Blocker + không override → throw AdmissionRuleViolationException (messages tiếng Việt).
+        /// - Blocker + có override → approve nhưng snapshot + reason ghi vào application (audit, anti-gaming).
+        /// - Warning (region) không bao giờ chặn — chỉ ghi snapshot.
+        /// Trả về (snapshot, overrideReason) để domain Approve ghi audit fields.
+        /// </summary>
+        private async Task<(string? snapshot, string? overrideReason)> EvaluateAdmissionRulesAsync(
+            MembershipApplication application,
+            Guid reviewedByUserId,
+            string? overrideReason,
+            CancellationToken ct)
+        {
+            var today = DateTime.UtcNow.Date;
+            var ruleSet = await dbContext.HtxAdmissionRuleSets
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(r => r.TenantId == application.TenantId
+                    && r.AppliesToMembershipType == application.MembershipType
+                    && r.IsActive
+                    && r.EffectiveFrom <= today)
+                .OrderByDescending(r => r.EffectiveFrom)
+                .FirstOrDefaultAsync(ct);
+            if (ruleSet is null) return (null, null);
+
+            var activeMemberCount = await dbContext.Members
+                .IgnoreQueryFilters()
+                .CountAsync(m => m.TenantId == application.TenantId
+                    && m.MembershipType == application.MembershipType
+                    && m.Status == MemberStatus.Active, ct);
+
+            var input = new AdmissionEvaluationInput(
+                application.IdentityVerificationLevel,
+                application.CapitalFeeStatus,
+                application.Region,
+                application.ExpectedRole,
+                activeMemberCount);
+            var violations = HtxAdmissionRuleEvaluator.Evaluate(ruleSet, input);
+            if (violations.Count == 0) return (null, null);
+
+            var snapshot = string.Join("\n", violations.Select(v =>
+                (v.Severity == AdmissionViolationSeverity.Blocker ? "[CHẶN] " : "[CẢNH BÁO] ") + v.Message));
+            var blockers = violations.Where(v => v.Severity == AdmissionViolationSeverity.Blocker).ToList();
+            if (blockers.Count > 0)
+            {
+                if (string.IsNullOrWhiteSpace(overrideReason))
+                    throw new AdmissionRuleViolationException(blockers.Select(b => b.Message).ToList());
+                logger.LogWarning(
+                    "Admission rules OVERRIDDEN for application {ApplicationId} by reviewer {ReviewerId}: {Violations} — reason: {Reason}",
+                    application.Id, reviewedByUserId, string.Join("; ", blockers.Select(b => b.Code)), overrideReason);
+                return (snapshot, overrideReason.Trim());
+            }
+            // Warning-only: không chặn, vẫn ghi snapshot để audit
+            return (snapshot, null);
+        }
+
         // ── Helpers ──────────────────────────────────────────────────────────
 
         private async Task<MembershipApplication> LoadAsync(Guid applicationId, CancellationToken ct)
@@ -238,6 +300,8 @@ namespace VanAn.CoreHub.Services.Membership
             ReviewedAt: a.ReviewedAt,
             RejectionReason: a.RejectionReason,
             NeedInfoReason: a.NeedInfoReason,
+            AdmissionOverrideReason: a.AdmissionOverrideReason,
+            AdmissionRuleViolationsSnapshot: a.AdmissionRuleViolationsSnapshot,
             CreatedAt: a.CreatedAt);
     }
 }

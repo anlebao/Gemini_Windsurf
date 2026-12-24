@@ -62,6 +62,10 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.RejectionReason).HasMaxLength(1000);
             _ = builder.Property(e => e.NeedInfoReason).HasMaxLength(1000);
 
+            // ── Admission Rules audit (2026-12-24) ──
+            _ = builder.Property(e => e.AdmissionOverrideReason).HasMaxLength(1000);
+            _ = builder.Property(e => e.AdmissionRuleViolationsSnapshot).HasMaxLength(4000);
+
             // ── Audit fields từ BaseEntity ──
             _ = builder.Property(e => e.CreatedAt);
             _ = builder.Property(e => e.UpdatedAt);

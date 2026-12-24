@@ -233,7 +233,7 @@ namespace VanAn.Gateway.Controllers
         /// <summary>HTX duyệt: tạo Member Active (SRS §31 — POST .../{id}/approve).</summary>
         [HttpPost("{id:guid}/approve")]
         [Authorize(Policy = "HtxMembershipOfficer")]
-        public async Task<IActionResult> Approve(Guid id)
+        public async Task<IActionResult> Approve(Guid id, [FromBody] ApproveApplicationRequest? request = null)
         {
             var tenantId = GetTenantIdFromClaim();
             var officerUserId = GetOfficerUserId();
@@ -247,7 +247,7 @@ namespace VanAn.Gateway.Controllers
 
             try
             {
-                var memberId = await applicationService.ApproveAsync(id, officerUserId, HttpContext.RequestAborted);
+                var memberId = await applicationService.ApproveAsync(id, officerUserId, request?.OverrideReason, HttpContext.RequestAborted);
                 logger.LogInformation(
                     "Membership application {ApplicationId} approved by officer {OfficerId} (HTX {HtxId}) — member {MemberId}",
                     id, officerUserId, tenantId, memberId);

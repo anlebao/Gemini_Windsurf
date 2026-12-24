@@ -48,6 +48,12 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
         public string? RejectionReason { get; private set; }
         public string? NeedInfoReason { get; private set; }
 
+        // ── Admission Rules audit (task card: htx_admission_rules — 2026-12-24) ──
+        /// <summary>Lý do override khi approve vi phạm admission rules (null = không override). Anti-gaming: override không được âm thầm.</summary>
+        public string? AdmissionOverrideReason { get; private set; }
+        /// <summary>Snapshot các rule violations tại thời điểm approve (null = không có violation nào). Ghi cả warnings lẫn overridden blockers.</summary>
+        public string? AdmissionRuleViolationsSnapshot { get; private set; }
+
         // EF Core requires parameterless constructor
         private MembershipApplication() { }
 
@@ -145,7 +151,9 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
         /// HTX duyệt: Submitted → Approved. Raise MembershipApplicationApprovedEvent.
         /// KHÔNG tạo Member ở đây — service layer gọi Member.CreateActive trong cùng unit of work (D2).
         /// </summary>
-        public void Approve(Guid reviewedByUserId)
+        /// <param name="admissionOverrideReason">Lý do override khi vi phạm admission rules — bắt buộc nếu có blocker violation (service layer enforce).</param>
+        /// <param name="admissionRuleViolationsSnapshot">Snapshot violations tại thời điểm duyệt — audit trail.</param>
+        public void Approve(Guid reviewedByUserId, string? admissionOverrideReason = null, string? admissionRuleViolationsSnapshot = null)
         {
             if (Status != ApplicationStatus.Submitted)
                 throw new InvalidOperationException($"Cannot approve application in status {Status}. Only Submitted applications can be approved.");
@@ -155,6 +163,8 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
             Status = ApplicationStatus.Approved;
             ReviewedByUserId = reviewedByUserId;
             ReviewedAt = DateTime.UtcNow;
+            AdmissionOverrideReason = string.IsNullOrWhiteSpace(admissionOverrideReason) ? null : admissionOverrideReason.Trim();
+            AdmissionRuleViolationsSnapshot = string.IsNullOrWhiteSpace(admissionRuleViolationsSnapshot) ? null : admissionRuleViolationsSnapshot.Trim();
             UpdateAudit();
             AddDomainEvent(new MembershipApplicationApprovedEvent(
                 TenantId.Value, Id, reviewedByUserId, DateTime.UtcNow));
