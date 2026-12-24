@@ -70,7 +70,8 @@
     private string _actionReason = string.Empty;
     private Guid? _actionApplicationId;
     private Guid? _actionMemberId;
-    private string _actionKind = string.Empty; // reject | request-info | suspend
+    private string _actionKind = string.Empty; // reject | request-info | suspend | approve-override
+    private List<AdmissionRuleCheckItemApiDto>? _overrideViolations; // HTX Admission Rules: violations hiển thị trong dialog override
 
     protected override async Task OnInitializedAsync() => await LoadData();
 
@@ -119,8 +120,34 @@
     {
         try
         {
-            var memberId = await MembershipApi.ApproveAsync(applicationId);
-            ShowAlert("success", $"Đã duyệt — thành viên {memberId} được kích hoạt.");
+            // HTX Admission Rules (2026-12-24): rule-check preview TRƯỚC khi duyệt.
+            // Blocker → mở dialog override (bắt buộc lý do — audit). Warning/null → duyệt bình thường.
+            var check = await MembershipApi.GetRuleCheckAsync(applicationId);
+            if (check is { HasBlockers: true })
+            {
+                _actionKind = "approve-override";
+                _actionApplicationId = applicationId;
+                _actionReason = string.Empty;
+                _overrideViolations = check.Violations;
+                return;
+            }
+            await DoApproveAsync(applicationId, null);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Rule-check {ApplicationId} failed", applicationId);
+            ShowAlert("error", $"Kiểm tra điều kiện kết nạp thất bại: {ex.Message}");
+        }
+    }
+
+    private async Task DoApproveAsync(Guid applicationId, string? overrideReason)
+    {
+        try
+        {
+            var memberId = await MembershipApi.ApproveAsync(applicationId, overrideReason);
+            ShowAlert("success", overrideReason is null
+                ? $"Đã duyệt — thành viên {memberId} được kích hoạt."
+                : $"Đã duyệt NGOẠI LỆ (override đã ghi audit) — thành viên {memberId} được kích hoạt.");
             await LoadData();
         }
         catch (Exception ex)
@@ -160,6 +187,15 @@
         {
             if (_actionApplicationId is not null)
             {
+                if (_actionKind == "approve-override")
+                {
+                    var appId = _actionApplicationId.Value;
+                    var reason = _actionReason;
+                    _actionApplicationId = null;
+                    _overrideViolations = null;
+                    await DoApproveAsync(appId, reason);
+                    return;
+                }
                 if (_actionKind == "reject")
                     await MembershipApi.RejectAsync(_actionApplicationId.Value, _actionReason);
                 else if (_actionKind == "request-info")
@@ -434,11 +470,34 @@
                 <div class="modal-content">
                     <div class="modal-header">
                         <h5 class="modal-title">
-                            @(_actionKind == "reject" ? "Từ chối hồ sơ" : _actionKind == "request-info" ? "Yêu cầu bổ sung" : "Đình chỉ thành viên")
+                            @(_actionKind == "reject" ? "Từ chối hồ sơ" : _actionKind == "request-info" ? "Yêu cầu bổ sung" : _actionKind == "approve-override" ? "Duyệt ngoại lệ — vi phạm điều kiện kết nạp" : "Đình chỉ thành viên")
                         </h5>
                         <button type="button" class="btn-close" @onclick="CloseDialog"></button>
                     </div>
                     <div class="modal-body">
+                        @if (_actionKind == "approve-override" && _overrideViolations is not null)
+                        {
+                            <div class="alert alert-warning small mb-3">
+                                <strong><i class="bi bi-exclamation-triangle me-1"></i> Hồ sơ vi phạm điều kiện kết nạp của HTX:</strong>
+                                <ul class="mb-0 mt-1">
+                                    @foreach (var v in _overrideViolations)
+                                    {
+                                        <li>
+                                            @if (v.Severity == "Blocker")
+                                            {
+                                                <span class="badge text-bg-danger me-1">CHẶN</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge text-bg-warning me-1">CẢNH BÁO</span>
+                                            }
+                                            @v.Message
+                                        </li>
+                                    }
+                                </ul>
+                                <div class="mt-2">Theo điều lệ HTX vẫn có thể kết nạp ngoại lệ — lý do override sẽ được ghi vào audit trail (không được âm thầm).</div>
+                            </div>
+                        }
                         <label class="form-label">Lý do <span class="text-danger">*</span></label>
                         <textarea class="form-control" rows="3" @bind="_actionReason" placeholder="Ghi rõ lý do — lưu vào audit trail"></textarea>
                     </div>

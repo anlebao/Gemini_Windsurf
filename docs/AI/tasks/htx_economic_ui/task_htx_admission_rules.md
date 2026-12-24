@@ -94,6 +94,15 @@ Nguyên tắc: **rule là hỗ trợ quyết định, không thay con người**
 - [ ] MaxActiveMembers đạt trần → chặn approve kèm thông báo
 - [ ] Tests: domain rule evaluation unit tests + service integration tests + bUnit rule-check panel — cùng commit (T1)
 
+## 7. IMPLEMENTATION PROGRESS (2026-12-24)
+
+User đã trả lời 4 OQ: OQ#1 officer nhập vốn sau duyệt (không rule vốn cam kết) · OQ#2 region = cảnh báo mềm · OQ#3 không retroactive · OQ#4 Owner tự cấu hình + Gate 5 approved.
+
+- [x] **Phase 2a** (commit `d00987c8`): Domain `HtxAdmissionRuleSet` + migration `AddHtxAdmissionRuleSets` + `HtxAdmissionRuleEvaluator` pure logic — 15/15 unit tests pass
+- [x] **Phase 2b**: enforcement trong `ApproveAsync` — blocker không override throw `AdmissionRuleViolationException` (tiếng Việt), override ghi `AdmissionOverrideReason` + snapshot lên application (anti-gaming audit); migration `AddApplicationAdmissionAudit` (2 nullable cols); controller nhận body overrideReason — 9/9 integration tests pass
+- [x] **Phase 2c**: `HtxAdmissionRuleService` (CRUD versioning + evaluate preview) + `HtxAdmissionRulesController` + UI config trong `/admin/membership/htx-profile` + rule-check → override dialog trong duyệt đơn — 3/3 bUnit + service tests
+- [ ] Push main → CI xanh → cherry-pick develop → cd-dev → RV demo
+
 ## 6. NOTES
 
 - Liên quan: SRS Membership §37 (anti-gaming), Luật HTX 2023 Đ16-17 (điều kiện thành viên), quyền tự chủ điều lệ của HTX

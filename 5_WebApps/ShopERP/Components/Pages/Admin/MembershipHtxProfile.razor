@@ -103,6 +103,112 @@
                 </div>
             </div>
         </VanACard>
+
+        @* HTX Admission Rules (2026-12-24 — OQ#4: Owner HTX tự cấu hình) *@
+        <VanACard Header="Điều kiện kết nạp thành viên (machine-checkable)">
+            <p class="text-muted small">
+                Hệ thống tự kiểm tra hồ sơ theo các điều kiện này khi duyệt. Vi phạm điều kiện <span class="badge text-bg-danger">CHẶN</span> thì
+                không duyệt được trừ khi override kèm lý do (ghi audit). Khu vực chỉ là <span class="badge text-bg-warning">CẢNH BÁO</span> mềm.
+                Rule mới chỉ áp dụng cho hồ sơ duyệt sau ngày hiệu lực — không retroactive.
+            </p>
+
+            @if (_ruleSets.Count > 0)
+            {
+                <table class="vanan-table mb-4">
+                    <thead>
+                        <tr>
+                            <th>Loại thành viên</th>
+                            <th>Xác minh tối thiểu</th>
+                            <th>Phí/vốn trước duyệt</th>
+                            <th>Khu vực ưu tiên</th>
+                            <th>Vai trò tuyển</th>
+                            <th>Trần thành viên</th>
+                            <th>Hiệu lực</th>
+                            <th>Trạng thái</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in _ruleSets)
+                        {
+                            <tr class="@(r.IsActive ? "" : "text-muted")">
+                                <td>@MembershipTypeLabel(r.MembershipType)</td>
+                                <td>@(r.RequiredVerificationLevel is null ? "—" : VerificationLabel(r.RequiredVerificationLevel))</td>
+                                <td>@(r.CapitalFeeMustBeSatisfied ? "Bắt buộc" : "—")</td>
+                                <td>@(string.IsNullOrEmpty(r.AllowedRegions) ? "—" : r.AllowedRegions)</td>
+                                <td>@(string.IsNullOrEmpty(r.AllowedExpectedRoles) ? "—" : r.AllowedExpectedRoles)</td>
+                                <td>@(r.MaxActiveMembers?.ToString() ?? "—")</td>
+                                <td>@r.EffectiveFrom.ToString("yyyy-MM-dd")</td>
+                                <td><span class="badge @(r.IsActive ? "text-bg-success" : "text-bg-secondary")">@(r.IsActive ? "Đang áp dụng" : "Ngừng")</span></td>
+                                <td>
+                                    @if (r.IsActive)
+                                    {
+                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeactivateRuleAsync(r.Id)">
+                                            <i class="bi bi-x-circle"></i> Ngừng
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            else
+            {
+                <p class="text-muted"><em>Chưa cấu hình điều kiện nào — hồ sơ được duyệt thủ công hoàn toàn (như hiện tại).</em></p>
+            }
+
+            <hr />
+            <h6>Thêm điều kiện mới</h6>
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">Loại thành viên <span class="text-danger">*</span></label>
+                    <select class="form-select" @bind="_ruleMembershipType">
+                        <option value="OfficialMember">Thành viên chính thức</option>
+                        <option value="LinkedCapitalMember">Liên kết có góp vốn</option>
+                        <option value="LinkedNonCapitalMember">Liên kết không góp vốn</option>
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Xác minh danh tính tối thiểu</label>
+                    <select class="form-select" @bind="_ruleVerification">
+                        <option value="">— Không yêu cầu —</option>
+                        <option value="Level1Otp">OTP (Level 1)</option>
+                        <option value="Level2PersonalInfo">Thông tin cá nhân (Level 2)</option>
+                        <option value="Level3Kyc">KYC (Level 3)</option>
+                        <option value="Level4Manual">Xác minh thủ công (Level 4)</option>
+                    </select>
+                </div>
+                <div class="col-md-4 d-flex align-items-end">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" @bind="_ruleCapitalFee" id="ruleCapitalFee" />
+                        <label class="form-check-label" for="ruleCapitalFee">Phí/vốn gia nhập phải hoàn tất trước duyệt</label>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Khu vực ưu tiên <small class="text-muted">(cảnh báo mềm, phân tách bởi ;)</small></label>
+                    <input class="form-control" @bind="_ruleRegions" placeholder="VD: Quận 1;Quận 3" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Vai trò đang tuyển <small class="text-muted">(phân tách bởi ;)</small></label>
+                    <input class="form-control" @bind="_ruleRoles" placeholder="VD: Seller;Supplier" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Trần thành viên</label>
+                    <input class="form-control" type="number" min="1" @bind="_ruleMaxMembers" placeholder="—" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Hiệu lực từ <span class="text-danger">*</span></label>
+                    <input class="form-control" type="date" @bind="_ruleEffectiveFrom" />
+                </div>
+            </div>
+            <div class="mt-3">
+                <VanAButton Variant="primary" OnClick="CreateRuleAsync">
+                    <i class="bi bi-plus-lg me-1"></i> Thêm điều kiện
+                </VanAButton>
+                <small class="text-muted ms-2">Tạo mới sẽ thay thế điều kiện đang áp dụng cùng loại thành viên (versioned).</small>
+            </div>
+        </VanACard>
     }
 </div>
 
@@ -115,7 +221,89 @@
     private string _termsVersion = string.Empty;
     private string? _charterUrl;
 
-    protected override async Task OnInitializedAsync() => await LoadProfile();
+    // ── HTX Admission Rules (2026-12-24) ──
+    private List<AdmissionRuleSetApiDto> _ruleSets = new();
+    private string _ruleMembershipType = "OfficialMember";
+    private string _ruleVerification = string.Empty;
+    private bool _ruleCapitalFee;
+    private string? _ruleRegions;
+    private string? _ruleRoles;
+    private int? _ruleMaxMembers;
+    private DateTime _ruleEffectiveFrom = DateTime.Today;
+
+    private static string MembershipTypeLabel(string type) => type switch
+    {
+        "OfficialMember" => "Chính thức",
+        "LinkedCapitalMember" => "Liên kết góp vốn",
+        "LinkedNonCapitalMember" => "Liên kết không vốn",
+        _ => type
+    };
+
+    private static string VerificationLabel(string level) => level switch
+    {
+        "Level1Otp" => "OTP (L1)",
+        "Level2PersonalInfo" => "TT cá nhân (L2)",
+        "Level3Kyc" => "KYC (L3)",
+        "Level4Manual" => "Thủ công (L4)",
+        _ => level
+    };
+
+    private async Task LoadRuleSetsAsync()
+    {
+        try
+        {
+            _ruleSets = await MembershipApi.ListAdmissionRulesAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Load admission rules failed");
+            _ruleSets = new();
+        }
+    }
+
+    private async Task CreateRuleAsync()
+    {
+        try
+        {
+            var request = new UpsertAdmissionRuleApiRequest(
+                _ruleMembershipType,
+                string.IsNullOrWhiteSpace(_ruleVerification) ? null : _ruleVerification,
+                _ruleCapitalFee,
+                string.IsNullOrWhiteSpace(_ruleRegions) ? null : _ruleRegions,
+                string.IsNullOrWhiteSpace(_ruleRoles) ? null : _ruleRoles,
+                _ruleMaxMembers is > 0 ? _ruleMaxMembers : null,
+                _ruleEffectiveFrom);
+            await MembershipApi.CreateAdmissionRuleAsync(request);
+            ShowAlert("success", "✅ Đã thêm điều kiện kết nạp — áp dụng cho hồ sơ duyệt từ ngày hiệu lực.");
+            await LoadRuleSetsAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Create admission rule failed");
+            ShowAlert("error", $"Thêm điều kiện thất bại: {ex.Message}");
+        }
+    }
+
+    private async Task DeactivateRuleAsync(Guid ruleSetId)
+    {
+        try
+        {
+            await MembershipApi.DeactivateAdmissionRuleAsync(ruleSetId);
+            ShowAlert("success", "Đã ngừng áp dụng điều kiện.");
+            await LoadRuleSetsAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Deactivate admission rule failed");
+            ShowAlert("error", $"Ngừng điều kiện thất bại: {ex.Message}");
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadProfile();
+        await LoadRuleSetsAsync();
+    }
 
     private async Task LoadProfile()
     {
