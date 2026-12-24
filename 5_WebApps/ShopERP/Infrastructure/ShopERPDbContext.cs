@@ -312,6 +312,7 @@ namespace VanAn.ShopERP.Infrastructure
         public DbSet<ConsentRecord> ConsentRecords { get; set; }
         public DbSet<HtxProfile> HtxProfiles { get; set; }
         public DbSet<MembershipDocument> MembershipDocuments { get; set; }
+        public DbSet<HtxAdmissionRuleSet> HtxAdmissionRuleSets { get; set; }
         // DV-1 (2026-12-10): PG-only vault — DbSet để satisfy IVanAnDbContext, Ignored trong model.
         public DbSet<VanAn.Shared.Domain.Aggregates.IdentityDocumentAggregate.CustomerIdentityDocument> CustomerIdentityDocuments { get; set; }
 
@@ -690,6 +691,7 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<ConsentRecord>();
             _ = modelBuilder.Ignore<HtxProfile>();
             _ = modelBuilder.Ignore<MembershipDocument>();
+            _ = modelBuilder.Ignore<HtxAdmissionRuleSet>();
             _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.IdentityDocumentAggregate.CustomerIdentityDocument>(); // DV-1 — PG-only vault
 
             // PR1A (VanAn Priority): consent/sharing are PG-only legal/audit state.
