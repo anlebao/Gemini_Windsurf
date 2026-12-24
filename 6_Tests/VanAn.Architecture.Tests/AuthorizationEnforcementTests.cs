@@ -313,6 +313,12 @@ public class AuthorizationEnforcementTests
             // service-to-service surface ([AllowAnonymous] + [InternalApiKey] shared-secret
             // header, ShopERP→Gateway only). Same pattern as webhook/internal controllers.
             "InternalPriorityConsentController",
+            // PR6D: InternalPriorityOnboardingController — internal api-key pattern giống Consent (class-level
+            // [AllowAnonymous] + [InternalApiKey]); ShopERP proxy qua Owner/Staff authorize phía ngoài
+            "InternalPriorityOnboardingController",
+            // PR6F: PriorityGiftController — customer-facing X-Customer-Token header auth (Wave 17 pattern,
+            // validate thủ công qua CustomerTokenValidationHelper giống LoyaltyController/RedemptionController)
+            "PriorityGiftController",
             // PR4A (VanAn Priority): PriorityConciergeCallsController — customer intents via
             // X-Customer-Token (customerId server-side, never body) + staff via ShopERP-issued
             // JWT validated in-service; "priority-write" rate-limit. Same pattern as
