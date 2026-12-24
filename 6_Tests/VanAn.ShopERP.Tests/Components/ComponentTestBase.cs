@@ -159,6 +159,19 @@ public class ComponentTestBase : TestContext
             liveFactory.Object,
             NullLogger<VanAn.KhachLink.Services.Http.LivestreamHttpService>.Instance));
 
+        // T2 fix (2026-12-25 — PR-D e3f9e538 thiếu mock, CI develop đỏ):
+        // - PriorityExperienceHttpService: PriorityGeofenceBanner @inject (storefront render tree) —
+        //   cùng shape LivestreamHttpService (concrete, factory "gateway", fail-open khi transport lỗi)
+        // - IVipStaffAssignmentService: UserManagement.razor @inject (PR-D) — interface mock thuần
+        Services.AddSingleton(new VanAn.KhachLink.Services.Http.PriorityExperienceHttpService(
+            liveFactory.Object,
+            NullLogger<VanAn.KhachLink.Services.Http.PriorityExperienceHttpService>.Instance));
+        Services.AddSingleton(new VanAn.KhachLink.Services.Http.PriorityCheckInHttpService(
+            liveFactory.Object,
+            NullLogger<VanAn.KhachLink.Services.Http.PriorityCheckInHttpService>.Instance));
+        Services.AddSingleton<VanAn.ShopERP.Modules.Priority.IVipStaffAssignmentService>(
+            _ => new Mock<VanAn.ShopERP.Modules.Priority.IVipStaffAssignmentService>().Object);
+
         // THU CHI & CÔNG NỢ MVP (P2, 2026-10-07): ICongNoService + IReversalService — mock by default
         Services.AddSingleton<ICongNoService>(_ => new Mock<ICongNoService>().Object);
         Services.AddSingleton<IReversalService>(_ => new Mock<IReversalService>().Object);

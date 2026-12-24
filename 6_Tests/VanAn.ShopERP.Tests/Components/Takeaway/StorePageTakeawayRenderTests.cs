@@ -50,6 +50,9 @@ public class StorePageTakeawayRenderTests : TestContext
         Services.AddSingleton(sp => new MeteringCheckHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<MeteringCheckHttpService>>()));
         Services.AddSingleton(sp => new PublicTopupHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<PublicTopupHttpService>>()));
         Services.AddSingleton(sp => new LivestreamHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<LivestreamHttpService>>()));
+        // T2 fix 2026-12-25: PriorityGeofenceBanner @inject trong Store.razor (PR-D e3f9e538 thiếu đăng ký)
+        Services.AddSingleton(sp => new PriorityCheckInHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<PriorityCheckInHttpService>>()));
+        Services.AddSingleton(sp => new PriorityExperienceHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<PriorityExperienceHttpService>>()));
         Services.AddSingleton(sp => new ComboHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<ComboHttpService>>()));
         Services.AddSingleton(sp => new SecurityHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<SecurityHttpService>>()));
         Services.AddSingleton(sp => new KhachLinkInstanceHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IJSRuntime>(), sp.GetRequiredService<ILogger<KhachLinkInstanceHttpService>>()));
