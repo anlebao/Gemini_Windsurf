@@ -94,6 +94,69 @@ public class OrderServiceHtxAccountingTests
     }
 
     [Fact]
+    public async Task CreateOrderAsync_HtxBuyerIsIndividualMember_MarksInternal()
+    {
+        // QC #221 (2026-12-25): member CÁ NHÂN (MemberCustomerId trực tiếp, không qua tenant ownership)
+        // trước đây bị bỏ sót → đơn nội bộ hạch toán sai 511 thay vì 512.
+        var (scope, db, htxTenantId, _, _) = await SeedHtxWithMemberAsync();
+        var individualCustomerId = Guid.NewGuid();
+        db.Members.Add(Member.CreateActive(new TenantId(htxTenantId), "MEM-htx-c-ind-001",
+            MembershipType.OfficialMember, memberCustomerId: individualCustomerId));
+        await db.SaveChangesAsync();
+
+        _orderRepo.Setup(r => r.AddAsync(It.IsAny<Order>(), It.IsAny<CancellationToken>())).ReturnsAsync((Order o, CancellationToken _) => o);
+        var svc = BuildService(db);
+
+        var order = BuildOrder(individualCustomerId);
+        typeof(Order).GetProperty("TenantId")!.SetValue(order, new TenantId(htxTenantId));
+
+        var created = await svc.CreateOrderAsync(order, htxTenantId);
+        Assert.True(created.IsInternalToHtx);
+    }
+
+    [Fact]
+    public async Task CreateOrderAsync_HtxBuyerIsLinkedMember_MarksExternal()
+    {
+        // QC #221 (2026-12-25): thành viên LIÊN KẾT (kể cả góp vốn) là NGOẠI theo chốt Đ4.1 —
+        // không được flag internal dù sở hữu tenant là member active.
+        var (scope, db, htxTenantId, memberTenantId, memberOwnerCustomerId) = await SeedHtxWithMemberAsync();
+        // Đổi member tenant-path thành linked: xóa official, thêm linked cho cùng tenant.
+        foreach (var m in db.Members.Local.ToList()) db.Members.Remove(m);
+        db.Members.Add(Member.CreateActive(new TenantId(htxTenantId), "MEM-htx-c-lnk-001",
+            MembershipType.LinkedNonCapitalMember, memberTenantId: new TenantId(memberTenantId)));
+        await db.SaveChangesAsync();
+
+        _orderRepo.Setup(r => r.AddAsync(It.IsAny<Order>(), It.IsAny<CancellationToken>())).ReturnsAsync((Order o, CancellationToken _) => o);
+        var svc = BuildService(db);
+
+        var order = BuildOrder(memberOwnerCustomerId);
+        typeof(Order).GetProperty("TenantId")!.SetValue(order, new TenantId(htxTenantId));
+
+        var created = await svc.CreateOrderAsync(order, htxTenantId);
+        Assert.False(created.IsInternalToHtx);
+    }
+
+    [Fact]
+    public async Task CreateOrderAsync_HtxBuyerIsIndividualLinkedMember_MarksExternal()
+    {
+        // QC #221: member cá nhân nhưng loại liên kết — cũng phải ngoại.
+        var (scope, db, htxTenantId, _, _) = await SeedHtxWithMemberAsync();
+        var linkedCustomerId = Guid.NewGuid();
+        db.Members.Add(Member.CreateActive(new TenantId(htxTenantId), "MEM-htx-c-lnk-002",
+            MembershipType.LinkedCapitalMember, memberCustomerId: linkedCustomerId, capitalContributionAmount: 500_000m));
+        await db.SaveChangesAsync();
+
+        _orderRepo.Setup(r => r.AddAsync(It.IsAny<Order>(), It.IsAny<CancellationToken>())).ReturnsAsync((Order o, CancellationToken _) => o);
+        var svc = BuildService(db);
+
+        var order = BuildOrder(linkedCustomerId);
+        typeof(Order).GetProperty("TenantId")!.SetValue(order, new TenantId(htxTenantId));
+
+        var created = await svc.CreateOrderAsync(order, htxTenantId);
+        Assert.False(created.IsInternalToHtx);
+    }
+
+    [Fact]
     public async Task CreateOrderFromCommandAsync_HtxCheckout_MarksInternal()
     {
         // RV fix 2026-10-03: path đặt hàng thật (checkout) phải tag IsInternalToHtx

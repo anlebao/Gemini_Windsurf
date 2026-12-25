@@ -56,9 +56,24 @@ namespace VanAn.ShopERP.Services
             AuthenticationState authState = await _authStateProvider.GetAuthenticationStateAsync();
             ClaimsPrincipal user = authState.User;
 
-            string userId = user.FindFirst("sub")?.Value
-                ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                ?? Guid.NewGuid().ToString();
+            // QC #220 (2026-12-25): identity phải ỔN ĐỊNH — random fallback trước đây làm
+            // mỗi request một user-id khác nhau → maker-checker (maker≠checker) vô hiệu + audit
+            // không truy vết được. Resolve sub → NameIdentifier; cả hai không parse được GUID
+            // thì FAIL LOUD thay vì im lặng mint token với identity ngẫu nhiên.
+            string? subValue = user.FindFirst("sub")?.Value;
+            string? nameIdValue = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            string? userId = subValue;
+            if (!Guid.TryParse(userId, out Guid stableId))
+            {
+                userId = nameIdValue;
+                if (!Guid.TryParse(userId, out stableId))
+                {
+                    throw new InvalidOperationException(
+                        $"Cannot mint Gateway admin token: user '{user.Identity?.Name}' has no stable GUID identity " +
+                        $"(sub='{subValue}', NameIdentifier='{nameIdValue}'). " +
+                        "Kiểm tra claims khi sign-in — sub phải là user GUID.");
+                }
+            }
 
             string email = user.FindFirst("email")?.Value
                 ?? user.FindFirst(ClaimTypes.Email)?.Value
@@ -81,7 +96,7 @@ namespace VanAn.ShopERP.Services
             _logger.LogDebug("Minting SystemAdmin JWT for user {UserId} ({Email}), tenant {TenantId}", userId, email, tenantId);
 
             return _jwtTokenService.GenerateToken(
-                Guid.TryParse(userId, out Guid id) ? id : Guid.NewGuid(),
+                stableId,
                 email,
                 GatewayRole,
                 tenantId);

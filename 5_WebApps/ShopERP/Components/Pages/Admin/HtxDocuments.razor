@@ -185,7 +185,7 @@
                     @foreach (var d in _generated)
                     {
                         <tr>
-                            <td>@d.Title</td><td>v@d.TemplateVersion</td><td>@(d.SourceRef ?? "—")</td>
+                            <td>@d.Title</td><td>v@(d.TemplateVersion)</td><td>@(d.SourceRef ?? "—")</td>
                             <td>@d.GeneratedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
                             <td>
                                 <VanAButton Variant="outline" Size="small" OnClick="() => DownloadDocx(d)" data-testid="download-generated">

@@ -512,6 +512,7 @@
                     <select id="tenant-businesstype" class="vanan-select" @bind="_createForm.BusinessTypeStr" aria-label="Loại hình doanh nghiệp">
                         <option value="Company">Công ty</option>
                         <option value="HouseholdBusiness">Hộ kinh doanh</option>
+                        <option value="Cooperative">Hợp tác xã</option>
                     </select>
                 </div>
                 @if (_createForm.BusinessTypeStr == "HouseholdBusiness")
@@ -719,6 +720,7 @@
                     <select id="edit-businesstype" class="vanan-select" @bind="_editForm.BusinessTypeStr" aria-label="Loại hình doanh nghiệp">
                         <option value="Company">Công ty</option>
                         <option value="HouseholdBusiness">Hộ kinh doanh</option>
+                        <option value="Cooperative">Hợp tác xã</option>
                     </select>
                     @if (_editForm.BusinessTypeStr == "HouseholdBusiness")
                     {
@@ -1796,7 +1798,8 @@
     private readonly List<VanASelect.SelectOption> _businessTypeOptions =
     [
         new("Company", "Công ty"),
-        new("HouseholdBusiness", "Hộ kinh doanh")
+        new("HouseholdBusiness", "Hộ kinh doanh"),
+        new("Cooperative", "Hợp tác xã")
     ];
 
     private readonly List<VanASelect.SelectOption> _hkdGroupOptions =
@@ -2569,9 +2572,19 @@
                 TaxCode = _createForm.TaxCode
             };
 
-            await TenantApi.CreateAsync(request);
+            var created = await TenantApi.CreateAsync(request);
+            // #218 (QC 2026-12-25): HTX — tenant tạo base Company, sau đó provision HtxProfile.
+            // GetOrCreateAsync server-side đồng thời MarkAsHtx (Type=HTX + TT71_2024) + publish tenant type changed.
+            if (_createForm.BusinessTypeStr == "Cooperative")
+            {
+                await MembershipAdminApi.CreateHtxProfileForTenantAsync(created.Id, charterVersion: "v1.0");
+                ShowAlert("success", $"HTX '{_createForm.Name}' đã được tạo và kích hoạt (chuẩn mực TT71/2024). Nhớ cập nhật điều lệ tại Cấu hình HTX.");
+            }
+            else
+            {
+                ShowAlert("success", $"Tenant '{_createForm.Name}' đã được tạo thành công.");
+            }
             _showCreateModal = false;
-            ShowAlert("success", $"Tenant '{_createForm.Name}' đã được tạo thành công.");
             await LoadTenants();
         }
         catch (Exception ex)
@@ -2644,7 +2657,16 @@
                 _onboardingForm.ShopInstanceId);
 
             _onboardingResult = await OnboardingApiClient.OnboardAsync(request);
-            ShowAlert("success", $"Tenant onboarding '{_onboardingForm.Name}' thành công.");
+            // #218 (QC 2026-12-25): HTX — provision HtxProfile sau onboarding (MarkAsHtx server-side).
+            if (_onboardingForm.BusinessTypeStr == "Cooperative")
+            {
+                await MembershipAdminApi.CreateHtxProfileForTenantAsync(_onboardingResult.TenantId, charterVersion: "v1.0");
+                ShowAlert("success", $"HTX onboarding '{_onboardingForm.Name}' thành công — đã kích hoạt hồ sơ HTX (TT71/2024).");
+            }
+            else
+            {
+                ShowAlert("success", $"Tenant onboarding '{_onboardingForm.Name}' thành công.");
+            }
         }
         catch (Exception ex)
         {

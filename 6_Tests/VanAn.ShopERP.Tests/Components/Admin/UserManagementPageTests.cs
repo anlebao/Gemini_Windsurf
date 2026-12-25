@@ -37,6 +37,9 @@ public class UserManagementPageTests : ComponentTestBase
             {
                 new Claim(ClaimTypes.Name, "Sysadmin"),
                 new Claim(ClaimTypes.NameIdentifier, "sysadmin-id"),
+                // QC #220: production platform sign-in ghi sub = user GUID — GatewayAdminApiClientBase
+                // fail-loud khi identity không parse được GUID. Test user phải phản ánh production shape.
+                new Claim("sub", "22222222-aaaa-bbbb-cccc-dddddddddddd"),
                 new Claim("TenantId", Guid.Empty.ToString())
             }, "TestAuthentication");
             identity.AddClaim(new Claim(ClaimTypes.Role, "SystemAdmin"));

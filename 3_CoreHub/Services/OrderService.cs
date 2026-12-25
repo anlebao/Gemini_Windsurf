@@ -897,14 +897,30 @@ namespace VanAn.CoreHub.Services
         }
 
         /// <summary>
-        /// TT 71 (2026-10-02): buyer (customer) có sở hữu tenant là member ACTIVE của HTX bán?
-        /// Buyer→tenant: Tenants.OwnerCustomerId == order.CustomerId (pattern Settlement S1).
+        /// TT 71 (2026-10-02) + QC #221 fix (2026-12-25): buyer là thành viên CHÍNH THỨC ACTIVE của HTX bán?
+        /// ① trực tiếp: MemberCustomerId == order.CustomerId (cá nhân — trường hợp phổ biến, trước đây bị bỏ sót
+        ///    → mọi đơn nội bộ của member cá nhân hạch toán sai 511 thay vì 512);
+        /// ② gián tiếp: Tenants.OwnerCustomerId == order.CustomerId → MemberTenantId (pattern Settlement S1).
+        /// Phải check MembershipType == OfficialMember — liên kết (kể cả góp vốn) là NGOẠI theo chốt Đ4.1
+        /// (đồng nhất với TransactionClassifierService.ResolveBuyerMemberAsync).
         /// Đọc PG — Members là PG-only (không sync SQLite).
         /// </summary>
         private async Task<bool> IsBuyerHtxMemberAsync(TenantId htxTenantId, Guid? customerId)
         {
             var db = _pgDbContext ?? _dbContext;
             if (db is null || customerId is null || customerId == Guid.Empty) return false;
+
+            // ① Buyer cá nhân là member trực tiếp của HTX.
+            var directOfficial = await db.Members
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .AnyAsync(m => m.TenantId == htxTenantId
+                    && m.MemberCustomerId == customerId.Value
+                    && m.Status == MemberStatus.Active
+                    && m.MembershipType == MembershipType.OfficialMember);
+            if (directOfficial) return true;
+
+            // ② Buyer sở hữu tenant (HKD/DN) là member của HTX.
             var buyerTenant = await db.Tenants
                 .IgnoreQueryFilters()
                 .AsNoTracking()
@@ -915,7 +931,8 @@ namespace VanAn.CoreHub.Services
                 .AsNoTracking()
                 .AnyAsync(m => m.TenantId == htxTenantId
                     && m.MemberTenantId == buyerTenant.Id
-                    && m.Status == MemberStatus.Active);
+                    && m.Status == MemberStatus.Active
+                    && m.MembershipType == MembershipType.OfficialMember);
         }
 
         private static decimal CalculateCogsAmount(Order order)
