@@ -293,6 +293,27 @@ namespace VanAn.Gateway.Controllers
             }
         }
 
+        /// <summary>QC #222.2: xóa nghị quyết NHÁP (nhập sai không sửa được vì CreateDraft idempotent).
+        /// Approved/Rejected bất biến — service chặn 409.</summary>
+        [HttpDelete("resolutions/{resolutionId:guid}")]
+        public async Task<IActionResult> DeleteResolution(Guid resolutionId)
+        {
+            var adminId = GetAdminUserId();
+            try
+            {
+                await resolutionService.DeleteDraftAsync(resolutionId, adminId, HttpContext.RequestAborted);
+                return NoContent();
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { error = ex.Message });
+            }
+        }
+
         /// <summary>Config tỷ lệ Điều lệ hiệu lực tại asOf (defaults khi chưa cấu hình).</summary>
         [HttpGet("resolutions/config")]
         public async Task<IActionResult> GetDistributionConfig([FromQuery] Guid htxTenantId, [FromQuery] DateTime? asOf = null)

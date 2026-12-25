@@ -24,6 +24,10 @@ namespace VanAn.CoreHub.Services.Cooperative
 
         Task<ResolutionMutationResult> ApproveAsync(Guid resolutionId, Guid approvedByUserId, CancellationToken ct = default);
 
+        /// <summary>QC #222.2: xóa DRAFT — nhập sai mà CreateDraft idempotent-return draft cũ
+        /// thì không bao giờ nhập lại được. Chỉ Draft xóa được (Approved/Rejected bất biến CE-3).</summary>
+        Task DeleteDraftAsync(Guid resolutionId, Guid deletedByUserId, CancellationToken ct = default);
+
         /// <summary>Resolution Approved của kỳ (input cho CE-3). Null nếu chưa có/không Approved.</summary>
         Task<DistributionResolutionDto?> GetByPeriodAsync(Guid htxTenantId, string period, CancellationToken ct = default);
 

@@ -78,7 +78,8 @@ namespace VanAn.CoreHub.Services.Cooperative
         ICoopCapitalLedgerService capitalLedger,
         ILogger<CoopDistributionService> logger,
         ITncnWithholdingService? tncnWithholding = null,
-        IVoucherNumberService? voucherNumbers = null) : ICoopDistributionService
+        IVoucherNumberService? voucherNumbers = null,
+        IHtxFundService? fundService = null) : ICoopDistributionService
     {
         public async Task<DistributionRunDto> GenerateProposalAsync(
             Guid htxTenantId, string period, DateTime periodFrom, DateTime periodTo,
@@ -373,6 +374,26 @@ namespace VanAn.CoreHub.Services.Cooperative
                 .FirstOrDefaultAsync(r => r.Id == runId, ct)
                 ?? throw new InvalidOperationException($"Distribution run {runId} not found.");
             run.MarkPaid(paidByUserId); // domain guard: Approved + voucher
+
+            // QC #222.1 (2026-12-25): trích quỹ chung của run phải tự phản ánh vào sổ quỹ —
+            // trước đây operator phải ghi TAY (guide 7.3 step 7), quên là sổ quỹ sai + member
+            // statement thiếu quỹ. RecordEntryAsync idempotent per (fund, period, source, amount,
+            // docRef) nên retry/re-entry an toàn. Cùng DbContext → 1 SaveChanges bên trong persist
+            // cả run lẫn entry (nhất quán). Source InternalIncomeTrich: thặng dư phân phối gộp
+            // cả nguồn nội/ngoại — phân tách nguồn cần composition trong resolution (future).
+            if (run.FundTrich > 0 && fundService is not null)
+            {
+                var resolution = await resolutionService.GetByPeriodAsync(run.TenantId.Value, run.Period, ct);
+                var docRef = resolution?.ResolutionRef ?? resolution?.Id.ToString() ?? run.PayoutVoucherNumber;
+                await fundService.RecordEntryAsync(
+                    run.TenantId.Value, run.Period,
+                    FundEntrySource.InternalIncomeTrich, run.FundTrich,
+                    $"Trích quỹ chung tự động theo nghị quyết phân phối kỳ {run.Period} (run v{run.Version}, phiếu chi {run.PayoutVoucherNumber})",
+                    docRef, paidByUserId, ct);
+                logger.LogInformation("Fund entry auto-posted for run {RunId}: {Amount} kỳ {Period} (docRef {DocRef})",
+                    runId, run.FundTrich, run.Period, docRef);
+            }
+
             await dbContext.SaveChangesAsync(ct);
             logger.LogInformation("Distribution run {RunId} marked paid by {User} — voucher {Voucher}",
                 runId, paidByUserId, run.PayoutVoucherNumber);

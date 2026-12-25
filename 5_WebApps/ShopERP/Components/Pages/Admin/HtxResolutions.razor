@@ -121,6 +121,9 @@
                                 <VanAButton Variant="primary" Size="small" OnClick="() => ApproveDraft(r.Id)" IsLoading="_approving">
                                     Phê duyệt
                                 </VanAButton>
+                                <VanAButton Variant="outline" Size="small" OnClick="() => DeleteDraft(r.Id)" IsLoading="_deleting">
+                                    Xóa
+                                </VanAButton>
                             }
                             else
                             {
@@ -242,6 +245,7 @@
     private bool _loading;
     private bool _saving;
     private bool _approving;
+    private bool _deleting;
     private string _alertMessage = string.Empty;
     private string _alertType = "info";
 
@@ -380,6 +384,27 @@
             _alertType = "error";
             _alertMessage = $"Lỗi kiểm tra: {ex.Message}";
         }
+    }
+
+    private async Task DeleteDraft(Guid resolutionId)
+    {
+        // QC #222.2: draft nhập sai xóa được — CreateDraft idempotent-return nên không xóa
+        // thì KHÔNG BAO GIỜ nhập lại đúng được. Approved/Rejected server chặn 409 (bất biến CE-3).
+        _deleting = true;
+        try
+        {
+            await HtxAdminApi.DeleteResolutionAsync(resolutionId);
+            _alertType = "success";
+            _alertMessage = "Đã xóa nghị quyết nháp.";
+            await LoadAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Delete resolution failed");
+            _alertType = "error";
+            _alertMessage = $"Lỗi xóa: {ex.Message}";
+        }
+        finally { _deleting = false; }
     }
 
     private async Task ApproveDraft(Guid resolutionId)

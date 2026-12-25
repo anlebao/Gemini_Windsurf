@@ -64,6 +64,22 @@ namespace VanAn.CoreHub.Services.Cooperative
             return ToDto(resolution);
         }
 
+        public async Task DeleteDraftAsync(Guid resolutionId, Guid deletedByUserId, CancellationToken ct = default)
+        {
+            var r = await dbContext.DistributionResolutions
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(x => x.Id == resolutionId, ct)
+                ?? throw new KeyNotFoundException($"Resolution {resolutionId} not found.");
+            if (r.Status != DistributionResolutionStatus.Draft)
+                throw new InvalidOperationException(
+                    $"Chỉ xóa được nghị quyết NHÁP — resolution {resolutionId} đã {r.Status} (Approved/Rejected bất biến theo CE-3).");
+            dbContext.DistributionResolutions.Remove(r);
+            await dbContext.SaveChangesAsync(ct);
+            logger.LogInformation(
+                "DistributionResolution draft {Id} (HTX {Htx}, kỳ {Period}) deleted by {UserId}",
+                resolutionId, r.TenantId.Value, r.Period, deletedByUserId);
+        }
+
         public async Task<ResolutionValidationResult> ValidateAsync(Guid resolutionId, CancellationToken ct = default)
         {
             var r = await dbContext.DistributionResolutions
@@ -96,7 +112,12 @@ namespace VanAn.CoreHub.Services.Cooperative
             // (áp dụng khi resolution phân phối nguồn ngoại; warn-not-block).
             var fundTotal = r.FundAllocationPct + r.OtherFundPct;
             if (fundTotal < config.FundMinPctExternal)
-                warnings.Add($"Đ84/Điều lệ: trích quỹ {fundTotal:P0} < sàn {config.FundMinPctExternal:P0} bắt buộc.");
+                // QC #222.3: sàn này là sàn trích quỹ nguồn NGOẠI (FundMinPctExternal) — resolution
+                // không ghi composition nội/ngoại nên không phân biệt được; cảnh báo phải nói rõ
+                // ngữ cảnh áp dụng để operator tự đánh giá (warn-not-block vốn đã đúng thiết kế).
+                warnings.Add($"Đ84/Điều lệ: trích quỹ {fundTotal:P0} < sàn {config.FundMinPctExternal:P0}. " +
+                    "Lưu ý: sàn này áp cho thặng dư từ giao dịch NGOẠI — nếu kỳ này phân phối thuần thặng dư nội bộ, " +
+                    "operator đánh giá theo Điều lệ HTX; validation không tự phân biệt nguồn thặng dư.");
 
             // Đ61.6 + evidence: thiếu ref → warn.
             if (r.ResolutionRef is null)
