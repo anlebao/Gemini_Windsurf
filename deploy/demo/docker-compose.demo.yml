@@ -122,6 +122,7 @@ services:
       - AssistantLink__PublicBaseUrl=https://diemthuong2-demo.timlathay.com
       - Authentication__JwtSettings__SecretKey=${JWT_SECRET_KEY}
       - Jwt__Secret=${JWT_SECRET_KEY}
+      - Cors__StaticOrigins__4=https://priority-demo.timlathay.com
       - EdgeCell__BackupSaJson=${EDGECELL_BACKUP_SA_JSON:-}
       - Brevo__ApiKey=${BREVO_API_KEY:-not-configured}
       - Brevo__SenderEmail=${BREVO_SENDER_EMAIL:-noreply@${VANAN_DOMAIN}}
