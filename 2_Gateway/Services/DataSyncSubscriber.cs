@@ -633,7 +633,51 @@ namespace VanAn.Gateway.Services
                 }
             }
 
-            Order order = Order.Create(orderId, tenantIdObj, null, items);
+            // F9b (QC 2026-12-25): parse CustomerId từ payload — trước đây hardcode null → POS order
+            // của khách VIP sync lên PG mất customer context (không reconcile/reporting được).
+            // Chỉ link khi customer tồn tại trong PG: walk-in stub SQLite không có counterpart ở PG,
+            // link mù → FK violation crash sync. Platform customer (VIP) đã có sẵn trong PG.
+            Guid? customerId = null;
+            if (data.TryGetProperty("CustomerId", out var cidProp)
+                && cidProp.ValueKind == JsonValueKind.String
+                && Guid.TryParse(cidProp.GetString(), out Guid cid)
+                && cid != Guid.Empty)
+            {
+                if (await dbContext.Customers.IgnoreQueryFilters().AnyAsync(c => c.Id == cid, ct))
+                {
+                    customerId = cid;
+                }
+                else
+                {
+                    _logger.LogDebug("SyncOrderCreatedAsync: customer {CustomerId} không tồn tại trong PG — order {OrderId} sync không link customer",
+                        cid, orderId);
+                }
+            }
+
+            Order order = Order.Create(orderId, tenantIdObj, customerId, items);
+
+            // F9b: sync priority session + fee snapshot — cùng contract với chiều PG→SQLite.
+            Guid? prioritySessionId = null;
+            if (data.TryGetProperty("PrioritySessionId", out var psProp)
+                && psProp.ValueKind == JsonValueKind.String
+                && Guid.TryParse(psProp.GetString(), out Guid psGuid)
+                && psGuid != Guid.Empty)
+            {
+                prioritySessionId = psGuid;
+                order.LinkPrioritySession(psGuid);
+            }
+            if (data.TryGetProperty("PriorityServiceFee", out var feeProp)
+                && feeProp.ValueKind == JsonValueKind.Number
+                && data.TryGetProperty("PriorityServiceFeeConfigVersion", out var verProp)
+                && verProp.ValueKind == JsonValueKind.Number)
+            {
+                decimal feeAmount = feeProp.GetDecimal();
+                int configVersion = verProp.GetInt32();
+                if (!order.PriorityServiceFee.HasValue)
+                {
+                    order.ApplyPriorityServiceFee(feeAmount, configVersion, prioritySessionId);
+                }
+            }
 
             // Set customer info if provided
             if (data.TryGetProperty("CustomerInfo", out var infoProp))

@@ -1486,6 +1486,12 @@ namespace VanAn.CoreHub.Services
                         CustomerNotes = createdOrder.CustomerNotes ?? "",
                         // CAFE TAKE-AWAY W3-1 (D1): mã lấy đồ cho TAKEAWAY — ShopERP seller board (W2) đọc từ đây
                         PickupCode = pickupCode,
+                        // F9b/F9c (QC 2026-12-25): sync priority session + fee snapshot cả 2 chiều —
+                        // trước đây payload thiếu → replica mất link session/fee (POS order lên PG
+                        // trắng customer context; đơn checkout xuống SQLite mất link cho inbox).
+                        PrioritySessionId = createdOrder.PrioritySessionId,
+                        PriorityServiceFee = createdOrder.PriorityServiceFee,
+                        PriorityServiceFeeConfigVersion = createdOrder.PriorityServiceFeeConfigVersion,
                         CustomerInfo = new
                         {
                             FullName = createdOrder.CustomerInfo?.FullName ?? "",
@@ -1733,6 +1739,14 @@ namespace VanAn.CoreHub.Services
                 // Opt-in resolution (card §4.3 step 2): command flag hoặc Customer.PriorityEnabled.
                 // Fallback an toàn: không có signal priority → không phụ thu.
                 bool optedIn = command.CustomerPriorityOptIn;
+                // F9a (QC 2026-12-25): order đã link priority session ⇒ khách chắc chắn opt-in —
+                // session chỉ tồn tại khi check-in thành công, mà check-in gate đã require opt-in
+                // server-side. Không phụ thuộc replica Customers.PriorityEnabled (SQLite replica
+                // không sync flag này → POS order của khách VIP trước đây không bao giờ thu được phí).
+                if (!optedIn && order.PrioritySessionId is Guid linkedSid && linkedSid != Guid.Empty)
+                {
+                    optedIn = true;
+                }
                 if (!optedIn && order.CustomerId.HasValue && _dbContext != null)
                 {
                     optedIn = await _dbContext.Customers
@@ -1755,10 +1769,19 @@ namespace VanAn.CoreHub.Services
                 if (resolution.Applies && resolution.ConfigVersion.HasValue)
                 {
                     order.ApplyPriorityServiceFee(
-                        resolution.FeeAmount, resolution.ConfigVersion.Value, command.PrioritySessionId);
+                        resolution.FeeAmount, resolution.ConfigVersion.Value, order.PrioritySessionId);
                     _logger.LogInformation(
                         "Priority service fee applied: order {OrderId} tenant {TenantId} fee={Fee} configV{Version} session={SessionId}",
-                        order.Id, tenantId.Value, resolution.FeeAmount, resolution.ConfigVersion, command.PrioritySessionId);
+                        order.Id, tenantId.Value, resolution.FeeAmount, resolution.ConfigVersion, order.PrioritySessionId);
+                }
+                else if (order.PrioritySessionId is not null)
+                {
+                    // F9 observability (QC 2026-12-25): order link session mà fee không áp — trước
+                    // đây skip im lặng, quán mất tiền không hay biết. Lý do thường gặp: chưa xác
+                    // nhận checklist kế toán trưởng (PR3A blocking gate) hoặc tenant flag off.
+                    _logger.LogWarning(
+                        "Priority service fee NOT applied despite linked session: order {OrderId} tenant {TenantId} session={SessionId} flagOn={FlagOn} — kiểm tra accountant confirmation/config",
+                        order.Id, tenantId.Value, order.PrioritySessionId, flagOn);
                 }
             }
             catch (Exception ex)
