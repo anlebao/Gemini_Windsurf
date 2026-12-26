@@ -112,3 +112,23 @@ Evidence chain (order 01a2ac09, 2026-12-25 07:10):
 - Che giấu bởi: nhiều endpoint priority tồn tại song song ở ShopERP nên fallback chain vẫn trả kết quả đúng → tưởng hệ thống khỏe
 - Lesson: KHÔNG BAO GIỜ `VAR=x sudo docker compose` — phải `sudo VAR=x docker compose` hoặc bỏ sudo (vanan thuộc docker group)
 - Cần thêm vào cd-deployment rules + có thể cả guard trong dev-watch/deploy docs
+
+## F15b (P0 — layer 2 của F15, FIXED): decimal scale từ DB phá canonical form
+- Sau khi deploy F15a (unicode), signature VẪN 97 → probe decisive 4 biến thể trên prod:
+  - amount `50000` (integer) → **code 00 Success + checkout URL thật**
+  - amount `50000.00` → 97 invalid signature (bất kể merchant)
+- Root cause: PriceVnd đọc từ PG numeric(18,2) giữ scale 2 trong .NET decimal → serialize "50000.00"; Tingee canonicalize thành "50000" → lệch bytes
+- Metering TingeePaymentClient ĐÃ biết rule này (comment verified prod 2026-11-19) và có CanonicalDecimalJsonConverter — nhưng gateway TingeeProvider viết sau không port theo → cùng một knowledge, 2 implementation, 1 cái bị miss
+- Fix: port CanonicalDecimalJsonConverter sang TingeeProvider (commit b14c7952)
+- Lesson: knowledge duplication giữa metering/gateway payment code — nên extract shared Tingee signing helper (debt)
+
+## F17 (data — FIXED trên demo): PaymentProviderConfigs có MerchantId/ShopId = "RV-MOCK"
+- Seed/mock từ đợt RV trước còn sót trong DB demo → payload create-link kèm merchantId "RV-MOCK" → Tingee reject 400 (merchantId must be numeric) ngay cả khi signature đúng
+- Đã UPDATE NULL trên demo host → payload omit 2 key → master-merchant flow (probe B pass)
+- TODO pilot: khi onboard sub-merchant thật phải dùng merchantId numeric do Tingee cấp; kiểm tra production DB có sót mock tương tự không
+
+## Webhook registration (xong 2026-12-26)
+- Endpoint `vanan-demo-priority` → https://api2-demo.timlathay.com/api/payments/tingee/webhook đã tạo trên baas.tingee.vn
+- URL validation handshake PASS ngay lần đầu ("Đã xác thực") — chứng tỏ TINGEE_WEBHOOK_SECRET khớp credential có quyền webhook verification + server implement đúng encryptedToken protocol
+- Scopes: Cổng thanh toán + QR code; status bật
+- Lưu ý: copy button trong Devin browser không ghi system clipboard (Electron cô lập) — dùng monkeypatch navigator.clipboard.writeText intercept khi cần capture secrets
