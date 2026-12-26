@@ -299,7 +299,10 @@ public class PaymentGatewayTests
         }
     }
 
-    private static string RefOf(Guid orderId) => $"GP{orderId:N}";
+    // Mirror PaymentGatewayService.CompactRef — orderRef nén base64url 24 ký tự
+    // (F15b: Tingee orderId ≤32, format hex:N + prefix = 34 đã bỏ).
+    private static string RefOf(Guid orderId)
+        => "GP" + Convert.ToBase64String(orderId.ToByteArray()).Replace('+', '-').Replace('/', '_').TrimEnd('=');
 
     [Fact]
     public async Task CreateLink_Saves_Pending()

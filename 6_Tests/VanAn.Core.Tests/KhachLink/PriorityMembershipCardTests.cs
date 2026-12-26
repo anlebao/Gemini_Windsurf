@@ -24,11 +24,33 @@ public class PriorityMembershipCardTests : TestContext
     private static readonly Guid MembershipId = Guid.Parse("60000000-0000-0000-0000-0000000000aa");
     private static readonly Guid SubscriptionId = Guid.Parse("70000000-0000-0000-0000-0000000000aa");
 
+    /// <summary>F12: membership card giờ load plan catalog qua GET /plans —
+    /// stub handler trả 1 membership plan (autoRenew=true) để nút subscribe render.</summary>
+    private sealed class StubPlansHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath.Contains("/membership/plans") == true)
+            {
+                const string plansJson = """
+                    [{"code":"vip-monthly","nameVi":"Priority tháng","durationDays":30,
+                      "priceVnd":99000,"autoRenew":true,"grantsAnnualDiscount":false,"expiryPolicy":0}]
+                    """;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(plansJson, System.Text.Encoding.UTF8, "application/json")
+                });
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+
     private void RegisterServices()
     {
         var httpFactory = new Mock<IHttpClientFactory>();
         httpFactory.Setup(f => f.CreateClient(It.IsAny<string>()))
-            .Returns(new HttpClient { BaseAddress = new Uri("http://localhost") });
+            .Returns(new HttpClient(new StubPlansHandler()) { BaseAddress = new Uri("http://localhost") });
         Services.AddSingleton(httpFactory.Object);
         Services.AddSingleton(new PriorityMembershipHttpService(
             httpFactory.Object, NullLogger<PriorityMembershipHttpService>.Instance));

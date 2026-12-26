@@ -504,15 +504,31 @@ namespace VanAn.Gateway
                 });
 
                 // PR1A (VanAn Priority): consent/sharing writes are customer-authenticated legal
-                // actions. 30/hour/IP matches the existing customer write/upload abuse pattern;
+                // actions. 30/hour matches the existing customer write/upload abuse pattern;
                 // reads remain unrestricted.
+                // F14 round 2: partition theo customer token thay IP — endpoint này đã
+                // customer-authenticated nên per-customer đúng ngữ nghĩa hơn per-IP, đồng thời
+                // né hẳn vấn đề XFF/ForwardLimit=1/Cloudflare khiến per-IP không khả thi
+                // (client-supplied XFF không bao giờ được middleware xử lý → toàn hệ thống
+                // share chung bucket của nginx edge). Fallback IP cho request không token.
                 options.AddPolicy("priority-write", context =>
 
                 {
 
-                    string clientIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                    string partitionKey;
+                    var token = context.Request.Headers["X-Customer-Token"].FirstOrDefault();
+                    if (!string.IsNullOrEmpty(token))
+                    {
+                        var hash = System.Security.Cryptography.SHA256.HashData(
+                            System.Text.Encoding.UTF8.GetBytes(token));
+                        partitionKey = "cust:" + Convert.ToHexString(hash)[..16];
+                    }
+                    else
+                    {
+                        partitionKey = "ip:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+                    }
 
-                    return RateLimitPartition.GetFixedWindowLimiter(clientIp, _ => new FixedWindowRateLimiterOptions
+                    return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
 
                     {
 
