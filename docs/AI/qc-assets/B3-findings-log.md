@@ -193,3 +193,8 @@ Evidence chain (order 01a2ac09, 2026-12-25 07:10):
 - **Fix**: mirror enums client-side (names khớp Domain.cs) + JsonStringEnumConverter trong _jsonOpts; test T22 mock cập nhật string format.
 - **Bài học systemic**: (1) fail-open + LogDebug = bug — cân nhắc LogWarning cho deserialization failure; (2) CatalogHttpService đã từng hit và fix đúng pattern này (có comment) nhưng knowledge không lan sang Priority services — cùng dạng debt như F15 canonicalization; (3) các Priority service khác (concierge/credentials/privacy/onboarding) cần audit cùng lỗi — chưa audit hết.
 - **Minor phát hiện kèm**: wallet balance QC customer vẫn 50k sau check-in theater — cần xác minh burn flow (chưa rõ burn lúc nào).
+
+### F18 VERIFIED (2026-12-26 ~21:05 +07)
+- Deploy `d8b8d06e` xong: DOM có đầy đủ `plan-picker`, `plan-option/badge/buy/gift-vip-*` (3 plans), `membership-card` (+ "Đăng ký Premium"), wallet card "Nạp credit VIP" — lần đầu tiên money-path UI render trên production.
+- Visual RV đợt 1a đồng thời PASS: badge "ĐỀ XUẤT" trên vip-ticket-week, giá 50.000đ + framing "≈7.143đ/ngày", benefit checkmarks, "Mua gói này" full-width, "Tặng người thân" ghost.
+- T27/T28 flake phân loại xong: load-induced (WaitForAssertion 5s timeout khi máy đang build song song); baseline + post-fix đều 11/11 khi máy rảnh. Không phải regression. Debt: nâng timeout hoặc retry cho hub tests.
