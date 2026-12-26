@@ -133,6 +133,7 @@
             }
             _error = result?.Error switch
             {
+                "unauthorized" => "Phiên đăng nhập đã hết hạn — đăng nhập lại rồi mua tiếp.",
                 "already_subscribed" => "Bạn đã có gói đang hiệu lực — hết hạn mới mua tiếp được.",
                 "mechanism_disabled" or "membership_disabled" or "price_not_configured" or "plan_inactive"
                     => "Gói này tạm chưa mở bán — vui lòng quay lại sau.",

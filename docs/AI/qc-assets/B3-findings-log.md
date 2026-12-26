@@ -224,3 +224,27 @@ Evidence chain (order 01a2ac09, 2026-12-25 07:10):
 - **Debt**: (1) cân nhắc JetStream durable consumer cho money events (NATS server đã bật
   jetstream:true); (2) non-Burned outcomes (NoFee/NoCredit/AlreadyProcessed) không log —
   reconcile mò bằng ledger gap; (3) audit đối chiếu session↔burn định kỳ (settlement phase).
+
+## F21 (P1 visual): Priority elevation scope thiếu ::deep — card trắng + text kem = trắng-on-trắng
+- **Phát hiện**: user báo "khó đọc chữ" trên /priority production — membership card + wallet
+  section render nền trắng với chữ kem (#F8F5EA) gần như vô hình.
+- **Root cause**: `PriorityElevationScope.razor.css` dùng descendant selectors thường
+  (`.vanan-priority-elevation .card`) — Blazor scoped CSS gắn attribute vào mọi selector
+  segment → rule chỉ khớp elements cùng component, KHÔNG lan sang child components
+  (PriorityMembershipCard/PriorityWalletCard/...). `.card` rơi về Bootstrap default trắng,
+  còn text vẫn inherit màu kem từ wrapper → trắng-on-trắng. Vars map (--bs-*) vẫn cascade
+  đúng nên buttons có màu accent — che giấu bug một phần.
+- **Fix**: toàn bộ descendant rules → `::deep` (theo đúng intent gốc của scope).
+- **Bài học**: mọi scoped CSS định style cho descendant components bắt buộc ::deep;
+  verify visual trên production, không chỉ DOM presence.
+
+## F22 (P2 UX): 401 token hết hạn hiển thị "Không tạo được link thanh toán" — sai ngữ nghĩa
+- **Phát hiện**: user bấm "Mua gói này" 21:52 +07 → server trả 401 (customer token hết hạn)
+  → client rơi vào generic error "Không tạo được link thanh toán" (đọc như lỗi payment).
+- **Evidence**: gateway log `subscribe-plan → 401` 14:52:29 UTC; response
+  `{"error":"Token không hợp lệ hoặc đã hết hạn."}` → Error không match switch → generic.
+- **Fix**: SubscribePlanAsync + SubscribeAsync detect 401/403 → Error="unauthorized" →
+  picker hiện "Phiên đăng nhập đã hết hạn — đăng nhập lại rồi mua tiếp."
+- **Debt**: silent refresh+retry qua RefreshTokenAsync (sliding renewal đã có) — cần
+  session service sở hữu token để propagate lên hub. Cũng nên xét pilot-limitation UX:
+  member active vẫn thấy nút Mua → click mới biết already_subscribed.

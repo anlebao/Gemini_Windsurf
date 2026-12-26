@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 
@@ -55,6 +56,8 @@ public class PriorityMembershipHttpService(
         request.Headers.Add("X-Customer-Token", customerToken);
         request.Content = JsonContent.Create(new { period });
         var resp = await _httpClient.SendAsync(request, ct);
+        if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            return new PrioritySubscribeResultModel(false, "unauthorized", null, null, null, null, null);
         var body = await resp.Content.ReadFromJsonAsync<PrioritySubscribeResultModel>(_jsonOpts, ct);
         if (body is null)
             return new PrioritySubscribeResultModel(false, $"http_{(int)resp.StatusCode}", null, null, null, null, null);
@@ -96,6 +99,8 @@ public class PriorityMembershipHttpService(
         request.Headers.Add("X-Customer-Token", customerToken);
         request.Content = JsonContent.Create(new { planCode, returnUrl });
         var resp = await _httpClient.SendAsync(request, ct);
+        if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            return new PrioritySubscribeResultModel(false, "unauthorized", null, null, null, null, null);
         var body = await resp.Content.ReadFromJsonAsync<PrioritySubscribeResultModel>(_jsonOpts, ct);
         if (body is null)
             return new PrioritySubscribeResultModel(false, $"http_{(int)resp.StatusCode}", null, null, null, null, null);
