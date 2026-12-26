@@ -90,6 +90,10 @@
 
 ## 3b. HTX QC Pass theo user-guide (2026-12-25) — coverage ~95%, 14 tickets filed
 
+**Batch fixes merged main:** batch 1 `fix/htx-qc-p1` (PR #223: #218 UI tạo tenant HTX, #219 Razor literal, #220 maker-checker fail-loud, #221 flag-stamping, #222 fund auto-post+delete draft NQ) · batch 2 `fix/htx-qc-batch2` (PR #224: #210 OTP verification thật, #213 anti-gaming 409, #215 member registry UX + edit capital, #216 dropdown HTX, #217 FormatApiError). User guide updated `b30f170e`. **⏸️ CD prod DEFERRED — GCP `vanan-prod` billing OFF (VPS suspended, prod down) — chờ user re-enable rồi `gh run rerun`.**
+
+**Dashboard member Phase 1 ✅ `c3627ef2` (2026-12-26):** money story waterfall trên `/coop/statement` — `MemberMoneyStoryDto` + run mới nhất/Estimated-theo-NQ + TNCN/thực nhận + points context (UsageWeight/LaborWeight/TotalUsage/TotalLabor) + marginal simulator. 13/13 MemberStatement + 7/7 CoopStatement tests. Task card `docs/AI/tasks/htx_economic_ui/task_htx_member_dashboard.md` — Phase 2 (action center+notif) + Phase 3 (GroupOffer) chưa làm.
+
 QC test toàn bộ guide `docs/guides/htx-user-guide.md` trên demo. **14 issues vào Project #2 Backlog**: #209 P1 (demo thiếu instance HTX → portal entry không render) · #210 P0 (guest chưa OTP nộp hồ sơ được Level1Otp) · #211 P2 (thiếu CharterUrl) · #212 closed (accounts) · #213 P1 (duyệt đơn khi đã là member → 500) · #214 P2 (UI polish) · #215 P1 (members page thiếu tên/JoinedAt/edit capital) · #216 P2 (governance trống + RV tenant artifacts — root cause corrected: 4 tenants trùng tên thật trong DB) · #217 P1 (error lộ raw JSON + internal URL — systemic, fix ở API client layer) · **#218 P1 (KHÔNG có UI tạo tenant HTX — cả 2 form hardcode Company/HKD → toàn bộ 7.1 không self-service được)** · #219 P2 (Razor email-pattern bug `v@d.TemplateVersion` render literal — fix `v@(d.TemplateVersion)`) · **#220 P1 (maker-checker VÔ HIỆU — cùng 1 sysadmin generate+approve được; guard domain tồn tại nhưng identity propagation không ổn định: Computed≠Approved user id cho cùng 1 người; cần investigation JWT sub cho platform admin)** · **#221 P1 (order flag-stamping chỉ resolve member qua tenant-ownership, bỏ sót individual members + không check MembershipType → hạch toán sai 511/512 hệ thống — root cause của mọi reconcile mismatch)** · #222 P2 (fund auto-posting gap + draft NQ không xóa được + clarify sàn quỹ validation).
 
 **PASS đáng chú ý**: full chain 7.3 chạy được end-to-end trên UI thật (draft NQ → Kiểm tra validation pháp lý 5 cảnh báo chính xác → approve → generate run → approve run → voucher PC-2026-00002 tự sinh → mark Paid) · cross-system consistency tuyệt đối (statement↔patronage↔fund↔run khớp từng đồng) · config Điều lệ validation+versioning+audit · governance nhiệm kỳ/chức danh mutation pass (đã seed Nhiệm kỳ I + Chủ tịch HĐQT cho demo) · dossier generation sinh .docx thật với hash + disclaimer pháp chế · guard CE-1.2/CE-3 immutability chặn đúng · admission rules override audit persisted.
@@ -102,7 +106,7 @@ QC test toàn bộ guide `docs/guides/htx-user-guide.md` trên demo. **14 issues
 
 | # | Việc | Context |
 |---|---|---|
-| 0 | **HTX QC backlog triage** — 14 tickets Project #2 (3×P1 critical: #218 no-UI-create-HTX, #220 maker-checker vô hiệu, #221 flag-stamping sai TK) | xem mục 3b |
+| 0 | **HTX dashboard Phase 2/3** — action center + notifications + GroupOffer (task card) · **CD prod blocked: GCP billing `vanan-prod`** | xem mục 3b |
 | 1 | ~~HTX admission rules~~ ✅ DONE 2026-12-25 — develop `c84b7774` + RV pass | backward-compat 200 · rule-check blocker · 409 enforcement · override+audit persisted · rule CRUD round-trip — chi tiết task card |
 | 2 | **VANAN PRIORITY PR3C+** | cards `docs/AI/tasks/vanan_priority/` — PR2D/E/F/PR3A done + RV demo |
 | 3 | **BC3 combo pilot** | Tingee merchant + purchase→redeem e2e + QR camera test; đổi `.env.test` KHACHLINK_URL |
@@ -192,4 +196,4 @@ Demo:  CF tunnel → nginx → demo-* containers (gateway, shoperp, khachlink,
 * **2026-12-19 (VANAN DEMO HOST LIVE):** Debian 13 unattended trên HP 4GB + CF tunnel · mass-provision + firstboot + make-demo-usb v3 · RV sweep 26+17 PASS · seeding done (instance + metering 100k + tenants).
 * **2026-12-15 (PRIORITY SRS v2.0 + 13 cards):** consent engine PR1A–D implemented + RV prod; PR2A/B/C done 16/12.
 
-> **Last Updated:** 2026-12-24 · **Current Branch:** `main` @ `f1557e4e`
+> **Last Updated:** 2026-12-26 · **Current Branch:** `main` @ `c3627ef2`

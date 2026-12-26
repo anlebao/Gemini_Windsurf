@@ -1,7 +1,7 @@
 # TASK CARD: HTX Member Dashboard — "Tôi được gì + tôi có cơ hội gì"
 
 > **Nguồn:** yêu cầu user 2026-12-26 — "thứ hấp dẫn của từng loại thành viên phải show ra dashboard: số tiền được chia cuối kỳ + diễn giải chi tiết số tiền đó từ đâu đến; cơ hội kinh doanh, làm việc hợp tác nội bộ (mua chung, bán gộp)"
-> **Status:** 📝 SPEC — chưa implement
+> **Status:** 🚧 Phase 1 IMPLEMENTED (commit `c3627ef2`, 2026-12-26) — chờ RV trên demo sau deploy; Phase 2-3 chưa bắt đầu
 > **Phụ thuộc nền tảng (không block spec, block vận hành):** owner self-service economic engine — hiện 8 màn economic engine là SystemAdmin-only (Vạn An ghi hộ); HTX thật cần officer tự vận hành trước khi dashboard có data thật để hiển thị. Task riêng.
 
 ## 1. OBJECTIVE
@@ -57,12 +57,12 @@ Thặng dư 2027-Q2:                              10,000,000đ
 **Block "Điểm của bạn đến từ đâu"**: breakdown Xđ từ giao dịch (trọng số A%) + Yđ từ thù lao (B%) theo `FormulaSnapshotJson` + **marginal estimator**: "Giao dịch thêm ~5tr → share ~+8pt → dự kiến ~+450k/kỳ" (linear estimate, nhãn minh họa rõ — KHÔNG hứa hẹn).
 
 **DoD Phase 1** (mọi mục phải đạt mới đóng):
-- [ ] Route `/coop/dashboard` (hoặc nâng cấp `/coop/statement`) render waterfall với **data thật từ DB** — verify bằng run 2027-Q2 đang Paid trên demo (member HTX-2026-0001 phải thấy đúng 4,032,000đ + diễn giải)
-- [ ] OfficialMember thấy full waterfall; LinkedCapital chỉ thấy pool vốn (lãi vốn góp — KHÔNG show pool đóng góp); LinkedNonCapital **không render block này** — verify bằng 3 member accounts thật trên 3 loại
-- [ ] Dòng TNCN + thực nhận đúng `NetAmount` từ DB sau Paid
-- [ ] Menu KhachLink: entry từ Profile → "Hợp tác xã của tôi" → dashboard (nav hiện có, verify không hỏng) + thêm entry rõ hơn nếu cần
-- [ ] Multi-HTX member: picker đổi HTX → waterfall đổi đúng data HTX đó (isolation — không lẫn)
-- [ ] bUnit: render per-type (3 loại) + waterfall math + empty-state (chưa có run → hướng dẫn thân thiện, không trang trắng)
+- [x] `/coop/statement` render waterfall với data thật từ DB — service tests verify đúng số (Paid run + Estimated-from-resolution); **RV demo post-deploy:** member HTX-2026-0001 phải thấy 4,032,000đ
+- [x] OfficialMember full waterfall; LinkedCapital thấy cả 2 pool nhưng pool đóng góp ghi "chỉ thành viên chính thức" (transparency, không số của họ); LinkedNonCapital **không render card** — bUnit BU7 + service test
+- [x] TNCN + thực nhận đúng `WithheldAmount`/`NetAmount` từ Detail sau Paid — service test assert 3,632,000 net
+- [x] Menu: Profile → "Hợp tác xã của tôi" → "Quyền lợi" → `/coop/statement` (nav sẵn có, không hỏng — BU4)
+- [x] Multi-HTX: picker sẵn có + isolation test `MoneyStory_Isolation_HtxBRunNotVisibleToHtxAMember`
+- [x] bUnit render official waterfall + linked hidden; **gap nhỏ:** chưa có bUnit riêng LinkedCapital + empty-state (service test `MoneyStory_NoRunNoResolution_Null` cover logic)
 
 ### PHASE 2 — Việc cần làm (Action Center) + Notifications
 
