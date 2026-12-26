@@ -35,7 +35,7 @@ public class PriorityMembershipCardTests : TestContext
             {
                 const string plansJson = """
                     [{"code":"vip-monthly","nameVi":"Priority tháng","durationDays":30,
-                      "priceVnd":99000,"autoRenew":true,"grantsAnnualDiscount":false,"expiryPolicy":0}]
+                      "priceVnd":99000,"autoRenew":true,"grantsAnnualDiscount":false,"expiryPolicy":"NeverExpires"}]
                     """;
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
@@ -62,11 +62,11 @@ public class PriorityMembershipCardTests : TestContext
     private static PriorityMembershipViewModel PremiumActive(
         DateTime? periodEnd = null, string? pendingUrl = null, bool autoRenew = true)
         => new(MembershipId, CustomerId,
-            Level: 1,          // Premium
-            Status: 1,         // Active
+            Level: PriorityMembershipLevelMirror.Premium,
+            Status: PriorityMembershipStatusMirror.Active,
             StartedAt: DateTime.UtcNow.AddMonths(-2),
-            SubscriptionId, Period: 1,
-            SubscriptionStatus: 1, // Active
+            SubscriptionId, Period: SubscriptionPeriodMirror.Monthly,
+            SubscriptionStatus: PrioritySubscriptionStatusMirror.Active,
             PriceVnd: 99_000m,
             CurrentPeriodStart: DateTime.UtcNow.AddDays(-10),
             CurrentPeriodEnd: periodEnd ?? DateTime.UtcNow.AddDays(20),
@@ -76,7 +76,7 @@ public class PriorityMembershipCardTests : TestContext
             PendingCheckoutUrl: pendingUrl);
 
     private static PriorityMembershipViewModel FreeNoSubscription()
-        => new(null, CustomerId, 0, 0, null, null, null, null, null, null, null, false, null, null, null);
+        => new(null, CustomerId, PriorityMembershipLevelMirror.Free, PriorityMembershipStatusMirror.None, null, null, null, null, null, null, null, false, null, null, null);
 
     [Fact(DisplayName = "T22a: membership card render level Premium + hạn")]
     public void Card_Renders_Level_And_Expiry()

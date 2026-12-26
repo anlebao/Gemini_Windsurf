@@ -173,3 +173,23 @@ Evidence chain (order 01a2ac09, 2026-12-25 07:10):
 - CI hygiene: PaymentGatewayTests + T22d đỏ từ F15a/b (test staleness) — CD deploy bất kể CI
   nên miss. Đã fix cùng commit b1c68ba4, verified 39/39 local. **Rule mới: không bao giờ coi
   deploy xong khi CI đỏ — check `gh run list` trước khi tuyên bố PASS.**
+
+## Case 5.3 PASS (2026-12-26, evidence: user screenshot)
+- Staff chưa cờ VIP mở /priority/inbox → deny-state rõ "Khu vực nhân viên VIP — Bạn chưa được
+  gắn phục vụ khách VIP", không lộ data khách. Menu vẫn hiện = discovery tốt.
+
+## F19 (P3 cosmetic): nút refresh Priority Inbox leak text "arrow-clockwise"
+- Icon class render thành visible text thay vì icon — xem screenshot 5.3.
+
+## F14 VERIFIED PASS (2026-12-26 18:20, image round 2)
+- QC token burst direct nginx: đúng 30×200 rồi 429 — fixed window 30/h/customer enforce chuẩn
+- Token giả khác: 401 không phải 429 → partition tách biệt. Pilot blocker gỡ xong.
+
+## F18 — Priority money-path UI không bao giờ render trên production (CRITICAL, latent)
+- **Phát hiện**: 2026-12-26 visual RV sau deploy UI đợt 1 — plan picker/wallet/membership card hoàn toàn vắng trong DOM dù API trả 200 đủ data.
+- **Root cause**: contract drift client/server. Gateway serialize enum dạng STRING (`JsonStringEnumConverter` global, 2_Gateway/Program.cs) — vd `"level":"Premium"`, `"expiryPolicy":"ExpiresWithDuration"`. KhachLink client models khai báo `int` + `_jsonOpts` không có enum converter → STJ throw JsonException → catch fail-open → component ẩn im lặng.
+- **Evidence**: production response `/api/v1/priority/membership/me` trả string enums; DOM test không có bất kỳ testid plan/wallet nào; `blazor-error-ui` hidden (không crash — fail silent by design).
+- **Impact**: khách KHÔNG THỂ mua VIP qua UI từ trước tới nay — B4 chỉ pass vì drive bằng API trực tiếp. Money path UI chết hoàn toàn. Fail-open pattern che giấu bug: không error log nào surfaced (LogDebug).
+- **Fix**: mirror enums client-side (names khớp Domain.cs) + JsonStringEnumConverter trong _jsonOpts; test T22 mock cập nhật string format.
+- **Bài học systemic**: (1) fail-open + LogDebug = bug — cân nhắc LogWarning cho deserialization failure; (2) CatalogHttpService đã từng hit và fix đúng pattern này (có comment) nhưng knowledge không lan sang Priority services — cùng dạng debt như F15 canonicalization; (3) các Priority service khác (concierge/credentials/privacy/onboarding) cần audit cùng lỗi — chưa audit hết.
+- **Minor phát hiện kèm**: wallet balance QC customer vẫn 50k sau check-in theater — cần xác minh burn flow (chưa rõ burn lúc nào).

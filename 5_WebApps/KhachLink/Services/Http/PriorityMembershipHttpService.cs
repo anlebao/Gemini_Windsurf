@@ -16,7 +16,14 @@ public class PriorityMembershipHttpService(
     private readonly HttpClient _httpClient = httpClientFactory.CreateClient("gateway");
     private readonly ILogger<PriorityMembershipHttpService> _logger = logger;
 
-    private static readonly JsonSerializerOptions _jsonOpts = new() { PropertyNameCaseInsensitive = true };
+    // Gateway serializes enums as strings (JsonStringEnumConverter globally in 2_Gateway/Program.cs)
+    // — client MUST mirror that or every enum-bearing payload throws JsonException and the
+    // fail-open catch hides the component silently (F18: picker/wallet/membership never rendered).
+    private static readonly JsonSerializerOptions _jsonOpts = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+    };
 
     /// <summary>GET /me — null on any failure (fail-open: card stays hidden).</summary>
     public async Task<PriorityMembershipViewModel?> GetMyMembershipAsync(string customerToken, CancellationToken ct = default)
@@ -115,7 +122,8 @@ public class PriorityMembershipHttpService(
     }
 }
 
-/// <summary>PR6C — mirror PriorityPlanView (Gateway). ExpiryPolicy int mirror enum server-side.</summary>
+/// <summary>PR6C — mirror PriorityPlanView (Gateway). Enum mirrors 1_Shared/Domain.cs —
+/// server emits string names (JsonStringEnumConverter), NOT numeric values.</summary>
 public sealed record PriorityPlanModel(
     string Code,
     string NameVi,
@@ -123,10 +131,10 @@ public sealed record PriorityPlanModel(
     decimal PriceVnd,
     bool AutoRenew,
     bool GrantsAnnualDiscount,
-    int ExpiryPolicy)
+    CreditExpiryPolicyMirror ExpiryPolicy)
 {
     /// <summary>Vé VIP ngắn hạn: credit hết hạn theo duration — không gia hạn.</summary>
-    public bool IsTicket => !AutoRenew && ExpiryPolicy == 1; // CreditExpiryPolicy.ExpiresWithDuration
+    public bool IsTicket => !AutoRenew && ExpiryPolicy == CreditExpiryPolicyMirror.ExpiresWithDuration;
 }
 
 /// <summary>PR6C — mirror CreditWalletView (Gateway): balance + lots FEFO order.</summary>
@@ -146,12 +154,12 @@ public sealed record PriorityCreditLotModel(
 public sealed record PriorityMembershipViewModel(
     Guid? MembershipId,
     Guid CustomerId,
-    int Level,
-    int Status,
+    PriorityMembershipLevelMirror Level,
+    PriorityMembershipStatusMirror Status,
     DateTime? StartedAt,
     Guid? SubscriptionId,
-    int? Period,
-    int? SubscriptionStatus,
+    SubscriptionPeriodMirror? Period,
+    PrioritySubscriptionStatusMirror? SubscriptionStatus,
     decimal? PriceVnd,
     DateTime? CurrentPeriodStart,
     DateTime? CurrentPeriodEnd,
@@ -160,10 +168,17 @@ public sealed record PriorityMembershipViewModel(
     DateTime? CancelledAt,
     string? PendingCheckoutUrl)
 {
-    public bool IsPremium => Level == 1; // PriorityMembershipLevel.Premium
-    public bool HasActiveSubscription => SubscriptionStatus is 1 or 2; // Active | Grace
+    public bool IsPremium => Level == PriorityMembershipLevelMirror.Premium;
+    public bool HasActiveSubscription => SubscriptionStatus is PrioritySubscriptionStatusMirror.Active or PrioritySubscriptionStatusMirror.Grace;
     public bool HasPendingPayment => !string.IsNullOrEmpty(PendingCheckoutUrl);
 }
+
+/// <summary>Enum mirrors — names MUST match 1_Shared/Domain.cs exactly (string deserialization).</summary>
+public enum CreditExpiryPolicyMirror { ExpiresWithDuration = 1, NeverExpires = 2 }
+public enum PriorityMembershipLevelMirror { Free = 0, Premium = 1 }
+public enum PriorityMembershipStatusMirror { None = 0, Active = 1, Grace = 2, Expired = 3, Cancelled = 4 }
+public enum SubscriptionPeriodMirror { Monthly = 1, Annual = 2, Ticket = 3 }
+public enum PrioritySubscriptionStatusMirror { PendingPayment = 0, Active = 1, Grace = 2, Expired = 3, Cancelled = 4 }
 
 public sealed record PrioritySubscribeResultModel(
     bool Success,
