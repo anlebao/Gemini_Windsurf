@@ -51,3 +51,64 @@ Evidence chain (order 01a2ac09, 2026-12-25 07:10):
 - Service-level unit test cho F9a gate còn thiếu (constructor wiring nặng) — verify đợt này bằng live E2E positive-data.
 - F3 sync gap: v1 EffectiveTo closure không replicate PG (canonical SQLite đúng) — nguyên nhân chưa xác định, có thể cùng class với F9b/c (config sync payload).
 - Gateway resolver discards POS-attested PrioritySessionId by design (anti-fraud) — hiện không cắn vì POS tạo local, nhưng latent nếu POS order bao giờ route qua gateway checkout.
+
+## F9 cluster — FIXED & VERIFIED (commit 81ff1732, deployed 25/12 ~15:35)
+- Retest order POS: fee 20k cả 2 phía SQLite+PG, CustomerId+session link đủ, configVersion=2 — positive-data PASS
+
+## F10 (P1 — must-fix trước pilot): phí VIP vô hình trên POS + bill in
+- Tổng tiền có cộng 20k nhưng không có dòng "Phụ thu dịch vụ ưu tiên" trên POS Payment.razor lẫn bill in
+- Khách tại quầy thấy tổng cao hơn tổng món không lời giải thích — đúng điều gate kế toán muốn tránh
+- Chỉ KhachLink checkout (khách tự order) render dòng phí. Batch fix cùng F1+F2 (display-layer)
+
+## F11 (P3 tooling): dev-token không emit CustomerCreated sync event
+- OTP path production không bị. QC workaround: insert outbox event thủ công vào SQLite
+
+## F12 (P1 code drift): membership card UI gọi legacy /subscribe
+- Legacy endpoint đọc config cứng PriorityMembership:MonthlyPriceVnd (chưa set + binary month/annual)
+- Catalog DB đúng nhưng UI chưa migrate sang subscribe-plan → khách bấm đăng ký vé từ card = gãy price_not_configured
+
+## F13 (deploy gap — chặn B4): Tingee credentials rỗng trên demo
+- Tingee__ClientId/ClientSecret len=0 trong gateway container — chưa provision vào .env.demo
+- BaseUrl đang trỏ UAT (uat-open-api.tingee.vn) không phải production
+- B4 money-path không test được cho tới khi user provision credentials
+
+## B5 negative cases — kết quả
+| Case | Kết quả | Evidence |
+|---|---|---|
+| N1 checkin trước opt-in | ✅ PASS 403 priority_checkin_denied | |
+| N2a idempotency cùng key | ✅ PASS cùng session existing:true | |
+| N2b idempotency khác key | ✅ PASS dedupe open-session chặt, DB đúng 1 row | |
+| N3 magic QR single-use | ✅ PASS consume#1 ok, consume#2 token_consumed | |
+| N4 fake Tingee webhook | ✅ PASS 401 invalid_signature (cả no-sig lẫn garbage-sig) | /api/payments/tingee/webhook |
+| N5 garbage bootstrap token | ✅ PASS token_invalid | |
+| N6 open-redirect qua returnUrl onboarding | ✅ PASS — param dead, không lưu không render | |
+| N7 open-redirect qua login returnUrl | ✅ PASS by code-review — PostLoginRedirect.Sanitize local-only | |
+| N8 rate limiting | đang test — nghi vấn XFF/knownproxies no-op | |
+| Orphan subscription rows sau payment fail | ✅ PASS — không có row thừa, rollback sạch | |
+
+## F14 (P1 — pilot blocker vận hành): rate limiter partition sai — cả hệ thống share 30 write/giờ
+- Evidence: burst 15 request với X-Forwarded-For GIẢ MẠO KHÁC NHAU từng request (9.9.9.1→15) vẫn 429 sau 3 request
+- Nghĩa là partition key = IP của nginx ingress container, không phải client thật → TOÀN BỘ khách/tenant share chung 30 write/h cho mọi endpoint priority-write (opt-in, mode, check-in...)
+- Pilot cafe có >30 checkin+optin/giờ toàn hệ thống = 429 hàng loạt
+- Root cause: Program.cs ~2489 `KnownProxies = { }` + `KnownNetworks = { }` là collection-initializer RỖNG = no-op, comment ghi "Clear loopback restrictions" nhưng không clear gì cả → XFF không được trust
+- Fix đúng: `options.KnownNetworks.Clear(); options.KnownProxies.Clear();` (trust nginx ingress có kiểm soát — XFF do chính nginx chain append)
+- Lưu ý chiều ngược lại: hiện trạng cũng chặn spoof-bypass (tốt), nên fix phải đi kèm verify nginx là entry duy nhất
+| N9 TTL expiry session | ✅ PASS — session hết hạn → check-in tạo session mới, cũ chuyển Expired/Timeout (lazy sweep đúng) | backdate test |
+| N10 magic token expiry | ✅ PASS token_expired | backdate ExpiresAtUtc |
+- Positive security notes: bootstrap token store dạng SHA256 hash không plaintext; webhook signature enforce; no orphan rows sau payment fail
+
+## F15 (P0 money-path — FIXED trong ngày): Tingee signature không bao giờ đúng với payload tiếng Việt
+- Root cause chain hoàn chỉnh:
+  1. .NET JsonSerializer escape non-ASCII (\uXXXX) nhưng Tingee server canonicalize (parse+re-stringify raw unicode) trước khi verify HMAC → mọi payload có ký tự non-ASCII = 97 invalid signature
+  2. Description subscription có em-dash "—" → luôn non-ASCII → payment link membership không bao giờ tạo được kể cả credentials đúng
+  3. Bonus: orderRef "PS/GP/PG{guid:N}" = 34 ký tự > giới hạn 32 của Tingee → sẽ fail validation ngay sau khi signature xong
+- Proven bằng probe trực tiếp: raw UTF-8 + sign raw = code 00 Success có checkout URL thật
+- Fix: UnsafeRelaxedJsonEscaping cho serialize + CompactRef base64url(22 chars)
+- QUAN TRỌNG: đây là bug tiềm ẩn production từ trước — mọi giao dịch Tingee qua gateway đều broken, không phải chỉ demo
+
+## F16 (ops incident — root cause của cả chuỗi 502): IMAGE_TAG=dev sudo docker compose
+- sudo strip env var → compose fallback image :latest (stale) thay vì :dev
+- Container chạy image cũ thiếu hẳn priority membership controllers → fallback route → 502
+- Che giấu bởi: nhiều endpoint priority tồn tại song song ở ShopERP nên fallback chain vẫn trả kết quả đúng → tưởng hệ thống khỏe
+- Lesson: KHÔNG BAO GIỜ `VAR=x sudo docker compose` — phải `sudo VAR=x docker compose` hoặc bỏ sudo (vanan thuộc docker group)
+- Cần thêm vào cd-deployment rules + có thể cả guard trong dev-watch/deploy docs

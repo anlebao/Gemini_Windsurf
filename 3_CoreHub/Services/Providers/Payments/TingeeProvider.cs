@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -79,7 +80,13 @@ public static class TingeeGatewaySignature
 /// </summary>
 public sealed class TingeeProvider : IPaymentProvider
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    // QC F15: Tingee canonicalize body (parse + re-stringify raw unicode như JSON.stringify)
+    // trước khi verify signature — escape \uXXXX mặc định của .NET làm lệch bytes → mọi
+    // payload có ký tự non-ASCII (mô tả tiếng Việt, em-dash) bị 97 invalid signature.
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
     private readonly HttpClient _http;
     private readonly TingeeGatewayOptions _opt;
     private readonly ILogger<TingeeProvider> _logger;
@@ -119,7 +126,7 @@ public sealed class TingeeProvider : IPaymentProvider
         if (!string.IsNullOrWhiteSpace(config.ShopId))
             payload["shopId"] = config.ShopId;
 
-        var body = JsonSerializer.Serialize(payload);
+        var body = JsonSerializer.Serialize(payload, Json);
         var timestamp = TingeeGatewaySignature.TimestampUtc7(DateTime.UtcNow);
 
         using var req = new HttpRequestMessage(HttpMethod.Post, "v1/payment-gateway/create-link")

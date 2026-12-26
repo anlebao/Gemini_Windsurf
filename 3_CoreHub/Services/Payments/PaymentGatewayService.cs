@@ -32,6 +32,12 @@ public enum WebhookResult
 /// </summary>
 public sealed class PaymentGatewayService
 {
+    /// <summary>QC F15b: Tingee orderId ≤32 ký tự (hex GUID:N + prefix 2 = 34 — quá dài).
+    /// Nén lossless base64url(16 bytes) = 22 ký tự → ref tổng 24. Webhook match equality,
+    /// không cần decode.</summary>
+    private static string CompactRef(string prefix, Guid id)
+        => prefix + Convert.ToBase64String(id.ToByteArray()).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+
     private readonly IVanAnDbContext _db;
     private readonly IEnumerable<IPaymentProvider> _providers;
     private readonly IWalletService _wallet;
@@ -112,7 +118,7 @@ public sealed class PaymentGatewayService
         if (existing != null) return existing;
 
         var paymentProvider = ResolveProvider(cfg.Provider);
-        var orderRef = $"GP{orderId:N}";
+        var orderRef = CompactRef("GP", orderId);
         var link = await paymentProvider.CreatePaymentLinkAsync(
             cfg, orderRef, amount, $"Thanh toan don hang {orderRef}", returnUrl, ct);
         if (!link.Success || string.IsNullOrWhiteSpace(link.CheckoutUrl))
@@ -147,7 +153,7 @@ public sealed class PaymentGatewayService
                 "No platform-level payment provider config (TenantId.Empty) — " +
                 "seed Tingee config for Vạn An platform trước khi bán membership.");
 
-        var subRef = $"PS{subscriptionId:N}";
+        var subRef = CompactRef("PS", subscriptionId);
         var existing = await _db.GatewayPayments.IgnoreQueryFilters()
             .Where(g => g.Provider == cfg.Provider && g.ProviderOrderRef == subRef
                 && g.Status == GatewayPaymentStatus.Pending && g.Amount == amountVnd)
@@ -186,7 +192,7 @@ public sealed class PaymentGatewayService
                 "No platform-level payment provider config (TenantId.Empty) — " +
                 "seed Tingee config for Vạn An platform trước khi bán gift.");
 
-        var giftRef = $"PG{giftCodeId:N}";
+        var giftRef = CompactRef("PG", giftCodeId);
         var existing = await _db.GatewayPayments.IgnoreQueryFilters()
             .Where(g => g.Provider == cfg.Provider && g.ProviderOrderRef == giftRef
                 && g.Status == GatewayPaymentStatus.Pending && g.Amount == amountVnd)
