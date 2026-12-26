@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using VanAn.Shared.Domain.Aggregates.PaymentAggregate;
@@ -83,9 +84,13 @@ public sealed class TingeeProvider : IPaymentProvider
     // QC F15: Tingee canonicalize body (parse + re-stringify raw unicode như JSON.stringify)
     // trước khi verify signature — escape \uXXXX mặc định của .NET làm lệch bytes → mọi
     // payload có ký tự non-ASCII (mô tả tiếng Việt, em-dash) bị 97 invalid signature.
+    // QC F15b: numbers cũng bị canonicalize — decimal 50000.00m (scale từ DB decimal(18,2))
+    // serialize "50000.00" nhưng canonical form là "50000" → cũng 97. Metering
+    // TingeePaymentClient đã verify cả 2 rule này trên prod 2026-11-19.
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        Converters = { new CanonicalDecimalJsonConverter() }
     };
     private readonly HttpClient _http;
     private readonly TingeeGatewayOptions _opt;
@@ -238,4 +243,23 @@ public sealed class TingeeProvider : IPaymentProvider
 
     private static string Truncate(string? s, int max)
         => string.IsNullOrEmpty(s) ? string.Empty : (s.Length <= max ? s : s[..max]);
+
+    /// <summary>
+    /// Canonical decimal cho Tingee signature — strip trailing zeros, integral decimal
+    /// ghi dạng integer ("50000" không phải "50000.00"). Port từ metering
+    /// TingeePaymentClient.CanonicalDecimalJsonConverter (verified prod 2026-11-19).
+    /// </summary>
+    private sealed class CanonicalDecimalJsonConverter : JsonConverter<decimal>
+    {
+        public override decimal Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => reader.GetDecimal();
+
+        public override void Write(Utf8JsonWriter writer, decimal value, JsonSerializerOptions options)
+        {
+            var s = value.ToString("0.############################", CultureInfo.InvariantCulture);
+            if (s.Contains('.'))
+                s = s.TrimEnd('0').TrimEnd('.');
+            writer.WriteRawValue(s);
+        }
+    }
 }
