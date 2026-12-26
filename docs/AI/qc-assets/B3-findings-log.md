@@ -145,3 +145,15 @@ Evidence chain (order 01a2ac09, 2026-12-25 07:10):
 - Payment Paid / Subscription Active (vé tuần đúng 7 ngày) / Membership Premium+Active / Credit wallet 50,000đ
 - Recovery: replay signed webhook với orderRef + mã GD thật FT26360630732855 (payment xác nhận trên portal) — đi đúng code path production, idempotent
 - Evidence gap cuối: webhook có chữ ký thật từ Tingee sau khi sửa config — probe 2k cuối
+
+## Batch fix 2026-12-26 (commit 5c415b72) — F1+F2+F10+F12+F14 RESOLVED
+- **F14**: ForwardedHeaders KnownProxies/KnownNetworks collection-init rỗng là no-op → Clear() thật. Verify trước fix: gateway container không publish port ra host (chỉ nginx publish :80) → XFF trust an toàn. Hậu quả cũ: toàn hệ thống share 30 write/h rate limit.
+- **F12**: PriorityMembershipCard migrate legacy /subscribe → subscribe-plan (cheapest non-ticket catalog plan). Không còn price_not_configured.
+- **F10**: phụ thu VIP render trên POS Payment.razor (DTO+row) + PrintBill.razor (bill in).
+- **F1**: nav menu "Priority VIP" → /settings/priority (gate Priority_Enabled, Owner/SystemAdmin group).
+- **F2**: /admin/users explainer banner — cần ≥1 nhân viên bật cờ VIP, không thì inbox trống.
+- Còn treo: F3 (config v1 EffectiveTo), F11 (dev-token tooling P3), F6 (PWA stale SW), F7 (bảng đón khách), F8 (sharing consent trong check-in flow) — display/design layer đợt sau.
+
+## UI upgrade đợt 1 (commit 7c1052ca) — conversion moment
+- Plan picker rows → purchase cards: giá lớn + framing ~/ngày, badge "Đề xuất" cho vé entry rẻ nhất, Mua full-width, Tặng ghost link, benefit tick list.
+- Check-in success → arrival theater: dark premium, SVG check vẽ stroke, tên cửa hàng (store-info public endpoint, fail-open), lời hứa "nhân viên đã được thông báo", lối về /priority thay dead-end.
