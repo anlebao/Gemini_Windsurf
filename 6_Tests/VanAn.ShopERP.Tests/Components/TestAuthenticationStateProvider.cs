@@ -22,6 +22,10 @@ public class TestAuthenticationStateProvider : AuthenticationStateProvider
         {
             new(ClaimTypes.Name, "Test User"),
             new(ClaimTypes.NameIdentifier, "test-user-id"),
+            // QC #220: production sign-in luôn ghi sub = user GUID (cả regular lẫn platform login).
+            // GatewayAdminApiClientBase giờ fail-loud khi identity không phải GUID — test user
+            // phải phản ánh đúng production shape.
+            new("sub", "11111111-aaaa-bbbb-cccc-dddddddddddd"),
             new("TenantId", Guid.NewGuid().ToString())
         };
         claims.AddRange(_roles.Select(r => new Claim(ClaimTypes.Role, r)));

@@ -345,7 +345,10 @@ namespace VanAn.ShopERP.Pages
                 new Claim(ClaimTypes.Email, platformUser.Email ?? platformUser.Username),
                 new Claim(ClaimTypes.Role, role),
                 new Claim("DisplayName", platformUser.DisplayName),
-                new Claim("sub", platformUser.Email ?? platformUser.Username),
+                // QC #220 (2026-12-25): sub PHẢI là user GUID — đồng nhất với regular login path
+                // (line ~256). Trước đây ghi email → mọi consumer Guid.TryParse(sub) fail →
+                // fallback random GUID mỗi request → audit vô nghĩa + maker-checker vô hiệu.
+                new Claim("sub", platformUser.Id.ToString()),
                 new Claim("role", role),
             ];
 

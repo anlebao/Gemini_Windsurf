@@ -10,6 +10,7 @@
 | Playwright classified (Selector/Timing/UI) | FIX_PLAYWRIGHT | playwright_fix.md |
 | Playwright architectural fail | FIX_ARCHITECTURAL | playwright_fix_architectural.md |
 | Blazor interactivity bug | DEBUG | blazor_interactivity_debug.md |
+| QC test luồng end-to-end / pre-pilot verification | QC_TEST | qc_spine_test.md + skill qc-lead-testing |
 | Code review | REVIEW_ONLY | review.md |
 
 ## SKILL MATRIX (max 3 per task)

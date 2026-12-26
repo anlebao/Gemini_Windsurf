@@ -88,10 +88,21 @@
 
 ---
 
+## 3b. HTX QC Pass theo user-guide (2026-12-25) — coverage ~95%, 14 tickets filed
+
+QC test toàn bộ guide `docs/guides/htx-user-guide.md` trên demo. **14 issues vào Project #2 Backlog**: #209 P1 (demo thiếu instance HTX → portal entry không render) · #210 P0 (guest chưa OTP nộp hồ sơ được Level1Otp) · #211 P2 (thiếu CharterUrl) · #212 closed (accounts) · #213 P1 (duyệt đơn khi đã là member → 500) · #214 P2 (UI polish) · #215 P1 (members page thiếu tên/JoinedAt/edit capital) · #216 P2 (governance trống + RV tenant artifacts — root cause corrected: 4 tenants trùng tên thật trong DB) · #217 P1 (error lộ raw JSON + internal URL — systemic, fix ở API client layer) · **#218 P1 (KHÔNG có UI tạo tenant HTX — cả 2 form hardcode Company/HKD → toàn bộ 7.1 không self-service được)** · #219 P2 (Razor email-pattern bug `v@d.TemplateVersion` render literal — fix `v@(d.TemplateVersion)`) · **#220 P1 (maker-checker VÔ HIỆU — cùng 1 sysadmin generate+approve được; guard domain tồn tại nhưng identity propagation không ổn định: Computed≠Approved user id cho cùng 1 người; cần investigation JWT sub cho platform admin)** · **#221 P1 (order flag-stamping chỉ resolve member qua tenant-ownership, bỏ sót individual members + không check MembershipType → hạch toán sai 511/512 hệ thống — root cause của mọi reconcile mismatch)** · #222 P2 (fund auto-posting gap + draft NQ không xóa được + clarify sàn quỹ validation).
+
+**PASS đáng chú ý**: full chain 7.3 chạy được end-to-end trên UI thật (draft NQ → Kiểm tra validation pháp lý 5 cảnh báo chính xác → approve → generate run → approve run → voucher PC-2026-00002 tự sinh → mark Paid) · cross-system consistency tuyệt đối (statement↔patronage↔fund↔run khớp từng đồng) · config Điều lệ validation+versioning+audit · governance nhiệm kỳ/chức danh mutation pass (đã seed Nhiệm kỳ I + Chủ tịch HĐQT cho demo) · dossier generation sinh .docx thật với hash + disclaimer pháp chế · guard CE-1.2/CE-3 immutability chặn đúng · admission rules override audit persisted.
+
+**Demo data thay đổi trong QC (append-only, KHÔNG xóa)**: capital entry 1tr MEM-HTX-000006 · thu PlatformFee 500k · NQ draft 2027-Q1 (5% — có cảnh báo, cố ý không approve) · NQ 2027-Q2 approved + run Paid với voucher PC-2026-00002 (evidence cho #220 — giữ lại) · fund entry +2tr Q2 · config version mới effective 2026-12-25 (same values) · nhiệm kỳ I 2026-2030 + chức danh Chủ tịch HTX-2026-0001.
+
+**Chưa test được**: 7.4 dissolution execution (destructive — chỉ verify UI presence) · maker-checker positive 2-user (demo chỉ có 1 sysadmin) · fresh-order flag test (moot — #221 đã explain) · validation <5 members negative (cần HTX có profile nhưng ít member — code xác nhận tồn tại ở NewHtxStrategy G10).
+
 ## 4. Next Actions
 
 | # | Việc | Context |
 |---|---|---|
+| 0 | **HTX QC backlog triage** — 14 tickets Project #2 (3×P1 critical: #218 no-UI-create-HTX, #220 maker-checker vô hiệu, #221 flag-stamping sai TK) | xem mục 3b |
 | 1 | ~~HTX admission rules~~ ✅ DONE 2026-12-25 — develop `c84b7774` + RV pass | backward-compat 200 · rule-check blocker · 409 enforcement · override+audit persisted · rule CRUD round-trip — chi tiết task card |
 | 2 | **VANAN PRIORITY PR3C+** | cards `docs/AI/tasks/vanan_priority/` — PR2D/E/F/PR3A done + RV demo |
 | 3 | **BC3 combo pilot** | Tingee merchant + purchase→redeem e2e + QR camera test; đổi `.env.test` KHACHLINK_URL |

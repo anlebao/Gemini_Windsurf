@@ -188,6 +188,18 @@ public sealed class HtxAdminApiClient : GatewayAdminApiClientBase
             ?? throw new InvalidOperationException("ApproveResolution returned empty response.");
     }
 
+    /// <summary>QC #222.2: DELETE /api/admin/htx/resolutions/{id} — xóa draft nhập sai.</summary>
+    public async Task DeleteResolutionAsync(Guid resolutionId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Delete, $"api/admin/htx/resolutions/{resolutionId}");
+        var resp = await HttpClient.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            throw new InvalidOperationException($"DeleteResolution failed ({(int)resp.StatusCode}): {body}");
+        }
+    }
+
     public async Task<CoopDistributionConfigApiDto> GetDistributionConfigAsync(
         Guid htxTenantId, DateTime? asOf = null, CancellationToken ct = default)
     {
