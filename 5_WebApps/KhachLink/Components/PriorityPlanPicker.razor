@@ -17,45 +17,54 @@
             Credit dùng để trả phí check-in ưu tiên tại cửa hàng đối tác — trừ dần mỗi lần sử dụng.
         </p>
 
+        <div class="plan-grid">
         @foreach (var plan in _plans)
         {
-            <div class="d-flex justify-content-between align-items-center py-2 @(plan != _plans[^1] ? "border-bottom" : "")"
+            var recommended = plan.Code == RecommendedCode;
+            <div class="plan-card @(recommended ? "plan-card-recommended" : "")"
                  data-testid="plan-option-@plan.Code">
-                <div>
-                    <strong data-testid="plan-name-@plan.Code">@plan.NameVi</strong>
-                    <div class="small" style="color:var(--vanan-priority-text-secondary);">
-                        @if (plan.IsTicket)
-                        {
-                            <text>Hiệu lực @plan.DurationDays ngày — credit hết hạn cùng vé</text>
-                        }
-                        else
-                        {
-                            <text>Hiệu lực @plan.DurationDays ngày — credit không hết hạn, chuyển kỳ sau</text>
-                        }
-                        @if (plan.GrantsAnnualDiscount)
-                        {
-                            <text> · Giảm giá phí check-in tại cửa hàng áp dụng</text>
-                        }
-                    </div>
+                @if (recommended)
+                {
+                    <div class="plan-badge" data-testid="plan-badge-@plan.Code">Đề xuất</div>
+                }
+                <div class="plan-name vanan-priority-display" data-testid="plan-name-@plan.Code">@plan.NameVi</div>
+                <div class="plan-price-row">
+                    <span class="plan-price" data-testid="plan-price-@plan.Code">@plan.PriceVnd.ToString("N0")đ</span>
+                    <span class="plan-perday">≈ @PerDayText(plan)/ngày</span>
                 </div>
-                <div class="text-end ms-3">
-                    <div class="fw-bold" data-testid="plan-price-@plan.Code">@plan.PriceVnd.ToString("N0")đ</div>
-                    <VanAnButton Variant="ButtonVariant.Primary"
-                                 OnClick="() => BuyAsync(plan.Code)"
-                                 Disabled="@(_busyCode is not null)"
-                                 data-testid="@($"plan-buy-{plan.Code}")">
-                        @(_busyCode == plan.Code ? "Đang tạo..." : "Mua")
-                    </VanAnButton>
-                    <button type="button" class="btn btn-sm btn-outline-primary ms-1"
-                            @onclick="() => GiftAsync(plan.Code)"
-                            disabled="@(_busyCode is not null)"
-                            title="Mua tặng người khác qua mã nhận quà"
-                            data-testid="@($"plan-gift-{plan.Code}")">
-                        Tặng
-                    </button>
-                </div>
+                <ul class="plan-benefits">
+                    <li>
+                        <i class="bi bi-check2"></i>
+                        Hiệu lực @plan.DurationDays ngày
+                    </li>
+                    <li>
+                        <i class="bi bi-check2"></i>
+                        @(plan.IsTicket ? "Credit hết hạn cùng vé" : "Credit không hết hạn — chuyển kỳ sau")
+                    </li>
+                    @if (plan.GrantsAnnualDiscount)
+                    {
+                        <li>
+                            <i class="bi bi-check2"></i>
+                            Giảm giá phí check-in tại cửa hàng áp dụng
+                        </li>
+                    }
+                </ul>
+                <VanAnButton Variant="ButtonVariant.Primary" FullWidth="true"
+                             OnClick="() => BuyAsync(plan.Code)"
+                             Disabled="@(_busyCode is not null)"
+                             data-testid="@($"plan-buy-{plan.Code}")">
+                    @(_busyCode == plan.Code ? "Đang tạo..." : "Mua gói này")
+                </VanAnButton>
+                <button type="button" class="plan-gift-btn"
+                        @onclick="() => GiftAsync(plan.Code)"
+                        disabled="@(_busyCode is not null)"
+                        title="Mua tặng người khác qua mã nhận quà"
+                        data-testid="@($"plan-gift-{plan.Code}")">
+                    <i class="bi bi-gift me-1"></i>Tặng người thân
+                </button>
             </div>
         }
+        </div>
 
         @if (_giftCode is not null)
         {
@@ -97,6 +106,17 @@
         if (string.IsNullOrEmpty(CustomerToken)) return;
         _plans = await MembershipHttp.GetPlansAsync();
     }
+
+    /// <summary>Plan "Đề xuất": vé ngắn hạn rẻ nhất (entry product) — fallback plan rẻ nhất.</summary>
+    private string? RecommendedCode =>
+        (_plans.Where(p => p.IsTicket).OrderBy(p => p.PriceVnd).FirstOrDefault()
+         ?? _plans.OrderBy(p => p.PriceVnd).FirstOrDefault())?.Code;
+
+    /// <summary>Framing giá theo ngày — 50k/7 ngày đọc rẻ hơn "50.000đ" một cục.</summary>
+    private static string PerDayText(PriorityPlanModel plan) =>
+        plan.DurationDays > 0
+            ? (plan.PriceVnd / plan.DurationDays).ToString("N0") + "đ"
+            : plan.PriceVnd.ToString("N0") + "đ";
 
     private async Task BuyAsync(string planCode)
     {

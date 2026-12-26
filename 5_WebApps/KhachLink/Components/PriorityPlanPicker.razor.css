@@ -1,0 +1,114 @@
+/* Plan picker — purchase-experience cards. Chỉ consume --vanan-priority-* tokens
+   (cascade từ PriorityElevationScope) — KHÔNG hex literals. */
+
+.plan-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.75rem;
+}
+
+.plan-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    padding: 1rem;
+    border: 1px solid var(--vanan-priority-border);
+    border-radius: var(--vanan-priority-radius-card);
+    background-color: var(--vanan-priority-surface);
+    transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.plan-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--vanan-priority-shadow-raised);
+}
+
+.plan-card-recommended {
+    border-color: var(--vanan-priority-accent);
+    background-color: var(--vanan-priority-surface-raised);
+    box-shadow: var(--vanan-priority-shadow-raised);
+}
+
+.plan-badge {
+    position: absolute;
+    top: -0.65rem;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 0.1rem 0.65rem;
+    border-radius: 999px;
+    background-color: var(--vanan-priority-accent);
+    color: var(--vanan-priority-bg);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.plan-name {
+    margin-top: 0.25rem;
+    font-size: 1.05rem;
+    text-align: center;
+}
+
+.plan-price-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0.5rem;
+    margin: 0.5rem 0 0.75rem;
+}
+
+.plan-price {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--vanan-priority-accent-soft);
+}
+
+.plan-perday {
+    font-size: 0.8rem;
+    color: var(--vanan-priority-text-secondary);
+}
+
+.plan-benefits {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 1rem;
+    font-size: 0.82rem;
+    color: var(--vanan-priority-text-secondary);
+    flex: 1;
+}
+
+.plan-benefits li {
+    display: flex;
+    gap: 0.4rem;
+    align-items: flex-start;
+    padding: 0.15rem 0;
+}
+
+.plan-benefits li i {
+    color: var(--vanan-priority-accent);
+    flex-shrink: 0;
+    margin-top: 0.1rem;
+}
+
+.plan-gift-btn {
+    margin-top: 0.5rem;
+    align-self: center;
+    background: none;
+    border: none;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.8rem;
+    color: var(--vanan-priority-accent-soft);
+    cursor: pointer;
+}
+
+.plan-gift-btn:hover:not(:disabled) {
+    color: var(--vanan-priority-accent);
+    text-decoration: underline;
+}
+
+.plan-gift-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}

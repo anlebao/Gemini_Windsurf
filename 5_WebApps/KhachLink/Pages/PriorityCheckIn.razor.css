@@ -1,0 +1,114 @@
+/* Arrival theater — check-in success. Chỉ consume --vanan-priority-* tokens. */
+
+.checkin-theater {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 2.5rem 1.25rem;
+    min-height: 68vh;
+    justify-content: center;
+    border-radius: var(--vanan-priority-radius-card);
+}
+
+.checkin-check {
+    width: 84px;
+    height: 84px;
+    filter: drop-shadow(0 0 18px var(--vanan-priority-accent));
+}
+
+.checkin-check-circle {
+    stroke: var(--vanan-priority-accent);
+    stroke-width: 2;
+    stroke-dasharray: 151;
+    stroke-dashoffset: 151;
+    animation: checkin-circle 560ms ease-out forwards;
+}
+
+.checkin-check-mark {
+    stroke: var(--vanan-priority-accent);
+    stroke-width: 3.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 36;
+    stroke-dashoffset: 36;
+    animation: checkin-mark 380ms ease-out 420ms forwards;
+}
+
+@keyframes checkin-circle {
+    to { stroke-dashoffset: 0; }
+}
+
+@keyframes checkin-mark {
+    to { stroke-dashoffset: 0; }
+}
+
+.checkin-welcome {
+    margin-top: 1.25rem;
+    font-size: 0.85rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--vanan-priority-text-secondary);
+}
+
+.checkin-shopname {
+    margin: 0.4rem 0 0;
+    font-size: 1.9rem;
+    color: var(--vanan-priority-accent-soft);
+}
+
+.checkin-promise {
+    margin-top: 1rem;
+    max-width: 300px;
+    color: var(--vanan-priority-text-primary);
+    font-size: 1.02rem;
+    line-height: 1.5;
+}
+
+.checkin-expiry {
+    margin-top: 1.5rem;
+    font-size: 0.82rem;
+    color: var(--vanan-priority-text-secondary);
+}
+
+.checkin-expiry strong {
+    color: var(--vanan-priority-text-primary);
+}
+
+.checkin-next {
+    margin-top: 2.25rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.checkin-next-link {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.55rem 1.4rem;
+    border: 1px solid var(--vanan-priority-accent);
+    border-radius: 999px;
+    color: var(--vanan-priority-accent-soft);
+    text-decoration: none;
+    font-size: 0.9rem;
+    transition: background-color 160ms ease, color 160ms ease;
+}
+
+.checkin-next-link:hover {
+    background-color: var(--vanan-priority-accent);
+    color: var(--vanan-priority-bg);
+}
+
+.checkin-next-hint {
+    font-size: 0.75rem;
+    color: var(--vanan-priority-text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .checkin-check-circle,
+    .checkin-check-mark {
+        animation: none;
+        stroke-dashoffset: 0;
+    }
+}
