@@ -6419,6 +6419,15 @@ namespace VanAn.ShopERP.Migrations
                     b.Property<decimal?>("VipCheckinFeeVnd")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("VipSiloEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
+                    b.Property<decimal?>("VipSiloSettlementPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId", "EffectiveFrom");

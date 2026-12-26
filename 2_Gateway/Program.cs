@@ -1591,6 +1591,9 @@ namespace VanAn.Gateway
 
             _ = builder.Services.AddScoped<VanAn.Shared.Services.ILoyaltyModeResolver, VanAn.CoreHub.Services.LoyaltyModeResolver>();
 
+            // PR7A (SRS v2.3): VIP silo sales-mode resolver — đọc TenantPriorityConfigs PG replica.
+            _ = builder.Services.AddScoped<VanAn.Shared.Services.IPrioritySalesModeResolver, VanAn.CoreHub.Services.Priority.PrioritySalesModeResolver>();
+
             _ = builder.Services.AddScoped<VanAn.Shared.Services.IAllianceWalletService, VanAn.CoreHub.Services.AllianceWalletService>();
 
 

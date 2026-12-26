@@ -22,6 +22,8 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.AutoRenew).IsRequired();
             _ = builder.Property(e => e.IsActive).IsRequired();
             _ = builder.HasIndex(e => e.Code).IsUnique();
+            // PR7A (SRS v2.3 §4.4): TenantId.Empty = platform, {shop} = silo — picker group/filter per tenant.
+            _ = builder.HasIndex(e => new { e.TenantId, e.IsActive });
         }
     }
 }

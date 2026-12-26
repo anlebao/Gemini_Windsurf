@@ -10359,6 +10359,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<Guid>("AccountId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AttributedTenantId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp without time zone");
 
@@ -10400,6 +10403,8 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AttributedTenantId");
 
                     b.HasIndex("AccountId", "Status");
 
@@ -10586,6 +10591,8 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.HasIndex("Code")
                         .IsUnique();
 
+                    b.HasIndex("TenantId", "IsActive");
+
                     b.ToTable("PriorityPlanCatalogs");
                 });
 
@@ -10713,6 +10720,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<Guid?>("ScopedTenantId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
@@ -10736,6 +10746,8 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.HasIndex("MembershipId")
                         .IsUnique()
                         .HasFilter("\"Status\" IN (0,1,2)");
+
+                    b.HasIndex("ScopedTenantId");
 
                     b.ToTable("PrioritySubscriptions");
                 });
@@ -12292,6 +12304,15 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
 
                     b.Property<decimal?>("VipCheckinFeeVnd")
                         .HasColumnType("numeric");
+
+                    b.Property<bool>("VipSiloEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<decimal?>("VipSiloSettlementPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
 
                     b.HasKey("Id");
 

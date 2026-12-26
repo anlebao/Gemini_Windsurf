@@ -45,8 +45,11 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.PlanCode).HasMaxLength(50).IsRequired();
             _ = builder.Property(e => e.GrantedVnd).HasPrecision(18, 2).IsRequired();
             _ = builder.Property(e => e.RemainingVnd).HasPrecision(18, 2).IsRequired();
+            // PR7A (SRS v2.3 §4.5): tenant phát hành silo lot — null = platform.
+            _ = builder.Property(e => e.AttributedTenantId);
             _ = builder.HasIndex(e => new { e.AccountId, e.Status });
             _ = builder.HasIndex(e => new { e.Status, e.ExpiresAt }); // expiry worker scan
+            _ = builder.HasIndex(e => e.AttributedTenantId); // settlement per-tenant query
         }
     }
 

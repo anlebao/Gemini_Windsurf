@@ -7357,6 +7357,18 @@ namespace VanAn.Shared.Domain
         CheckinStaffInitiated = 7
     }
 
+    /// <summary>PR7A (SRS v2.3 §4.1): chế độ bán gói VIP — mirror LoyaltyMode { Silo, Alliance }.
+    /// Resolve qua IPrioritySalesModeResolver: tenant TenantPriorityConfig.VipSiloEnabled=true → Silo,
+    /// còn lại → Platform (default an toàn — không cần global config row).</summary>
+    public enum PrioritySalesMode
+    {
+        /// <summary>Platform bán hết — gói TenantId.Empty, credit dùng mọi tenant (mô hình hiện tại).</summary>
+        Platform = 0,
+        /// <summary>Tenant có gói riêng — catalog rows TenantId=shop, credit khóa AttributedTenantId
+        /// ngay lúc purchase, chỉ burn tại tenant phát hành. Tiền vẫn platform thu (D1-A).</summary>
+        Silo = 1
+    }
+
     /// <summary>PR6A (SRS v2.1 §5.1): catalog gói/vé VIP — PG global (platform-owned, Vạn An là bên thu).
     /// SystemAdmin CRUD qua /admin/priority-mechanisms. TenantId.Empty theo precedent LoyaltyGlobalConfig.
     /// Versioned nhẹ: mọi thay đổi giá ghi audit fields; IsActive=false thay vì xóa (giữ audit + history
@@ -7393,12 +7405,26 @@ namespace VanAn.Shared.Domain
         /// <summary>PR6C: mechanism gate khi mua plan này — null = Subscription mặc định. Vé pilot = VipTicket.</summary>
         public PriorityMechanism? Mechanism { get; protected set; }
 
+        // PR7A (SRS v2.3 §4.4): caps cho silo plans do tenant owner tự đặt — chặt hơn platform
+        // (platform plans vẫn dùng range đầy đủ của ctor). Giá trị chốt tại design review,
+        // đổi ở đây đồng bộ cho cả validation + UI label.
+        public const decimal SiloMaxPriceVnd = 500_000m;
+        public const int SiloMaxDurationDays = 90;
+
         protected PriorityPlanCatalog() { }
 
         public PriorityPlanCatalog(string code, string nameVi, int durationDays, decimal priceVnd, bool autoRenew, Guid? createdBy = null,
             CreditExpiryPolicy expiryPolicy = CreditExpiryPolicy.ExpiresWithDuration, bool grantsAnnualDiscount = false, int sortOrder = 0,
             PriorityMechanism? mechanism = null)
-            : base(TenantId.Empty)
+            : this(TenantId.Empty, code, nameVi, durationDays, priceVnd, autoRenew,
+                   expiryPolicy, grantsAnnualDiscount, sortOrder, mechanism)
+        {
+        }
+
+        /// <summary>PR7A: ctor nội bộ nhận tenant — platform plans truyền TenantId.Empty.</summary>
+        private PriorityPlanCatalog(TenantId tenantId, string code, string nameVi, int durationDays, decimal priceVnd, bool autoRenew,
+            CreditExpiryPolicy expiryPolicy, bool grantsAnnualDiscount, int sortOrder, PriorityMechanism? mechanism)
+            : base(tenantId)
         {
             if (string.IsNullOrWhiteSpace(code) || code.Length > 50)
                 throw new ArgumentException("Code required, max 50 chars", nameof(code));
@@ -7420,6 +7446,28 @@ namespace VanAn.Shared.Domain
             SortOrder = sortOrder;
             Mechanism = mechanism;
             Id = PriorityPlanCatalogId.Value; // single-identity sync
+        }
+
+        /// <summary>
+        /// PR7A (SRS v2.3 §4.4): tạo silo plan cho tenant — tenant owner CRUD qua ShopERP (PR7B),
+        /// tiền vẫn platform thu qua Tingee (D1-A). Caps chặt hơn platform: giá ≤ <see cref="SiloMaxPriceVnd"/>,
+        /// duration ≤ <see cref="SiloMaxDurationDays"/>. Code phải unique global (index unique trên Code).
+        /// </summary>
+        public static PriorityPlanCatalog CreateSiloPlan(
+            TenantId tenantId, string code, string nameVi, int durationDays, decimal priceVnd,
+            bool autoRenew = false, CreditExpiryPolicy expiryPolicy = CreditExpiryPolicy.ExpiresWithDuration,
+            bool grantsAnnualDiscount = false, int sortOrder = 0, PriorityMechanism? mechanism = null)
+        {
+            if (tenantId.Value == Guid.Empty)
+                throw new ArgumentException("Silo plan requires a real tenant — use ctor for platform plans.", nameof(tenantId));
+            if (priceVnd > SiloMaxPriceVnd)
+                throw new ArgumentOutOfRangeException(nameof(priceVnd),
+                    $"Silo plan price ≤ {SiloMaxPriceVnd:N0}đ (SRS v2.3 cap).");
+            if (durationDays > SiloMaxDurationDays)
+                throw new ArgumentOutOfRangeException(nameof(durationDays),
+                    $"Silo plan duration ≤ {SiloMaxDurationDays} days (SRS v2.3 cap).");
+            return new PriorityPlanCatalog(tenantId, code, nameVi, durationDays, priceVnd, autoRenew,
+                expiryPolicy, grantsAnnualDiscount, sortOrder, mechanism);
         }
 
         /// <summary>Admin chỉnh giá/tên/thời hạn — audit qua UpdateAudit. KHÔNG đổi Code (identity nghiệp vụ).</summary>
@@ -7857,6 +7905,24 @@ namespace VanAn.Shared.Domain
             UpdateAudit();
         }
 
+        /// <summary>PR7A (SRS v2.3 §4.2): tenant opt-in bán gói VIP riêng — precedent IsAllianceMember (loyalty).
+        /// Default false = Platform mode. Resolver phía PG đọc version đang hiệu lực (EffectiveTo null).</summary>
+        public bool VipSiloEnabled { get; protected set; } = false;
+
+        /// <summary>PR7A: % doanh thu gói silo quyết toán về tenant (D1-A — platform vẫn thu tiền,
+        /// settle B2B theo attribution). null = global default do platform quyết. Range [0, 100].</summary>
+        public decimal? VipSiloSettlementPercent { get; protected set; }
+
+        /// <summary>PR7A: thiết lập silo mode trên version row hiện tại — in-place như SetVipCheckinPricing.</summary>
+        public void SetVipSilo(bool enabled, decimal? settlementPercent)
+        {
+            if (settlementPercent is not null && (settlementPercent < 0m || settlementPercent > 100m))
+                throw new ArgumentOutOfRangeException(nameof(settlementPercent), "Settlement % phải trong 0–100.");
+            VipSiloEnabled = enabled;
+            VipSiloSettlementPercent = settlementPercent;
+            UpdateAudit();
+        }
+
         protected TenantPriorityConfig() { }
 
         public static TenantPriorityConfig Create(
@@ -8234,6 +8300,10 @@ namespace VanAn.Shared.Domain
         /// <summary>PR6D: tenant thực hiện grant — quota đếm theo tenant/tháng + audit cross-tenant.</summary>
         public Guid? GrantedTenantId { get; protected set; }
 
+        /// <summary>PR7A (SRS v2.3 §4.6): null = subscription platform (hiệu lực mọi tenant);
+        /// {tenant} = silo sub — chỉ mở quyền VIP tại tenant đó trong check-in resolution.</summary>
+        public Guid? ScopedTenantId { get; protected set; }
+
         protected PrioritySubscription() { }
 
         /// <summary>
@@ -8295,7 +8365,8 @@ namespace VanAn.Shared.Domain
         public static PrioritySubscription CreatePending(
             Guid membershipId, Guid customerId, SubscriptionPeriod period,
             decimal priceVnd, string? planCode = null, int? durationDays = null,
-            bool autoRenew = true, CreditExpiryPolicy? creditExpiryPolicy = null)
+            bool autoRenew = true, CreditExpiryPolicy? creditExpiryPolicy = null,
+            Guid? scopedTenantId = null)
         {
             if (membershipId == Guid.Empty)
                 throw new ArgumentException("MembershipId cannot be empty.", nameof(membershipId));
@@ -8316,6 +8387,7 @@ namespace VanAn.Shared.Domain
                 PlanCode = planCode,
                 DurationDays = durationDays,
                 CreditExpiryPolicy = creditExpiryPolicy,
+                ScopedTenantId = scopedTenantId,
             };
             s.Id = s.PrioritySubscriptionId.Value; // single-identity sync
             return s;
@@ -8699,10 +8771,15 @@ namespace VanAn.Shared.Domain
         public decimal RemainingVnd { get; protected set; }
         public CreditLotStatus Status { get; protected set; }
 
+        /// <summary>PR7A (SRS v2.3 §4.5): tenant phát hành credit — NULL = platform credit (dùng mọi
+        /// tenant), {shop} = silo lot chỉ burn được tại tenant đó. Immutable sau purchase.</summary>
+        public Guid? AttributedTenantId { get; protected set; }
+
         protected PriorityCreditLot() { }
 
         public static PriorityCreditLot Create(
-            Guid accountId, string planCode, decimal grantedVnd, DateTime purchasedAtUtc, DateTime? expiresAtUtc)
+            Guid accountId, string planCode, decimal grantedVnd, DateTime purchasedAtUtc, DateTime? expiresAtUtc,
+            Guid? attributedTenantId = null)
         {
             if (accountId == Guid.Empty)
                 throw new ArgumentException("AccountId cannot be empty.", nameof(accountId));
@@ -8722,6 +8799,7 @@ namespace VanAn.Shared.Domain
                 GrantedVnd = grantedVnd,
                 RemainingVnd = grantedVnd,
                 Status = CreditLotStatus.Open,
+                AttributedTenantId = attributedTenantId,
             };
             lot.Id = lot.PriorityCreditLotId.Value; // single-identity sync
             return lot;

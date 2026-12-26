@@ -1068,10 +1068,13 @@ namespace VanAn.Gateway.Services
             // cần apply riêng theo pattern aiGuidance.
             var hasVipPricing = data.TryGetProperty("vipCheckinPricing", out var vpProp)
                 && vpProp.ValueKind == JsonValueKind.Object;
+            // PR7A: VIP silo toggle + settlement % — cùng pattern in-place.
+            var hasVipSilo = data.TryGetProperty("vipSilo", out var vsProp)
+                && vsProp.ValueKind == JsonValueKind.Object;
 
             if (!data.TryGetProperty("config", out var cfgProp) || cfgProp.ValueKind != JsonValueKind.Object)
             {
-                if (!hasAccountantConfirm && !hasAiGuidance && !hasVipPricing)
+                if (!hasAccountantConfirm && !hasAiGuidance && !hasVipPricing && !hasVipSilo)
                     _logger.LogWarning("SyncTenantPriorityConfigAsync: missing config payload for tenant {TenantId}", tenantId);
                 if (hasAccountantConfirm)
                     await SyncAccountantConfirmAsync(acProp, tenantId, dbContext, scopeSp, ct);
@@ -1079,6 +1082,8 @@ namespace VanAn.Gateway.Services
                     await SyncAiGuidanceAsync(agProp, tenantId, dbContext, scopeSp, ct);
                 if (hasVipPricing)
                     await SyncVipCheckinPricingAsync(vpProp, tenantId, dbContext, scopeSp, ct);
+                if (hasVipSilo)
+                    await SyncVipSiloAsync(vsProp, tenantId, dbContext, scopeSp, ct);
                 return;
             }
 
@@ -1149,6 +1154,13 @@ namespace VanAn.Gateway.Services
                     ? dp.GetInt32() : null;
                 if (vipFee > 0m || discPct is not null)
                     entity.SetVipCheckinPricing(vipFee, discPct);
+                // PR7A: silo flag trong snapshot (out-of-order safe như aiGuidance/pricing).
+                bool vipSiloEnabled = cfgProp.TryGetProperty("vipSiloEnabled", out var vs)
+                    && vs.ValueKind == JsonValueKind.True;
+                decimal? siloSettle = cfgProp.TryGetProperty("vipSiloSettlementPercent", out var ss)
+                    && ss.ValueKind == JsonValueKind.Number ? ss.GetDecimal() : null;
+                if (vipSiloEnabled || siloSettle is not null)
+                    entity.SetVipSilo(vipSiloEnabled, siloSettle);
                 dbContext.TenantPriorityConfigs.Add(entity);
             }
 
@@ -1164,6 +1176,36 @@ namespace VanAn.Gateway.Services
                 await SyncAiGuidanceAsync(agProp, tenantId, dbContext, scopeSp, ct);
             if (hasVipPricing)
                 await SyncVipCheckinPricingAsync(vpProp, tenantId, dbContext, scopeSp, ct);
+            if (hasVipSilo)
+                await SyncVipSiloAsync(vsProp, tenantId, dbContext, scopeSp, ct);
+        }
+
+        /// <summary>PR7A: apply VIP silo toggle lên row khớp (TenantId,Version) — idempotent, pattern vipCheckinPricing.</summary>
+        private async Task SyncVipSiloAsync(
+            JsonElement vsProp, Guid tenantId, IVanAnDbContext dbContext, IServiceProvider scopeSp, CancellationToken ct)
+        {
+            int? version = vsProp.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.Number
+                ? v.GetInt32() : null;
+            var enabled = vsProp.TryGetProperty("enabled", out var en)
+                && en.ValueKind == JsonValueKind.True;
+            decimal? settlePct = vsProp.TryGetProperty("settlementPercent", out var sp) && sp.ValueKind == JsonValueKind.Number
+                ? sp.GetDecimal() : null;
+
+            var tenantProvider = scopeSp.GetRequiredService<ITenantProvider>();
+            tenantProvider.SetTenant(tenantId);
+            var tenantIdObj = new TenantId(tenantId);
+            var row = await dbContext.TenantPriorityConfigs
+                .FirstOrDefaultAsync(c => version != null && c.TenantId == tenantIdObj && c.Version == version.Value, ct);
+            if (row is null)
+            {
+                _logger.LogWarning("SyncVipSiloAsync: config v{Version} not found in PG replica for tenant {TenantId} — lagged sync",
+                    version, tenantId);
+                return;
+            }
+            row.SetVipSilo(enabled, settlePct);
+            await dbContext.SaveChangesAsync(ct);
+            _logger.LogInformation("Synced VIP silo toggle for config v{Version} tenant {TenantId} (enabled={Enabled}, settle={Settle})",
+                version, tenantId, enabled, settlePct);
         }
 
         /// <summary>PR4B: apply aiGuidance toggle-state lên row khớp (TenantId,Version) — idempotent.</summary>
