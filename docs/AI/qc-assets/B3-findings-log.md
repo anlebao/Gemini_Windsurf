@@ -132,3 +132,16 @@ Evidence chain (order 01a2ac09, 2026-12-25 07:10):
 - URL validation handshake PASS ngay lần đầu ("Đã xác thực") — chứng tỏ TINGEE_WEBHOOK_SECRET khớp credential có quyền webhook verification + server implement đúng encryptedToken protocol
 - Scopes: Cổng thanh toán + QR code; status bật
 - Lưu ý: copy button trong Devin browser không ghi system clipboard (Electron cô lập) — dùng monkeypatch navigator.clipboard.writeText intercept khi cần capture secrets
+
+## F18 (ops trap — root cause lớp 6 của B4): webhook endpoint Tingee mặc định "Không cần chứng thực"
+- Khi tạo webhook endpoint trên baas portal, section 4 "Cấu hình kiểu chứng thực" mặc định = Không cần chứng thực → Tingee gửi webhook KHÔNG kèm x-signature
+- Server reject đúng nguyên tắc (unsigned webhook = untrusted) nhưng message "invalid signature or payload" che giấu nguyên nhân thật (header vắng hẳn)
+- Capture tcpdump chứng minh: header x-signature vắng hoàn toàn, KHÔNG phải ký sai
+- Fix trên portal: auth = API Credentials chọn credential ký + retry bật (timeout + 4xx/5xx, 3 lần cách 60s) — copy config của endpoint production
+- Lesson: tạo webhook endpoint Tingee = checklist 4 mục (URL validate / scope / retry / auth credentials) — thiếu 1 trong 4 là chết lặng
+- Bonus evidence từ capture: payload thật flat structure đúng parser hiện có, merchantId numeric, webhook-type=payment-link
+
+## B4 final state (2026-12-26) — activation chain PASS đủ 4 tầng
+- Payment Paid / Subscription Active (vé tuần đúng 7 ngày) / Membership Premium+Active / Credit wallet 50,000đ
+- Recovery: replay signed webhook với orderRef + mã GD thật FT26360630732855 (payment xác nhận trên portal) — đi đúng code path production, idempotent
+- Evidence gap cuối: webhook có chữ ký thật từ Tingee sau khi sửa config — probe 2k cuối
