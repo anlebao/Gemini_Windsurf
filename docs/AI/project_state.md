@@ -1,4 +1,6 @@
 # Project State
+> **HANDOFF MỚI NHẤT**: `docs/AI/qc-assets/HANDOFF-2026-12-26.md` — F18 fix uncommitted trong working tree, T28 flake chưa phân loại.
+
 
 > **Mục đích:** Single Source of Truth cho AI về trạng thái dự án. BẮT BUỘC đọc đầu mỗi phiên.
 > **Archived:** 2026-09-06 → 2026-12-20 (bulk compression 573→<300 lines; full snapshot of old file preserved) — see `docs/AI/project_state_archive.md`
