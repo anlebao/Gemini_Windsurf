@@ -100,10 +100,13 @@
 ---
 - **2026-12-22 — PR5C review follow-up (2 deferred findings) MERGED vào develop (`0cce5fc6`)**: ① cash customers giờ thấy "Phí dịch vụ ưu tiên" trên OrderTracking (tracking projection expose `PriorityServiceFee` đã persist sẵn); ② admin privacy review có cột "Lời nhắn khách" (CustomerNote qua `PrivacyRequestDto` + mapping). Tests: 7/7 PublicOrdersController + 4/4 bUnit privacy. CI + CD Dev xanh; demo host auto-update image mới. Lưu ý: Accounting Tests workflow bị cancel do timeout 40min pre-existing (đã document trong workflow, không liên quan change).
 
+- **2026-12-25 — PR-B magic QR onboarding MERGED develop (`14a5b732`) — hoàn tất spine A+C+D+B** theo `priority-vip-operations-flow-plan.md`: A (entry priority-demo LIVE + returnUrl login + OAuth bridge) `1af37cd2`/`e46c257a` · C (server-side session auto-resolution + staff lên order hộ từ inbox + inbox order tracking) `3e4aa99a` · D (phân luồng cứng VipStaffAssignment) `e3f9e538` · B (PriorityBootstrapToken single-use TTL + mint/consume + magic page auto-login không OTP + auto opt-in + subscribe lúc consume + returnUrl về check-in) `14a5b732`. Tests: 467/467 core + 166/166 ShopERP + 9/9 bootstrap + 40/40 onboarding chain. **⚠️ Ops: owner PHẢI flag ≥1 nhân viên VIP tại /admin/users sau deploy** (PR-D hard routing — inbox rỗng nếu không có ai được flag). Còn: CI/CD xanh → images deploy → RV e2e spine trên demo host (quét QR → check-in → alert → order hộ → fee 20k → checkout + magic QR first-time).
+
 ## 4. Next Actions
 
 | # | Việc | Context |
 |---|---|---|
+| 0 | **RV spine VIP A+C+D+B trên demo** | chờ CD deploy images PR-B (~phút sau CI xanh) — flow: quét QR bàn → 1-chạm check-in → inbox alert → staff VIP lên order hộ → fee 20k → checkout · magic QR first-time: staff tạo link → khách quét → auto-login → Tingee → về check-in. Trước đó owner flag VIP staff /admin/users |
 | 1 | **HTX admission rules → RV demo** | đã cherry-pick develop (tmp worktree) → chờ push + cd-dev → RV approve flow HTX tenant `3c0b2535` |
 | 1 | **PRIORITY mainstream gaps** | plan `priority-onboarding-checkin-plan.md` — PR6A→F + RV M11 done; còn M1 (T-2h notify), M3 (counter payment feedback), M2 (e-invoice consumer), M4 (QR invite) |
 | 2 | **BC3 combo pilot** | Tingee merchant + purchase→redeem e2e + QR camera test; đổi `.env.test` KHACHLINK_URL |
