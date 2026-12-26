@@ -44,7 +44,7 @@ public sealed class IdentityDocsAdminApiClient : GatewayAdminApiClientBase
         {
             var body = await res.Content.ReadAsStringAsync(ct);
             throw new InvalidOperationException(
-                $"Verify {documentId} failed ({(int)res.StatusCode}): {body}");
+                FormatApiError(body, (int)res.StatusCode));
         }
     }
 
@@ -59,7 +59,7 @@ public sealed class IdentityDocsAdminApiClient : GatewayAdminApiClientBase
         {
             var body = await res.Content.ReadAsStringAsync(ct);
             throw new InvalidOperationException(
-                $"Reject {documentId} failed ({(int)res.StatusCode}): {body}");
+                FormatApiError(body, (int)res.StatusCode));
         }
     }
 }

@@ -52,7 +52,7 @@ public sealed class TenantClaimApiClient : GatewayAdminApiClientBase
         {
             string body = await resp.Content.ReadAsStringAsync(ct);
             throw new InvalidOperationException(
-                $"Gateway API GET signup-detail failed ({(int)resp.StatusCode}): {body}");
+                FormatApiError(body, (int)resp.StatusCode));
         }
         return await resp.Content.ReadFromJsonAsync<SignupDetailDto>(GatewayJsonOptions, ct);
     }
@@ -78,7 +78,7 @@ public sealed class TenantClaimApiClient : GatewayAdminApiClientBase
         {
             string body = await resp.Content.ReadAsStringAsync(ct);
             throw new InvalidOperationException(
-                $"Gateway API POST reject-pending failed ({(int)resp.StatusCode}): {body}");
+                FormatApiError(body, (int)resp.StatusCode));
         }
     }
 

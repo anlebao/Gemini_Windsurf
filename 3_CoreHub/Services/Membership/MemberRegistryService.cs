@@ -41,7 +41,39 @@ namespace VanAn.CoreHub.Services.Membership
                 .OrderByDescending(m => m.JoinedAt)
                 .ToListAsync(ct);
 
-            return members.Select(MapToDto).ToList();
+            var names = await ResolveDisplayNamesAsync(members, ct);
+            return members.Select(m => MapToDto(m, names.GetValueOrDefault(m.Id))).ToList();
+        }
+
+        /// <summary>QC #215: batch-resolve tên member — customer fullname (cá nhân) hoặc tenant name (DN/HKD).
+        /// Key = Member.Id để tránh collision khi 1 customer/tenant xuất hiện nhiều lần.</summary>
+        private async Task<Dictionary<Guid, string>> ResolveDisplayNamesAsync(List<Member> members, CancellationToken ct)
+        {
+            var customerIds = members.Where(m => m.MemberCustomerId is not null)
+                .Select(m => m.MemberCustomerId!.Value).Distinct().ToList();
+            var tenantIds = members.Where(m => m.MemberTenantId is not null)
+                .Select(m => m.MemberTenantId!).Distinct().ToList();
+
+            var customerNames = await dbContext.Customers
+                .IgnoreQueryFilters().AsNoTracking()
+                .Where(c => customerIds.Contains(c.Id))
+                .Select(c => new { c.Id, c.FullName })
+                .ToDictionaryAsync(c => c.Id, c => c.FullName, ct);
+            var tenantNames = await dbContext.Tenants
+                .IgnoreQueryFilters().AsNoTracking()
+                .Where(t => tenantIds.Contains(t.Id))
+                .Select(t => new { t.Id, t.Name })
+                .ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+
+            var result = new Dictionary<Guid, string>();
+            foreach (var m in members)
+            {
+                if (m.MemberCustomerId is not null && customerNames.TryGetValue(m.MemberCustomerId.Value, out var cn))
+                    result[m.Id] = cn;
+                else if (m.MemberTenantId is not null && tenantNames.TryGetValue(m.MemberTenantId, out var tn))
+                    result[m.Id] = tn;
+            }
+            return result;
         }
 
         public async Task<MemberDto?> GetAsync(Guid memberId, CancellationToken ct = default)
@@ -50,7 +82,9 @@ namespace VanAn.CoreHub.Services.Membership
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .FirstOrDefaultAsync(m => m.Id == memberId, ct);
-            return member is null ? null : MapToDto(member);
+            if (member is null) return null;
+            var names = await ResolveDisplayNamesAsync(new List<Member> { member }, ct);
+            return MapToDto(member, names.GetValueOrDefault(member.Id));
         }
 
         public async Task<MemberStatusDto?> GetStatusAsync(string memberNumber, CancellationToken ct = default)
@@ -74,6 +108,17 @@ namespace VanAn.CoreHub.Services.Membership
                 MemberNumber: member.MemberNumber,
                 HtxName: tenant?.Name,
                 JoinedAt: member.JoinedAt);
+        }
+
+        public async Task UpdateCapitalCommitmentAsync(Guid memberId, decimal? amount, CancellationToken ct = default)
+        {
+            var member = await dbContext.Members
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(m => m.Id == memberId, ct)
+                ?? throw new KeyNotFoundException($"Member {memberId} not found.");
+            member.UpdateCapitalCommitment(amount);
+            await dbContext.SaveChangesAsync(ct);
+            logger.LogInformation("Member {MemberId} capital commitment updated → {Amount}", memberId, amount);
         }
 
         public async Task SuspendAsync(Guid memberId, string reason, CancellationToken ct = default)
@@ -188,7 +233,8 @@ namespace VanAn.CoreHub.Services.Membership
                 .OrderByDescending(m => m.JoinedAt)
                 .ToListAsync(ct);
 
-            return members.Select(MapToDto).ToList();
+            var names = await ResolveDisplayNamesAsync(members, ct);
+            return members.Select(m => MapToDto(m, names.GetValueOrDefault(m.Id))).ToList();
         }
 
         // ── Helpers ──────────────────────────────────────────────────────────
@@ -217,7 +263,7 @@ namespace VanAn.CoreHub.Services.Membership
                 ?? throw new KeyNotFoundException($"Member {memberId} not found.");
         }
 
-        private static MemberDto MapToDto(Member m) => new(
+        private static MemberDto MapToDto(Member m, string? displayName = null) => new(
             Id: m.Id,
             HtxTenantId: m.TenantId.Value,
             MemberCustomerId: m.MemberCustomerId,
@@ -230,6 +276,7 @@ namespace VanAn.CoreHub.Services.Membership
             EffectiveAt: m.EffectiveAt,
             TerminatedAt: m.TerminatedAt,
             StatusReason: m.StatusReason,
-            CapitalContributionAmount: m.CapitalContributionAmount);
+            CapitalContributionAmount: m.CapitalContributionAmount,
+            DisplayName: displayName);
     }
 }

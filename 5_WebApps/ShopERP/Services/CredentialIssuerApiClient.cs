@@ -42,7 +42,7 @@ public sealed class CredentialIssuerApiClient : GatewayAdminApiClientBase, ICred
         if (!resp.IsSuccessStatusCode)
         {
             var body = await resp.Content.ReadAsStringAsync(ct);
-            throw new InvalidOperationException($"Activate issuer failed ({(int)resp.StatusCode}): {body}");
+            throw new InvalidOperationException(FormatApiError(body, (int)resp.StatusCode));
         }
     }
 
@@ -53,7 +53,7 @@ public sealed class CredentialIssuerApiClient : GatewayAdminApiClientBase, ICred
         if (!resp.IsSuccessStatusCode)
         {
             var body = await resp.Content.ReadAsStringAsync(ct);
-            throw new InvalidOperationException($"Suspend issuer failed ({(int)resp.StatusCode}): {body}");
+            throw new InvalidOperationException(FormatApiError(body, (int)resp.StatusCode));
         }
     }
 
@@ -64,7 +64,7 @@ public sealed class CredentialIssuerApiClient : GatewayAdminApiClientBase, ICred
         if (!resp.IsSuccessStatusCode)
         {
             var body = await resp.Content.ReadAsStringAsync(ct);
-            throw new InvalidOperationException($"Revoke issuer failed ({(int)resp.StatusCode}): {body}");
+            throw new InvalidOperationException(FormatApiError(body, (int)resp.StatusCode));
         }
     }
 

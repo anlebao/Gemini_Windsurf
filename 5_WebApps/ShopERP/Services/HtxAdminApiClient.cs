@@ -196,7 +196,7 @@ public sealed class HtxAdminApiClient : GatewayAdminApiClientBase
         if (!resp.IsSuccessStatusCode)
         {
             string body = await resp.Content.ReadAsStringAsync(ct);
-            throw new InvalidOperationException($"DeleteResolution failed ({(int)resp.StatusCode}): {body}");
+            throw new InvalidOperationException(FormatApiError(body, (int)resp.StatusCode));
         }
     }
 

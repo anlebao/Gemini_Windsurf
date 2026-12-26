@@ -37,7 +37,9 @@
                 <option value="">-- Chọn tenant --</option>
                 @foreach (var t in _tenants)
                 {
-                    <option value="@t.Id">@t.Name (@TenantTypeLabel(t))</option>
+                    @* QC #216: tenants trùng tên (test data + thực tế đều có) — suffix short-id
+                       khi trùng để phân biệt, không thì chọn nhầm tenant *@
+                    <option value="@t.Id">@t.Name (@TenantTypeLabel(t))@(DuplicateNameSuffix(t))</option>
                 }
             </select>
             <select class="vanan-select" style="max-width:200px;" @bind="_legalForm" data-testid="legalform-picker">
@@ -356,6 +358,9 @@
         _ when t.BusinessType == BusinessType.Company => 15, // DN chưa biết subtype → TNHH1|TNHH2|JSC|PE
         _ => 0
     };
+
+    private string DuplicateNameSuffix(TenantApiDto t)
+        => _tenants.Count(x => x.Name == t.Name) > 1 ? $" · {t.Id.ToString()[..8]}" : string.Empty;
 
     private static string TenantTypeLabel(TenantApiDto t) => t.Type switch
     {

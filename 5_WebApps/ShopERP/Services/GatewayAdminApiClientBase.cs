@@ -136,10 +136,52 @@ namespace VanAn.ShopERP.Services
                 // Issue #180: surface the server's error message instead of the generic
                 // "Response status code does not indicate success: 400 (Bad Request)".
                 string body = await response.Content.ReadAsStringAsync(ct);
-                throw new InvalidOperationException(
-                    $"Gateway API {request.Method} {request.RequestUri} failed ({(int)response.StatusCode}): {body}");
+                throw new InvalidOperationException(FormatApiError(body, (int)response.StatusCode));
             }
             return await response.Content.ReadFromJsonAsync<T>(GatewayJsonOptions, ct);
+        }
+
+        /// <summary>
+        /// QC #217 (2026-12-25): error body của Gateway thường là JSON {"error":"..."} hoặc
+        /// ProblemDetails {"title"/"detail"} — hiển thị nguyên văn cho end user là lộ raw escaped
+        /// JSON + noise kỹ thuật. Extract message nghiệp vụ (vốn đã là tiếng Việt rõ ràng phía server);
+        /// không parse được thì fallback trung lập, KHÔNG echo raw body/HTML vào UI.
+        /// Technical detail (URL/method/status/body) vẫn có trong server logs phía gateway.
+        /// </summary>
+        protected static string FormatApiError(string? body, int statusCode)
+        {
+            if (!string.IsNullOrWhiteSpace(body))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    var root = doc.RootElement;
+                    foreach (var key in new[] { "error", "message", "detail", "title" })
+                    {
+                        if (root.TryGetProperty(key, out var prop) && prop.ValueKind == JsonValueKind.String)
+                        {
+                            var text = prop.GetString();
+                            if (!string.IsNullOrWhiteSpace(text))
+                                return $"{text} (mã {statusCode})";
+                        }
+                    }
+                }
+                catch (JsonException) { /* không phải JSON — rơi xuống fallback */ }
+
+                // Plain-text ngắn (không phải HTML trang lỗi) thì dùng trực tiếp.
+                var trimmed = body.Trim();
+                if (!trimmed.StartsWith('<') && trimmed.Length <= 300)
+                    return $"{trimmed} (mã {statusCode})";
+            }
+            return statusCode switch
+            {
+                400 => "Yêu cầu không hợp lệ (mã 400).",
+                401 => "Phiên đăng nhập hết hạn — vui lòng đăng nhập lại (mã 401).",
+                403 => "Bạn không có quyền thực hiện thao tác này (mã 403).",
+                404 => "Không tìm thấy dữ liệu yêu cầu (mã 404).",
+                409 => "Thao tác xung đột với dữ liệu hiện có — kiểm tra lại trạng thái (mã 409).",
+                _ => $"Lỗi hệ thống (mã {statusCode}) — vui lòng thử lại hoặc báo quản trị.",
+            };
         }
     }
 }

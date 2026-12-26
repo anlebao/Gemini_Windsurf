@@ -86,6 +86,19 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
             return member;
         }
 
+        /// <summary>
+        /// QC #215 (2026-12-25): cập nhật vốn góp CAM KẾT cho member đã tồn tại — member qua luồng
+        /// application→approve vào với capital null, trước đây KHÔNG có đường nào cập nhật → pool vốn
+        /// distribution sai vĩnh viễn. Đây là metadata cam kết, không phải bút toán — sổ vốn thật
+        /// (đã góp/chưa góp) nằm ở CoopCapitalLedger append-only, tách biệt hoàn toàn.
+        /// </summary>
+        public void UpdateCapitalCommitment(decimal? amount)
+        {
+            if (amount is < 0)
+                throw new ArgumentException("Vốn góp cam kết không được âm.", nameof(amount));
+            CapitalContributionAmount = amount;
+        }
+
         // ── Lifecycle transitions (guard-based) ───────────────────────────────
 
         /// <summary>Active → Suspended (tạm đình chỉ). Chỉ từ Active.</summary>

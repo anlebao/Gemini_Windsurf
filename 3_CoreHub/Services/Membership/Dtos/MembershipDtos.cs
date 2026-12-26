@@ -71,7 +71,10 @@ namespace VanAn.CoreHub.Services.Membership
         DateTime? EffectiveAt,
         DateTime? TerminatedAt,
         string? StatusReason,
-        decimal? CapitalContributionAmount); // 2026-10-02: vốn góp cam kết (Luồng 2 — SystemAdmin add)
+        decimal? CapitalContributionAmount, // 2026-10-02: vốn góp cam kết (Luồng 2 — SystemAdmin add)
+        // QC #215 (2026-12-25): tên hiển thị (customer fullname hoặc tenant name) — registry mà không
+        // có tên thì sysadmin không tra cứu được. Optional trailing — backward compatible.
+        string? DisplayName = null);
 
     /// <summary>
     /// Public status verify (SRS §22) — KHÔNG PII: chỉ status + HTX name + joined date.

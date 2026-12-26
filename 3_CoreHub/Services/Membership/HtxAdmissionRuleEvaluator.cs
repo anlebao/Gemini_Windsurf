@@ -101,6 +101,7 @@ public static class HtxAdmissionRuleEvaluator
 
     private static string VerificationLabel(IdentityVerificationLevel level) => level switch
     {
+        IdentityVerificationLevel.Unverified => "chưa xác thực",
         IdentityVerificationLevel.Level1Otp => "OTP (Level 1)",
         IdentityVerificationLevel.Level2PersonalInfo => "Thông tin cá nhân (Level 2)",
         IdentityVerificationLevel.Level3Kyc => "KYC (Level 3)",

@@ -36,7 +36,9 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
         public ExpectedRole ExpectedRole { get; private set; }
 
         // ── Xác thực + consent (SRS §11, §14) ──
-        public IdentityVerificationLevel IdentityVerificationLevel { get; private set; } = IdentityVerificationLevel.Level1Otp;
+        // QC #210: default Unverified — Level1Otp chỉ được set sau khi customer OTP-verify thật
+        // (MembershipApplicationService sync từ Customer.OtpVerifiedAt lúc create + lúc evaluate admission).
+        public IdentityVerificationLevel IdentityVerificationLevel { get; private set; } = IdentityVerificationLevel.Unverified;
         public string ConsentVersion { get; private set; } = string.Empty;
         public string CharterVersion { get; private set; } = string.Empty;
         public CapitalFeeStatus CapitalFeeStatus { get; private set; } = CapitalFeeStatus.None;
@@ -105,6 +107,14 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
         // ── Lifecycle transitions (guard-based — template TenantClaimRequest) ────
 
         /// <summary>Applicant nộp hồ sơ: Draft → Submitted. Raise MembershipApplicationSubmittedEvent.</summary>
+        /// <summary>QC #210: service sync level từ trạng thái OTP thật của customer.
+        /// Chỉ cho phép NÂNG level (không hạ — tránh revoke ngầm khi data race).</summary>
+        public void SyncVerificationLevel(IdentityVerificationLevel level)
+        {
+            if (level > IdentityVerificationLevel)
+                IdentityVerificationLevel = level;
+        }
+
         public void Submit()
         {
             if (Status != ApplicationStatus.Draft)

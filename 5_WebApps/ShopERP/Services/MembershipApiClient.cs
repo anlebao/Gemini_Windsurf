@@ -52,7 +52,7 @@ public sealed class MembershipApiClient : GatewayAdminApiClientBase
         if (!resp.IsSuccessStatusCode)
         {
             string body = await resp.Content.ReadAsStringAsync(ct);
-            throw new InvalidOperationException($"Reject failed ({(int)resp.StatusCode}): {body}");
+            throw new InvalidOperationException(FormatApiError(body, (int)resp.StatusCode));
         }
     }
 
@@ -72,7 +72,7 @@ public sealed class MembershipApiClient : GatewayAdminApiClientBase
         if (!resp.IsSuccessStatusCode)
         {
             string body = await resp.Content.ReadAsStringAsync(ct);
-            throw new InvalidOperationException($"RequestMoreInfo failed ({(int)resp.StatusCode}): {body}");
+            throw new InvalidOperationException(FormatApiError(body, (int)resp.StatusCode));
         }
     }
 
@@ -130,7 +130,7 @@ public sealed class MembershipApiClient : GatewayAdminApiClientBase
         if (!resp.IsSuccessStatusCode)
         {
             string body = await resp.Content.ReadAsStringAsync(ct);
-            throw new InvalidOperationException($"Create admission rule failed ({(int)resp.StatusCode}): {body}");
+            throw new InvalidOperationException(FormatApiError(body, (int)resp.StatusCode));
         }
     }
     /// <summary>POST /api/membership/admission-rules/{id}/deactivate — ngừng enforce.</summary>
@@ -216,7 +216,8 @@ public sealed record MemberApiDto(
     DateTime? EffectiveAt,
     DateTime? TerminatedAt,
     string? StatusReason,
-    decimal? CapitalContributionAmount); // 2026-10-02: vốn góp cam kết (Luồng 2)
+    decimal? CapitalContributionAmount, // 2026-10-02: vốn góp cam kết (Luồng 2)
+    string? DisplayName = null); // QC #215: tên member (customer fullname / tenant name) — server resolve
 
 public sealed record ApproveResultApiDto(Guid MemberId);
 

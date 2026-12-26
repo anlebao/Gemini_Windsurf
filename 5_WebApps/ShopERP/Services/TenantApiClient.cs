@@ -136,7 +136,7 @@ namespace VanAn.ShopERP.Services
             if (!resp.IsSuccessStatusCode)
             {
                 var body = await resp.Content.ReadAsStringAsync(ct);
-                throw new InvalidOperationException($"Set accounting standard failed ({(int)resp.StatusCode}): {body}");
+                throw new InvalidOperationException(FormatApiError(body, (int)resp.StatusCode));
             }
         }
 
