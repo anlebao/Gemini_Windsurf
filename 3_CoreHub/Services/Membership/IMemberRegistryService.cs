@@ -36,6 +36,10 @@ namespace VanAn.CoreHub.Services.Membership
         Task<MemberStatusDto?> GetStatusAsync(string memberNumber, CancellationToken ct = default);
 
         /// <summary>Active → Suspended (tạm đình chỉ — chỉ Active).</summary>
+        /// <summary>QC #215: cập nhật vốn góp cam kết — member qua application flow vào với null,
+        /// cần đường cập nhật sau (ảnh hưởng pool vốn distribution).</summary>
+        Task UpdateCapitalCommitmentAsync(Guid memberId, decimal? amount, CancellationToken ct = default);
+
         Task SuspendAsync(Guid memberId, string reason, CancellationToken ct = default);
 
         /// <summary>Suspended → Active (khôi phục — chỉ Suspended).</summary>

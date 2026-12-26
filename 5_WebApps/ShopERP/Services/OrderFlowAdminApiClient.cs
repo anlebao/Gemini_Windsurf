@@ -46,7 +46,7 @@ namespace VanAn.ShopERP.Services
             {
                 string body = await response.Content.ReadAsStringAsync(ct);
                 throw new InvalidOperationException(
-                    $"Gateway API DELETE orderflow/{profileId} failed ({(int)response.StatusCode}): {body}");
+                    FormatApiError(body, (int)response.StatusCode));
             }
         }
     }

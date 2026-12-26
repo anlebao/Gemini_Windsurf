@@ -22,6 +22,8 @@ namespace VanAn.Gateway.Controllers
         ICollaboratorTenantProvisioningService collaboratorProvisioning,
         ILogger<MembershipAdminController> logger) : ControllerBase
     {
+        public record UpdateMemberCapitalRequest(decimal? Amount);
+
         /// <summary>Luồng 1: tenant → HTX. Tài liệu upload tùy chọn (CharterUrl = URL file đã upload).</summary>
         [HttpPost("htx-profile")]
         public async Task<IActionResult> CreateHtxProfile([FromBody] CreateHtxProfileAdminRequest request)
@@ -143,6 +145,26 @@ namespace VanAn.Gateway.Controllers
 
             var members = await memberRegistryService.ListForHtxAsync(htxTenantId, status, HttpContext.RequestAborted);
             return Ok(members);
+        }
+
+        /// <summary>QC #215: cập nhật vốn góp cam kết cho member đã tồn tại (application-flow members
+        /// vào với null). Amount null = xóa cam kết; âm = 400 (domain guard).</summary>
+        [HttpPut("members/{memberId:guid}/capital")]
+        public async Task<IActionResult> UpdateMemberCapital(Guid memberId, [FromBody] UpdateMemberCapitalRequest request)
+        {
+            try
+            {
+                await memberRegistryService.UpdateCapitalCommitmentAsync(memberId, request.Amount, HttpContext.RequestAborted);
+                return NoContent();
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
         }
 
         private Guid GetAdminUserId()

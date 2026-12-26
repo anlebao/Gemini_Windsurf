@@ -50,6 +50,9 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
     /// </summary>
     public enum IdentityVerificationLevel
     {
+        /// <summary>QC #210 (2026-12-25): chưa xác thực gì — guest nộp hồ sơ mà chưa OTP.
+        /// Level1Otp là bậc thang tin cậy PHẢI EARN được (sau OTP thật), không được làm default.</summary>
+        Unverified = 0,
         Level1Otp = 1,
         Level2PersonalInfo = 2,
         Level3Kyc = 3,

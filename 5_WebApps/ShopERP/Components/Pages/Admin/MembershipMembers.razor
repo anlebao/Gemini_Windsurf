@@ -66,17 +66,29 @@
         <VanACard Header="@($"Danh sách thành viên ({_members.Count})")">
             <VanAnDataGrid TItem="MemberApiDto" Items="@_members" EmptyMessage="Chưa có thành viên">
                 <Columns>
-                    <VanAnColumn TItem="MemberApiDto" Title="Số thành viên" Width="3">
+                    <VanAnColumn TItem="MemberApiDto" Title="Số thành viên" Width="2">
                         <Template Context="m"><code>@m.MemberNumber</code></Template>
                     </VanAnColumn>
-                    <VanAnColumn TItem="MemberApiDto" Title="Tenant" Width="4">
-                        <Template Context="m">@TenantName(m.MemberTenantId)</Template>
+                    <VanAnColumn TItem="MemberApiDto" Title="Tên thành viên" Width="4">
+                        @* QC #215: registry phải có TÊN — không thì sysadmin không biết member là ai *@
+                        <Template Context="m">@(m.DisplayName ?? "-")</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="MemberApiDto" Title="Tenant" Width="3">
+                        <Template Context="m">@(m.MemberTenantId is null ? "— cá nhân —" : TenantName(m.MemberTenantId))</Template>
+                    </VanAnColumn>
+                    <VanAnColumn TItem="MemberApiDto" Title="Ngày gia nhập" Width="2">
+                        <Template Context="m">@m.JoinedAt.ToString("dd/MM/yyyy")</Template>
                     </VanAnColumn>
                     <VanAnColumn TItem="MemberApiDto" Title="Loại thành viên" Width="3">
                         <Template Context="m">@MembershipTypeLabel(m.MembershipType)</Template>
                     </VanAnColumn>
-                    <VanAnColumn TItem="MemberApiDto" Title="Vốn góp (VNĐ)" Width="2">
-                        <Template Context="m">@(m.CapitalContributionAmount?.ToString("N0") ?? "-")</Template>
+                    <VanAnColumn TItem="MemberApiDto" Title="Vốn góp (VNĐ)" Width="3">
+                        <Template Context="m">
+                            @(m.CapitalContributionAmount?.ToString("N0") ?? "-")
+                            <button class="btn btn-sm btn-link p-0 ms-1" title="Cập nhật vốn góp cam kết"
+                                    data-testid="edit-capital-@m.Id"
+                                    @onclick="() => OpenCapitalModal(m)">✏️</button>
+                        </Template>
                     </VanAnColumn>
                     <VanAnColumn TItem="MemberApiDto" Title="Trạng thái" Width="2">
                         <Template Context="m"><span class="status-badge status-@m.Status.ToLowerInvariant()">@m.Status</span></Template>
@@ -91,6 +103,32 @@
     }
 
     @* Modal: Thêm thành viên (search tenant → chọn loại + vốn góp) *@
+    @* QC #215: modal cập nhật vốn góp cam kết cho member đã tồn tại — application-flow members
+       vào với capital null, trước đây không có đường nào cập nhật → pool vốn distribution sai *@
+    <VanAnModal IsOpen="@_showCapitalModal" Title="Cập nhật vốn góp cam kết" Closable="true" OnClose="CloseCapitalModal">
+        @if (_editingMember is not null)
+        {
+            <p class="mb-2">
+                <strong>@(_editingMember.DisplayName ?? _editingMember.MemberNumber)</strong>
+                <span class="text-muted small ms-2"><code>@_editingMember.MemberNumber</code></span>
+            </p>
+            <div class="mb-3">
+                <label class="form-label">Vốn góp cam kết (VNĐ)</label>
+                <input class="form-control" type="number" min="0" step="100000" @bind="_editCapital"
+                       aria-label="Vốn góp cam kết" />
+                <small class="text-muted">Để trống = xóa cam kết. Đây là số cam kết — sổ góp vốn thật (đã góp/chưa) quản lý ở màn Sổ vốn.</small>
+            </div>
+            @if (!string.IsNullOrEmpty(_capitalModalError))
+            {
+                <div class="alert alert-danger small">@_capitalModalError</div>
+            }
+            <div class="d-flex gap-2">
+                <VanAButton Variant="primary" OnClick="SaveCapital" IsLoading="_savingCapital">Lưu</VanAButton>
+                <VanAButton Variant="outline" OnClick="CloseCapitalModal">Huỷ</VanAButton>
+            </div>
+        }
+    </VanAnModal>
+
     <VanAnModal IsOpen="@_showAddModal" Title="Thêm thành viên (tenant)" Closable="true" OnClose="CloseAddModal">
         <div class="mb-3">
             <label class="form-label">Tìm tenant (tên/MST)</label>
@@ -204,6 +242,11 @@
     private bool _savingAdd;
     private bool _savingUpgrade;
     private bool _applyingDefaults;
+    private bool _showCapitalModal;
+    private bool _savingCapital;
+    private MemberApiDto? _editingMember;
+    private decimal? _editCapital;
+    private string _capitalModalError = string.Empty;
 
     protected override async Task OnInitializedAsync()
     {
@@ -241,6 +284,41 @@
             var q = _customerSearch.Trim().ToLowerInvariant();
             return _allCustomers.Where(c => c.FullName.ToLowerInvariant().Contains(q));
         }
+    }
+
+    private void OpenCapitalModal(MemberApiDto m)
+    {
+        _editingMember = m;
+        _editCapital = m.CapitalContributionAmount;
+        _capitalModalError = string.Empty;
+        _showCapitalModal = true;
+    }
+
+    private void CloseCapitalModal() => _showCapitalModal = false;
+
+    private async Task SaveCapital()
+    {
+        if (_editingMember is null) return;
+        if (_editCapital is < 0)
+        {
+            _capitalModalError = "Vốn góp cam kết không được âm.";
+            return;
+        }
+        _savingCapital = true;
+        try
+        {
+            await MembershipAdminApi.UpdateMemberCapitalAsync(_editingMember.Id, _editCapital);
+            _showCapitalModal = false;
+            _alertType = "success";
+            _alertMessage = $"Đã cập nhật vốn góp cam kết cho {_editingMember.MemberNumber}.";
+            await LoadMembers();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Update member capital failed");
+            _capitalModalError = ex.Message;
+        }
+        finally { _savingCapital = false; }
     }
 
     private string TenantName(Guid? tenantId) => _allTenants.FirstOrDefault(t => t.Id == tenantId)?.Name ?? tenantId?.ToString()[..8] ?? "-";

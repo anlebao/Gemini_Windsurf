@@ -39,7 +39,7 @@ public sealed class MembershipAdminApiClient : GatewayAdminApiClientBase
         if (!resp.IsSuccessStatusCode)
         {
             string body = await resp.Content.ReadAsStringAsync(ct);
-            throw new InvalidOperationException($"CreateHtxProfile failed ({(int)resp.StatusCode}): {body}");
+            throw new InvalidOperationException(FormatApiError(body, (int)resp.StatusCode));
         }
     }
 
@@ -54,7 +54,20 @@ public sealed class MembershipAdminApiClient : GatewayAdminApiClientBase
         if (!resp.IsSuccessStatusCode)
         {
             string body = await resp.Content.ReadAsStringAsync(ct);
-            throw new InvalidOperationException($"RevertHtxProfile failed ({(int)resp.StatusCode}): {body}");
+            throw new InvalidOperationException(FormatApiError(body, (int)resp.StatusCode));
+        }
+    }
+
+    /// <summary>QC #215: PUT /api/admin/membership/members/{id}/capital — cập nhật vốn góp cam kết.</summary>
+    public async Task UpdateMemberCapitalAsync(Guid memberId, decimal? amount, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Put, $"api/admin/membership/members/{memberId}/capital",
+            new { Amount = amount });
+        var resp = await HttpClient.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            string body = await resp.Content.ReadAsStringAsync(ct);
+            throw new InvalidOperationException(FormatApiError(body, (int)resp.StatusCode));
         }
     }
 
@@ -127,7 +140,7 @@ public sealed class MembershipAdminApiClient : GatewayAdminApiClientBase
         if (!response.IsSuccessStatusCode)
         {
             string body = await response.Content.ReadAsStringAsync(ct);
-            throw new InvalidOperationException($"Upload failed ({(int)response.StatusCode}): {body}");
+            throw new InvalidOperationException(FormatApiError(body, (int)response.StatusCode));
         }
 
         using var doc = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));

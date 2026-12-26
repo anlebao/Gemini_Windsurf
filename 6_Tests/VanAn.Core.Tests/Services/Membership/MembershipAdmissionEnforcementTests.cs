@@ -26,6 +26,10 @@ public class MembershipAdmissionEnforcementTests
         htx.MarkAsHtx();
         scope.Context.Tenants.Add(htx);
         var customer = new Customer(HtxId, "Nguyễn Văn A", "0901234567");
+        // QC #210: applicant thực tế đã OTP-verify (wizard bắt) — tests ở đây không nhắm vào
+        // verification level nên seed verified sẵn; level rules vẫn đúng nghĩa (Level1 < Level3
+        // vẫn bị chặn như cũ). Test riêng cho #210: MembershipOtpVerificationTests.
+        customer.MarkOtpVerified();
         scope.Context.Customers.Add(customer);
         await scope.Context.SaveChangesAsync();
 

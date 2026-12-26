@@ -1,5 +1,7 @@
 # Hướng dẫn sử dụng — Hệ thống Hợp tác xã (HTX) trên nền tảng Vạn An
 
+> **Cập nhật 2026-12-25** (sau QC pass + batch fixes #210–#222): xác minh OTP thật, anti-gaming nộp đơn trùng, trích quỹ tự động, xóa nghị quyết nháp, tạo tenant HTX self-service, maker-checker enforcement, sửa vốn cam kết trên màn members.
+
 > Phiên bản: 2026-12-24 · Phạm vi: toàn bộ role và nghiệp vụ HTX hiện có
 > Căn cứ pháp lý tham chiếu trong hệ thống: Luật HTX 17/2023/QH15, NĐ 295/2026, TT 09/2024/TT-BKHĐT, TT 68/2025/TT-BTC (sửa bởi TT 121/2026)
 
@@ -93,6 +95,10 @@ Hệ thống quản lý 4 chức danh theo nhiệm kỳ (màn **Quản trị HTX
 
 Form đăng ký gồm các trường: **Họ và tên · Số điện thoại · Khu vực · Vai trò dự kiến · Loại thành viên · Ký tên online (tùy chọn)** — kèm khối xem Điều lệ HTX (bắt buộc đồng ý consent trước khi nộp) và chọn giấy tờ từ vault. **Form không thu thập mức vốn cam kết** — mức cam kết do quản trị viên nhập sau ở màn danh sách thành viên.
 
+> 🔐 **Xác minh danh tính gắn với OTP thật:** đăng nhập KhachLink bằng OTP chính là xác minh mức 1 (OTP) — hệ thống tự ghi nhận vào hồ sơ. Nếu HTX cấu hình điều kiện kết nạp yêu cầu mức xác minh cao hơn (xem 5.A.2), hồ sơ sẽ bị chặn/cảnh báo khi duyệt. Mức xác minh được **đánh giá lại theo trạng thái hiện tại** lúc duyệt — applicant xác minh bổ sung sau khi nộp vẫn được tính đúng.
+
+> 🚫 **Không nộp đơn trùng:** nếu bạn **đã là thành viên active** của HTX, hệ thống từ chối nhận đơn mới ngay từ đầu (trước đây đơn vẫn nhận rồi lỗi khó hiểu khi duyệt). Một người chỉ có 1 hồ sơ đang chờ xử lý mỗi HTX — hồ sơ bị từ chối thì được nộp lại bình thường.
+
 Luồng trạng thái hồ sơ:
 
 ```
@@ -165,6 +171,8 @@ Owner tenant HTX đăng nhập ShopERP thấy nhóm menu **"Thành viên HTX"** 
 | **Reject** (từ chối) | Đóng hồ sơ, ghi lý do |
 
 > ⚠️ Officer phải thuộc đúng tenant HTX của hồ sơ — hệ thống kiểm tra tenant claim, không duyệt chéo được.
+>
+> ℹ️ Nếu applicant **đã là thành viên active** (vd được thêm trực tiếp trước đó), duyệt sẽ bị từ chối với thông báo rõ ràng (HTTP 409): *"Applicant đã là thành viên active của HTX — không thể duyệt hồ sơ trùng..."* — xử lý bằng cách từ chối hồ sơ kèm lý do, không phải lỗi hệ thống.
 
 **Kiểm tra điều kiện kết nạp tự động (admission rules):** khi bấm **Approve**, hệ thống tự đánh giá hồ sơ theo điều kiện HTX đã cấu hình (xem 5.A.2):
 
@@ -180,7 +188,7 @@ Bật chế độ HTX cho tenant + cập nhật **phiên bản Điều lệ** (c
 
 | Điều kiện | Mức | Ý nghĩa |
 |---|---|---|
-| **Xác minh danh tính tối thiểu** | CHẶN | OTP (L1) → Thông tin cá nhân (L2) → KYC (L3) → Thủ công (L4). Hồ sơ thấp hơn mức này bị chặn |
+| **Xác minh danh tính tối thiểu** | CHẶN | Chưa xác thực → OTP (L1) → Thông tin cá nhân (L2) → KYC (L3) → Thủ công (L4). Hồ sơ thấp hơn mức này bị chặn. Mức xác minh là **trạng thái thật** của applicant (L1 chỉ có sau khi OTP-verify thật qua đăng nhập KhachLink), được đánh giá lại đúng thời điểm duyệt |
 | **Phí/vốn gia nhập phải hoàn tất** | CHẶN | Bật khi điều lệ yêu cầu nộp phí/vốn trước khi kết nạp |
 | **Vai trò đang tuyển** | CHẶN | Chỉ nhận hồ sơ có vai trò dự kiến trong danh sách (VD: `Seller;Supplier`) |
 | **Trần thành viên** | CHẶN | Không kết nạp thêm khi đã đạt số thành viên active cùng loại |
@@ -199,7 +207,9 @@ Các màn sau nằm trong nhóm menu **"Hệ thống"** của SystemAdmin (KHÔN
 
 #### 5.B.1. Danh sách thành viên — `/admin/membership/members` (MembershipMembers)
 
-Quản lý member records cross-tenant: loại thành viên, ngày gia nhập (JoinedAt — quan trọng vì hệ thống tính "member tại thời điểm giao dịch"), trạng thái, và **mức vốn góp cam kết** (`CapitalContributionAmount` — nhập tại đây, vì form đăng ký của applicant không thu thập). Hệ thống tự tính tỷ lệ hoàn thành cam kết hiển thị trên member statement.
+Quản lý member records cross-tenant — danh sách hiển thị **tên thành viên** (resolve từ hồ sơ customer/doanh nghiệp), mã thành viên, loại thành viên, **ngày gia nhập** (JoinedAt — quan trọng vì hệ thống tính "member tại thời điểm giao dịch"), trạng thái, và **mức vốn góp cam kết**.
+
+**Sửa vốn cam kết** (`CapitalContributionAmount`): bấm nút sửa trên từng dòng → modal nhập mức cam kết → lưu. Bắt buộc nhập sau khi kết nạp vì form đăng ký của applicant không thu thập — nếu bỏ trống, pool vốn distribution và tỷ lệ hoàn thành cam kết trên member statement sẽ sai.
 
 #### 5.B.2. Sổ vốn góp — `/admin/htx/capital` (HtxCapital)
 
@@ -225,9 +235,10 @@ Nghiệp vụ nền tảng của cả cỗ máy kinh tế: phân loại đơn h�
 
 Quản lý nghị quyết Đại hội về phân phối thặng dư cuối kỳ:
 
-1. **Tạo nghị quyết**: kỳ (vd "2026-Q4"), tổng thặng dư, các tỷ lệ theo nghị quyết Đại hội
-2. **Phê duyệt nghị quyết** (approved): nghị quyết phải ở trạng thái approved mới generate distribution run được
-3. **Cấu hình phân phối mặc định** (nút **"Config Điều lệ"** trên cùng trang): sàn % pool đóng góp, sàn % trích quỹ nguồn ngoại, trọng số sử dụng/lao động (tổng phải = 100%), hiệu lực từ ngày — versioned, mỗi lần lưu là 1 version mới (audit theo Đ64.5). Config này chi phối số **"dự kiến"** trên member statement; card "Config tỷ lệ Điều lệ" trên trang hiển thị config hiện hành hoặc badge "Mặc định luật (chưa cấu hình)"
+1. **Tạo nghị quyết**: kỳ (vd "2026-Q4"), tổng thặng dư, các tỷ lệ theo nghị quyết Đại hội — nghị quyết mới ở trạng thái **Nháp** (Draft), số nghị quyết chỉ được cấp khi phê duyệt
+2. **Xóa nghị quyết nháp**: nhập nhầm có thể xóa — nút **Xóa** chỉ hiện với bản nháp; nghị quyết đã phê duyệt là **bất biến**, không xóa/sửa được (audit)
+3. **Phê duyệt nghị quyết** (approved): nghị quyết phải ở trạng thái approved mới generate distribution run được
+4. **Cấu hình phân phối mặc định** (nút **"Config Điều lệ"** trên cùng trang): sàn % pool đóng góp, sàn % trích quỹ nguồn ngoại, trọng số sử dụng/lao động (tổng phải = 100%), hiệu lực từ ngày — versioned, mỗi lần lưu là 1 version mới (audit theo Đ64.5). Config này chi phối số **"dự kiến"** trên member statement; card "Config tỷ lệ Điều lệ" trên trang hiển thị config hiện hành hoặc badge "Mặc định luật (chưa cấu hình)"
 
 #### 5.B.6. Distribution run — `/admin/htx/distributions` (HtxDistributions)
 
@@ -242,7 +253,7 @@ Generate → Approve → Create Voucher → Mark Paid
 | 1. **Generate** (`generate-btn`) | Sysadmin thứ nhất (vai trò "người tính") | Hệ thống tính chia theo nghị quyết: trích quỹ → phần còn lại → chia theo weighted share từng thành viên. Hiển thị **warnings** nếu có phần chưa phân bổ (vd tỷ lệ nghị quyết không khớp 100%) |
 | 2. **Approve** (`approve-run`) | **Sysadmin/officer KHÁC người generate** | ⚠️ **Kiểm soát 4-mắt (maker-checker) bắt buộc**: hệ thống TỪ CHỐI nếu người duyệt chính là người tính — đây là kiểm soát nội bộ chống gian lận, không phải lỗi. Trong pilot cần 2 tài khoản sysadmin/officer khác nhau |
 | 3. **Create Voucher** (`create-voucher`) | Sysadmin (vai trò kế toán) | Hệ thống sinh **phiếu chi kế toán thật** (vd `PC-2026-00001`) + bút toán journal (Nợ 421 / Có 111 / Có 3335 TNCN) — chi qua sổ kế toán, không phải số liệu ảo |
-| 4. **Mark Paid** (`mark-paid`) | Sysadmin (vai trò thủ quỹ) | Xác nhận đã chi tiền thực tế → run chuyển `Paid` → số liệu xuất hiện ở mục "Đã quyết toán" của từng thành viên |
+| 4. **Mark Paid** (`mark-paid`) | Sysadmin (vai trò thủ quỹ) | Xác nhận đã chi tiền thực tế → run chuyển `Paid` → số liệu xuất hiện ở mục "Đã quyết toán" của từng thành viên. **Phần trích quỹ của run tự động phản ánh vào sổ quỹ chung** (xem 5.B.7) — không cần ghi tay, không ghi trùng nếu bấm lại |
 
 Phân bổ điển hình của một run (ví dụ thặng dư 30tr): trích quỹ 6tr (20%) → còn 24tr → patronage pool 14.4tr (60%) + capital pool 2.4tr (10%) → phần chưa phân bổ hiện warning.
 
@@ -288,7 +299,7 @@ Ngoài việc vận hành hộ economic engine (chương 5.B), sysadmin còn cá
 
 | Nghiệp vụ | Ghi chú |
 |---|---|
-| Tạo tenant HTX mới + HtxProfile ban đầu | Onboard HTX lên nền tảng |
+| Tạo tenant HTX mới | Chọn loại hình "Hợp tác xã" khi tạo tenant — HtxProfile tự provision theo; tenant HTX mới hiện ngay trong `htx-picker` các màn economic engine |
 | Cấu hình distribution mặc định | Nút "Config Điều lệ" trong `/admin/htx/resolutions` — tỷ lệ tham chiếu trước khi HTX có nghị quyết riêng |
 | Approve cross-check trong maker-checker | Là người approve thứ 2 trong kiểm soát 4-mắt — cần 2 tài khoản khác nhau |
 | Quản lý kho mẫu văn bản | `/admin/documents` — cập nhật biểu mẫu khi thông tư thay đổi (seed version) |
@@ -302,7 +313,7 @@ Ngoài việc vận hành hộ economic engine (chương 5.B), sysadmin còn cá
 ### 7.1. Thành lập HTX mới
 
 ```
-1. Sysadmin tạo tenant + HtxProfile
+1. Tạo tenant mới (màn Tenant management hoặc onboarding) — chọn loại hình **"Hợp tác xã"** → hệ thống TỰ ĐỘNG tạo HtxProfile kèm theo (trước đây phải provision thủ công ngoài UI)
 2. Nhập 5+ thành viên thành lập (tối thiểu 5 theo luật mới)
 3. Nhap muc cam ket von o man members (/admin/membership/members) + ghi von gop thuc nop (/admin/htx/capital — sysadmin)
 4. Tạo nhiệm kỳ + bổ nhiệm chức danh (/admin/htx/governance)
@@ -328,9 +339,8 @@ Ngoài việc vận hành hộ economic engine (chương 5.B), sysadmin còn cá
 3. Sysadmin generate distribution run → kiểm tra warnings
 4. NGƯỜI KHÁC approve run (4-mắt)
 5. Create voucher → phiếu chi PC-… sinh tự động vào kế toán
-6. Chi tiền thật cho thành viên → Mark Paid
-7. Ghi phần trích quỹ vào sổ quỹ (/admin/htx/fund/entries)
-8. Thành viên thấy "Đã quyết toán" trên statement ngay lập tức
+6. Chi tiền thật cho thành viên → Mark Paid — phần trích quỹ TỰ ĐỘNG vào sổ quỹ (không cần ghi tay như trước)
+7. Thành viên thấy "Đã quyết toán" trên statement ngay lập tức
 ```
 
 ### 7.4. Giải thể HTX
@@ -351,6 +361,8 @@ Dùng chức năng `dissolution` trong màn Quỹ — xử lý quỹ chung khôn
 | Tính minh họa vs chính thức | Estimated benefit luôn kèm disclaimer "chưa quyết toán"; chỉ run đã Paid mới thành số chính thức |
 | Thuế TNCN | Số "thực nhận" trong quyết toán đã khấu trừ TNCN |
 | Điều kiện kết nạp (admission rules) | Hệ thống tự kiểm tra hồ sơ theo cấu hình HTX khi duyệt — vi phạm chặn phải override kèm lý do ghi audit, không được âm thầm |
+| Chống trùng thành viên | 1 người chỉ 1 hồ sơ đang chờ/HTX; đã là member active không nộp đơn mới; duyệt trùng bị chặn 409 với thông báo rõ — thay vì lỗi database khó hiểu |
+| Mức xác minh danh tính | Là trạng thái thật của applicant — OTP (L1) chỉ được ghi nhận sau khi OTP-verify thật; hệ thống đánh giá lại đúng thời điểm duyệt |
 
 ---
 
@@ -380,6 +392,12 @@ Dùng chức năng `dissolution` trong màn Quỹ — xử lý quỹ chung khôn
 **H: Điều kiện kết nạp có áp dụng cho thành viên đã vào từ trước không?**
 Đ: Không — điều kiện chỉ kiểm tra hồ sơ duyệt sau ngày hiệu lực (không retroactive). Thành viên hiện hữu không bị ảnh hưởng khi HTX thay đổi điều kiện.
 
+**H: Tôi nộp đơn nhưng hệ thống báo đã là thành viên / đã có hồ sơ đang chờ?**
+Đ: Đúng thiết kế chống trùng. Mỗi người chỉ có 1 hồ sơ đang xử lý mỗi HTX, và người đã là thành viên active không nộp đơn mới được. Kiểm tra trạng thái tại `/membership/my` — nếu hồ sơ cũ bị từ chối thì nộp lại được bình thường; nếu bạn cho rằng membership là nhầm, liên hệ ban quản trị HTX.
+
+**H: Hồ sơ bị chặn vì "chưa đạt mức xác minh danh tính" dù tôi đã đăng nhập OTP?**
+Đ: Mức xác minh được đánh giá theo trạng thái **hiện tại** lúc officer bấm duyệt — nếu bạn OTP-verify sau khi nộp hồ sơ, hệ thống vẫn tính đúng. Nếu HTX yêu cầu mức cao hơn OTP (vd KYC), bạn cần hoàn thiện xác minh tương ứng hoặc officer quyết định ngoại lệ theo thẩm quyền điều lệ (có ghi audit).
+
 ---
 
 ## 10. Xử lý sự cố
@@ -392,6 +410,8 @@ Dùng chức năng `dissolution` trong màn Quỹ — xử lý quỹ chung khôn
 | Distribution run hiện warning "chưa phân bổ" | Tổng tỷ lệ trong nghị quyết ≠ 100% phần còn lại | Điều chỉnh tỷ lệ trong nghị quyết — warning hiện đúng số tiền chưa phân bổ |
 | Văn bản .docx thiếu thông tin | Trường đó chưa có trong dữ liệu HTX | Điền tay vào dòng "…………" — thiết kế có chủ đích |
 | Duyệt hồ sơ bị chặn "vi phạm điều kiện kết nạp" | Admission rules đang enforce — hồ sơ không đạt điều kiện CHẶN | Override kèm lý do nếu có thẩm quyền; hoặc yêu cầu applicant bổ sung; hoặc xem lại cấu hình tại htx-profile nếu rule sai |
+| Duyệt hồ sơ báo "đã là thành viên active" (409) | Applicant đã được thêm làm member trước đó — không thể tạo member trùng | Từ chối hồ sơ kèm lý do; kiểm tra danh sách thành viên nếu nghi nhầm |
+| Sổ quỹ có entry trích quỹ trùng với kỳ đã quyết toán | Không phải lỗi — từ bản cập nhật 2026-12-25, trích quỹ của run TỰ động vào sổ quỹ khi Mark Paid | Không ghi tay lại phần trích quỹ của run; chỉ ghi tay các nguồn khác (quà tặng, chi quỹ…) |
 | Lỗi đăng nhập ShopERP admin | Sai tài khoản/mật khẩu hoặc tài khoản chưa gán tenant HTX | Liên hệ sysadmin kiểm tra user-tenant mapping |
 
 ---

@@ -46,6 +46,18 @@ namespace VanAn.CoreHub.Services.Membership
                 throw new InvalidOperationException(
                     $"Applicant {request.ApplicantCustomerId} already has an active application for HTX {request.HtxTenantId}.");
 
+            // QC #213 (2026-12-25): anti-gaming — người ĐÃ là member active của HTX này không được
+            // nộp đơn mới (trước đây vẫn nhận → approve nổ 500 UX_Members_HtxCustomer).
+            var alreadyMember = await dbContext.Members
+                .IgnoreQueryFilters()
+                .AnyAsync(m => m.TenantId == htxTenantId
+                    && (m.MemberCustomerId == request.ApplicantCustomerId
+                        || (request.BusinessTenantId != null && m.MemberTenantId == new TenantId(request.BusinessTenantId.Value)))
+                    && m.Status == MemberStatus.Active, ct);
+            if (alreadyMember)
+                throw new InvalidOperationException(
+                    "Bạn đã là thành viên của hợp tác xã này — không cần nộp hồ sơ mới.");
+
             var application = MembershipApplication.Create(
                 htxTenantId,
                 request.ApplicantCustomerId,
@@ -59,6 +71,17 @@ namespace VanAn.CoreHub.Services.Membership
                     ? null : new TenantId(request.BusinessTenantId.Value),
                 request.CharterVersion,
                 request.ConsentVersion);
+
+            // QC #210: Level1Otp PHẢI earn — sync từ Customer.OtpVerifiedAt thật.
+            // Guest chưa OTP → Unverified (admission rule có thể chặn/cảnh báo khi duyệt).
+            var applicantOtpVerified = await dbContext.Customers
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(c => c.Id == request.ApplicantCustomerId)
+                .Select(c => c.OtpVerifiedAt != null)
+                .FirstOrDefaultAsync(ct);
+            if (applicantOtpVerified)
+                application.SyncVerificationLevel(IdentityVerificationLevel.Level1Otp);
 
             dbContext.MembershipApplications.Add(application);
             await dbContext.SaveChangesAsync(ct);
@@ -105,6 +128,19 @@ namespace VanAn.CoreHub.Services.Membership
             CancellationToken ct = default)
         {
             var application = await LoadAsync(applicationId, ct);
+
+            // QC #213 (2026-12-25): pre-check nghiệp vụ TRƯỚC mọi xử lý — applicant đã là member
+            // active thì báo 409 rõ ràng thay vì để UX_Members_HtxCustomer nổ 500 cryptic.
+            var applicantAlreadyMember = await dbContext.Members
+                .IgnoreQueryFilters()
+                .AnyAsync(m => m.TenantId == application.TenantId
+                    && ((application.BusinessTenantId != null && m.MemberTenantId == application.BusinessTenantId)
+                        || m.MemberCustomerId == application.ApplicantCustomerId)
+                    && m.Status == MemberStatus.Active, ct);
+            if (applicantAlreadyMember)
+                throw new InvalidOperationException(
+                    "Applicant đã là thành viên active của HTX — không thể duyệt hồ sơ trùng. " +
+                    "Từ chối hồ sơ này hoặc kiểm tra lại danh sách thành viên.");
 
             // HTX Admission Rules (2026-12-24): evaluate TRƯỚC khi approve — fail-closed với override có audit.
             var (violationsSnapshot, admissionOverrideReason) = await EvaluateAdmissionRulesAsync(application, reviewedByUserId, overrideReason, ct);
@@ -224,6 +260,20 @@ namespace VanAn.CoreHub.Services.Membership
                 .CountAsync(m => m.TenantId == application.TenantId
                     && m.MembershipType == application.MembershipType
                     && m.Status == MemberStatus.Active, ct);
+
+            // QC #210: level phải phản ánh trạng thái OTP HIỆN TẠI của customer — applicant có thể
+            // verify OTP sau khi nộp hồ sơ; không bao giờ tin snapshot cũ khi quyết định kết nạp.
+            var otpVerifiedNow = await dbContext.Customers
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(c => c.Id == application.ApplicantCustomerId)
+                .Select(c => c.OtpVerifiedAt != null)
+                .FirstOrDefaultAsync(ct);
+            if (otpVerifiedNow)
+            {
+                application.SyncVerificationLevel(IdentityVerificationLevel.Level1Otp);
+                await dbContext.SaveChangesAsync(ct);
+            }
 
             var input = new AdmissionEvaluationInput(
                 application.IdentityVerificationLevel,
