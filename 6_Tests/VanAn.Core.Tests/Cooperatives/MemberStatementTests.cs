@@ -284,4 +284,177 @@ public class MemberStatementTests
         Assert.Null(s!.SettledAmount);
         Assert.Empty(s.SettledPeriods);
     }
+
+    // ══════════════ Dashboard P1: Money story waterfall ══════════════
+
+    [Fact]
+    public async Task MoneyStory_PaidRun_ShowsWaterfallAndMyShare()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxId) = await SeedHtxAsync(scope);
+        var customer = SeedCustomer(db, htxId, "0901111111");
+        var member = SeedMember(db, htxId, MembershipType.OfficialMember,
+            customer.Id, "MEM-test-0000D4");
+        await db.SaveChangesAsync();
+
+        var resSvc = new DistributionResolutionService(db, NullLogger<DistributionResolutionService>.Instance);
+        var draft = await resSvc.CreateDraftAsync(htxId.Value, "2026-Q4", 10_000_000m,
+            0.20m, 0m, 0.60m, 0.40m, "NQ-2026-042", DateTime.UtcNow.Date, null, null, null, Guid.NewGuid());
+        var approved = await resSvc.ApproveAsync(draft.Id, Guid.NewGuid());
+
+        // 10tr − 2tr quỹ = 8tr chia: 5.6tr pool đóng góp + 2.4tr pool vốn
+        var run = CoopDistributionRun.Generate(htxId, "2026-Q4", approved.Resolution.Id, "{}",
+            10_000_000m, 2_000_000m, 0m, 5_600_000m, 2_400_000m, 0m, "[]", 1, Guid.NewGuid());
+        var detail = run.AddDetail(member.Id, member.MemberNumber, 0.72m, 0m, 4_032_000m, 0m);
+        detail.ApplyWithholding(400_000m); // net 3,632,000
+        run.Approve(Guid.NewGuid());
+        run.SetPayoutVoucher(Guid.NewGuid(), "PC-2026-00001");
+        run.MarkPaid(Guid.NewGuid());
+        db.CoopDistributionRuns.Add(run);
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        var s = await svc.GetStatementAsync(member.Id, customer.Id,
+            DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(1));
+
+        Assert.NotNull(s?.MoneyStory);
+        var story = s!.MoneyStory!;
+        Assert.Equal("2026-Q4", story.Period);
+        Assert.Equal("Paid", story.RunStatus);
+        Assert.Equal("NQ-2026-042", story.ResolutionRef);
+        Assert.Equal(10_000_000m, story.TotalDistributable);
+        Assert.Equal(2_000_000m, story.FundTrich);
+        Assert.Equal(8_000_000m, story.Remainder);
+        Assert.Equal(5_600_000m, story.PatronagePool);
+        Assert.Equal(2_400_000m, story.CapitalPool);
+        Assert.Equal(4_032_000m, story.MyPatronageAmount);
+        Assert.Equal(0m, story.MyCapitalAmount);
+        Assert.Equal(400_000m, story.MyWithheldAmount);
+        Assert.Equal(3_632_000m, story.MyNetAmount);
+        Assert.Equal(0.72m, story.MyWeightedShare);
+        Assert.Equal(0m, story.MyCapitalShare);
+    }
+
+    [Fact]
+    public async Task MoneyStory_NoRun_EstimatedFromApprovedResolution()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxId) = await SeedHtxAsync(scope);
+        var admin = Guid.NewGuid();
+        var customer = SeedCustomer(db, htxId, "0901111111");
+        var member = SeedMember(db, htxId, MembershipType.OfficialMember,
+            customer.Id, "MEM-test-0000E5");
+        SeedInternalOrder(db, htxId, customer.Id, member.Id, 20_000_000m,
+            new DateTime(2026, 11, 1), admin);
+        await db.SaveChangesAsync();
+
+        var resSvc = new DistributionResolutionService(db, NullLogger<DistributionResolutionService>.Instance);
+        var draft = await resSvc.CreateDraftAsync(htxId.Value, "2026-Q4", 10_000_000m,
+            0.20m, 0m, 0.70m, 0.30m, "NQ-2026-043", DateTime.UtcNow.Date, null, null, null, Guid.NewGuid());
+        await resSvc.ApproveAsync(draft.Id, Guid.NewGuid());
+        // KHÔNG có run — story phải chiếu "Estimated" theo NQ
+
+        var svc = NewSvc(db);
+        var s = await svc.GetStatementAsync(member.Id, customer.Id,
+            new DateTime(2026, 10, 1), new DateTime(2027, 1, 1));
+
+        Assert.NotNull(s?.MoneyStory);
+        var story = s!.MoneyStory!;
+        Assert.Equal("Estimated", story.RunStatus);
+        Assert.Equal("NQ-2026-043", story.ResolutionRef);
+        Assert.Equal(10_000_000m, story.TotalDistributable);
+        Assert.Equal(2_000_000m, story.FundTrich);            // 10tr × 20%
+        Assert.Equal(8_000_000m, story.Remainder);
+        Assert.Equal(5_600_000m, story.PatronagePool);        // 8tr × 70%
+        Assert.Equal(2_400_000m, story.CapitalPool);          // 8tr × 30%
+        Assert.NotNull(story.MyPatronageAmount);              // = estimated benefit của member
+        Assert.Null(story.MyCapitalAmount);
+        Assert.Null(story.MyNetAmount);
+    }
+
+    [Fact]
+    public async Task MoneyStory_LinkedNonCapital_NullMyShares()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxId) = await SeedHtxAsync(scope);
+        var customer = SeedCustomer(db, htxId, "0902222222");
+        var member = SeedMember(db, htxId, MembershipType.LinkedNonCapitalMember,
+            customer.Id, "MEM-test-0000F6");
+        await db.SaveChangesAsync();
+
+        var resSvc = new DistributionResolutionService(db, NullLogger<DistributionResolutionService>.Instance);
+        var draft = await resSvc.CreateDraftAsync(htxId.Value, "2026-Q4", 10_000_000m,
+            0.20m, 0m, 0.70m, 0.30m, "NQ-2026-044", DateTime.UtcNow.Date, null, null, null, Guid.NewGuid());
+        await resSvc.ApproveAsync(draft.Id, Guid.NewGuid());
+
+        var svc = NewSvc(db);
+        var s = await svc.GetStatementAsync(member.Id, customer.Id,
+            new DateTime(2026, 10, 1), new DateTime(2027, 1, 1));
+
+        Assert.NotNull(s);
+        // Linked member vẫn thấy cấu trúc pool (transparency) nhưng KHÔNG có phần của mình
+        if (s!.MoneyStory is not null)
+        {
+            Assert.Null(s.MoneyStory!.MyPatronageAmount);
+            Assert.Null(s.MoneyStory!.MyCapitalAmount);
+            Assert.Null(s.MoneyStory!.MyNetAmount);
+            Assert.Null(s.MoneyStory!.MyWeightedShare);
+        }
+    }
+
+    [Fact]
+    public async Task MoneyStory_NoRunNoResolution_Null()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxId) = await SeedHtxAsync(scope);
+        var customer = SeedCustomer(db, htxId, "0901111111");
+        var member = SeedMember(db, htxId, MembershipType.OfficialMember,
+            customer.Id, "MEM-test-0000G7");
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        var s = await svc.GetStatementAsync(member.Id, customer.Id,
+            new DateTime(2026, 10, 1), new DateTime(2027, 1, 1));
+
+        Assert.NotNull(s);
+        Assert.Null(s!.MoneyStory);
+    }
+
+    [Fact]
+    public async Task MoneyStory_Isolation_HtxBRunNotVisibleToHtxAMember()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxA) = await SeedHtxAsync(scope);
+        var customer = SeedCustomer(db, htxA, "0901111111");
+        var member = SeedMember(db, htxA, MembershipType.OfficialMember,
+            customer.Id, "MEM-test-0000H8");
+        await db.SaveChangesAsync();
+
+        // HTX B có run Paid — member HTX A KHÔNG được thấy
+        var htxB = new TenantId(Guid.NewGuid());
+        var tenantB = TenantAggregate.CreateCompany(htxB, "HTX Khác");
+        tenantB.MarkAsHtx();
+        db.Tenants.Add(tenantB);
+        db.HtxProfiles.Add(HtxProfile.Create(htxB, "v1.0", "v1.0"));
+        await db.SaveChangesAsync();
+        var resSvcB = new DistributionResolutionService(db, NullLogger<DistributionResolutionService>.Instance);
+        var draftB = await resSvcB.CreateDraftAsync(htxB.Value, "2026-Q4", 99_000_000m,
+            0.20m, 0m, 0.70m, 0.30m, "NQ-B", DateTime.UtcNow.Date, null, null, null, Guid.NewGuid());
+        var approvedB = await resSvcB.ApproveAsync(draftB.Id, Guid.NewGuid());
+        var runB = CoopDistributionRun.Generate(htxB, "2026-Q4", approvedB.Resolution.Id, "{}",
+            99_000_000m, 0m, 0m, 99_000_000m, 0m, 0m, "[]", 1, Guid.NewGuid());
+        runB.Approve(Guid.NewGuid());
+        runB.SetPayoutVoucher(Guid.NewGuid(), "PC-B");
+        runB.MarkPaid(Guid.NewGuid());
+        db.CoopDistributionRuns.Add(runB);
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        var s = await svc.GetStatementAsync(member.Id, customer.Id,
+            DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(1));
+
+        Assert.NotNull(s);
+        Assert.Null(s!.MoneyStory);          // run của HTX B bị lọc theo TenantId
+        Assert.Null(s.SettledAmount);
+    }
 }

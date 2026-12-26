@@ -11,6 +11,30 @@ namespace VanAn.CoreHub.Services.Cooperative
     /// Statement của 1 thành viên (UC-POR-02). null UsageAmount/WeightedShare = member
     /// KHÔNG nằm trong pool (linked/non-contributing) — UI ẩn hoàn toàn phần phân phối.
     /// </summary>
+    /// <summary>
+    /// Money story (task htx_member_dashboard P1): thác nước diễn giải phân phối.
+    /// RunStatus "Estimated" = chưa có run — chiếu theo nghị quyết Approved mới nhất;
+    /// Proposed/Approved/Paid = run thật — member truy về resolution/run gốc được.
+    /// MyXxx = phần của chính member trong run; null khi member không thuộc pool.
+    /// </summary>
+    public sealed record MemberMoneyStoryDto(
+        string Period,
+        string RunStatus,
+        string? ResolutionRef,
+        decimal TotalDistributable,
+        decimal FundTrich,
+        decimal OtherTrich,
+        decimal Remainder,
+        decimal PatronagePool,
+        decimal CapitalPool,
+        decimal Undistributed,
+        decimal? MyPatronageAmount,
+        decimal? MyCapitalAmount,
+        decimal? MyWithheldAmount,
+        decimal? MyNetAmount,
+        decimal? MyWeightedShare,
+        decimal? MyCapitalShare);
+
     public sealed record MemberStatementDto(
         Guid MemberId, string MemberNumber, string LegalMemberType, string MemberStatus,
         Guid HtxTenantId,
@@ -22,6 +46,10 @@ namespace VanAn.CoreHub.Services.Cooperative
         decimal? SettledAmount,
         /// <summary>CE-3.2: các kỳ run đã Paid (vd "2026-Q4") — "Đã quyết toán".</summary>
         IReadOnlyList<string> SettledPeriods,
+        /// <summary>Dashboard P1: waterfall run mới nhất trong kỳ (hoặc chiếu theo NQ) — null khi chưa có run/NQ nào.</summary>
+        MemberMoneyStoryDto? MoneyStory,
+        /// <summary>Dashboard P1: context "điểm đến từ đâu" — trọng số + tổng HTX (chỉ official có đóng góp).</summary>
+        decimal? UsageWeight, decimal? LaborWeight, decimal? TotalUsage, decimal? TotalLabor,
         DateTime ComputedAt,
         IReadOnlyList<string> Disclaimers);
 
@@ -83,9 +111,14 @@ namespace VanAn.CoreHub.Services.Cooperative
 
             // ── Patronage (chỉ OfficialMember — Đ86.3a) ──
             decimal? usage = null, labor = null, weighted = null, estimated = null;
+            decimal? usageWeight = null, laborWeight = null, totalUsage = null, totalLabor = null;
             if (isOfficial)
             {
                 var report = await patronageService.ComputeAsync(htxId, periodFrom, periodTo, ct);
+                usageWeight = report.UsageWeight;
+                laborWeight = report.LaborWeight;
+                totalUsage = report.TotalUsage;
+                totalLabor = report.TotalLabor;
                 var row = report.Rows.FirstOrDefault(r => r.MemberId == memberId);
                 if (row is not null)
                 {
@@ -133,6 +166,59 @@ namespace VanAn.CoreHub.Services.Cooperative
             if (settledAmount is not null)
                 disclaimers.Add($"Đã quyết toán {string.Join(", ", settledPeriods)} — số thực nhận sau khấu trừ TNCN.");
 
+            // ── Dashboard P1: money story — run mới nhất trong kỳ, hoặc chiếu theo NQ ──
+            MemberMoneyStoryDto? moneyStory = null;
+            var latestRun = await dbContext.CoopDistributionRuns
+                .IgnoreQueryFilters().AsNoTracking()
+                .Where(r => r.TenantId == member.TenantId
+                    && r.ComputedAt >= periodFrom && r.ComputedAt < periodTo)
+                .OrderByDescending(r => r.ComputedAt)
+                .FirstOrDefaultAsync(ct);
+            if (latestRun is not null)
+            {
+                var detail = await dbContext.CoopDistributionDetails
+                    .IgnoreQueryFilters().AsNoTracking()
+                    .FirstOrDefaultAsync(d => d.RunId == latestRun.Id && d.MemberId == memberId, ct);
+                var resRef = await dbContext.DistributionResolutions
+                    .IgnoreQueryFilters().AsNoTracking()
+                    .Where(r => r.Id == latestRun.ResolutionId)
+                    .Select(r => r.ResolutionRef)
+                    .FirstOrDefaultAsync(ct);
+                moneyStory = new MemberMoneyStoryDto(
+                    latestRun.Period, latestRun.Status.ToString(), resRef,
+                    latestRun.TotalDistributable, latestRun.FundTrich, latestRun.OtherTrich,
+                    latestRun.Remainder, latestRun.PatronagePool, latestRun.CapitalPool,
+                    latestRun.Undistributed,
+                    detail?.PatronageAmount, detail?.CapitalAmount,
+                    detail?.WithheldAmount, detail?.NetAmount,
+                    detail?.WeightedShare, detail?.CapitalShare);
+            }
+            else
+            {
+                // Chiếu "Estimated" theo NQ Approved mới nhất trong kỳ — cùng công thức engine
+                var res = await dbContext.DistributionResolutions
+                    .IgnoreQueryFilters().AsNoTracking()
+                    .Where(r => r.TenantId == member.TenantId
+                        && r.Status == DistributionResolutionStatus.Approved
+                        && r.EffectiveDate >= periodFrom && r.EffectiveDate <= periodTo)
+                    .OrderByDescending(r => r.ApprovedAt)
+                    .FirstOrDefaultAsync(ct);
+                if (res is not null)
+                {
+                    var estFund = res.TotalDistributable * res.FundAllocationPct;
+                    var estOther = res.TotalDistributable * res.OtherFundPct;
+                    var estRemainder = res.TotalDistributable - estFund - estOther;
+                    var estPatronage = estRemainder * res.PatronagePoolPct;
+                    var estCapital = estRemainder * res.CapitalPoolPct;
+                    moneyStory = new MemberMoneyStoryDto(
+                        res.Period, "Estimated", res.ResolutionRef,
+                        res.TotalDistributable, estFund, estOther, estRemainder,
+                        estPatronage, estCapital, estRemainder - estPatronage - estCapital,
+                        isOfficial ? estimated : null, null, null, null,
+                        isOfficial ? weighted : null, null);
+                }
+            }
+
             var dto = new MemberStatementDto(
                 member.Id, member.MemberNumber, member.MembershipType.ToString(),
                 member.Status.ToString(), htxId,
@@ -140,6 +226,8 @@ namespace VanAn.CoreHub.Services.Cooperative
                 usage, labor, weighted, estimated,
                 published, fundBalance,
                 settledAmount, settledPeriods,
+                moneyStory,
+                usageWeight, laborWeight, totalUsage, totalLabor,
                 DateTime.UtcNow, disclaimers);
             logger.LogInformation("MemberStatement computed member {MemberId} HTX {HtxId}",
                 memberId, htxId);

@@ -406,6 +406,25 @@ public sealed record MyMembershipDto(
     DateTime JoinedAt,
     decimal? CapitalContributionAmount);
 
+/// <summary>Dashboard P1: money story waterfall — mirrors server MemberMoneyStoryDto.</summary>
+public sealed record MemberMoneyStoryDto(
+    string Period,
+    string RunStatus,
+    string? ResolutionRef,
+    decimal TotalDistributable,
+    decimal FundTrich,
+    decimal OtherTrich,
+    decimal Remainder,
+    decimal PatronagePool,
+    decimal CapitalPool,
+    decimal Undistributed,
+    decimal? MyPatronageAmount,
+    decimal? MyCapitalAmount,
+    decimal? MyWithheldAmount,
+    decimal? MyNetAmount,
+    decimal? MyWeightedShare,
+    decimal? MyCapitalShare);
+
 /// <summary>CE-2.3: Statement mirrors MemberStatementDto (camelCase).</summary>
 public sealed record MemberStatementDto(
     Guid MemberId,
@@ -424,6 +443,11 @@ public sealed record MemberStatementDto(
     decimal? FundClosingBalance,
     decimal? SettledAmount,
     List<string>? SettledPeriods,
+    MemberMoneyStoryDto? MoneyStory,
+    decimal? UsageWeight,
+    decimal? LaborWeight,
+    decimal? TotalUsage,
+    decimal? TotalLabor,
     DateTime ComputedAt,
     List<string> Disclaimers);
 

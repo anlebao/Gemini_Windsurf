@@ -91,6 +91,49 @@ public class CoopStatementTests : TestContext
         }, TimeSpan.FromSeconds(5));
     }
 
+    private const string OfficialStatementWithStory =
+        """{"memberId":"cccc3333-0000-4000-8000-cccccccccccc","memberNumber":"MEM-test-000001","legalMemberType":"OfficialMember","memberStatus":"Active","htxTenantId":"dddd4444-0000-4000-8000-dddddddddddd","committedCapital":10000000,"contributedCapital":4000000,"remainingCapital":6000000,"usageAmount":20000000,"laborAmount":0,"weightedShare":0.7,"estimatedBenefit":4032000,"financialsPublished":true,"fundClosingBalance":16000000,"settledAmount":null,"settledPeriods":[],"moneyStory":{"period":"2026-Q4","runStatus":"Paid","resolutionRef":"NQ-2026-042","totalDistributable":10000000,"fundTrich":2000000,"otherTrich":0,"remainder":8000000,"patronagePool":5600000,"capitalPool":2400000,"undistributed":0,"myPatronageAmount":4032000,"myCapitalAmount":0,"myWithheldAmount":400000,"myNetAmount":3632000,"myWeightedShare":0.72,"myCapitalShare":0},"usageWeight":0.7,"laborWeight":0.3,"totalUsage":28000000,"totalLabor":0,"computedAt":"2026-12-21T10:00:00Z","disclaimers":["Số liệu minh họa — chưa quyết toán"]}""";
+
+    private const string LinkedNonCapitalWithStory =
+        """{"memberId":"cccc3333-0000-4000-8000-cccccccccccc","memberNumber":"MEM-test-000002","legalMemberType":"LinkedNonCapitalMember","memberStatus":"Active","htxTenantId":"dddd4444-0000-4000-8000-dddddddddddd","committedCapital":null,"contributedCapital":0,"remainingCapital":null,"usageAmount":null,"laborAmount":null,"weightedShare":null,"estimatedBenefit":null,"financialsPublished":false,"fundClosingBalance":null,"settledAmount":null,"settledPeriods":[],"moneyStory":{"period":"2026-Q4","runStatus":"Paid","resolutionRef":"NQ-2026-042","totalDistributable":10000000,"fundTrich":2000000,"otherTrich":0,"remainder":8000000,"patronagePool":5600000,"capitalPool":2400000,"undistributed":0,"myPatronageAmount":null,"myCapitalAmount":null,"myWithheldAmount":null,"myNetAmount":null,"myWeightedShare":null,"myCapitalShare":null},"usageWeight":null,"laborWeight":null,"totalUsage":null,"totalLabor":null,"computedAt":"2026-12-21T10:00:00Z","disclaimers":["Số liệu minh họa — chưa quyết toán"]}""";
+
+    [Fact(DisplayName = "DashP1-BU6: Money story waterfall — official thấy đủ tầng + TNCN + thực nhận")]
+    public void MoneyStory_Official_Renders_Waterfall()
+    {
+        RegisterMembershipClient(Responder("OfficialMember", OfficialStatementWithStory));
+        var cut = RenderComponent<CoopStatementContent>();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[data-testid='coop-money-story']").Should().HaveCount(1);
+            cut.Markup.Should().Contain("Kỳ này bạn được chia");
+            cut.Markup.Should().Contain("10,000,000");          // thặng dư
+            cut.Markup.Should().Contain("2,000,000");           // trích quỹ
+            cut.Markup.Should().Contain("8,000,000");           // phần chia
+            cut.Markup.Should().Contain("5,600,000");           // pool đóng góp
+            cut.Markup.Should().Contain("2,400,000");           // pool vốn
+            cut.Markup.Should().Contain("4,032,000");           // phần của member
+            cut.Markup.Should().Contain("Thuế TNCN");           // khấu trừ
+            cut.Markup.Should().Contain("3,632,000");           // thực nhận
+            cut.Markup.Should().Contain("NQ-2026-042");         // resolution ref
+            cut.Markup.Should().Contain("Đã chi");              // badge Paid
+        }, TimeSpan.FromSeconds(5));
+    }
+
+    [Fact(DisplayName = "DashP1-BU7: Money story — linked non-capital KHÔNG render card")]
+    public void MoneyStory_LinkedNonCapital_CardHidden()
+    {
+        RegisterMembershipClient(Responder("LinkedNonCapitalMember", LinkedNonCapitalWithStory));
+        var cut = RenderComponent<CoopStatementContent>();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Markup.Should().Contain("Liên kết không góp vốn");
+            cut.FindAll("[data-testid='coop-money-story']").Should().BeEmpty(); // Đ86.3a
+            cut.Markup.Should().NotContain("10,000,000");
+        }, TimeSpan.FromSeconds(5));
+    }
+
     [Fact(DisplayName = "CE-2.3-BU3: Chưa đăng nhập → màn đăng nhập")]
     public void Statement_NotLoggedIn_LoginPrompt()
     {
