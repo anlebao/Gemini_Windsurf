@@ -62,12 +62,12 @@
                 <a class="btn btn-primary" href="@Membership.PendingCheckoutUrl"
                    data-testid="membership-pay-pending">Tiếp tục thanh toán</a>
             }
-            else if (Membership.SubscriptionStatus is null or 3)
+            else if (Membership.SubscriptionStatus is null or 3 && _defaultPlanCode is not null)
             {
-                @* Chưa có / Expired → nút đăng ký tạo link mới.
+                @* Chưa có / Expired → nút đăng ký tạo link mới qua subscribe-plan (catalog).
                    (Grace/Cancelled-in-window: link renewal đã có sẵn hoặc đã trả kỳ này.) *@
                 <VanAnButton Variant="ButtonVariant.Primary"
-                             OnClick="() => SubscribeAsync(1)"
+                             OnClick="SubscribeAsync"
                              Disabled="@_busy"
                              data-testid="membership-subscribe-btn">
                     @(Membership.SubscriptionId.HasValue ? "Gia hạn" : "Đăng ký Premium")
@@ -115,15 +115,26 @@
     private bool _busy;
     private bool _showCancelModal;
     private string? _error;
+    private string? _defaultPlanCode;
 
-    private async Task SubscribeAsync(int period)
+    /// <summary>F12: load plan catalog — nút đăng ký đi qua subscribe-plan (giá DB),
+    /// legacy /subscribe đọc config cứng đã bỏ. Membership plan rẻ nhất (non-ticket),
+    /// fallback cheapest. Catalog rỗng → ẩn nút (fail-open).</summary>
+    protected override async Task OnInitializedAsync()
     {
-        if (_busy || string.IsNullOrEmpty(CustomerToken)) return;
+        var plans = await MembershipHttp.GetPlansAsync();
+        _defaultPlanCode = (plans.Where(p => !p.IsTicket).OrderBy(p => p.PriceVnd).FirstOrDefault()
+                            ?? plans.OrderBy(p => p.PriceVnd).FirstOrDefault())?.Code;
+    }
+
+    private async Task SubscribeAsync()
+    {
+        if (_busy || string.IsNullOrEmpty(CustomerToken) || _defaultPlanCode is null) return;
         _busy = true;
         _error = null;
         try
         {
-            var result = await MembershipHttp.SubscribeAsync(period, CustomerToken);
+            var result = await MembershipHttp.SubscribePlanAsync(_defaultPlanCode, CustomerToken);
             if (result?.Success == true && !string.IsNullOrEmpty(result.CheckoutUrl))
             {
                 Navigation.NavigateTo(result.CheckoutUrl);
@@ -133,7 +144,8 @@
                 _error = result?.Error switch
                 {
                     "already_subscribed" => "Bạn đã có gói đang hiệu lực.",
-                    "membership_disabled" or "price_not_configured" => "Gói Priority tạm chưa mở đăng ký.",
+                    "mechanism_disabled" or "membership_disabled" or "price_not_configured" or "plan_inactive"
+                        => "Gói Priority tạm chưa mở đăng ký.",
                     _ => "Không tạo được link thanh toán — vui lòng thử lại."
                 };
             }

@@ -55,6 +55,14 @@
     else
     {
         <VanACard Header="@($"Danh sách người dùng ({_users.Count})")">
+            @* F2 (QC 2026-12): giải thích cờ VIP — không flag ai thì Priority Inbox trống,
+               khách VIP check-in không có nhân viên nhận phục vụ (phân luồng cứng PR-D). *@
+            <div class="alert alert-info py-2 px-3 mb-2 small" data-testid="vip-staff-explainer">
+                <i class="bi bi-info-circle me-1"></i>
+                Nút <strong>VIP</strong> ở mỗi nhân viên = cờ <em>nhân viên phục vụ VIP</em>.
+                Nhân viên được bật cờ sẽ nhận thông báo trong <strong>Priority Inbox</strong> khi khách VIP check-in.
+                Cần ít nhất <strong>1 người bật cờ</strong> — nếu không, inbox trống và khách VIP không ai đón tiếp.
+            </div>
             <VanAnDataGrid TItem="DemoUser" Items="@_users" EmptyMessage="Không có người dùng nào">
                 <Columns>
                     <VanAnColumn TItem="DemoUser" Title="Tên hiển thị" Width="3">

@@ -2490,7 +2490,12 @@ namespace VanAn.Gateway
 
                 // Forwarded headers for nginx reverse proxy (Docker networking)
 
-                _ = app.UseForwardedHeaders(new ForwardedHeadersOptions
+                // F14: collection-initializer rỗng `KnownProxies = { }` là NO-OP —
+                // phải Clear() thật thì XFF mới được trust. Không Clear → mọi request
+                // có RemoteIp = nginx ingress container → rate limiter partition sai
+                // (toàn hệ thống share chung 1 bucket). An toàn vì gateway không publish
+                // port ra host — nginx là entry duy nhất, XFF do chính chain ta append.
+                var forwardedHeaderOptions = new ForwardedHeadersOptions
 
                 {
 
@@ -2498,15 +2503,15 @@ namespace VanAn.Gateway
 
                                        ForwardedHeaders.XForwardedProto |
 
-                                       ForwardedHeaders.XForwardedHost,
+                                       ForwardedHeaders.XForwardedHost
 
-                    // Clear loopback restrictions for Docker networking
+                };
 
-                    KnownProxies = { },
+                forwardedHeaderOptions.KnownProxies.Clear();
 
-                    KnownNetworks = { }
+                forwardedHeaderOptions.KnownNetworks.Clear();
 
-                });
+                _ = app.UseForwardedHeaders(forwardedHeaderOptions);
 
 
 
