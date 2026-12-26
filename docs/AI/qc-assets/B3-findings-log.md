@@ -157,3 +157,19 @@ Evidence chain (order 01a2ac09, 2026-12-25 07:10):
 ## UI upgrade đợt 1 (commit 7c1052ca) — conversion moment
 - Plan picker rows → purchase cards: giá lớn + framing ~/ngày, badge "Đề xuất" cho vé entry rẻ nhất, Mua full-width, Tặng ghost link, benefit tick list.
 - Check-in success → arrival theater: dark premium, SVG check vẽ stroke, tên cửa hàng (store-info public endpoint, fail-open), lời hứa "nhân viên đã được thông báo", lối về /priority thay dead-end.
+
+## F14 round 2 (2026-12-26 — fix đúng sau verify thất bại): partition theo customer token
+- Verify trên demo sau deploy round 1: burst direct nginx (bypass CF) cho kết quả chính xác
+  30×200 rồi 429 (fixed window enforce đúng) NHƯNG IP spoof khác vẫn 429 → partition vẫn shared.
+- Root cause round 2: **ForwardLimit mặc định = 1** — chỉ rightmost XFF entry (IP do nginx append)
+  được middleware xử lý; client-supplied entries không bao giờ tới lượt. Clear() KnownNetworks
+  là điều kiện cần nhưng không đủ. Per-IP đúng qua chain CF+nginx đòi hỏi nginx overwrite XFF
+  (infra surgery — nginx map CF-Connecting-IP fallback remote_addr).
+- **Quyết định pilot**: partition theo customer token (SHA256 truncated 16 hex) — endpoint
+  priority-write đã customer-authenticated nên per-customer đúng ngữ nghĩa hơn, không spoof
+  được, độc lập topology mạng. Fallback IP cho request không token (đa số 401 anyway).
+- Lesson: rate limit verify phải bypass CF (CF có bot protection riêng — 429 của CF nhiễm test
+  qua public domain); test decisive phải count chính xác ngưỡng 30 chứ không nhìn tương quan.
+- CI hygiene: PaymentGatewayTests + T22d đỏ từ F15a/b (test staleness) — CD deploy bất kể CI
+  nên miss. Đã fix cùng commit b1c68ba4, verified 39/39 local. **Rule mới: không bao giờ coi
+  deploy xong khi CI đỏ — check `gh run list` trước khi tuyên bố PASS.**
