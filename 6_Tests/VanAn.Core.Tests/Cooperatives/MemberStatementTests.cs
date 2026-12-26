@@ -457,4 +457,74 @@ public class MemberStatementTests
         Assert.Null(s!.MoneyStory);          // run của HTX B bị lọc theo TenantId
         Assert.Null(s.SettledAmount);
     }
+
+    // ══════════════ Member-as-User: resolve theo MemberUserId + tenant ══════════════
+
+    [Fact]
+    public async Task StatementForUser_ResolvesByMemberUserId_SameDto()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxId) = await SeedHtxAsync(scope);
+        var customer = SeedCustomer(db, htxId, "0902222222");
+        var member = SeedMember(db, htxId, MembershipType.OfficialMember,
+            customer.Id, "MEM-test-0000U1", committed: 5_000_000m);
+        var userId = Guid.NewGuid();
+        member.AssignUserAccount(userId);
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        var from = new DateTime(2026, 1, 1);
+        var to = new DateTime(2027, 1, 1);
+        var viaUser = await svc.GetStatementForUserAsync(userId, htxId.Value, from, to);
+        var viaCustomer = await svc.GetStatementAsync(member.Id, customer.Id, from, to);
+
+        Assert.NotNull(viaUser);
+        Assert.Equal(viaCustomer!.MemberId, viaUser!.MemberId);
+        Assert.Equal(viaCustomer.MemberNumber, viaUser.MemberNumber);
+        Assert.Equal(viaCustomer.CommittedCapital, viaUser.CommittedCapital);
+    }
+
+    [Fact]
+    public async Task StatementForUser_Isolation_WrongTenantReturnsNull()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxA) = await SeedHtxAsync(scope);
+        var customer = SeedCustomer(db, htxA, "0903333333");
+        var member = SeedMember(db, htxA, MembershipType.OfficialMember,
+            customer.Id, "MEM-test-0000U2");
+        var userId = Guid.NewGuid();
+        member.AssignUserAccount(userId);
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        // tenant_id claim của HTX khác → KHÔNG resolve được member (isolation).
+        Assert.Null(await svc.GetStatementForUserAsync(userId, Guid.NewGuid(),
+            DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(1)));
+        // user chưa link member → null.
+        Assert.Null(await svc.GetStatementForUserAsync(Guid.NewGuid(), htxA.Value,
+            DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(1)));
+    }
+
+    [Fact]
+    public async Task TransactionsForUser_ResolvesByMemberUserId()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxId) = await SeedHtxAsync(scope);
+        var customer = SeedCustomer(db, htxId, "0904444444");
+        var member = SeedMember(db, htxId, MembershipType.OfficialMember,
+            customer.Id, "MEM-test-0000U3");
+        var userId = Guid.NewGuid();
+        member.AssignUserAccount(userId);
+        SeedInternalOrder(db, htxId, customer.Id, member.Id, 3_000_000m,
+            DateTime.UtcNow.AddDays(-10), Guid.NewGuid());
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        var list = await svc.GetTransactionsForUserAsync(userId, htxId.Value,
+            DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(1));
+
+        Assert.Single(list);
+        Assert.Equal("InternalOrder", list[0].Kind);
+        Assert.Equal(3_000_000m, list[0].Amount);
+    }
 }

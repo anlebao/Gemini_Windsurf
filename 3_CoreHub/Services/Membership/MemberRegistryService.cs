@@ -4,6 +4,9 @@ using VanAn.CoreHub.Infrastructure;
 using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Aggregates.MembershipAggregate;
 using VanAn.Shared.Domain.Aggregates.TenantAggregate;
+using DemoUser = VanAn.Shared.Domain.Aggregates.UserAggregate.DemoUser;
+using UserRole = VanAn.Shared.Domain.Aggregates.UserAggregate.UserRole;
+using UserTenant = VanAn.Shared.Domain.Aggregates.UserAggregate.UserTenant;
 
 namespace VanAn.CoreHub.Services.Membership
 {
@@ -20,6 +23,9 @@ namespace VanAn.CoreHub.Services.Membership
         IVanAnDbContext dbContext,
         ILogger<MemberRegistryService> logger) : IMemberRegistryService
     {
+        /// <summary>Member-as-User: mật khẩu mặc định khi officer cấp tài khoản — bắt buộc đổi lần đầu.</summary>
+        public const string DefaultMemberPassword = "Demo@2026";
+
         public async Task<IReadOnlyList<MemberDto>> ListForHtxAsync(
             Guid htxTenantId,
             string? status = null,
@@ -237,6 +243,110 @@ namespace VanAn.CoreHub.Services.Membership
             return members.Select(m => MapToDto(m, names.GetValueOrDefault(m.Id))).ToList();
         }
 
+        // ── Member-as-User (2026-12-30 — task htx_member_user_accounts) ──────────
+
+        /// <inheritdoc />
+        public async Task<MemberAccountDto> ProvisionUserAccountAsync(
+            Guid memberId, Guid actorUserId, string? username = null, CancellationToken ct = default)
+        {
+            var member = await LoadAsync(memberId, ct);
+            if (member.MemberUserId is not null)
+                throw new InvalidOperationException(
+                    $"Member {member.MemberNumber} đã có tài khoản đăng nhập — dùng re-provision (cấp lại).");
+
+            return await CreateAccountAsync(member, actorUserId, username, ct);
+        }
+
+        /// <inheritdoc />
+        public async Task<MemberAccountDto> ReprovisionUserAccountAsync(
+            Guid memberId, Guid actorUserId, CancellationToken ct = default)
+        {
+            var member = await LoadAsync(memberId, ct);
+
+            // Chưa từng provision → cấp mới (username mặc định).
+            if (member.MemberUserId is null)
+                return await CreateAccountAsync(member, actorUserId, username: null, ct);
+
+            // Re-provision = reset về password mặc định trên CÙNG user row:
+            // giữ username + identity/audit continuity, tránh đụng unique username.
+            var user = await dbContext.Users
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(u => u.Id == member.MemberUserId.Value, ct)
+                ?? throw new InvalidOperationException(
+                    $"Tài khoản đã link (user {member.MemberUserId}) không tồn tại — dùng provision mới.");
+
+            if (!user.IsActive) user.Reactivate();
+            user.ChangePassword(BCrypt.Net.BCrypt.HashPassword(DefaultMemberPassword, 12));
+            user.RequirePasswordChange();
+            user.BumpTokenVersion(); // revoke mọi JWT cũ — security reset
+            await dbContext.SaveChangesAsync(ct);
+
+            logger.LogInformation(
+                "Member account reprovisioned (password reset): member {MemberId} ({MemberNumber}) → user {UserId} ({Username}) by {ActorId}",
+                member.Id, member.MemberNumber, user.Id, user.Username, actorUserId);
+            return new MemberAccountDto(member.Id, member.MemberNumber, user.Id, user.Username, MustChangePassword: true);
+        }
+
+        /// <inheritdoc />
+        public async Task<MemberDto?> GetForUserAsync(
+            Guid userId, Guid htxTenantId, CancellationToken ct = default)
+        {
+            var htxVo = new TenantId(htxTenantId);
+            var member = await dbContext.Members
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(m => m.MemberUserId == userId && m.TenantId == htxVo, ct);
+            if (member is null) return null;
+            var names = await ResolveDisplayNamesAsync(new List<Member> { member }, ct);
+            return MapToDto(member, names.GetValueOrDefault(member.Id));
+        }
+
+        /// <summary>
+        /// Tạo DemoUser(Role=HtxMember, MustChangePassword) + UserTenant + link Member.
+        /// Username mặc định = "mem-" + member number lowercase (OQ1: mem-htx-2026-0001).
+        /// Username là định danh GLOBAL — check unique toàn hệ thống (pattern UserManagementService).
+        /// </summary>
+        private async Task<MemberAccountDto> CreateAccountAsync(
+            Member member, Guid actorUserId, string? username, CancellationToken ct)
+        {
+            var resolved = string.IsNullOrWhiteSpace(username)
+                ? $"mem-{member.MemberNumber.ToLowerInvariant()}"
+                : username.Trim();
+            var usernameLower = resolved.ToLowerInvariant();
+
+            var conflict = await dbContext.Users
+                .IgnoreQueryFilters()
+                .AnyAsync(u => u.Username.ToLower() == usernameLower, ct);
+            if (!conflict)
+            {
+                conflict = await dbContext.PlatformUsers
+                    .IgnoreQueryFilters()
+                    .AnyAsync(u => u.Username.ToLower() == usernameLower, ct);
+            }
+            if (conflict)
+                throw new InvalidOperationException(
+                    $"Username '{resolved}' đã tồn tại — chọn username khác.");
+
+            // DisplayName = tên party (customer fullname / tenant name); fallback member number.
+            var names = await ResolveDisplayNamesAsync(new List<Member> { member }, ct);
+            var displayName = names.GetValueOrDefault(member.Id) ?? member.MemberNumber;
+
+            var user = new DemoUser(
+                member.TenantId, resolved, BCrypt.Net.BCrypt.HashPassword(DefaultMemberPassword, 12),
+                displayName, UserRole.HtxMember);
+            user.RequirePasswordChange();
+
+            dbContext.Users.Add(user);
+            dbContext.UserTenants.Add(new UserTenant(user.Id, member.TenantId.Value, UserRole.HtxMember));
+            member.AssignUserAccount(user.Id);
+            await dbContext.SaveChangesAsync(ct);
+
+            logger.LogInformation(
+                "Member account provisioned: member {MemberId} ({MemberNumber}) → user {UserId} ({Username}) by {ActorId} — must-change-password",
+                member.Id, member.MemberNumber, user.Id, resolved, actorUserId);
+            return new MemberAccountDto(member.Id, member.MemberNumber, user.Id, resolved, MustChangePassword: true);
+        }
+
         // ── Helpers ──────────────────────────────────────────────────────────
 
         /// <summary>Member number MEM-{htxSlug}-{seq:D6} (SRS §18) — unique index bảo vệ race.</summary>
@@ -277,6 +387,7 @@ namespace VanAn.CoreHub.Services.Membership
             TerminatedAt: m.TerminatedAt,
             StatusReason: m.StatusReason,
             CapitalContributionAmount: m.CapitalContributionAmount,
-            DisplayName: displayName);
+            DisplayName: displayName,
+            MemberUserId: m.MemberUserId);
     }
 }

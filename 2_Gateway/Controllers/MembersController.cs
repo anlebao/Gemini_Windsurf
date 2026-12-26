@@ -88,6 +88,67 @@ namespace VanAn.Gateway.Controllers
                 (id, reason, ct) => registryService.TerminateAsync(id, reason, ct));
         }
 
+        /// <summary>Member-as-User (2026-12-30): officer cấp tài khoản đăng nhập ShopERP cho member.</summary>
+        [HttpPost("{memberId:guid}/account")]
+        [Authorize(Policy = "HtxMembershipOfficer")]
+        public async Task<IActionResult> ProvisionAccount(Guid memberId, [FromBody] ProvisionAccountRequest? request = null)
+        {
+            var tenantId = GetTenantIdFromClaim();
+            if (tenantId == Guid.Empty)
+                return Unauthorized(new { error = "Missing or invalid tenant_id claim." });
+
+            var member = await registryService.GetAsync(memberId, HttpContext.RequestAborted);
+            if (member is null) return NotFound(new { error = $"Member {memberId} not found." });
+            if (member.HtxTenantId != tenantId)
+                return Forbid();
+
+            try
+            {
+                var dto = await registryService.ProvisionUserAccountAsync(
+                    memberId, GetUserIdFromClaim(), request?.Username, HttpContext.RequestAborted);
+                return Ok(dto);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { error = ex.Message });
+            }
+        }
+
+        /// <summary>Thu hồi + cấp lại tài khoản (quên password / đổi người dùng tài khoản).</summary>
+        [HttpPost("{memberId:guid}/account/reprovision")]
+        [Authorize(Policy = "HtxMembershipOfficer")]
+        public async Task<IActionResult> ReprovisionAccount(Guid memberId)
+        {
+            var tenantId = GetTenantIdFromClaim();
+            if (tenantId == Guid.Empty)
+                return Unauthorized(new { error = "Missing or invalid tenant_id claim." });
+
+            var member = await registryService.GetAsync(memberId, HttpContext.RequestAborted);
+            if (member is null) return NotFound(new { error = $"Member {memberId} not found." });
+            if (member.HtxTenantId != tenantId)
+                return Forbid();
+
+            var dto = await registryService.ReprovisionUserAccountAsync(
+                memberId, GetUserIdFromClaim(), HttpContext.RequestAborted);
+            return Ok(dto);
+        }
+
+        /// <summary>Member portal: member resolve chính mình theo JWT (sub + tenant_id). Policy HtxMember.</summary>
+        [HttpGet("me")]
+        [Authorize(Policy = "HtxMember")]
+        public async Task<IActionResult> Me()
+        {
+            var tenantId = GetTenantIdFromClaim();
+            var userId = GetUserIdFromClaim();
+            if (tenantId == Guid.Empty || userId == Guid.Empty)
+                return Unauthorized(new { error = "Missing tenant_id or sub claim." });
+
+            var member = await registryService.GetForUserAsync(userId, tenantId, HttpContext.RequestAborted);
+            return member is null
+                ? NotFound(new { error = "Tài khoản chưa được gắn với thành viên nào trong HTX này." })
+                : Ok(member);
+        }
+
         // ── Public verify (SRS §22) ───────────────────────────────────────────
 
         /// <summary>
@@ -161,8 +222,19 @@ namespace VanAn.Gateway.Controllers
             var claim = User.FindFirst("tenant_id")?.Value ?? User.FindFirst("tenantid")?.Value;
             return Guid.TryParse(claim, out var tenantId) ? tenantId : Guid.Empty;
         }
+
+        /// <summary>Actor user id — JWT sub (JwtTokenService) hoặc NameIdentifier fallback.</summary>
+        private Guid GetUserIdFromClaim()
+        {
+            var claim = User.FindFirst("sub")?.Value
+                ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            return Guid.TryParse(claim, out var userId) ? userId : Guid.Empty;
+        }
     }
 
     /// <summary>Reason bắt buộc cho lifecycle transition (audit trail — SRS §28).</summary>
     public record MemberLifecycleRequest(string Reason);
+
+    /// <summary>Member-as-User: username override (optional — mặc định "mem-" + member number lowercase).</summary>
+    public record ProvisionAccountRequest(string? Username);
 }

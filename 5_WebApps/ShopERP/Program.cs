@@ -1710,6 +1710,44 @@ namespace VanAn.ShopERP
             _ = app.UseAuthentication();
             _ = app.UseAuthorization();
 
+            // Member-as-User (2026-12-30): forced password change gate — claim must_change_pw
+            // (set ở SignInUserAsync khi user.MustChangePassword) → mọi page load đều bị chặn
+            // về /account/change-password cho đến khi đổi xong + đăng nhập lại.
+            // Exempt: trang đổi mật khẩu, logout, Blazor circuit, static assets, health, dev-login.
+            _ = app.Use(async (context, next) =>
+            {
+                if (context.User.HasClaim("must_change_pw", "true"))
+                {
+                    var path = context.Request.Path.Value ?? string.Empty;
+                    var allowed =
+                        path.StartsWith("/account/change-password", StringComparison.OrdinalIgnoreCase) ||
+                        path.StartsWith("/Logout", StringComparison.OrdinalIgnoreCase) ||
+                        path.StartsWith("/_blazor", StringComparison.OrdinalIgnoreCase) ||
+                        path.StartsWith("/_framework", StringComparison.OrdinalIgnoreCase) ||
+                        path.StartsWith("/_content", StringComparison.OrdinalIgnoreCase) ||
+                        path.StartsWith("/css", StringComparison.OrdinalIgnoreCase) ||
+                        path.StartsWith("/js", StringComparison.OrdinalIgnoreCase) ||
+                        path.StartsWith("/img", StringComparison.OrdinalIgnoreCase) ||
+                        path.StartsWith("/lib", StringComparison.OrdinalIgnoreCase) ||
+                        path.StartsWith("/health", StringComparison.OrdinalIgnoreCase) ||
+                        path.StartsWith("/dev/", StringComparison.OrdinalIgnoreCase) ||
+                        path.EndsWith(".ico", StringComparison.OrdinalIgnoreCase) ||
+                        path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
+                        path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) ||
+                        path.EndsWith(".css", StringComparison.OrdinalIgnoreCase) ||
+                        path.EndsWith(".js", StringComparison.OrdinalIgnoreCase) ||
+                        path.EndsWith(".map", StringComparison.OrdinalIgnoreCase) ||
+                        path.EndsWith(".woff", StringComparison.OrdinalIgnoreCase) ||
+                        path.EndsWith(".woff2", StringComparison.OrdinalIgnoreCase);
+                    if (!allowed && context.Request.Method == HttpMethods.Get)
+                    {
+                        context.Response.Redirect("/account/change-password?required=1");
+                        return;
+                    }
+                }
+                await next();
+            });
+
             // Protected static files — SystemAdmin-only user guides (/guides/*)
             // Runs AFTER auth so ctx.Context.User is populated.
             // 403 for non-SystemAdmin users; file body suppressed by status code.

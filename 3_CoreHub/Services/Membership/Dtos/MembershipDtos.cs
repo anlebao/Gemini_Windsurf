@@ -74,7 +74,20 @@ namespace VanAn.CoreHub.Services.Membership
         decimal? CapitalContributionAmount, // 2026-10-02: vốn góp cam kết (Luồng 2 — SystemAdmin add)
         // QC #215 (2026-12-25): tên hiển thị (customer fullname hoặc tenant name) — registry mà không
         // có tên thì sysadmin không tra cứu được. Optional trailing — backward compatible.
-        string? DisplayName = null);
+        string? DisplayName = null,
+        // Member-as-User (2026-12-30): tài khoản đăng nhập đã cấp (null = chưa provision).
+        Guid? MemberUserId = null);
+
+    /// <summary>
+    /// Member-as-User (2026-12-30): kết quả provision tài khoản cho member.
+    /// DefaultPassword luôn = Demo@2026 — member BẮT BUỘC đổi lần login đầu.
+    /// </summary>
+    public record MemberAccountDto(
+        Guid MemberId,
+        string MemberNumber,
+        Guid UserId,
+        string Username,
+        bool MustChangePassword);
 
     /// <summary>
     /// Public status verify (SRS §22) — KHÔNG PII: chỉ status + HTX name + joined date.

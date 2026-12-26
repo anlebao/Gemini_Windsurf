@@ -1189,7 +1189,18 @@ namespace VanAn.Gateway
 
                            .RequireClaim("tenant_id")
 
-                           .RequireRole("Owner"));
+                           .RequireRole("Owner"))
+
+                // Member-as-User (2026-12-30): thành viên HTX đăng nhập ShopERP (User JWT).
+                // tenant_id = HTX của member + role HtxMember → chỉ self-service endpoints (/me, /me/statement).
+                // Isolation tự nhiên: member resolve theo sub + tenant_id — không truy cập được member khác.
+                .AddPolicy("HtxMember", policy =>
+
+                    policy.RequireAuthenticatedUser()
+
+                           .RequireClaim("tenant_id")
+
+                           .RequireRole("HtxMember"));
 
 
 

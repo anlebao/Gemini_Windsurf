@@ -57,6 +57,9 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             // ATRS-3 (2026-11-15): TokenVersion — token revocation (additive int)
             _ = builder.Property(e => e.TokenVersion);
 
+            // Member-as-User (2026-12-30): forced password change after provisioning
+            _ = builder.Property(e => e.MustChangePassword);
+
             // Enum conversion for UserRole
             _ = builder.Property(e => e.Role)
                 .HasConversion<int>();

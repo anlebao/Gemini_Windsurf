@@ -66,6 +66,17 @@ namespace VanAn.CoreHub.Services.Cooperative
         /// <summary>Giao dịch nội bộ + hoa hồng của member trong kỳ — IDOR-safe như trên.</summary>
         Task<IReadOnlyList<MemberTransactionDto>> GetTransactionsAsync(
             Guid memberId, Guid customerId, DateTime periodFrom, DateTime periodTo, CancellationToken ct = default);
+
+        /// <summary>
+        /// Member-as-User (2026-12-30): member đăng nhập ShopERP (User JWT) — resolve member
+        /// theo MemberUserId + tenant_id claim (IDOR an toàn: 1 user → đúng 1 member của HTX đó).
+        /// </summary>
+        Task<MemberStatementDto?> GetStatementForUserAsync(
+            Guid userId, Guid htxTenantId, DateTime periodFrom, DateTime periodTo, CancellationToken ct = default);
+
+        /// <summary>Giao dịch của member resolve theo MemberUserId + tenant_id — IDOR-safe như trên.</summary>
+        Task<IReadOnlyList<MemberTransactionDto>> GetTransactionsForUserAsync(
+            Guid userId, Guid htxTenantId, DateTime periodFrom, DateTime periodTo, CancellationToken ct = default);
     }
 
     /// <summary>
@@ -90,6 +101,27 @@ namespace VanAn.CoreHub.Services.Cooperative
             if (member is null || member.MemberCustomerId != customerId)
                 return null; // IDOR — không lộ member tồn tại
 
+            return await BuildStatementAsync(member, periodFrom, periodTo, ct);
+        }
+
+        /// <inheritdoc />
+        public async Task<MemberStatementDto?> GetStatementForUserAsync(
+            Guid userId, Guid htxTenantId, DateTime periodFrom, DateTime periodTo, CancellationToken ct = default)
+        {
+            var htxVo = new TenantId(htxTenantId);
+            var member = await dbContext.Members
+                .IgnoreQueryFilters().AsNoTracking()
+                .FirstOrDefaultAsync(m => m.MemberUserId == userId && m.TenantId == htxVo, ct);
+            if (member is null)
+                return null; // IDOR — user chưa link member nào trong HTX này
+
+            return await BuildStatementAsync(member, periodFrom, periodTo, ct);
+        }
+
+        private async Task<MemberStatementDto> BuildStatementAsync(
+            Member member, DateTime periodFrom, DateTime periodTo, CancellationToken ct)
+        {
+            var memberId = member.Id;
             var htxId = member.TenantId.Value;
             var isOfficial = member.MembershipType == MembershipType.OfficialMember;
             var hasCapitalLedger = member.MembershipType != MembershipType.LinkedNonCapitalMember;
@@ -242,6 +274,29 @@ namespace VanAn.CoreHub.Services.Cooperative
                 .FirstOrDefaultAsync(m => m.Id == memberId, ct);
             if (member is null || member.MemberCustomerId != customerId)
                 return Array.Empty<MemberTransactionDto>(); // IDOR
+            return await BuildTransactionsAsync(member, customerId, periodFrom, periodTo, ct);
+        }
+
+        /// <inheritdoc />
+        public async Task<IReadOnlyList<MemberTransactionDto>> GetTransactionsForUserAsync(
+            Guid userId, Guid htxTenantId, DateTime periodFrom, DateTime periodTo, CancellationToken ct = default)
+        {
+            var htxVo = new TenantId(htxTenantId);
+            var member = await dbContext.Members
+                .IgnoreQueryFilters().AsNoTracking()
+                .FirstOrDefaultAsync(m => m.MemberUserId == userId && m.TenantId == htxVo, ct);
+            if (member is null)
+                return Array.Empty<MemberTransactionDto>(); // IDOR
+
+            // Commission ledger vẫn đối chiếu theo economic identity (MemberCustomerId) —
+            // member không có customer link (DN chỉ MemberUserId) → chỉ thấy đơn nội bộ.
+            return await BuildTransactionsAsync(member, member.MemberCustomerId ?? Guid.Empty, periodFrom, periodTo, ct);
+        }
+
+        private async Task<IReadOnlyList<MemberTransactionDto>> BuildTransactionsAsync(
+            Member member, Guid customerId, DateTime periodFrom, DateTime periodTo, CancellationToken ct)
+        {
+            var memberId = member.Id;
             var htxVo = member.TenantId;
 
             // Đơn nội bộ (latest classification INTERNAL) của member trong kỳ

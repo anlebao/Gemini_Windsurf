@@ -257,6 +257,14 @@ namespace VanAn.ShopERP.Pages
                 new Claim(ClaimTypes.Email, user.Email ?? user.Username)
             ];
 
+            // Member-as-User (2026-12-30): tài khoản provision với password mặc định (Demo@2026)
+            // → claim must_change_pw; middleware gate redirect mọi trang → /account/change-password
+            // cho đến khi user đổi password + đăng nhập lại (flag clear trong ChangePassword domain method).
+            if (user.MustChangePassword)
+            {
+                claims.Add(new Claim("must_change_pw", "true"));
+            }
+
             // W4 (P1.1): client_ip/client_ua claims → audit IP/UserAgent trong Blazor circuit.
             SignInClaims.AppendClientInfo(claims, HttpContext);
 
@@ -284,6 +292,12 @@ namespace VanAn.ShopERP.Pages
                     ? DateTimeOffset.UtcNow.AddDays(30)
                     : DateTimeOffset.UtcNow.AddHours(8)
             });
+
+            // Bắt buộc đổi password (provision Demo@2026) → thẳng change-password, không vào app.
+            if (user.MustChangePassword)
+            {
+                return Redirect("/account/change-password?required=1");
+            }
 
             // Redirect to Blazor /sitemap — single entry point for all roles
             return Redirect("/sitemap");

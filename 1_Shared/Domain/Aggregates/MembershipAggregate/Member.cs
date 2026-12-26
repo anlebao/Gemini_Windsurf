@@ -21,6 +21,13 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
         // FK Tenants.Id (PK là TenantId VO — pattern Tenant.PredecessorTenantId) — HKD/DN
         public TenantId? MemberTenantId { get; private set; }
 
+        /// <summary>
+        /// Member-as-User (2026-12-30): tài khoản đăng nhập ShopERP của member (FK logic → Users.Id,
+        /// KHÔNG FK cứng — user account có thể bị xóa/cấp lại; officer re-provision qua AssignUserAccount).
+        /// KHÁC biệt với MemberCustomerId/MemberTenantId = identity KINH TẾ (điểm patronage, pháp nhân).
+        /// </summary>
+        public Guid? MemberUserId { get; private set; }
+
         public MembershipType MembershipType { get; private set; }
         public string MemberNumber { get; private set; } = string.Empty;
         public MemberStatus Status { get; private set; } = MemberStatus.Active;
@@ -97,6 +104,24 @@ namespace VanAn.Shared.Domain.Aggregates.MembershipAggregate
             if (amount is < 0)
                 throw new ArgumentException("Vốn góp cam kết không được âm.", nameof(amount));
             CapitalContributionAmount = amount;
+        }
+
+        /// <summary>Gán tài khoản User cho member (officer provision / re-provision). Idempotent theo userId.</summary>
+        public void AssignUserAccount(Guid userId)
+        {
+            if (userId == Guid.Empty)
+                throw new ArgumentException("UserId cannot be empty.", nameof(userId));
+            if (MemberUserId == userId) return;
+            MemberUserId = userId;
+            UpdateAudit();
+        }
+
+        /// <summary>Gỡ link tài khoản (member account bị thu hồi — member record giữ nguyên).</summary>
+        public void UnlinkUserAccount()
+        {
+            if (MemberUserId is null) return;
+            MemberUserId = null;
+            UpdateAudit();
         }
 
         // ── Lifecycle transitions (guard-based) ───────────────────────────────

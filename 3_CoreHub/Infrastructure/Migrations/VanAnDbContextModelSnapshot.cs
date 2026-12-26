@@ -3851,6 +3851,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<Guid?>("MemberTenantId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("MemberUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("MembershipType")
                         .HasColumnType("integer");
 
@@ -3883,6 +3886,11 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasDatabaseName("UX_Members_MemberNumber");
 
                     b.HasIndex("MemberTenantId");
+
+                    b.HasIndex("MemberUserId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Members_MemberUserId")
+                        .HasFilter("\"MemberUserId\" IS NOT NULL");
 
                     b.HasIndex("TenantId")
                         .HasDatabaseName("IX_Members_TenantId");
@@ -5269,6 +5277,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<string>("MfaSecret")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()

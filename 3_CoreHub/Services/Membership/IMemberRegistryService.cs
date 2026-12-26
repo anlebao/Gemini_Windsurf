@@ -53,5 +53,22 @@ namespace VanAn.CoreHub.Services.Membership
 
         /// <summary>Danh sách HTX mà 1 network identity (customer) đang là member — cross-tenant read có chủ đích.</summary>
         Task<IReadOnlyList<MemberDto>> ListForCustomerAsync(Guid customerId, CancellationToken ct = default);
+
+        // ── Member-as-User (2026-12-30 — task htx_member_user_accounts) ──────────
+
+        /// <summary>
+        /// Officer cấp tài khoản đăng nhập ShopERP cho member: DemoUser (Role=HtxMember) +
+        /// UserTenant + Member.MemberUserId. Password mặc định Demo@2026, bắt buộc đổi lần đầu.
+        /// Username mặc định = member number lowercase; throw nếu member đã có account (dùng re-provision).
+        /// </summary>
+        Task<MemberAccountDto> ProvisionUserAccountAsync(
+            Guid memberId, Guid actorUserId, string? username = null, CancellationToken ct = default);
+
+        /// <summary>Thu hồi + cấp lại tài khoản (quên password / nhân sự mới): deactivate user cũ, tạo user mới.</summary>
+        Task<MemberAccountDto> ReprovisionUserAccountAsync(
+            Guid memberId, Guid actorUserId, CancellationToken ct = default);
+
+        /// <summary>Member resolve chính mình theo userId (JWT sub) + tenant_id claim — member portal /htx/me.</summary>
+        Task<MemberDto?> GetForUserAsync(Guid userId, Guid htxTenantId, CancellationToken ct = default);
     }
 }

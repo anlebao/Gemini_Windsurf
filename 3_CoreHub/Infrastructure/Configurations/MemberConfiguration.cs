@@ -53,6 +53,11 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             // ── Góp vốn cam kết (snapshot từ application — 2026-10-02) ──
             _ = builder.Property(e => e.CapitalContributionAmount).HasPrecision(18, 2);
 
+            // Member-as-User (2026-12-30): login identity link → Users.Id.
+            // KHÔNG FK cứng — user account vòng đời độc lập (xóa/re-provision); index unique filtered
+            // đảm bảo 1 user chỉ xem 1 member (pattern AccountingEntry VoucherNumber).
+            _ = builder.Property(e => e.MemberUserId);
+
             // ── Audit fields từ BaseEntity ──
             _ = builder.Property(e => e.CreatedAt);
             _ = builder.Property(e => e.UpdatedAt);
@@ -82,6 +87,11 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             // Cross-tenant "HTX của tôi" (GET members/my) — query theo MemberCustomerId không kèm tenant.
             _ = builder.HasIndex(e => e.MemberCustomerId)
                 .HasDatabaseName("IX_Members_MemberCustomerId");
+            // members/me resolve: user → member của mình. Unique filtered — 1 user ≤ 1 member.
+            _ = builder.HasIndex(e => e.MemberUserId)
+                .IsUnique()
+                .HasFilter("\"MemberUserId\" IS NOT NULL")
+                .HasDatabaseName("UX_Members_MemberUserId");
         }
     }
 }

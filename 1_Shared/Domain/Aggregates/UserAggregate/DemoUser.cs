@@ -35,6 +35,10 @@ namespace VanAn.Shared.Domain.Aggregates.UserAggregate
         // recovery COMPLETED · đổi password/MFA · revoke device · break-glass.
         public int TokenVersion { get; private set; }
 
+        // Member-as-User (2026-12-30): tài khoản provision với mật khẩu mặc định
+        // → bắt buộc đổi ngay lần login đầu (login redirect + middleware gate).
+        public bool MustChangePassword { get; private set; }
+
         // EF Core requires parameterless constructor
         private DemoUser() { }
 
@@ -99,7 +103,16 @@ namespace VanAn.Shared.Domain.Aggregates.UserAggregate
                 throw new ArgumentException("Password hash cannot be empty.", nameof(newBcryptHash));
 
             PasswordHash = newBcryptHash;
+            // Đổi password thành công → yêu cầu đổi-mandatory (nếu có) được thỏa mãn.
+            MustChangePassword = false;
             AddDomainEvent(new UserPasswordChangedEvent(Id, TenantId.Value, DateTime.UtcNow));
+        }
+
+        /// <summary>Đánh dấu bắt buộc đổi password lần login kế tiếp (provision mật khẩu mặc định, reset).</summary>
+        public void RequirePasswordChange()
+        {
+            MustChangePassword = true;
+            UpdateAudit();
         }
 
         /// <summary>Assign a new role to the user.</summary>

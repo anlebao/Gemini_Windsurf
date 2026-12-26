@@ -15,6 +15,8 @@
         Masterchef = 5,   // Bếp trưởng - Kitchen operations
         // 2026-10-09 (user directive): 2 role kế toán mới — append-only.
         ChiefAccountant = 6,      // Kế toán trưởng — Kiểm kê + Kế toán + Tài chính (đầy đủ)
-        DebtAccountant = 7        // Kế toán công nợ — chỉ Kế toán, ẩn history/import/đóng kỳ/Sổ HKD/BCTC
+        DebtAccountant = 7,       // Kế toán công nợ — chỉ Kế toán, ẩn history/import/đóng kỳ/Sổ HKD/BCTC
+        // 2026-12-30 (task htx_member_user_accounts): member-as-User — append-only.
+        HtxMember = 8             // Thành viên HTX — read-only member portal (/htx/me), KHÔNG quyền vận hành
     }
 }
