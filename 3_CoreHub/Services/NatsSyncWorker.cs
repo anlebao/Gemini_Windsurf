@@ -128,6 +128,14 @@ public sealed class NatsSyncWorker : BackgroundService
         using var scope = _serviceProvider.CreateScope();
         var outbox = scope.ServiceProvider.GetRequiredService<IOutboxRepository>();
 
+        // F19: publisher silently no-ops (and returns success) when disconnected —
+        // without this gate the row would be marked Processed and the event lost forever.
+        if (!_publisher.IsConnected)
+        {
+            _logger.LogWarning("NatsSyncWorker: publisher not connected — leaving pending events for next poll");
+            return;
+        }
+
         var pendingEvents = await outbox.GetPendingEventsAsync(_batchSize, cancellationToken);
 
         if (pendingEvents.Count == 0)
@@ -157,6 +165,13 @@ public sealed class NatsSyncWorker : BackgroundService
                 var payload = Encoding.UTF8.GetBytes(ev.EventData);
 
                 await _publisher.PublishAsync(subject, payload, BuildHeaders(ev), cancellationToken);
+                // Re-publish is safe (consumers dedup) — only mark processed when the
+                // publish actually went out on a live connection.
+                if (!_publisher.IsConnected)
+                {
+                    _logger.LogWarning("NatsSyncWorker: connection dropped during publish — event {EventId} stays pending", ev.OutboxEventId);
+                    continue;
+                }
                 await outbox.MarkAsProcessedAsync(ev.OutboxEventId, cancellationToken);
 
                 _logger.LogInformation(

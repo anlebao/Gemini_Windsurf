@@ -198,3 +198,29 @@ Evidence chain (order 01a2ac09, 2026-12-25 07:10):
 - Deploy `d8b8d06e` xong: DOM có đầy đủ `plan-picker`, `plan-option/badge/buy/gift-vip-*` (3 plans), `membership-card` (+ "Đăng ký Premium"), wallet card "Nạp credit VIP" — lần đầu tiên money-path UI render trên production.
 - Visual RV đợt 1a đồng thời PASS: badge "ĐỀ XUẤT" trên vip-ticket-week, giá 50.000đ + framing "≈7.143đ/ngày", benefit checkmarks, "Mua gói này" full-width, "Tặng người thân" ghost.
 - T27/T28 flake phân loại xong: load-induced (WaitForAssertion 5s timeout khi máy đang build song song); baseline + post-fix đều 11/11 khi máy rảnh. Không phải regression. Debt: nâng timeout hoặc retry cho hub tests.
+
+## F20 (P1 — money-path silent loss): check-in burn events mất giữa outbox→NATS (3/3 phiên sau 12-24)
+- **Phát hiện**: 2026-12-26 khi truy wallet QC customer — session `705e9c16` (Qr, Acknowledged 10:31 UTC)
+  không có burn ledger. Mở rộng: cả 2 phiên 12-25 (`87cfc83d`, `8e68f94a`) cũng không burn.
+  Burn duy nhất từng xảy ra: -20.000đ 12-24 (session `a0a3f48c`, fee cũ).
+- **Điều tra**: outbox row Status=2 Processed 10:31:37 (publish "OK"); subject build đúng
+  `vanan.shoperp.priority.check.in.completed`; subscriber subscribe `...check.in.>` khớp;
+  config fee=10k + credit 50k + chưa process → mọi precondition pass.
+- **Decisive evidence**: `ProcessedSyncEvents` chỉ ghi eventId `6582664b` lúc 14:16:46 —
+  chính là republish thủ công của agent (nats-box), KHÔNG phải 10:31 → event gốc
+  chưa bao giờ tới gateway. Republish → burn chạy ngay: -10.000đ, ledger entry + log
+  "VIP burn: session ... charged 10000đ" → **burn pipeline hoàn toàn đúng, lỗi ở delivery**.
+- **Root cause class (F20)**: `NatsEventPublisher.PublishAsync` return CompletedTask khi
+  `!IsConnected` (skip silently) → `NatsSyncWorker` mark Processed → event mất vĩnh viễn.
+  Core NATS fire-and-forget không durable → bất kỳ gap delivery nào (publisher disconnect
+  thoáng qua, subscriber chưa kịp subscribe, restart overlap) = mất event không retry.
+  Không xác định được phía nào gãy đúng 10:31:37 (container/log cũ đã recreate) —
+  nhưng ít nhất 3 lần miss liên tiếp cho thấy có cửa sổ chết thực sự, không phải flake đơn lẻ.
+- **Hệ quả kèm**: staff realtime alert (notify subscriber) cùng mất — inbox vẫn hiện session
+  vì DB-driven nên bề ngoài không ai nhận ra fan-out chết.
+- **Fix**: NatsSyncWorker gate `_publisher.IsConnected` — trước batch (bỏ qua, giữ pending)
+  và sau publish (không mark Processed khi connection rơi giữa chừng → retry poll sau;
+  republish an toàn vì consumers dedup: ProcessedSyncEvents + ledger idempotency).
+- **Debt**: (1) cân nhắc JetStream durable consumer cho money events (NATS server đã bật
+  jetstream:true); (2) non-Burned outcomes (NoFee/NoCredit/AlreadyProcessed) không log —
+  reconcile mò bằng ledger gap; (3) audit đối chiếu session↔burn định kỳ (settlement phase).
