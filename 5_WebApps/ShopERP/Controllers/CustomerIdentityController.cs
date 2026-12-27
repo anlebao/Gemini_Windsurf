@@ -102,35 +102,7 @@ namespace VanAn.ShopERP.Controllers
                     newCustomer.UpdateCustomerDetails(newCustomer.FullName, newCustomer.PhoneNumber, newCustomer.Email, newCustomer.CustomerTier, request.DeviceId, true);
                 customer = await _customerRepository.AddAsync(newCustomer);
                 _logger.LogInformation("New customer created: {CustomerId}", customer.Id);
-
-                // TD-CUSTSYNC-001: Enqueue CustomerCreated outbox event for SQLite→PG sync.
-                // NatsSyncWorker publishes "vanan.shoperp.customer.created" → Gateway DataSyncSubscriber
-                // upserts customer to PostgreSQL so Gateway knows about OTP-verified customers.
-                try
-                {
-                    var payload = new
-                    {
-                        CustomerId = customer.Id,
-                        TenantId = customer.TenantId.Value,
-                        FullName = customer.FullName,
-                        PhoneNumber = customer.PhoneNumber,
-                        Email = customer.Email,
-                        DeviceId = customer.DeviceId,
-                        IdentityLevel = (int)customer.IdentityLevel
-                    };
-                    string eventData = JsonSerializer.Serialize(payload);
-                    var outboxEvent = new OutboxEvent(
-                        customer.TenantId,
-                        new ElectronicInvoiceId(Guid.Empty),
-                        "CustomerCreated",
-                        eventData);
-                    await _outboxRepository.EnqueueAsync(outboxEvent);
-                    _logger.LogInformation("Enqueued CustomerCreated event to Outbox for customer {CustomerId}", customer.Id);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Failed to enqueue CustomerCreated event for customer {CustomerId}", customer.Id);
-                }
+                await EnqueueCustomerCreatedAsync(customer);
             }
 
             // OTP verification upgrades identity level to Verified
@@ -227,6 +199,7 @@ namespace VanAn.ShopERP.Controllers
                 customer = await _customerRepository.AddAsync(newCustomer);
                 _logger.LogInformation("Dev-token: created test customer {CustomerId} for phone {Phone}",
                     customer.Id, MaskPhone(request.PhoneNumber));
+                await EnqueueCustomerCreatedAsync(customer);
             }
 
             // Mint long-lived token (365 days) for test user
@@ -412,6 +385,38 @@ namespace VanAn.ShopERP.Controllers
             >= 1000 => "Silver",
             _ => "Bronze"
         };
+
+        // TD-CUSTSYNC-001: Enqueue CustomerCreated outbox event for SQLite→PG sync.
+        // NatsSyncWorker publishes "vanan.shoperp.customer.created" → Gateway DataSyncSubscriber
+        // upserts customer to PostgreSQL so Gateway knows about OTP-verified customers.
+        private async Task EnqueueCustomerCreatedAsync(Customer customer)
+        {
+            try
+            {
+                var payload = new
+                {
+                    CustomerId = customer.Id,
+                    TenantId = customer.TenantId.Value,
+                    FullName = customer.FullName,
+                    PhoneNumber = customer.PhoneNumber,
+                    Email = customer.Email,
+                    DeviceId = customer.DeviceId,
+                    IdentityLevel = (int)customer.IdentityLevel
+                };
+                string eventData = JsonSerializer.Serialize(payload);
+                var outboxEvent = new OutboxEvent(
+                    customer.TenantId,
+                    new ElectronicInvoiceId(Guid.Empty),
+                    "CustomerCreated",
+                    eventData);
+                await _outboxRepository.EnqueueAsync(outboxEvent);
+                _logger.LogInformation("Enqueued CustomerCreated event to Outbox for customer {CustomerId}", customer.Id);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to enqueue CustomerCreated event for customer {CustomerId}", customer.Id);
+            }
+        }
 
         private static string MaskPhone(string phone) =>
             phone.Length > 4 ? $"****{phone[^4..]}" : "****";
