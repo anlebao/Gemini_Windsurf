@@ -1,7 +1,7 @@
 # TASK CARD: HTX Member = User — tài khoản officer + member trên tenant HTX
 
 > **Nguồn:** user directive 2026-12-26 — "hợp tác xã cũng như 1 loại tenant, thì cứ tạo Người dùng, cấp quyền tương tự" + chốt "member cũng là User" (chuyển qua officer hết).
-> **Status:** ✅ PHASE 1 DONE (commit `a57be166`) — Phase 2+ pending
+> **Status:** ✅ PHASE 1 DONE `a57be166` · 🚧 PHASE 2 code DONE `222c05db` (chờ deploy + RV e2e) — Phase 3+ pending
 > **Quan hệ:** card `task_htx_member_dashboard.md` (Phase 1 money story đã xong trên KhachLink `/coop/statement`) — member self-service ở trên **portal `hoptacxa.timlathay.com`** (KhachLink profile `Hoptacxa`, OTP login) là surface chính; ShopERP User account dành cho member kiêm vai trò vận hành + fallback identity.
 > **Quyết định surface (user duyệt 2026-12-26):** portal `hoptacxa.timlathay.com` (`HoptacxaPortal.razor`, `OwnerTenantId=null` multi-HTX) = canonical member surface — action center + GroupOffer build ở đây. **KHÔNG build full member dashboard `/htx/me` trong ShopERP** — tránh 2 dashboard trùng nhau. ShopERP giữ officer actions (cấp tk/reset/xem hộ).
 > **DoD gốc đều cập nhật:** "người dùng sử dụng được" = member login được (OTP trên portal, hoặc username+password trên ShopERP cho member-vận-hành), không phụ thuộc seed data mù.
@@ -95,15 +95,16 @@ Domain (HtxMember + MemberUserId + MustChangePassword + migration) · policy `Ht
 - [x] Password Demo@2026 + bắt buộc đổi login đầu: `must_change_pw` claim + middleware gate + redirect `?required=1` + flag clear trong `DemoUser.ChangePassword`
 - [ ] Migration apply sạch trên demo PG — chờ deploy (CD deferred)
 
-### PHASE 2 — Portal member surface + officer actions + seed credentials
+### PHASE 2 — Portal member surface + officer actions + seed credentials — 🚧 code DONE `222c05db`, chờ deploy/RV
 Portal: đóng gap #209 (instance row trên demo) + verify money story render đúng trên `hoptacxa` portal · ShopERP: officer member-row actions (cấp tk/reset/xem hộ read-only) + nav role-filter HtxMember · seed demo credentials (2 officer + 3 member Users → `HTX-2026-0001/0002/0005`).
+**Shipped `222c05db`:** member-row actions trên `/admin/membership` (Cấp TK modal username `mem-{membernumber}` + Reset MK + Xem hộ statement modal) · `GET /api/membership/members/{id}/statement` + `GetStatementForOfficerAsync` · `/htx/me` landing tối thiểu + policy `HtxMemberOnly` + Sitemap redirect + nav "HTX của tôi" (HtxMember ẩn toàn bộ màn merchant) · `MemberPortalApiClient` · `deploy/demo/CREDENTIALS.md` · 2 officer-statement tests + 3 bUnit (18/18 + 3/3 pass).
 **DoD:**
-- [ ] Demo có instance row `hoptacxa` → portal landing render (đóng #209); member OTP login → `/coop/statement` thấy money story đúng data thật (verify `HTX-2026-0001` = run Paid 4,032,000đ + waterfall)
-- [ ] Member User login ShopERP → landing tối thiểu, KHÔNG thấy màn POS/kho/admin nào (negative nav scan)
-- [ ] Officer Owner login → members page đủ nút cấp tk/reset/xem hộ; xem hộ render đúng member đó (audit-log lượt xem)
-- [ ] Provision e2e: officer cấp tk member → member login `Demo@2026` → bị ép đổi pass → đổi xong vào được → `me/statement` đúng
-- [ ] 3 loại member matrix trên portal: Official full waterfall · LinkedCapital pool vốn · LinkedNonCapital không block phân phối
-- [ ] `deploy/demo` credentials doc cập nhật (tài khoản nào → member nào → loại gì — convention + cách mint, KHÔNG commit password thật)
+- [ ] Demo có instance row `hoptacxa` → portal landing render (đóng #209); member OTP login → `/coop/statement` thấy money story đúng data thật (verify `HTX-2026-0001` = run Paid 4,032,000đ + waterfall) — **chờ deploy demo + insert instance row**
+- [x] Member User login ShopERP → landing tối thiểu `/htx/me`, KHÔNG thấy màn POS/kho/admin nào (nav filter + policy + Sitemap redirect — e2e verify sau deploy)
+- [x] Officer Owner login → members page đủ nút cấp tk/reset/xem hộ; xem hộ render đúng member đó (3 bUnit pass; audit-log = chưa — audit lượt xem hộ ghi vào Phase 4 nếu cần)
+- [ ] Provision e2e: officer cấp tk member → member login `Demo@2026` → bị ép đổi pass → đổi xong vào được → `me/statement` đúng — **chờ deploy demo**
+- [ ] 3 loại member matrix trên portal: Official full waterfall · LinkedCapital pool vốn · LinkedNonCapital không block phân phối — **chờ deploy + seed member accounts**
+- [x] `deploy/demo` credentials doc cập nhật (`CREDENTIALS.md` — convention + cách mint, KHÔNG commit password thật)
 
 ### PHASE 3 — Officer self-service economic engine (P0 vận hành)
 Officer (Owner trên HTX tenant) mở được các màn economic engine hiện SystemAdmin-only — scope theo `tenant_id` claim, chặn cross-tenant.
