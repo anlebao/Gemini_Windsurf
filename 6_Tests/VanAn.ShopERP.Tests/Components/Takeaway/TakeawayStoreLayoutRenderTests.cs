@@ -39,6 +39,9 @@ public class TakeawayStoreLayoutRenderTests : TestContext
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(new HttpClient(handler.Object) { BaseAddress = new Uri("https://test.local/") });
         Services.AddSingleton(factory.Object);
+        Services.AddSingleton(sp => new StoreLegalHttpService(
+            sp.GetRequiredService<IHttpClientFactory>(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<StoreLegalHttpService>.Instance));
     }
 
     private static ShopDto MakeStore() => new()

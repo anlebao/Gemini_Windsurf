@@ -54,6 +54,7 @@
 | Multi-tenancy enforcement | `IMustHaveTenant` + `TenantId` (TEXT via TenantIdConverter) | Cấm `EF.Property<Guid>` cho TenantId (Pattern #1) |
 | Hồ sơ pháp lý TMĐT (BCT) + trang chính sách storefront | `3_CoreHub/Services/Compliance/TenantLegalComplianceService.cs` + validator `1_Shared/.../TenantAggregate/TenantLegalProfileValidator.cs` | PG-only; public endpoint `StoreLegalController` không trả CCCD/số ĐKDN/STK |
 | ShopInstances routing table | Gateway PG | Route orders → đúng VPS |
+| Storefront pháp lý TMĐT (footer + legal pages + checkout consent) | `5_WebApps/KhachLink/Services/Http/StoreLegalHttpService.cs` + `Components/StoreLegalFooter.razor` + `Pages/StoreLegal.razor` | HTTP-only qua Gateway `StoreLegalController`; opt-in khi `legal-disclosure` trả 200 |
 
 ## Auth / Identity
 

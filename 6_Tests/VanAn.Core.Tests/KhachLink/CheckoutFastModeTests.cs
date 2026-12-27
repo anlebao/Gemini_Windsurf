@@ -61,6 +61,7 @@ public class CheckoutFastModeTests : TestContext
         Services.AddScoped<PWAService>();
         Services.AddScoped<ShopConfigHttpService>();
         Services.AddScoped<ShopFeatureSettingsHttpService>();
+        Services.AddScoped<StoreLegalHttpService>();
         Services.AddScoped<KhachLinkInstanceHttpService>();
         Services.AddScoped<CommunityHttpService>();
         Services.AddScoped<SocialAuthHttpService>();

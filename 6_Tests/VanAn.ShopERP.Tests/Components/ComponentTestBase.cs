@@ -288,6 +288,14 @@ public class ComponentTestBase : TestContext
                 false, "mock_default", null, null, null, null, null, null, null, null));
         Services.AddSingleton(mockConcierge.Object);
 
+        // BCT Compliance G3 (T2 rule): StoreLegalHttpService — fail-safe stub (500 → null disclosure).
+        var legalHttpClient = new HttpClient(new StubHttpHandler()) { BaseAddress = new Uri("http://localhost") };
+        var legalFactory = new Mock<IHttpClientFactory>();
+        legalFactory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(legalHttpClient);
+        Services.AddSingleton(new VanAn.KhachLink.Services.Http.StoreLegalHttpService(
+            legalFactory.Object,
+            NullLogger<VanAn.KhachLink.Services.Http.StoreLegalHttpService>.Instance));
+
         // Bunit automatically discovers components from referenced assemblies
         // UI.Platform is already referenced in the project, so components should be discoverable
     }
