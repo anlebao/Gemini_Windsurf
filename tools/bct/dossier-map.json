@@ -1,0 +1,30 @@
+{
+  "_ghi_chu": "8 dòng đính kèm trên form online.gov.vn → danh sách route storefront. {slug} thay bằng --slug. Nhiều trang trong 1 dòng gộp theo thứ tự.",
+  "1-chinh-sach-bao-mat.pdf": [
+    "/store/{slug}/legal/privacy"
+  ],
+  "2-tiep-nhan-giai-quyet-khieu-nai.pdf": [
+    "/store/{slug}/legal/complaint",
+    "/store/{slug}/legal/support"
+  ],
+  "3-chinh-sach-gia.pdf": [
+    "/store/{slug}/legal/price"
+  ],
+  "4-chinh-sach-thanh-toan.pdf": [
+    "/store/{slug}/legal/payment"
+  ],
+  "5-dieu-kien-han-che-cung-cap.pdf": [
+    "/store/{slug}/legal/terms"
+  ],
+  "6-giao-nhan-bao-hanh-doi-tra-hoan-tien.pdf": [
+    "/store/{slug}/legal/delivery",
+    "/store/{slug}/legal/warranty",
+    "/store/{slug}/legal/returnService"
+  ],
+  "7-hinh-thuc-ho-tro-truc-tuyen.pdf": [
+    "/store/{slug}/legal/support"
+  ],
+  "8-gioi-thieu-thong-tin-nguoi-ban.pdf": [
+    "/store/{slug}/legal/about"
+  ]
+}
