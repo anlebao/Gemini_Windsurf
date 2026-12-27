@@ -1,6 +1,6 @@
 # TASK CARD PR7E — VIP SILO: KhachLink customer UI (tenant-scoped picker, wallet breakdown, shop CTA)
 
-> Status: 🔵 READY (2026-12-26) — Depends: PR7C (API `/plans` có `issuingTenant`, `/wallet` có `scopedBalance`).
+> Status: ✅ DONE — merged develop (PR7A–F `4be414c6`…`97f56694`, docs `494302e5`) + **RV demo PASS 2026-12-27**: full lifecycle mint→opt-in→buy `rv-silo-tuan` 45k→Tingee paid→sub active+ScopedTenantId→check-in burn silo lot (45k→35k, platform untouched)→order→paid→accounting reconcile. Browser RV: CTA shop page→picker 2 nhóm ĐỀ XUẤT→Mua→Tingee checkout 45.000đ live→wallet scopedBalance đúng. Depends: PR7C (API `/plans` có `issuingTenant`, `/wallet` có `scopedBalance`).
 > Phạm vi: `5_WebApps/KhachLink` only. UI Platform components bắt buộc. Không đụng check-in theater (đã per-tenant sẵn).
 >
 > **TDD:** bUnit tests cho từng component/state mới trước khi implement.

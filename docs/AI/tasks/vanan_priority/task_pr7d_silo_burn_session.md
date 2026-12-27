@@ -1,6 +1,6 @@
 # TASK CARD PR7D — VIP SILO: burn ordering + check-in resolution per tenant scope
 
-> Status: 🔵 READY (2026-12-26) — Depends: PR7C (lots đã stamp `AttributedTenantId`, subs đã stamp `ScopedTenantId`).
+> Status: ✅ DONE — merged develop (PR7A–F `4be414c6`…`97f56694`, docs `494302e5`) + **RV demo PASS 2026-12-27**: full lifecycle mint→opt-in→buy `rv-silo-tuan` 45k→Tingee paid→sub active+ScopedTenantId→check-in burn silo lot (45k→35k, platform untouched)→order→paid→accounting reconcile. Browser RV: CTA shop page→picker 2 nhóm ĐỀ XUẤT→Mua→Tingee checkout 45.000đ live→wallet scopedBalance đúng. Depends: PR7C (lots đã stamp `AttributedTenantId`, subs đã stamp `ScopedTenantId`).
 > Phạm vi: burn service + check-in eligibility resolution trong `3_CoreHub/Services/Priority/` + `2_Gateway/Services/Priority/`. KHÔNG UI.
 >
 > **TDD bắt buộc:** đây là money-path — test matrix ordering là core deliverable của task này, không phải phụ.

@@ -1,6 +1,6 @@
 # TASK CARD PR7F — VIP SILO: ShopERP owner UI (enable toggle, plan CRUD, sales/burn report) + SystemAdmin oversight
 
-> Status: 🔵 READY (2026-12-26) — Depends: PR7B (API endpoints `/api/priority/plans*` + config fields).
+> Status: ✅ DONE — merged develop (PR7A–F `4be414c6`…`97f56694`, docs `494302e5`) + **RV demo PASS 2026-12-27**: full lifecycle mint→opt-in→buy `rv-silo-tuan` 45k→Tingee paid→sub active+ScopedTenantId→check-in burn silo lot (45k→35k, platform untouched)→order→paid→accounting reconcile. Browser RV: CTA shop page→picker 2 nhóm ĐỀ XUẤT→Mua→Tingee checkout 45.000đ live→wallet scopedBalance đúng. Depends: PR7B (API endpoints `/api/priority/plans*` + config fields).
 > Phạm vi: `5_WebApps/ShopERP` pages + sitemap wiring + 1 section read-only SystemAdmin. UI Platform components bắt buộc (hard rule).
 >
 > **TDD:** bUnit tests cho component mới trước khi implement.

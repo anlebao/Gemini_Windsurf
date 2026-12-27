@@ -1,7 +1,7 @@
 # MASTER PLAN — VIP Silo Mode (per-tenant VIP packages)
 
 > **Ngày tạo:** 2026-12-26 · **Nguồn:** `docs/specs/SRS_VanAn_Priority_v2.3_VipSiloMode.md`
-> **Trạng thái:** 🔵 PLANNED — chờ user chốt decisions D1–D5 trong SRS §1 trước khi bắt đầu PR7A
+> **Trạng thái:** ✅ SHIPPED 2026-12-27 — PR7A–F merged develop (`4be414c6`…`97f56694`) + RV demo PASS full lifecycle (buy→paid→burn→order→accounting). Deferred: settlement payout flow (phase sau), e2e owner page khi ShopERP DEBUG, merge develop→main chờ user.
 > **Context:** SRS v2.2 (prepaid platform wallet) đã deploy + đang QC. Silo mode = additive mode thứ hai, mirror pattern `LoyaltyMode { Silo, Alliance }` + `LoyaltyModeResolver`.
 > **Phạm vi:** thêm capability tenant bán gói VIP riêng (branding tenant, tiền vẫn platform theo D1-A). KHÔNG đụng prepaid pipeline đã ổn, KHÔNG build settlement payout.
 

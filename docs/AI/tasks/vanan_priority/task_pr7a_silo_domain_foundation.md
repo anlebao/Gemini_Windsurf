@@ -1,6 +1,6 @@
 # TASK CARD PR7A — VIP SILO: domain foundation (mode enum, config fields, catalog scope, lot/subscription stamps, resolver)
 
-> Status: 🔵 READY (2026-12-26) — Depends: SRS v2.3 decisions D1–D5 đã chốt (mặc định theo Option A). Additive lên prepaid wallet v2.2 — không đổi behavior hiện tại khi `VipSiloEnabled=false`.
+> Status: ✅ DONE — merged develop (PR7A–F `4be414c6`…`97f56694`, docs `494302e5`) + **RV demo PASS 2026-12-27**: full lifecycle mint→opt-in→buy `rv-silo-tuan` 45k→Tingee paid→sub active+ScopedTenantId→check-in burn silo lot (45k→35k, platform untouched)→order→paid→accounting reconcile. Browser RV: CTA shop page→picker 2 nhóm ĐỀ XUẤT→Mua→Tingee checkout 45.000đ live→wallet scopedBalance đúng. Depends: SRS v2.3 decisions D1–D5 đã chốt (mặc định theo Option A). Additive lên prepaid wallet v2.2 — không đổi behavior hiện tại khi `VipSiloEnabled=false`.
 > Phạm vi: CHỈ domain + infrastructure (entities, enum, resolver, EF configs, migration). KHÔNG UI, KHÔNG API endpoints, KHÔNG đổi logic burn/buy (đó là PR7C/PR7D).
 >
 > **TDD bắt buộc:** viết test trước (domain unit tests cho resolver + entity mutations), xem fail, mới implement.

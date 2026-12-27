@@ -1,8 +1,8 @@
 # Hướng dẫn sử dụng — Vạn An Priority
 
 > **Đối tượng:** Khách hàng (Customer) · Nhân viên (Staff) · Chủ shop (Owner) · Quản trị hệ thống (System Admin)
-> **Phạm vi:** Toàn bộ module Priority Phase 0–Phase 5 — Consent/Privacy → Priority Experience → Commercialization → Concierge → Cross-Tenant Expansion
-> **Nguồn:** SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` + codebase thực tế. Cập nhật 2026-12-22 (PR5A+PR5B đã merge; PR5C wire UI đang implement).
+> **Phạm vi:** Toàn bộ module Priority Phase 0–Phase 5 + **Phase 7 VIP Silo** (gói VIP riêng của quán) — Consent/Privacy → Priority Experience → Commercialization → Concierge → Cross-Tenant Expansion → Tenant-owned VIP packages
+> **Nguồn:** SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` + `SRS_VanAn_Priority_v2.3_VipSiloMode.md` + codebase thực tế. Cập nhật 2026-12-27 (VIP Silo PR7A–F shipped + RV demo pass; `Price_Includes_Vat` flag shipped).
 > **⚠️ Trạng thái UI:** các mục đánh dấu `🚧 PR5C` là tính năng backend đã hoạt động nhưng đang được bổ sung navigation/UI hoàn chỉnh — trước mắt truy cập bằng URL trực tiếp.
 
 ---
@@ -132,11 +132,23 @@ Khi order tại tenant có bật phụ thu VIP:
 - Đây là phí của **chính shop** (không phải Vạn An) — đi cùng hóa đơn order
 - Mức phí do chủ shop tự thiết lập — mỗi shop khác nhau
 
-### 2.9. Membership Priority (Premium) — 🚧 chưa mở thu phí
+### 2.9. Gói VIP riêng của quán (VIP Silo) — Phase 7
+
+Ngoài gói VIP nền tảng (dùng ở mọi shop), một số quán bán **gói VIP riêng của chính quán**:
+
+- **Nhận biết:** trên trang quán (`/store/{slug}`) có thẻ mời *"Gói VIP dành riêng cho {tên quán}"* với nút **Xem gói VIP**
+- **Chọn gói:** Priority Hub hiện **2 nhóm gói** — nhóm *"Gói riêng {tên quán}"* (badge **ĐỀ XUẤT** khi khách đang ở context quán) và nhóm *"Vạn An Priority"* (gói nền tảng)
+- **Thanh toán:** bấm **Mua gói này** → chuyển sang trang thanh toán Tingee (Pay By Bank / VietQR) → thanh toán xong quay lại Hub
+- **Sau khi mua:** thẻ membership chuyển **Premium** ghi rõ *"Gói {tên quán} — chỉ dùng tại quán này"*; **Credit VIP** hiện số dư kèm breakdown theo quán
+- **Credit chỉ dùng tại quán đó** — không burn được ở shop khác (credit khóa `AttributedTenantId` ngay lúc mua)
+- **Ưu tiên trừ:** khi check-in tại quán, hệ thống burn **silo lot của quán trước**, platform lots sau — ví dụ check-in tại quán trừ 10,000đ phí vào credit silo của quán, không đụng credit nền tảng
+- **Tắt bán không mất credit:** nếu chủ quán tắt bán gói, gói mới không hiện nữa nhưng credit đã mua vẫn burn bình thường
+
+### 2.10. Membership Priority (Premium)
 
 Trong Priority Hub, thẻ membership hiển thị level **Miễn phí/Premium**, thời hạn, và tuỳ chọn gia hạn/hủy (hủy = hiệu lực cuối kỳ). Thanh toán qua Tingee/VietQR, có grace period và nhắc trước kỳ gia hạn.
 
-**Lưu ý:** tính năng thu phí subscription hiện đang **TẮT** (`PrioritySubscription__Enabled=false`) chờ quyết định sản phẩm — khách chưa thể subscribe trả phí ở thời điểm này. **Các tính năng privacy KHÔNG BAO GIỜ phụ thuộc membership** (SRS §11.3) — quyền riêng tư là của mọi khách, không phải đặc quyền trả phí.
+**Lưu ý:** subscription trả phí đã mở trên demo (gói nền tảng lẫn gói silo — đường thanh toán Tingee dùng chung). **Các tính năng privacy KHÔNG BAO GIỜ phụ thuộc membership** (SRS §11.3) — quyền riêng tư là của mọi khách, không phải đặc quyền trả phí.
 
 ---
 
@@ -216,7 +228,37 @@ Phí tenant trả cho Vạn An khi dùng module Priority — billing qua vanan-m
 - Usage được meter tự động (`priority.checkin`, `priority.membership`); thanh toán qua ví metering/Tingee hiện có
 - **G9 fail-open:** metering lỗi KHÔNG BAO GIỜ chặn priority check-in của khách — hoạt động của shop không bị ảnh hưởng khi hệ thống billing có sự cố
 
-*(Lưu ý phân biệt: đây là phí B2B tenant→Vạn An, tách bạch hoàn toàn khỏi phụ thu khách→shop ở §4.2/§4.3, và khác với membership Premium mà **khách hàng** trả — xem §2.9.)*
+*(Lưu ý phân biệt: đây là phí B2B tenant→Vạn An, tách bạch hoàn toàn khỏi phụ thu khách→shop ở §4.2/§4.3, và khác với membership Premium mà **khách hàng** trả — xem §2.10.)*
+
+### 4.5. Gói VIP riêng của quán — `/settings/vip-silo` (VIP Silo)
+
+Chủ quán bán gói VIP **mang brand chính quán**, credit chỉ dùng tại quán — phù hợp mô hình "khách quen trả trước":
+
+| Khu vực | Nội dung |
+|---|---|
+| **Bán gói VIP riêng** | Toggle `VipSiloEnabled` + **% quyết toán về quán** (0–100, để trống = mặc định hệ thống) → *Lưu cấu hình*. Config versioned append-only — thay đổi không retroactive |
+| **Gói đang bán** | Bảng plans của quán: mã, tên, thời hạn, giá, hết hạn credit, trạng thái + nút **Ẩn** (deactivate — gói ẩn khỏi khách nhưng credit đã bán vẫn burn tiếp) |
+| **Tạo gói mới** | Mã gói · tên hiển thị · giá VNĐ · thời hạn (ngày) · chính sách hết hạn credit |
+| **Báo cáo nhanh** | Số liệu bán/burn của silo trong kỳ |
+
+**Nguyên tắc:**
+- Tiền khách trả **do nền tảng giữ** (D1-A) — settle về quán theo % cấu hình, chu trình quyết toán là phase sau
+- Credit silo **khóa ngay lúc mua** vào tenant (`AttributedTenantId`) — khách KHÔNG thể dùng ở shop khác
+- Tắt toggle chỉ ẩn gói mới — **không** mất credit khách đã mua
+- SystemAdmin chỉ xem read-only trong `/admin/priority-mechanisms` — owner tự quản plans tại đây
+
+### 4.6. Giá bán đã bao gồm VAT — `Price_Includes_Vat`
+
+Toggle tại `/settings/shop-features` (per-tenant, **mặc định BẬT** = giá niêm yết đã gồm VAT — đúng chuẩn bán lẻ B2C):
+
+| Mode | Ý nghĩa | Ví dụ món 25.000đ (VAT 8%) |
+|---|---|---|
+| **BẬT (gross)** | Giá menu là giá cuối khách trả | Tạm tính 23.148 + VAT 1.852 = **Tổng 25.000** |
+| **TẮT (net)** | Giá menu chưa gồm VAT, thuế cộng thêm | Tạm tính 25.000 + VAT 2.000 = **Tổng 27.000** |
+
+- Mọi màn hình luôn hiển thị **3 dòng đồng nhất**: `Tạm tính (net) | VAT | Tổng` — ở giỏ hàng, checkout, theo dõi đơn, POS thanh toán và bill in
+- Đổi mode chỉ ảnh hưởng đơn tạo **sau** thay đổi — đơn cũ giữ nguyên số (sổ kế toán append-only)
+- Bút toán doanh thu/VAT (511/3331) luôn ghi nhận đúng theo tổng tiền thực thu
 
 ---
 

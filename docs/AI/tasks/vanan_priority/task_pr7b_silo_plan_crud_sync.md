@@ -1,6 +1,6 @@
 # TASK CARD PR7B — VIP SILO: tenant plan CRUD API + config fields + SQLite→PG sync
 
-> Status: 🔵 READY (2026-12-26) — Depends: PR7A (entities + resolver đã merge).
+> Status: ✅ DONE — merged develop (PR7A–F `4be414c6`…`97f56694`, docs `494302e5`) + **RV demo PASS 2026-12-27**: full lifecycle mint→opt-in→buy `rv-silo-tuan` 45k→Tingee paid→sub active+ScopedTenantId→check-in burn silo lot (45k→35k, platform untouched)→order→paid→accounting reconcile. Browser RV: CTA shop page→picker 2 nhóm ĐỀ XUẤT→Mua→Tingee checkout 45.000đ live→wallet scopedBalance đúng. Depends: PR7A (entities + resolver đã merge).
 > Phạm vi: backend only — ShopERP controllers/services + DataSync path để silo plans + config fields đến được PG (gateway serve buy). KHÔNG UI razor (đó là PR7F), KHÔNG buy-flow changes (PR7C).
 >
 > **TDD bắt buộc:** viết test trước (controller/service tests), xem fail, mới implement.

@@ -1,6 +1,6 @@
 # TASK CARD PR7C — VIP SILO: buy flow + credit scoping + wallet/plans API deltas
 
-> Status: 🔵 READY (2026-12-26) — Depends: PR7B (silo plans đã tồn tại trong PG catalog).
+> Status: ✅ DONE — merged develop (PR7A–F `4be414c6`…`97f56694`, docs `494302e5`) + **RV demo PASS 2026-12-27**: full lifecycle mint→opt-in→buy `rv-silo-tuan` 45k→Tingee paid→sub active+ScopedTenantId→check-in burn silo lot (45k→35k, platform untouched)→order→paid→accounting reconcile. Browser RV: CTA shop page→picker 2 nhóm ĐỀ XUẤT→Mua→Tingee checkout 45.000đ live→wallet scopedBalance đúng. Depends: PR7B (silo plans đã tồn tại trong PG catalog).
 > Phạm vi: Gateway/CoreHub services + API contracts. KHÔNG razor UI (PR7E), KHÔNG burn ordering (PR7D — nhưng PR7C phải stamp đúng để PR7D đọc được).
 >
 > **TDD bắt buộc:** viết test trước. Money path — test coverage mua + stamp lot là bắt buộc.
