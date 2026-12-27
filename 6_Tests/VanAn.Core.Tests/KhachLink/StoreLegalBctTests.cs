@@ -317,6 +317,52 @@ public class StoreLegalBctTests : TestContext
         });
     }
 
+    [Fact(DisplayName = "Checkout: giỏ nhiều cửa hàng cùng có legal profile → yêu cầu tick đồng ý từng cửa hàng")]
+    public async Task Checkout_RequiresConsentForEveryStoreWithLegalProfile_InMultiStoreCart()
+    {
+        var secondTenantId = Guid.Parse("bbbbbbbb-cccc-dddd-eeee-ffffffffffff");
+        RegisterBaseServices(req =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            if (path.Contains($"/api/tenants/{SampleTenantId}/legal-disclosure", StringComparison.OrdinalIgnoreCase))
+                return JsonOk(SampleDisclosure());
+            if (path.Contains($"/api/tenants/{secondTenantId}/legal-disclosure", StringComparison.OrdinalIgnoreCase))
+                return JsonOk(new
+                {
+                    legalName = "Trà sữa An Tâm",
+                    sellerType = "ca-nhan",
+                    representativeName = "Trần Thị B",
+                    launchDate = "01/07/2026"
+                });
+            if (path.Contains($"/api/tenants/{SampleTenantId}/store-info", StringComparison.OrdinalIgnoreCase))
+                return JsonOk(new { id = SampleTenantId, name = "Cửa hàng Vạn An", slug = "van-an", isActive = true });
+            if (path.Contains($"/api/tenants/{secondTenantId}/store-info", StringComparison.OrdinalIgnoreCase))
+                return JsonOk(new { id = secondTenantId, name = "Trà sữa An Tâm", slug = "an-tam", isActive = true });
+            return JsonOk(new { });
+        });
+
+        await SeedCartAsync(SampleTenantId);
+        await SeedCartAsync(secondTenantId);
+        var cut = RenderComponent<Checkout>();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[data-testid='checkout-legal-terms-link']").GetAttribute("href").Should().Be("/store/van-an/legal/terms");
+            cut.Find("[data-testid='checkout-legal-terms-link-1']").GetAttribute("href").Should().Be("/store/an-tam/legal/terms");
+            cut.Find("[data-testid='checkout-btn-place-order']").HasAttribute("disabled").Should().BeTrue();
+        });
+
+        // Tick only store 1 → still locked
+        cut.Find("[data-testid='checkout-legal-consent-checkbox']").Change(true);
+        cut.WaitForAssertion(() =>
+            cut.Find("[data-testid='checkout-btn-place-order']").HasAttribute("disabled").Should().BeTrue());
+
+        // Tick store 2 → unlocked
+        cut.Find("[data-testid='checkout-legal-consent-checkbox-1']").Change(true);
+        cut.WaitForAssertion(() =>
+            cut.Find("[data-testid='checkout-btn-place-order']").HasAttribute("disabled").Should().BeFalse());
+    }
+
     [Fact(DisplayName = "Checkout: tenant KHÔNG có legal profile (404) → không hiện checkbox, nút đặt hàng không bị khoá")]
     public async Task Checkout_HidesConsentCheckbox_AndKeepsPlaceOrderEnabled_WhenTenantHasNoLegalProfile()
     {

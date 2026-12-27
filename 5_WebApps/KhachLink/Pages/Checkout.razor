@@ -636,27 +636,38 @@
 
                         <ProcessingBar IsVisible="@isSendingCash" />
 
-                        @if (_hasLegalProfile)
+                        @if (_legalConsents.Count > 0)
                         {
-                            <div class="form-check mb-3" data-testid="checkout-legal-consent">
-                                <input class="form-check-input"
-                                       type="checkbox"
-                                       id="checkout-legal-consent-checkbox"
-                                       data-testid="checkout-legal-consent-checkbox"
-                                       @bind="_legalConsentAccepted" />
-                                <label class="form-check-label" for="checkout-legal-consent-checkbox">
-                                    Tôi đồng ý với
-                                    <a href="@_legalTermsUrl"
-                                       target="_blank"
-                                       rel="noopener noreferrer"
-                                       data-testid="checkout-legal-terms-link">
-                                        điều khoản và chính sách của cửa hàng
-                                    </a>
-                                </label>
+                            <div class="mb-3" data-testid="checkout-legal-consent">
+                                @for (var i = 0; i < _legalConsents.Count; i++)
+                                {
+                                    var consent = _legalConsents[i];
+                                    var checkboxId = i == 0
+                                        ? "checkout-legal-consent-checkbox"
+                                        : $"checkout-legal-consent-checkbox-{i}";
+                                    <div class="form-check @(i > 0 ? "mt-2" : string.Empty)">
+                                        <input class="form-check-input"
+                                               type="checkbox"
+                                               id="@checkboxId"
+                                               data-testid="@checkboxId"
+                                               @bind="consent.Accepted" />
+                                        <label class="form-check-label" for="@checkboxId">
+                                            Tôi đồng ý với
+                                            <a href="@consent.TermsUrl"
+                                               target="_blank"
+                                               rel="noopener noreferrer"
+                                               data-testid="@(i == 0 ? "checkout-legal-terms-link" : $"checkout-legal-terms-link-{i}")">
+                                                @(_legalConsents.Count == 1
+                                                    ? "điều khoản và chính sách của cửa hàng"
+                                                    : $"điều khoản và chính sách của {consent.StoreName}")
+                                            </a>
+                                        </label>
+                                    </div>
+                                }
                             </div>
                         }
 
-                        <VanAnButton Variant="ButtonVariant.Success" FullWidth="true" OnClick="SubmitGuestOrder" data-testid="checkout-btn-place-order" Disabled="@(isSendingCash || (_hasLegalProfile && !_legalConsentAccepted))">
+                        <VanAnButton Variant="ButtonVariant.Success" FullWidth="true" OnClick="SubmitGuestOrder" data-testid="checkout-btn-place-order" Disabled="@(isSendingCash || HasPendingLegalConsent)">
 
                             @(selectedPaymentMethod == "cash" ? (_fastTakeaway ? "Đặt nhanh — trả tại quầy" : "Đặt hàng (Tiền mặt)")
 
@@ -818,10 +829,17 @@
 
     private bool _vatDisplayEnabled = true;
 
-    // BCT Compliance G3: opt-in legal consent checkbox when tenant has an active legal profile.
-    private bool _hasLegalProfile;
-    private bool _legalConsentAccepted;
-    private string _legalTermsUrl = "/store-finder";
+    // BCT Compliance G3: opt-in legal consent checkbox(es) for every tenant in the cart with a legal profile.
+    private sealed class LegalConsentEntry
+    {
+        public Guid TenantId { get; init; }
+        public string StoreName { get; init; } = string.Empty;
+        public string TermsUrl { get; init; } = "/store-finder";
+        public bool Accepted { get; set; }
+    }
+
+    private readonly List<LegalConsentEntry> _legalConsents = [];
+    private bool HasPendingLegalConsent => _legalConsents.Any(c => !c.Accepted);
 
 
 
@@ -1413,31 +1431,27 @@
 
     private async Task LoadLegalConsentStateAsync()
     {
-        var tenantIds = cartSnapshot
-            .Select(i => i.TenantId)
-            .Where(id => id != Guid.Empty)
-            .Distinct()
+        _legalConsents.Clear();
+
+        var tenantGroups = cartSnapshot
+            .Where(i => i.TenantId != Guid.Empty)
+            .GroupBy(i => i.TenantId)
             .ToList();
 
-        foreach (var tid in tenantIds)
+        LastStoreVisit? lastVisit = null;
+        try { lastVisit = await LastInteraction.GetLastStoreVisitAsync(); }
+        catch { /* best-effort slug lookup */ }
+
+        foreach (var group in tenantGroups)
         {
+            var tid = group.Key;
             var disclosure = await StoreLegalService.GetDisclosureAsync(tid);
             if (disclosure is null)
                 continue;
 
-            _hasLegalProfile = true;
-            _legalConsentAccepted = false;
-
-            string? slug = null;
-            try
-            {
-                var lastVisit = await LastInteraction.GetLastStoreVisitAsync();
-                if (lastVisit is not null && lastVisit.TenantId == tid && !string.IsNullOrWhiteSpace(lastVisit.Slug))
-                {
-                    slug = lastVisit.Slug;
-                }
-            }
-            catch { /* best-effort slug lookup */ }
+            string? slug = lastVisit is not null && lastVisit.TenantId == tid && !string.IsNullOrWhiteSpace(lastVisit.Slug)
+                ? lastVisit.Slug
+                : null;
 
             if (string.IsNullOrWhiteSpace(slug))
             {
@@ -1458,10 +1472,21 @@
                 catch { /* fallback to by-id route */ }
             }
 
-            _legalTermsUrl = !string.IsNullOrWhiteSpace(slug)
+            var storeName = !string.IsNullOrWhiteSpace(disclosure.LegalName)
+                ? disclosure.LegalName
+                : group.First().TenantName;
+
+            var termsUrl = !string.IsNullOrWhiteSpace(slug)
                 ? $"/store/{Uri.EscapeDataString(slug)}/legal/terms"
                 : $"/store/by-id/{tid}/legal/terms";
-            return;
+
+            _legalConsents.Add(new LegalConsentEntry
+            {
+                TenantId = tid,
+                StoreName = string.IsNullOrWhiteSpace(storeName) ? "cửa hàng" : storeName,
+                TermsUrl = termsUrl,
+                Accepted = false
+            });
         }
     }
 
@@ -1469,7 +1494,7 @@
 
     {
 
-        if (_hasLegalProfile && !_legalConsentAccepted)
+        if (HasPendingLegalConsent)
         {
             formError = "Vui lòng đồng ý với điều khoản và chính sách của cửa hàng.";
             StateHasChanged();
