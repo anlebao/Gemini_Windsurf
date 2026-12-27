@@ -2,8 +2,9 @@
 
 > **Nguồn:** user directive 2026-12-26 — "hợp tác xã cũng như 1 loại tenant, thì cứ tạo Người dùng, cấp quyền tương tự" + chốt "member cũng là User" (chuyển qua officer hết).
 > **Status:** ✅ PHASE 1 DONE (commit `a57be166`) — Phase 2+ pending
-> **Quan hệ:** card `task_htx_member_dashboard.md` (Phase 1 money story đã xong trên KhachLink `/coop/statement`) — card này đưa member self-service lên **ShopERP bằng User account**; KhachLink surface giữ nguyên cho customer OTP (không gỡ).
-> **DoD gốc đều cập nhật:** "người dùng sử dụng được" = member/officer login được bằng username+password trên ShopERP, không phụ thuộc seed data mù.
+> **Quan hệ:** card `task_htx_member_dashboard.md` (Phase 1 money story đã xong trên KhachLink `/coop/statement`) — member self-service ở trên **portal `hoptacxa.timlathay.com`** (KhachLink profile `Hoptacxa`, OTP login) là surface chính; ShopERP User account dành cho member kiêm vai trò vận hành + fallback identity.
+> **Quyết định surface (user duyệt 2026-12-26):** portal `hoptacxa.timlathay.com` (`HoptacxaPortal.razor`, `OwnerTenantId=null` multi-HTX) = canonical member surface — action center + GroupOffer build ở đây. **KHÔNG build full member dashboard `/htx/me` trong ShopERP** — tránh 2 dashboard trùng nhau. ShopERP giữ officer actions (cấp tk/reset/xem hộ).
+> **DoD gốc đều cập nhật:** "người dùng sử dụng được" = member login được (OTP trên portal, hoặc username+password trên ShopERP cho member-vận-hành), không phụ thuộc seed data mù.
 
 ## 1. BỐI CẢNH — vì sao phải làm
 
@@ -65,14 +66,17 @@ Member       = DemoUser + UserTenant(HTX, HtxMember)  → policy "HtxMember" (M�
 - `GET /api/member/me/statement` + `GET /api/member/me/transactions` — (đã ship) `MemberStatementController`, policy `HtxMember` → `GetStatementForUserAsync`/`GetTransactionsForUserAsync` — IDOR = `MemberUserId == sub && TenantId == tenant_id`. Reuse toàn bộ computation + money story.
 - Negative (đã test): user HTX B gọi me/statement trên HTX A → null/404; user chưa link → null.
 
-### 3.5 ShopERP member surface
+### 3.5 Member surfaces (chốt 2026-12-26 — portal canonical)
 
-- Member login (username/pass) → role `HtxMember` → redirect `/htx/me` — member dashboard:
-  - Card thông tin member (số, loại, trạng thái) + vốn + điểm + **money story waterfall** (port markup từ `CoopStatementContent.razor` — backend giống nhau)
-  - Giao dịch kỳ + nghị quyết/quyết toán đã publish
-- Nav ShopERP: role HtxMember chỉ thấy section "HTX của tôi" — ẩn toàn bộ POS/kho/kế toán (role-filter nav hiện có).
-- Officer: màn members có nút "Xem hộ" → cùng component member-dashboard truyền memberId (officer debug/support, audit-log lượt xem).
-- HTX tenant cần ShopInstance trên môi trường deploy (HTX tenant đã chạy được ShopERP admin screens trong QC — verify khi RV).
+- **Portal `hoptacxa.timlathay.com`** (profile `Hoptacxa`, `OwnerTenantId=null`) = **member surface chính**:
+  - Member login OTP → `/coop/statement` (money story đã ship) — member-facing Phase 2/3 của dashboard card (action center, GroupOffer) build trên surface này.
+  - `HoptacxaPortal.razor` đã có module card → `/coop/statement`, `/membership/my`, `/membership/register` — mở rộng tại đây, KHÔNG tạo dashboard riêng.
+  - GroupOffer (dashboard P3): section mới trong portal + nav flag riêng (kiểu `ShowGroupOffers`) — KHÔNG bật `ShowCart/Orders` (flow mua chung nhẹ hơn commerce đầy đủ).
+- **ShopERP** = officer surface + vai trò phụ:
+  - Officer member-row actions: "Cấp tài khoản" / "Reset" / "Xem hộ" trên MembershipMembers.razor (xem hộ = statement view read-only cho support/debug, audit-log lượt xem).
+  - Member User account (`HtxMember` role) dành cho: member kiêm vận hành (kế toán/thư ký HTX) + fallback identity cho member không có contact OTP. Role HtxMember chỉ thấy section "HTX của tôi" — ẩn POS/kho/kế toán (role-filter nav).
+  - KHÔNG build member dashboard đầy đủ trong ShopERP — view tối thiểu `/htx/me` chỉ là redirect/summary nhỏ nếu cần landing sau login (quyết khi implement).
+- **Demo gap #209**: demo chưa có instance row → portal không render trên demo. Tạo instance row `hoptacxa` trên demo DB (1 row, không cần code).
 
 ### 3.6 Officer seed (demo + quy trình)
 
@@ -91,14 +95,15 @@ Domain (HtxMember + MemberUserId + MustChangePassword + migration) · policy `Ht
 - [x] Password Demo@2026 + bắt buộc đổi login đầu: `must_change_pw` claim + middleware gate + redirect `?required=1` + flag clear trong `DemoUser.ChangePassword`
 - [ ] Migration apply sạch trên demo PG — chờ deploy (CD deferred)
 
-### PHASE 2 — ShopERP member dashboard + officer "xem hộ"
-Page `/htx/me` port money story · nav role-filter · officer member-row actions (cấp tk/reset/xem hộ) · seed demo credentials.
+### PHASE 2 — Portal member surface + officer actions + seed credentials
+Portal: đóng gap #209 (instance row trên demo) + verify money story render đúng trên `hoptacxa` portal · ShopERP: officer member-row actions (cấp tk/reset/xem hộ read-only) + nav role-filter HtxMember · seed demo credentials (2 officer + 3 member Users → `HTX-2026-0001/0002/0005`).
 **DoD:**
-- [ ] Member login ShopERP → thấy dashboard đúng data thật (verify `HTX-2026-0001` = run Paid 4,032,000đ + waterfall)
-- [ ] Member KHÔNG thấy bất kỳ màn POS/kho/admin nào (negative nav scan)
-- [ ] Officer Owner login → members page đủ nút cấp tk/reset/xem hộ; xem hộ render đúng member đó
-- [ ] 3 loại member matrix: Official full waterfall · LinkedCapital pool vốn · LinkedNonCapital không block phân phối
-- [ ] `deploy/demo` credentials doc cập nhật (tài khoản nào → member nào → loại gì)
+- [ ] Demo có instance row `hoptacxa` → portal landing render (đóng #209); member OTP login → `/coop/statement` thấy money story đúng data thật (verify `HTX-2026-0001` = run Paid 4,032,000đ + waterfall)
+- [ ] Member User login ShopERP → landing tối thiểu, KHÔNG thấy màn POS/kho/admin nào (negative nav scan)
+- [ ] Officer Owner login → members page đủ nút cấp tk/reset/xem hộ; xem hộ render đúng member đó (audit-log lượt xem)
+- [ ] Provision e2e: officer cấp tk member → member login `Demo@2026` → bị ép đổi pass → đổi xong vào được → `me/statement` đúng
+- [ ] 3 loại member matrix trên portal: Official full waterfall · LinkedCapital pool vốn · LinkedNonCapital không block phân phối
+- [ ] `deploy/demo` credentials doc cập nhật (tài khoản nào → member nào → loại gì — convention + cách mint, KHÔNG commit password thật)
 
 ### PHASE 3 — Officer self-service economic engine (P0 vận hành)
 Officer (Owner trên HTX tenant) mở được các màn economic engine hiện SystemAdmin-only — scope theo `tenant_id` claim, chặn cross-tenant.
@@ -108,8 +113,8 @@ Officer (Owner trên HTX tenant) mở được các màn economic engine hiện 
 - [ ] Maker-checker: 2 officer users thật → generate+approve run bằng 2 tài khoản khác nhau pass; cùng 1 account bị chặn
 - [ ] Guide cập nhật: onboarding HTX = tạo ≥2 officer accounts
 
-### PHASE 4 — Dọn dẹp + quyết định KhachLink
-Quyết định giữ/gỡ `/coop/statement` trên KhachLink (đề xuất: GIỮ — customer-member vẫn xem được bằng OTP, chi phí 0) · member invitation email qua Brevo khi cấp tài khoản (reuse `IEmailService`) · notification wire ATRS (Phase 2 của dashboard card).
+### PHASE 4 — Dọn dẹp + invite
+KhachLink surface: **ĐÃ CHỐT GIỮ** — portal là member surface chính (2026-12-26) · member invitation email qua Brevo khi officer cấp tài khoản (reuse `IEmailService`) · notification wire ATRS (Phase 2 của dashboard card — trên portal surface).
 
 ## 5. OPEN QUESTIONS — đã chốt khi Phase 1
 
@@ -123,5 +128,6 @@ Quyết định giữ/gỡ `/coop/statement` trên KhachLink (đề xuất: GI�
 
 - **Gate 5**: `UserRole` + `Member` domain changes — duyệt kỹ migration trước khi chạy (append-only, nullable → an toàn).
 - **ShopERP surface cho member**: member login thấy UI merchant — nav role-filter phải chặt, negative test bắt buộc.
-- **Credential ops**: officer đặt password member → rủi ro password yếu/chia sẻ; pilot chấp nhận, Phase sau thêm "đổi pass lần đầu".
-- **KhachLink/KhachLink duality**: 2 surface xem statement — số liệu cùng `MemberStatementService` nên luôn khớp; doc rõ surface nào là "chính".
+- **Credential ops**: officer đặt password member → rủi ro password yếu/chia sẻ; đã giảm bằng Demo@2026 + forced-change login đầu.
+- **Dual identity member** (User + Customer song song): cùng 1 member có thể login 2 cách — data luôn khớp vì cùng `MemberStatementService`; doc đã chốt portal = surface chính, ShopERP = vai trò vận hành/fallback.
+- **Portal `OwnerTenantId=null`**: giữ multi-HTX — resolve HTX từ member identity; KHÔNG gắn HTX cụ thể.

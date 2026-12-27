@@ -2,6 +2,7 @@
 
 > **Nguồn:** yêu cầu user 2026-12-26 — "thứ hấp dẫn của từng loại thành viên phải show ra dashboard: số tiền được chia cuối kỳ + diễn giải chi tiết số tiền đó từ đâu đến; cơ hội kinh doanh, làm việc hợp tác nội bộ (mua chung, bán gộp)"
 > **Status:** 🚧 Phase 1 IMPLEMENTED (commit `c3627ef2`, 2026-12-26) — chờ RV trên demo sau deploy; Phase 2-3 chưa bắt đầu
+> **Surface (chốt 2026-12-26):** toàn bộ member-facing content của card này build trên **portal `hoptacxa.timlathay.com`** (KhachLink profile `Hoptacxa`, OTP login — `HoptacxaPortal.razor` + `/coop/statement`), KHÔNG phải ShopERP. ShopERP chỉ có officer actions — xem `task_htx_member_user_accounts.md`.
 > **Phụ thuộc nền tảng (không block spec, block vận hành):** owner self-service economic engine — hiện 8 màn economic engine là SystemAdmin-only (Vạn An ghi hộ); HTX thật cần officer tự vận hành trước khi dashboard có data thật để hiển thị. Task riêng.
 
 ## 1. OBJECTIVE
@@ -121,7 +122,7 @@ GroupOffer                          GroupOfferCommitment
 - [ ] Progress "36/50 bao" cập nhật realtime sau đăng ký
 - [ ] Officer không HTX nào khác tạo được đợt cho HTX mình (tenant claim enforce — test cross-tenant negative)
 - [ ] Member HTX A không thấy/đăng ký được đợt của HTX B (isolation negative test)
-- [ ] Menu: mục "Cơ hội HTX" trong nav member (hoặc trong dashboard) — reachable từ UI, không chỉ URL
+- [ ] Menu: mục "Cơ hội HTX" reachable từ UI — module card trong `HoptacxaPortal.razor` + nav flag riêng kiểu `ShowGroupOffers` trong preset `Hoptacxa` (`KhachLinkInstances.razor` — KHÔNG bật ShowCart/Orders)
 
 ## 4. OPEN QUESTIONS (cần quyết trước IMPLEMENT)
 
