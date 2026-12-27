@@ -1,0 +1,16 @@
+{
+  "name": "bct-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ops tooling for BCT compliance dossiers (audit storefront, capture policy PDFs, generate legal pages). Internal use only - never commit tenant profiles or output dossiers.",
+  "type": "commonjs",
+  "scripts": {
+    "audit": "node audit-site.cjs",
+    "capture": "node capture-pages.cjs",
+    "generate": "node generate-pages.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0",
+    "pdf-lib": "^1.17.1"
+  }
+}
