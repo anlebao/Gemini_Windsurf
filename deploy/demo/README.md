@@ -102,6 +102,23 @@ curl https://diemthuong2-demo.timlathay.com/          # KhachLink PWA
   `:latest` cũ → controller mới biến mất → request rơi YARP fallback → khachlink →
   gateway → **loop → 502 trên mọi endpoint**. Chữa: `IMAGE_TAG=dev docker compose
   -f ... --env-file deploy/demo/.env.demo up -d` (full reconcile).
+- **Lessons 2026-12-27 (silo RV session):**
+  - nginx resolve proxy hostname 1 lần lúc start → sau mọi recreate container:
+    `docker exec demo-nginx-1 nginx -s reload`, không thì upstream về IP cũ → 502.
+  - `sqlite3`/`python` KHÔNG có trong container shoperp — đọc/ghi SQLite trực tiếp
+    qua host: `sudo sqlite3 /var/lib/docker/volumes/demo_shoperp_data/_data/vanan_shoperp.db`.
+    GUID trong SQLite là TEXT UPPERCASE — WHERE phải viết hoa.
+  - `OutboxMessages`: Status 0=pending, 2=synced. NatsSyncWorker poll 1s — có thể
+    backfill event sót (vd CustomerCreated của dev-token, đã fix `7a1c315a`) bằng
+    1 INSERT, worker tự publish → DataSyncSubscriber upsert PG.
+  - dev-token customer phải tồn tại ở **cả** SQLite lẫn PG `Customers` — opt-in/
+    check-in đọc PG. Verify PG trước khi test flow customer.
+  - Forge Tingee webhook cho RV: `POST /api/payments/tingee/webhook`, header
+    `x-request-timestamp` (UTC+7 `yyyyMMddHHmmssfff`) + `x-signature` = HMAC-SHA512
+    hex của `{ts}:{body}` ký bằng `Tingee__VerifySecret` (env trên host); body cần
+    `orderId`=ProviderOrderRef, `status:"success"`, `paidAmount`, `transactionCode`.
+  - Đóng RV window: recreate shoperp KHÔNG `DEV_TOKEN_SECRET` → verify `env | grep -c
+    DEV_TOKEN` = 0 + endpoint 404 (retry sau ~15s — container cần boot).
 - **Backup:** pg_dump + `tar` `shoperp_data` (DP keys — mất = toàn bộ customer login lại).
 - **Logs:** không có Seq → `docker logs <svc> -f`.
 - **Mất internet giữa demo:** laptop vẫn phục vụ LAN — trỏ hosts file máy trình diễn `api2-demo/app2-demo/diemthuong2-demo.timlathay.com` → LAN IP laptop.

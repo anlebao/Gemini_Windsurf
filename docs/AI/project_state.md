@@ -56,6 +56,14 @@
 
 ---
 
+### 2026-12-27 — VIP SILO MODE shipped + RV demo PASS
+
+- **PR7A–PR7F merged develop `97f56694`** (docs `494302e5`, SRS `docs/specs/SRS_VanAn_Priority_v2.3_VipSiloMode.md` + plan + 6 task cards `task_pr7a..f`): domain foundation (`PrioritySalesMode`, `VipSiloEnabled`, catalog TenantId scope, lot/sub stamps, resolver) → tenant plan CRUD (PG trực tiếp qua internal API, KHÔNG SQLite→sync) → buy flow (`issuingTenant`/`scopedBalance`/`ScopedTenantId`) → burn ordering 2-tầng + eligibility filter → KhachLink UI (picker group, shop CTA `PrioritySiloCta`, wallet breakdown) → ShopERP `/settings/vip-silo` + admin oversight. ~107 tests mới xanh.
+- **RV demo PASS toàn chain**: silo plan `rv-silo-tuan` 45k/7d mua qua Tingee → webhook forged (HMAC-SHA512 `ts:body`) → payment paid, sub Active + `ScopedTenantId` stamped, lot `AttributedTenantId=be8afcb1` → opt-in + check-in → **burn -10k trừ đúng silo lot (45k→35k), platform lot untouched** → `scopedBalance.byTenant` + `scopedTenant` trên membership/me đều đúng.
+- **Bugs found + fixed trong RV**: ① dev-token path tạo customer nhưng **bỏ qua CustomerCreated outbox** → không sync PG → opt-in/check-in 404 "Customer not found" (fix `7a1c315a` — extract `EnqueueCustomerCreatedAsync` dùng chung cả 2 path; RV unblock bằng backfill 1 OutboxMessages row). ② **Incident self-inflicted**: compose tay quên `IMAGE_TAG=dev` → `.env.demo` default `:latest` downgrade gateway+shoperp về image Dec-17 thiếu priority controllers → mọi route rơi vào YARP fallback → loop khachlink 502. Fix: recreate `IMAGE_TAG=dev`; docs hardened `dbc04e2c` (pin tag + hard rule + nginx `nginx -s reload` sau recreate — O27).
+- **Deferred**: CTA `[data-testid="priority-silo-cta"]` trên store page chưa verify bằng browser thật (e2e spec `priority-vip-silo*.spec.ts` cover khi chạy); owner page `/settings/vip-silo` verify bằng mắt cần local Debug (dev-login `#if DEBUG`) hoặc owner login thật; settlement payout flow = phase sau.
+- **Ops gotcha mới**: sqlite3 không có trong container shoperp — write thẳng volume `/var/lib/docker/volumes/demo_shoperp_data/_data/vanan_shoperp.db` qua `sudo sqlite3` trên host. OutboxMessages Status 0=pending, 2=synced. `dev-otp-window.sh <minutes>` = cách chuẩn mở RV window.
+
 ### 2026-12-23 — PR6A + PR6B pushed `c024259c` (SRS v2.1 VIP onboarding & zero-friction check-in)
 
 - **SRS v2.1 + plan** `1088a00b` — 4 onboarding mechanisms (ONB-1..4) + 4 check-in upgrades (CI-A..D), toggle architecture 2 cấp linh hoạt (global SystemAdmin AND tenant owner), open questions OQ-1/2/3/5.
