@@ -95,6 +95,13 @@ curl https://diemthuong2-demo.timlathay.com/          # KhachLink PWA
   → pull + `up -d --no-deps` (`deploy/demo/dev-watch.sh`, log `~/dev-deploy.log`).
   Inner-loop nhanh hơn: `dev-deploy.sh` (artifact-mount, <4 phút, bỏ qua image).
   DevToken RV window: `dev-otp-window.sh <minutes>` (auto close + verify 404).
+- **Compose tay trên host (HARD RULE, incident 2026-12-27):** `.env.demo` pin
+  `IMAGE_TAG=dev` — đồng bộ với dev-watch. Mọi `docker compose up` chạy tay PHẢI
+  thêm `--no-deps` khi target 1 service (không thì compose recreate cả dependency
+  chain). Nếu image tag mismatch (vd `.env.demo=latest`): compose kéo services về
+  `:latest` cũ → controller mới biến mất → request rơi YARP fallback → khachlink →
+  gateway → **loop → 502 trên mọi endpoint**. Chữa: `IMAGE_TAG=dev docker compose
+  -f ... --env-file deploy/demo/.env.demo up -d` (full reconcile).
 - **Backup:** pg_dump + `tar` `shoperp_data` (DP keys — mất = toàn bộ customer login lại).
 - **Logs:** không có Seq → `docker logs <svc> -f`.
 - **Mất internet giữa demo:** laptop vẫn phục vụ LAN — trỏ hosts file máy trình diễn `api2-demo/app2-demo/diemthuong2-demo.timlathay.com` → LAN IP laptop.
