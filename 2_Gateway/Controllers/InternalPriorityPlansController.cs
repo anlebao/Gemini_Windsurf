@@ -133,6 +133,28 @@ public class InternalPriorityPlansController(
         return Ok(SiloPlanDto.FromEntity(plan));
     }
 
+    /// <summary>PR7F (task card §1.3): aggregate report cho owner page — credit đã bán
+    /// (lots AttributedTenantId=tenant) + đã burn tại quán (ledger Kind=Burn).</summary>
+    [HttpGet("report")]
+    public async Task<ActionResult<SiloReportDto>> GetReport(Guid tenantId, CancellationToken ct)
+    {
+        if (tenantId == Guid.Empty) return BadRequest(new { error = "tenantId required" });
+        var tid = new TenantId(tenantId);
+
+        var soldVnd = await db.PriorityCreditLots.IgnoreQueryFilters()
+            .Where(l => l.AttributedTenantId == tenantId)
+            .SumAsync(l => (decimal?)l.GrantedVnd, ct) ?? 0m;
+        var burnedVnd = -(await db.PriorityCreditLedgerEntries.IgnoreQueryFilters()
+            .Where(e => e.AttributedTenantId == tenantId && e.Kind == CreditLedgerKind.Burn)
+            .SumAsync(e => (decimal?)e.AmountVnd, ct) ?? 0m);
+        var activePlans = await db.PriorityPlanCatalogs.IgnoreQueryFilters()
+            .CountAsync(p => p.TenantId == tid && p.IsActive, ct);
+
+        return Ok(new SiloReportDto(soldVnd, burnedVnd, activePlans));
+    }
+
+    public sealed record SiloReportDto(decimal SoldVnd, decimal BurnedVnd, int ActivePlans);
+
     public sealed record UpsertSiloPlanRequest(
         string? Code,
         string? NameVi,

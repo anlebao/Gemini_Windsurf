@@ -59,7 +59,17 @@ public class PriorityMechanismsAdminController(
             .AsNoTracking()
             .OrderBy(p => p.DurationDays)
             .ToListAsync(ct);
-        return Ok(plans.Select(PriorityPlanDto.FromEntity).ToList());
+
+        // PR7F: resolve tên tenant cho silo plans — SystemAdmin oversight cột "Tenant".
+        var siloTenantIds = plans.Where(p => p.TenantId != TenantId.Empty).Select(p => p.TenantId).ToList();
+        var tenantNames = siloTenantIds.Count > 0
+            ? await db.Tenants.AsNoTracking()
+                .Where(t => siloTenantIds.Contains(t.Id))
+                .ToDictionaryAsync(t => t.Id, t => t.Name, ct)
+            : new Dictionary<TenantId, string>();
+
+        return Ok(plans.Select(p => PriorityPlanDto.FromEntity(p,
+            p.TenantId == TenantId.Empty ? null : tenantNames.GetValueOrDefault(p.TenantId))).ToList());
     }
 
     [HttpPost("plans")]
@@ -157,10 +167,12 @@ public class PriorityMechanismsAdminController(
     public sealed record PriorityPlanDto(
         Guid Id, string Code, string NameVi, int DurationDays, decimal PriceVnd,
         bool AutoRenew, bool IsActive, CreditExpiryPolicy ExpiryPolicy,
-        bool GrantsAnnualDiscount, int SortOrder, PriorityMechanism? Mechanism)
+        bool GrantsAnnualDiscount, int SortOrder, PriorityMechanism? Mechanism,
+        Guid? TenantId = null, string? TenantName = null)
     {
-        public static PriorityPlanDto FromEntity(PriorityPlanCatalog p) =>
+        public static PriorityPlanDto FromEntity(PriorityPlanCatalog p, string? tenantName = null) =>
             new(p.Id, p.Code, p.NameVi, p.DurationDays, p.PriceVnd, p.AutoRenew, p.IsActive,
-                p.ExpiryPolicy, p.GrantsAnnualDiscount, p.SortOrder, p.Mechanism);
+                p.ExpiryPolicy, p.GrantsAnnualDiscount, p.SortOrder, p.Mechanism,
+                p.TenantId == VanAn.Shared.Domain.TenantId.Empty ? null : p.TenantId.Value, tenantName);
     }
 }

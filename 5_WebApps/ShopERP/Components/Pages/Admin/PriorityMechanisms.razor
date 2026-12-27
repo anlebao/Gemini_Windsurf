@@ -119,6 +119,7 @@
                     <tr>
                         <th>Mã</th>
                         <th>Tên</th>
+                        <th>Tenant</th>
                         <th>Thời hạn</th>
                         <th>Giá (đ)</th>
                         <th>Gia hạn</th>
@@ -132,6 +133,16 @@
                         <tr data-testid="@($"plan-row-{p.Code}")">
                             <td><code>@p.Code</code></td>
                             <td>@p.NameVi</td>
+                            <td data-testid="@($"plan-tenant-{p.Code}")">
+                                @if (p.TenantId is null)
+                                {
+                                    <span class="badge badge-primary">Platform</span>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-secondary">@(string.IsNullOrEmpty(p.TenantName) ? "Tenant" : p.TenantName)</span>
+                                }
+                            </td>
                             <td>@p.DurationDays ngày</td>
                             <td>@p.PriceVnd.ToString("N0")</td>
                             <td>@(p.AutoRenew ? "Tự động" : "Không")</td>
@@ -139,20 +150,29 @@
                                 @(p.IsActive ? "Đang bán" : "Ẩn")
                             </td>
                             <td>
-                                <VanAButton Variant="secondary" Size="small"
-                                            data-testid="@($"plan-edit-{p.Code}")"
-                                            OnClick="() => EditPlan(p)">Sửa</VanAButton>
-                                <VanAButton Variant="@(p.IsActive ? "danger" : "success")" Size="small"
-                                            data-testid="@($"plan-toggle-{p.Code}")"
-                                            OnClick="() => TogglePlanActive(p)">
-                                    @(p.IsActive ? "Ẩn" : "Bán lại")
-                                </VanAButton>
+                                @* PR7F: ownership boundary — SystemAdmin chỉ edit platform plans;
+                                   silo plan của tenant chỉ đọc (owner tự quản ở /settings/vip-silo). *@
+                                @if (p.TenantId is null)
+                                {
+                                    <VanAButton Variant="secondary" Size="small"
+                                                data-testid="@($"plan-edit-{p.Code}")"
+                                                OnClick="() => EditPlan(p)">Sửa</VanAButton>
+                                    <VanAButton Variant="@(p.IsActive ? "danger" : "success")" Size="small"
+                                                data-testid="@($"plan-toggle-{p.Code}")"
+                                                OnClick="() => TogglePlanActive(p)">
+                                        @(p.IsActive ? "Ẩn" : "Bán lại")
+                                    </VanAButton>
+                                }
+                                else
+                                {
+                                    <span class="text-muted small">Của tenant</span>
+                                }
                             </td>
                         </tr>
                     }
                     @if (_plans.Count == 0)
                     {
-                        <tr><td colspan="7" class="text-muted">Chưa có plan nào — tạo plan đầu tiên bên dưới.</td></tr>
+                        <tr><td colspan="8" class="text-muted">Chưa có plan nào — tạo plan đầu tiên bên dưới.</td></tr>
                     }
                 </tbody>
             </table>

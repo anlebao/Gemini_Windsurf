@@ -16,6 +16,7 @@ public interface IPriorityPlansGatewayClient
     Task<SiloPlanResult> CreatePlanAsync(Guid tenantId, SiloPlanUpsert plan, CancellationToken ct = default);
     Task<SiloPlanResult> UpdatePlanAsync(Guid tenantId, string code, SiloPlanUpsert plan, CancellationToken ct = default);
     Task<SiloPlanResult> DeactivatePlanAsync(Guid tenantId, string code, CancellationToken ct = default);
+    Task<SiloReportInfo> GetReportAsync(Guid tenantId, CancellationToken ct = default);
 }
 
 public sealed record SiloPlanUpsert(
@@ -29,11 +30,20 @@ public sealed record SiloPlanInfo(
 
 public sealed record SiloPlanResult(bool Success, string? Error, SiloPlanInfo? Plan);
 
+/// <summary>PR7F: aggregate cho owner report — tổng credit đã bán + đã burn tại quán.</summary>
+public sealed record SiloReportInfo(decimal SoldVnd, decimal BurnedVnd, int ActivePlans);
+
 public sealed class PriorityPlansGatewayClient(
     IHttpClientFactory httpClientFactory,
     ILogger<PriorityPlansGatewayClient>? logger = null) : IPriorityPlansGatewayClient
 {
-    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
+    /// <summary>Gateway serializes enums as strings (JsonStringEnumConverter global) —
+    /// client PHẢI mirror: thiếu converter → deserialize expiryPolicy throw →
+    /// catch fail-open trả list rỗng im lặng (F18-class bug).</summary>
+    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+    };
 
     public async Task<IReadOnlyList<SiloPlanInfo>> ListPlansAsync(Guid tenantId, CancellationToken ct = default)
     {
@@ -96,6 +106,24 @@ public sealed class PriorityPlansGatewayClient(
         {
             logger?.LogWarning(ex, "Silo plan deactivate transport error");
             return new SiloPlanResult(false, "unavailable", null);
+        }
+    }
+
+    /// <summary>PR7F: aggregate report — sold/burned tại tenant. Transport error → zeros
+    /// (report read-only, không ảnh hưởng money path).</summary>
+    public async Task<SiloReportInfo> GetReportAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        try
+        {
+            var client = httpClientFactory.CreateClient("GatewayInternal");
+            var report = await client.GetFromJsonAsync<SiloReportInfo>(
+                $"/api/internal/priority/tenants/{tenantId}/report", JsonOpts, ct);
+            return report ?? new SiloReportInfo(0m, 0m, 0);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger?.LogWarning(ex, "Silo report transport error");
+            return new SiloReportInfo(0m, 0m, 0);
         }
     }
 

@@ -27,7 +27,8 @@ public sealed record PriorityMechanismStateModel(
 
 public sealed record PriorityPlanModel(
     Guid Id, string Code, string NameVi, int DurationDays, decimal PriceVnd,
-    bool AutoRenew, bool IsActive);
+    bool AutoRenew, bool IsActive,
+    Guid? TenantId = null, string? TenantName = null);
 
 public sealed record PriorityPlanUpsertModel(
     string? Code, string? NameVi, int DurationDays, decimal PriceVnd, bool AutoRenew, bool? IsActive = null);
