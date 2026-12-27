@@ -41,6 +41,7 @@ public class StorePageTakeawayRenderTests : TestContext
 
         // KhachLink injected services của Store.razor — fake qua IHttpClientFactory
         Services.AddSingleton(sp => new TenantProfileHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<TenantProfileHttpService>>()));
+        Services.AddSingleton(sp => new StoreLegalHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<StoreLegalHttpService>>()));
         Services.AddSingleton(sp => new ShopConfigHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<ShopConfigHttpService>>()));
         Services.AddSingleton(sp => new ProductHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<ProductHttpService>>()));
         Services.AddSingleton(sp => new CatalogHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<CatalogHttpService>>()));

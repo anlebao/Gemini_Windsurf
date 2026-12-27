@@ -1,0 +1,27 @@
+.store-legal-page {
+    max-width: 920px;
+}
+
+.store-legal-article {
+    line-height: 1.65;
+    word-break: break-word;
+}
+
+.store-legal-article h1,
+.store-legal-article h2,
+.store-legal-article h3 {
+    margin-top: 1.25rem;
+    margin-bottom: 0.5rem;
+}
+
+.store-legal-article table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1rem 0;
+}
+
+.store-legal-article th,
+.store-legal-article td {
+    border: 1px solid #dee2e6;
+    padding: 0.5rem;
+}

@@ -1,0 +1,142 @@
+@using VanAn.KhachLink.Models
+@using VanAn.KhachLink.Services.Http
+@inject StoreLegalHttpService LegalService
+
+@if (_disclosure is not null)
+{
+    <section class="store-legal-footer" data-testid="store-legal-footer" aria-label="Thông tin pháp lý cửa hàng">
+        <VanAnCard Shadow="false" CssClass="store-legal-footer__card">
+            <div class="store-legal-footer__grid">
+                <div class="store-legal-footer__info">
+                    <h3 class="store-legal-footer__title">@_disclosure.LegalName</h3>
+                    <p class="store-legal-footer__line" data-testid="legal-seller-type">
+                        <strong>Loại hình:</strong> @FormatSellerType(_disclosure.SellerType)
+                    </p>
+                    @if (!string.IsNullOrWhiteSpace(_disclosure.RepresentativeName))
+                    {
+                        <p class="store-legal-footer__line">
+                            <strong>@(string.IsNullOrWhiteSpace(_disclosure.RepresentativeTitle) ? "Người đại diện" : _disclosure.RepresentativeTitle):</strong>
+                            @_disclosure.RepresentativeName
+                        </p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_disclosure.TaxCode))
+                    {
+                        <p class="store-legal-footer__line" data-testid="legal-tax-code">
+                            <strong>Mã số thuế:</strong> @_disclosure.TaxCode
+                        </p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_disclosure.Address))
+                    {
+                        <p class="store-legal-footer__line" data-testid="legal-address">
+                            <strong>Địa chỉ:</strong> @_disclosure.Address
+                        </p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_disclosure.ContactPhone))
+                    {
+                        <p class="store-legal-footer__line" data-testid="legal-phone">
+                            <strong>Điện thoại:</strong> <a href="tel:@_disclosure.ContactPhone">@_disclosure.ContactPhone</a>
+                        </p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_disclosure.ContactEmail))
+                    {
+                        <p class="store-legal-footer__line" data-testid="legal-email">
+                            <strong>Email:</strong> <a href="mailto:@_disclosure.ContactEmail">@_disclosure.ContactEmail</a>
+                        </p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_disclosure.WorkingHours))
+                    {
+                        <p class="store-legal-footer__line" data-testid="legal-working-hours">
+                            <strong>Giờ làm việc:</strong> @_disclosure.WorkingHours
+                        </p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_disclosure.LaunchDate))
+                    {
+                        <p class="store-legal-footer__line" data-testid="legal-launch-date">
+                            Ngày chính thức hoạt động: @_disclosure.LaunchDate
+                        </p>
+                    }
+                </div>
+
+                <nav class="store-legal-footer__links" aria-label="Chính sách và điều khoản" data-testid="legal-policy-links">
+                    <h4 class="store-legal-footer__subtitle">Chính sách &amp; Điều khoản</h4>
+                    <ul class="store-legal-footer__list">
+                        @foreach (var link in PolicyLinks)
+                        {
+                            <li>
+                                <a href="@BuildLegalUrl(link.Key)" data-testid="legal-link-@link.Key">@link.Label</a>
+                            </li>
+                        }
+                    </ul>
+                </nav>
+
+                @if (!string.IsNullOrWhiteSpace(_disclosure.MoitBadgeHtml))
+                {
+                    <div class="store-legal-footer__badge" data-testid="legal-moit-badge">
+                        @if (!string.IsNullOrWhiteSpace(_disclosure.MoitPublicUrl)
+                             && !_disclosure.MoitBadgeHtml.Contains("<a", StringComparison.OrdinalIgnoreCase))
+                        {
+                            <a href="@_disclosure.MoitPublicUrl"
+                               target="_blank"
+                               rel="noopener noreferrer"
+                               data-testid="legal-moit-badge-link">
+                                @((MarkupString)_disclosure.MoitBadgeHtml)
+                            </a>
+                        }
+                        else
+                        {
+                            @((MarkupString)_disclosure.MoitBadgeHtml)
+                        }
+                    </div>
+                }
+            </div>
+        </VanAnCard>
+    </section>
+}
+
+@code {
+    [Parameter] public Guid TenantId { get; set; }
+    [Parameter] public string? Slug { get; set; }
+
+    private Guid _loadedTenantId;
+    private StoreLegalDisclosureDto? _disclosure;
+
+    private static readonly (string Key, string Label)[] PolicyLinks =
+    [
+        ("privacy", "Chính sách bảo mật"),
+        ("complaint", "Giải quyết khiếu nại"),
+        ("price", "Chính sách giá"),
+        ("payment", "Chính sách thanh toán"),
+        ("delivery", "Chính sách giao hàng"),
+        ("warranty", "Chính sách bảo hành"),
+        ("terms", "Điều khoản sử dụng")
+    ];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (TenantId == Guid.Empty)
+        {
+            _disclosure = null;
+            _loadedTenantId = Guid.Empty;
+            return;
+        }
+
+        if (_loadedTenantId == TenantId)
+            return;
+
+        _loadedTenantId = TenantId;
+        _disclosure = await LegalService.GetDisclosureAsync(TenantId);
+    }
+
+    private string BuildLegalUrl(string key) =>
+        !string.IsNullOrWhiteSpace(Slug)
+            ? $"/store/{Uri.EscapeDataString(Slug)}/legal/{key}"
+            : $"/store/by-id/{TenantId}/legal/{key}";
+
+    private static string FormatSellerType(string? sellerType) =>
+        sellerType?.Trim().ToLowerInvariant() switch
+        {
+            "ca-nhan" => "Cá nhân kinh doanh",
+            "doanh-nghiep" => "Doanh nghiệp",
+            _ => sellerType ?? string.Empty
+        };
+}

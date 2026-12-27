@@ -48,6 +48,9 @@ namespace VanAn.KhachLink
             // TenantProfileHttpService (2026-07-21): /store/{slug} page data loader.
             _ = builder.Services.AddScoped<Services.Http.TenantProfileHttpService>();
 
+            // BCT Compliance G3: storefront legal disclosure + policy pages (HTTP-only via Gateway).
+            _ = builder.Services.AddScoped<Services.Http.StoreLegalHttpService>();
+
             // Crawl-to-Onboard Phase 6 (O1): GPKD image upload for Claim form.
             _ = builder.Services.AddScoped<Services.Http.ImageUploadService>();
 

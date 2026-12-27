@@ -493,6 +493,7 @@ else
         <!-- ════════════════════════════════════════════════════════════════
              FOOTER
         ════════════════════════════════════════════════════════════════ -->
+        <StoreLegalFooter TenantId="@_store.Id" Slug="@(_store.Slug ?? Slug)" />
         <footer class="store-footer">
             <p>&copy; @DateTime.UtcNow.Year @_store.Name. Đã đăng ký bản quyền.</p>
             <p class="powered-by">Powered by <strong>KhachLink</strong></p>

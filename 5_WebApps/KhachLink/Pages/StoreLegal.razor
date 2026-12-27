@@ -1,0 +1,134 @@
+@page "/store/{Slug}/legal/{Key}"
+@page "/store/by-id/{TenantId}/legal/{Key}"
+@using VanAn.KhachLink.Components
+@using VanAn.KhachLink.Components.Layout
+@using VanAn.KhachLink.Models
+@using VanAn.KhachLink.Services.Http
+@inject TenantProfileHttpService TenantProfileService
+@inject StoreLegalHttpService LegalService
+@inject NavigationManager Navigation
+
+<PageTitle>@PageHeading — @(_store?.Name ?? "KhachLink")</PageTitle>
+
+<KhachLinkLayout>
+    <div class="container py-4 store-legal-page">
+        @if (_loading)
+        {
+            <VanAnCard Shadow="true" CssClass="text-center py-5" data-testid="store-legal-loading">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Đang tải...</span>
+                </div>
+                <p class="mt-3 mb-0 text-muted">Đang tải nội dung chính sách...</p>
+            </VanAnCard>
+        }
+        else if (_store is null || string.IsNullOrWhiteSpace(_renderedHtml))
+        {
+            <VanAnCard Shadow="true" CssClass="text-center py-5 store-legal-not-found" data-testid="store-legal-not-found">
+                <i class="bi bi-file-earmark-x" style="font-size: 2.5rem;"></i>
+                <h2 class="mt-3 h4">Không tìm thấy trang chính sách</h2>
+                <p class="text-muted mb-4">
+                    Nội dung bạn tìm kiếm không tồn tại hoặc chưa được cửa hàng công bố.
+                </p>
+                <VanAnButton Variant="ButtonVariant.Primary" OnClick="NavigateBack">
+                    @(_store is not null ? "Quay lại cửa hàng" : "Tìm cửa hàng khác")
+                </VanAnButton>
+            </VanAnCard>
+        }
+        else
+        {
+            <div class="mb-3">
+                <VanAnButton Variant="ButtonVariant.Outline" Size="ButtonSize.Small" OnClick="NavigateBack" data-testid="store-legal-back">
+                    ← Quay lại @_store.Name
+                </VanAnButton>
+            </div>
+
+            <VanAnCard Shadow="true" CssClass="store-legal-content-card" data-testid="store-legal-content">
+                <article class="store-legal-article">
+                    @((MarkupString)_renderedHtml)
+                </article>
+            </VanAnCard>
+
+            <div class="mt-4">
+                <StoreLegalFooter TenantId="@_store.Id" Slug="@(_store.Slug ?? Slug)" />
+            </div>
+        }
+    </div>
+</KhachLinkLayout>
+
+@code {
+    [Parameter] public string? Slug { get; set; }
+    [Parameter] public string? TenantId { get; set; }
+    [Parameter] public string? Key { get; set; }
+
+    private ShopDto? _store;
+    private string? _renderedHtml;
+    private bool _loading = true;
+    private string? _loadedSignature;
+
+    private string PageHeading => Key?.Trim().ToLowerInvariant() switch
+    {
+        "privacy" => "Chính sách bảo mật",
+        "complaint" => "Giải quyết khiếu nại",
+        "price" => "Chính sách giá",
+        "payment" => "Chính sách thanh toán",
+        "delivery" => "Chính sách giao hàng",
+        "warranty" => "Chính sách bảo hành",
+        "returnservice" => "Chính sách đổi trả",
+        "terms" => "Điều khoản sử dụng",
+        "support" => "Hỗ trợ khách hàng",
+        "about" => "Giới thiệu",
+        "rights" => "Quyền và nghĩa vụ",
+        _ => "Thông tin pháp lý"
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var signature = $"{Slug}|{TenantId}|{Key}";
+        if (signature == _loadedSignature)
+            return;
+
+        _loadedSignature = signature;
+        _loading = true;
+        _store = null;
+        _renderedHtml = null;
+
+        try
+        {
+            if (Guid.TryParse(TenantId, out var parsedTenantId) && parsedTenantId != Guid.Empty)
+            {
+                _store = await TenantProfileService.GetByIdAsync(parsedTenantId);
+            }
+            else if (!string.IsNullOrWhiteSpace(Slug))
+            {
+                _store = await TenantProfileService.GetBySlugAsync(Slug);
+            }
+
+            if (_store is not null && !string.IsNullOrWhiteSpace(Key))
+            {
+                _renderedHtml = await LegalService.GetPageHtmlAsync(_store.Id, Key);
+            }
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void NavigateBack()
+    {
+        if (_store is not null)
+        {
+            var effectiveSlug = _store.Slug ?? Slug;
+            if (!string.IsNullOrWhiteSpace(effectiveSlug))
+            {
+                Navigation.NavigateTo($"/store/{Uri.EscapeDataString(effectiveSlug)}");
+                return;
+            }
+
+            Navigation.NavigateTo($"/store/by-id/{_store.Id}");
+            return;
+        }
+
+        Navigation.NavigateTo("/store-finder");
+    }
+}

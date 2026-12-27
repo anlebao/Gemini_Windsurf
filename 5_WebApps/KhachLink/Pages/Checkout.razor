@@ -22,6 +22,8 @@
 
 @inject ShopFeatureSettingsHttpService FeatureSettings
 
+@inject StoreLegalHttpService StoreLegalService
+
 @inject NavigationManager NavigationManager
 
 @inject IHttpClientFactory HttpClientFactory
@@ -634,9 +636,27 @@
 
                         <ProcessingBar IsVisible="@isSendingCash" />
 
+                        @if (_hasLegalProfile)
+                        {
+                            <div class="form-check mb-3" data-testid="checkout-legal-consent">
+                                <input class="form-check-input"
+                                       type="checkbox"
+                                       id="checkout-legal-consent-checkbox"
+                                       data-testid="checkout-legal-consent-checkbox"
+                                       @bind="_legalConsentAccepted" />
+                                <label class="form-check-label" for="checkout-legal-consent-checkbox">
+                                    Tôi đồng ý với
+                                    <a href="@_legalTermsUrl"
+                                       target="_blank"
+                                       rel="noopener noreferrer"
+                                       data-testid="checkout-legal-terms-link">
+                                        điều khoản và chính sách của cửa hàng
+                                    </a>
+                                </label>
+                            </div>
+                        }
 
-
-                        <VanAnButton Variant="ButtonVariant.Success" FullWidth="true" OnClick="SubmitGuestOrder" data-testid="checkout-btn-place-order" Disabled="@isSendingCash">
+                        <VanAnButton Variant="ButtonVariant.Success" FullWidth="true" OnClick="SubmitGuestOrder" data-testid="checkout-btn-place-order" Disabled="@(isSendingCash || (_hasLegalProfile && !_legalConsentAccepted))">
 
                             @(selectedPaymentMethod == "cash" ? (_fastTakeaway ? "Đặt nhanh — trả tại quầy" : "Đặt hàng (Tiền mặt)")
 
@@ -797,6 +817,11 @@
     private List<CartItem> cartSnapshot = new();
 
     private bool _vatDisplayEnabled = true;
+
+    // BCT Compliance G3: opt-in legal consent checkbox when tenant has an active legal profile.
+    private bool _hasLegalProfile;
+    private bool _legalConsentAccepted;
+    private string _legalTermsUrl = "/store-finder";
 
 
 
@@ -1143,6 +1168,9 @@
 
             }
 
+            // BCT Compliance G3: gate checkout consent only when a tenant in the cart has a legal profile.
+            await LoadLegalConsentStateAsync();
+
 
 
             // Pre-fill name/phone from customer profile when logged in so the user
@@ -1383,9 +1411,70 @@
 
 
 
+    private async Task LoadLegalConsentStateAsync()
+    {
+        var tenantIds = cartSnapshot
+            .Select(i => i.TenantId)
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+
+        foreach (var tid in tenantIds)
+        {
+            var disclosure = await StoreLegalService.GetDisclosureAsync(tid);
+            if (disclosure is null)
+                continue;
+
+            _hasLegalProfile = true;
+            _legalConsentAccepted = false;
+
+            string? slug = null;
+            try
+            {
+                var lastVisit = await LastInteraction.GetLastStoreVisitAsync();
+                if (lastVisit is not null && lastVisit.TenantId == tid && !string.IsNullOrWhiteSpace(lastVisit.Slug))
+                {
+                    slug = lastVisit.Slug;
+                }
+            }
+            catch { /* best-effort slug lookup */ }
+
+            if (string.IsNullOrWhiteSpace(slug))
+            {
+                try
+                {
+                    var gw = HttpClientFactory.CreateClient("gateway");
+                    using var resp = await gw.GetAsync($"api/tenants/{tid}/store-info");
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        var info = await resp.Content.ReadFromJsonAsync<ShopDto>(
+                            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+                            {
+                                Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+                            });
+                        slug = info?.Slug;
+                    }
+                }
+                catch { /* fallback to by-id route */ }
+            }
+
+            _legalTermsUrl = !string.IsNullOrWhiteSpace(slug)
+                ? $"/store/{Uri.EscapeDataString(slug)}/legal/terms"
+                : $"/store/by-id/{tid}/legal/terms";
+            return;
+        }
+    }
+
     private async Task SubmitGuestOrder()
 
     {
+
+        if (_hasLegalProfile && !_legalConsentAccepted)
+        {
+            formError = "Vui lòng đồng ý với điều khoản và chính sách của cửa hàng.";
+            StateHasChanged();
+            return;
+        }
 
         // Online guard: checkout requires real-time validation from Gateway (price, inventory).
 
