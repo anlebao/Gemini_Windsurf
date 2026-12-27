@@ -211,7 +211,8 @@ public class PriorityGiftService(
             : SubscriptionPeriod.Monthly;
         var sub = PrioritySubscription.CreatePending(membership.Id, customerId, period, plan.PriceVnd,
             planCode: plan.Code, durationDays: plan.DurationDays, autoRenew: plan.AutoRenew,
-            creditExpiryPolicy: plan.ExpiryPolicy);
+            creditExpiryPolicy: plan.ExpiryPolicy,
+            scopedTenantId: plan.TenantId == TenantId.Empty ? null : plan.TenantId.Value);
         db.PrioritySubscriptions.Add(sub);
         sub.Activate(now);
 
@@ -223,7 +224,8 @@ public class PriorityGiftService(
         {
             await wallet.GrantPurchaseAsync(
                 customerId, plan.Code, plan.PriceVnd,
-                plan.ExpiryPolicy, plan.DurationDays, gift.GatewayPaymentId.Value, now, ct);
+                plan.ExpiryPolicy, plan.DurationDays, gift.GatewayPaymentId.Value, now, ct,
+                attributedTenantId: plan.TenantId == TenantId.Empty ? null : plan.TenantId.Value);
         }
 
         gift.Redeem(customerId, sub.Id, now);

@@ -6,6 +6,7 @@ using VanAn.CoreHub.Infrastructure.Messaging;
 using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Aggregates.PaymentAggregate;
 using VanAn.Shared.Domain.Common;
+using VanAn.Shared.Services;
 
 namespace VanAn.CoreHub.Services.Priority;
 
@@ -93,7 +94,11 @@ public interface IPrioritySubscriptionService
 /// <summary>View plan cho picker — giá/thời hạn/quyền lợi snapshot từ catalog.</summary>
 public sealed record PriorityPlanView(
     string Code, string NameVi, int DurationDays, decimal PriceVnd,
-    bool AutoRenew, bool GrantsAnnualDiscount, CreditExpiryPolicy ExpiryPolicy);
+    bool AutoRenew, bool GrantsAnnualDiscount, CreditExpiryPolicy ExpiryPolicy,
+    PlanIssuingTenant? IssuingTenant = null);
+
+/// <summary>PR7C (SRS v2.3 §6.1): tenant phát hành của silo plan — null = plan platform.</summary>
+public sealed record PlanIssuingTenant(Guid Id, string Name);
 
 /// <summary>
 /// PR3B (task card §4.2): subscription lifecycle — subscribe/cancel/payment-confirm/read.
@@ -110,7 +115,8 @@ public class PrioritySubscriptionService(
     IOutboxRepository? outbox = null,
     ILogger<PrioritySubscriptionService>? logger = null,
     IPriorityCreditWalletService? wallet = null,
-    IPriorityMechanismGate? mechanismGate = null)
+    IPriorityMechanismGate? mechanismGate = null,
+    IPrioritySalesModeResolver? salesModeResolver = null)
     : IPrioritySubscriptionService
 {
     public async Task<PrioritySubscribeResult> SubscribeAsync(
@@ -236,7 +242,8 @@ public class PrioritySubscriptionService(
             await wallet.GrantPurchaseAsync(
                 sub.CustomerId, sub.PlanCode, sub.PriceVnd,
                 sub.CreditExpiryPolicy ?? CreditExpiryPolicy.ExpiresWithDuration,
-                sub.DurationDays ?? 30, gp.Id, now, ct);
+                sub.DurationDays ?? 30, gp.Id, now, ct,
+                attributedTenantId: sub.ScopedTenantId);
         }
         await EmitPaidAsync(sub, gp, now, ct);
         if (oldLevel != PriorityMembershipLevel.Premium)
@@ -250,13 +257,40 @@ public class PrioritySubscriptionService(
 
     public async Task<IReadOnlyList<PriorityPlanView>> GetActivePlansAsync(CancellationToken ct = default)
     {
-        var plans = await db.PriorityPlanCatalogs.IgnoreQueryFilters()
+        var plans = (await db.PriorityPlanCatalogs.IgnoreQueryFilters()
             .Where(p => p.IsActive)
-            .OrderBy(p => p.SortOrder).ThenBy(p => p.PriceVnd)
-            .ToListAsync(ct);
-        return plans.Select(p => new PriorityPlanView(
-            p.Code, p.NameVi, p.DurationDays, p.PriceVnd,
-            p.AutoRenew, p.GrantsAnnualDiscount, p.ExpiryPolicy)).ToList();
+            .ToListAsync(ct))
+            .OrderBy(p => p.SortOrder).ThenBy(p => p.PriceVnd).ToList();
+
+        // PR7C (SRS v2.3 §6.1): silo plans só aparecem enquanto o tenant mantém VipSiloEnabled
+        // (linha de versão corrente: EffectiveTo null, maior Version — mesmo critério do resolver).
+        var siloTenantIds = plans.Where(p => p.TenantId != TenantId.Empty)
+            .Select(p => p.TenantId).Distinct().ToList();
+        var enabledTenantIds = new HashSet<TenantId>();
+        var tenantNames = new Dictionary<TenantId, string>();
+        if (siloTenantIds.Count > 0)
+        {
+            enabledTenantIds = (await db.TenantPriorityConfigs.IgnoreQueryFilters()
+                    .Where(c => siloTenantIds.Contains(c.TenantId) && c.EffectiveTo == null)
+                    .ToListAsync(ct))
+                .GroupBy(c => c.TenantId)
+                .Select(g => g.OrderByDescending(c => c.Version).First())
+                .Where(c => c.VipSiloEnabled)
+                .Select(c => c.TenantId)
+                .ToHashSet();
+            tenantNames = await db.Tenants.IgnoreQueryFilters()
+                .Where(t => siloTenantIds.Contains(t.Id))
+                .ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+        }
+
+        return plans
+            .Where(p => p.TenantId == TenantId.Empty || enabledTenantIds.Contains(p.TenantId))
+            .Select(p => new PriorityPlanView(
+                p.Code, p.NameVi, p.DurationDays, p.PriceVnd,
+                p.AutoRenew, p.GrantsAnnualDiscount, p.ExpiryPolicy,
+                p.TenantId == TenantId.Empty ? null
+                    : new PlanIssuingTenant(p.TenantId.Value, tenantNames.GetValueOrDefault(p.TenantId, string.Empty))))
+            .ToList();
     }
 
     public async Task<PrioritySubscribeResult> SubscribePlanAsync(
@@ -272,6 +306,14 @@ public class PrioritySubscriptionService(
         if (plan == null) return PrioritySubscribeResult.Fail("plan_not_found");
         if (!plan.IsActive) return PrioritySubscribeResult.Fail("plan_inactive");
         if (plan.PriceVnd <= 0) return PrioritySubscribeResult.Fail("price_not_configured");
+
+        // PR7C (SRS v2.3 §5.1): plan silo só pode ser comprado enquanto o tenant mantém VipSiloEnabled.
+        if (plan.TenantId != TenantId.Empty && salesModeResolver != null)
+        {
+            var mode = await salesModeResolver.GetEffectiveModeAsync(plan.TenantId.Value, ct);
+            if (mode != PrioritySalesMode.Silo)
+                return PrioritySubscribeResult.Fail("silo_not_enabled");
+        }
 
         // Mechanism gate (SRS v2.1): vé → VipTicket, membership → Subscription — global-level.
         if (mechanismGate != null)
@@ -334,7 +376,8 @@ public class PrioritySubscriptionService(
             : SubscriptionPeriod.Monthly;
         var sub = PrioritySubscription.CreatePending(membership.Id, customerId, period, plan.PriceVnd,
             planCode: plan.Code, durationDays: plan.DurationDays, autoRenew: plan.AutoRenew,
-            creditExpiryPolicy: plan.ExpiryPolicy);
+            creditExpiryPolicy: plan.ExpiryPolicy,
+            scopedTenantId: plan.TenantId == TenantId.Empty ? null : plan.TenantId.Value);
         db.PrioritySubscriptions.Add(sub);
         try
         {

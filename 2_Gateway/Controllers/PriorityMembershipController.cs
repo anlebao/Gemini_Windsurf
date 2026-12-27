@@ -99,6 +99,7 @@ public class PriorityMembershipController(
             : result.Error switch
             {
                 "already_subscribed" => Conflict(new { error = result.Error }),
+                "silo_not_enabled" => StatusCode(403, new { error = result.Error }),
                 "mechanism_disabled" or "membership_disabled" or "price_not_configured" or "plan_inactive"
                     => StatusCode(503, new { error = result.Error }),
                 _ => BadRequest(new { error = result.Error })

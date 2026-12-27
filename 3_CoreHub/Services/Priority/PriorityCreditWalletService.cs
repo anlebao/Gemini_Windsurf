@@ -5,18 +5,30 @@ using VanAn.Shared.Domain;
 
 namespace VanAn.CoreHub.Services.Priority;
 
-/// <summary>View ví credit cho KhachLink — balance + lots đang mở.</summary>
+/// <summary>View ví credit cho KhachLink — balance + lots đang mở + scoped breakdown (PR7C).</summary>
 public sealed record CreditWalletView(
     bool HasAccount,
     decimal BalanceVnd,
-    IReadOnlyList<CreditLotView> Lots);
+    IReadOnlyList<CreditLotView> Lots,
+    CreditScopedBalance ScopedBalance);
+
+/// <summary>PR7C (SRS v2.3 §6.2): breakdown theo scope — platform lots vs silo lots theo tenant.</summary>
+public sealed record CreditScopedBalance(
+    decimal Platform,
+    IReadOnlyList<TenantCreditBalance> ByTenant);
+
+public sealed record TenantCreditBalance(
+    Guid TenantId,
+    string TenantName,
+    decimal BalanceVnd);
 
 public sealed record CreditLotView(
     Guid LotId,
     string PlanCode,
     decimal RemainingVnd,
     DateTime PurchasedAt,
-    DateTime? ExpiresAt);
+    DateTime? ExpiresAt,
+    Guid? AttributedTenantId);
 
 public enum CreditGrantResult { Applied = 0, AlreadyProcessed = 1 }
 
@@ -41,16 +53,19 @@ public interface IPriorityCreditWalletService
 {
     Task<CreditWalletView> GetMyWalletAsync(Guid customerId, CancellationToken ct = default);
 
-    /// <summary>Grant credit khi payment confirm — idempotent theo paymentId.</summary>
+    /// <summary>Grant credit khi payment confirm — idempotent theo paymentId.
+    /// PR7C: attributedTenantId = tenant phát hành silo plan (null = platform credit).</summary>
     Task<CreditGrantResult> GrantPurchaseAsync(
         Guid customerId, string planCode, decimal amountVnd,
         CreditExpiryPolicy expiryPolicy, int durationDays,
-        Guid paymentId, DateTime? nowUtc = null, CancellationToken ct = default);
+        Guid paymentId, DateTime? nowUtc = null, CancellationToken ct = default,
+        Guid? attributedTenantId = null);
 
     /// <summary>PR6D (ONB-3): grant credit tặng không qua payment — idempotent theo grantId (subscription Id).</summary>
     Task<CreditGrantResult> GrantPromotionalAsync(
         Guid customerId, decimal amountVnd, int expiresInDays,
-        Guid grantId, string note, DateTime? nowUtc = null, CancellationToken ct = default);
+        Guid grantId, string note, DateTime? nowUtc = null, CancellationToken ct = default,
+        Guid? attributedTenantId = null);
 
     /// <summary>
     /// Burn phí check-in — idempotent theo sessionId. Trừ tối đa = min(fee, balance).
@@ -74,21 +89,40 @@ public class PriorityCreditWalletService(
         var account = await db.PriorityCreditAccounts.IgnoreQueryFilters()
             .FirstOrDefaultAsync(a => a.CustomerId == customerId, ct);
         if (account == null)
-            return new CreditWalletView(false, 0m, Array.Empty<CreditLotView>());
+            return new CreditWalletView(false, 0m, [],
+                new CreditScopedBalance(0m, []));
 
         var lots = await db.PriorityCreditLots.IgnoreQueryFilters()
             .Where(l => l.AccountId == account.Id && l.Status == CreditLotStatus.Open && l.RemainingVnd > 0)
             .OrderBy(l => l.ExpiresAt == null)  // null-last (FEFO order cho display)
             .ThenBy(l => l.ExpiresAt)
-            .Select(l => new CreditLotView(l.Id, l.PlanCode, l.RemainingVnd, l.PurchasedAt, l.ExpiresAt))
+            .Select(l => new CreditLotView(l.Id, l.PlanCode, l.RemainingVnd, l.PurchasedAt, l.ExpiresAt, l.AttributedTenantId))
             .ToListAsync(ct);
-        return new CreditWalletView(true, account.BalanceVnd, lots);
+
+        // PR7C: scoped breakdown — group open lots theo AttributedTenantId, resolve tên tenant.
+        var siloTenantIds = lots.Where(l => l.AttributedTenantId != null)
+            .Select(l => new TenantId(l.AttributedTenantId!.Value)).Distinct().ToList();
+        var names = siloTenantIds.Count == 0
+            ? new Dictionary<TenantId, string>()
+            : await db.Tenants.IgnoreQueryFilters()
+                .Where(t => siloTenantIds.Contains(t.Id))
+                .ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+        var scoped = new CreditScopedBalance(
+            lots.Where(l => l.AttributedTenantId == null).Sum(l => l.RemainingVnd),
+            lots.Where(l => l.AttributedTenantId != null)
+                .GroupBy(l => l.AttributedTenantId!.Value)
+                .Select(g => new TenantCreditBalance(g.Key,
+                    names.GetValueOrDefault(new TenantId(g.Key), string.Empty),
+                    g.Sum(l => l.RemainingVnd)))
+                .ToList());
+        return new CreditWalletView(true, account.BalanceVnd, lots, scoped);
     }
 
     public async Task<CreditGrantResult> GrantPurchaseAsync(
         Guid customerId, string planCode, decimal amountVnd,
         CreditExpiryPolicy expiryPolicy, int durationDays,
-        Guid paymentId, DateTime? nowUtc = null, CancellationToken ct = default)
+        Guid paymentId, DateTime? nowUtc = null, CancellationToken ct = default,
+        Guid? attributedTenantId = null)
     {
         var now = (nowUtc ?? DateTime.UtcNow).ToUniversalTime();
         var key = $"purchase:{paymentId:N}";
@@ -109,7 +143,7 @@ public class PriorityCreditWalletService(
         DateTime? expiresAt = expiryPolicy == CreditExpiryPolicy.ExpiresWithDuration
             ? now.AddDays(durationDays)
             : null;
-        var lot = PriorityCreditLot.Create(account.Id, planCode, amountVnd, now, expiresAt);
+        var lot = PriorityCreditLot.Create(account.Id, planCode, amountVnd, now, expiresAt, attributedTenantId);
         db.PriorityCreditLots.Add(lot);
 
         account.ApplyDelta(amountVnd);
@@ -127,7 +161,8 @@ public class PriorityCreditWalletService(
     /// <summary>PR6D: grant tặng — lot kind Adjustment, hết hạn theo expiresInDays. Idempotent theo grantId.</summary>
     public async Task<CreditGrantResult> GrantPromotionalAsync(
         Guid customerId, decimal amountVnd, int expiresInDays,
-        Guid grantId, string note, DateTime? nowUtc = null, CancellationToken ct = default)
+        Guid grantId, string note, DateTime? nowUtc = null, CancellationToken ct = default,
+        Guid? attributedTenantId = null)
     {
         var now = (nowUtc ?? DateTime.UtcNow).ToUniversalTime();
         var key = $"grant:{grantId:N}";
@@ -144,7 +179,7 @@ public class PriorityCreditWalletService(
             db.PriorityCreditAccounts.Add(account);
         }
 
-        var lot = PriorityCreditLot.Create(account.Id, "staff-grant", amountVnd, now, now.AddDays(expiresInDays));
+        var lot = PriorityCreditLot.Create(account.Id, "staff-grant", amountVnd, now, now.AddDays(expiresInDays), attributedTenantId);
         db.PriorityCreditLots.Add(lot);
 
         account.ApplyDelta(amountVnd);
