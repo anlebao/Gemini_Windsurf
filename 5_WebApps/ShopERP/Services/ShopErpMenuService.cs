@@ -454,6 +454,11 @@ public sealed class ShopErpMenuService : IShopErpMenuService
             {
                 configChildren.Add(new() { Title = "Priority VIP", Icon = "star", Url = "/settings/priority" });
             }
+            // BCT Compliance G2: hồ sơ pháp lý TMĐT — chỉ Owner có tenant (SystemAdmin chưa impersonate không có tenant và không nằm trong AllowedRoles).
+            if (isOwner && _tenantProvider.HasTenant)
+            {
+                configChildren.Add(new() { Title = "Hồ sơ TMĐT", Icon = "file-earmark-check", Url = "/settings/tmdt-profile" });
+            }
             if (isSystemAdmin)
             {
                 configChildren.Add(new() { Title = "Cấu hình trạng thái đơn hàng", Icon = "diagram-3", Url = "/admin/order-flow" });

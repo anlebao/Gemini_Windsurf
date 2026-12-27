@@ -65,6 +65,10 @@ public class ComponentTestBase : TestContext
         // PR7F (T2): VipSiloSettings page [Inject] IPriorityPlansGatewayClient.
         Services.AddSingleton<VanAn.ShopERP.Services.Priority.IPriorityPlansGatewayClient>(
             sp => new Mock<VanAn.ShopERP.Services.Priority.IPriorityPlansGatewayClient>().Object);
+
+        // BCT G2 (T2): TmdtProfile page [Inject] ITmdtProfileApiClient.
+        Services.AddSingleton<ITmdtProfileApiClient>(
+            sp => new Mock<ITmdtProfileApiClient>().Object);
         
         // Register ITenantProvider mock — required by Blazor components with [Inject] ITenantProvider
         var mockTenantProvider = new Mock<ITenantProvider>();
