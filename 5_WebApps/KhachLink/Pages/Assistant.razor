@@ -107,7 +107,7 @@
                       OnAddToCart="OnAddToCartAsync"
                       OnDraftRequest="OnAiEscalateDraft"
                       @bind-OpenHumanPanel="_openHumanPanel"
-                      ExternalCallState="_humanCallState"
+                      ExternalCallState="@_humanCallState"
                       WorkspaceMode="@(!_embed)">
             <HumanContent>
                 @if (ChatIdentity.HasValue)
