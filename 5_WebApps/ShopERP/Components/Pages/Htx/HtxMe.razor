@@ -1,0 +1,128 @@
+@page "/htx/me"
+@rendermode InteractiveServer
+@layout AdminLayout
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.ShopERP.Services
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@inject MemberPortalApiClient MemberPortalApi
+@inject ILogger<HtxMe> Logger
+
+@attribute [Authorize(Policy = "HtxMemberOnly")]
+
+@* Member-as-User (2026-12-30): landing tối thiểu cho member HTX login ShopERP.
+   Canonical member surface = portal hoptacxa.timlathay.com (OTP) — trang này chỉ
+   summary + link portal, KHÔNG build full dashboard (quyết định task card 2026-12-26). *@
+<div class="report-page">
+    <header class="page-header">
+        <h1>HTX của tôi</h1>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <VanAAlert Type="error" Message="@_error" CssClass="mb-3" />
+    }
+
+    @if (_loading)
+    {
+        <VanACard><div class="loading-state"><VanASpinner Size="large" /><p>Đang tải thông tin thành viên...</p></div></VanACard>
+    }
+    else if (_member is null)
+    {
+        <VanACard>
+            <p class="text-muted">Tài khoản này chưa được gắn với thành viên nào trong HTX.
+                Liên hệ ban quản trị HTX để được gắn tài khoản.</p>
+        </VanACard>
+    }
+    else
+    {
+        <VanACard Header="Thông tin thành viên">
+            <div class="row g-2">
+                <div class="col-md-6"><strong>Số thành viên:</strong> <code>@_member.MemberNumber</code></div>
+                <div class="col-md-6"><strong>Tên:</strong> @(_member.DisplayName ?? "—")</div>
+                <div class="col-md-6"><strong>Loại:</strong> @MemberTypeLabel(_member.MembershipType)</div>
+                <div class="col-md-6"><strong>Trạng thái:</strong> <span class="badge text-bg-@(_member.Status == "Active" ? "success" : "secondary")">@_member.Status</span></div>
+                @if (_member.CapitalContributionAmount is not null)
+                {
+                    <div class="col-md-6"><strong>Vốn góp cam kết:</strong> @_member.CapitalContributionAmount.Value.ToString("N0") đ</div>
+                }
+            </div>
+        </VanACard>
+
+        @if (_statement is not null)
+        {
+            <VanACard Header="Quyền lợi trong kỳ">
+                <div class="row g-2">
+                    <div class="col-md-6"><strong>Vốn đã góp:</strong> @_statement.ContributedCapital.ToString("N0") đ</div>
+                    <div class="col-md-6"><strong>Điểm giao dịch:</strong> @(_statement.UsageAmount?.ToString("N0") ?? "—")</div>
+                    <div class="col-md-6"><strong>Quyền lợi dự kiến:</strong> @(_statement.EstimatedBenefit?.ToString("N0") ?? "—") đ</div>
+                    <div class="col-md-6"><strong>Đã quyết toán:</strong> @(_statement.SettledAmount?.ToString("N0") ?? "—") đ</div>
+                </div>
+                @if (_statement.MoneyStory is not null)
+                {
+                    <hr />
+                    <p class="mb-1"><strong>Kỳ @_statement.MoneyStory.Period</strong>
+                        <span class="badge text-bg-secondary">@_statement.MoneyStory.RunStatus</span></p>
+                    @if (_statement.MoneyStory.MyNetAmount is not null)
+                    {
+                        <p class="mb-0">Dự kiến thực nhận của bạn:
+                            <strong class="text-success">@_statement.MoneyStory.MyNetAmount.Value.ToString("N0") đ</strong></p>
+                    }
+                }
+                @if (_statement.Disclaimers.Count > 0)
+                {
+                    <ul class="small text-muted mt-2 mb-0">
+                        @foreach (var d in _statement.Disclaimers)
+                        {
+                            <li>@d</li>
+                        }
+                    </ul>
+                }
+            </VanACard>
+        }
+
+        <VanACard>
+            <p class="mb-2">
+                Xem diễn giải đầy đủ (money story từng dòng, giao dịch, thông báo HTX) trên cổng thành viên:
+            </p>
+            <a href="https://hoptacxa.timlathay.com" target="_blank" rel="noopener" class="btn btn-outline-primary">
+                <i class="bi bi-box-arrow-up-right me-1"></i> Cổng Hợp tác xã (hoptacxa.timlathay.com)
+            </a>
+            <small class="text-muted d-block mt-2">Đăng nhập cổng bằng SĐT/email qua mã OTP — không cần mật khẩu.</small>
+        </VanACard>
+    }
+</div>
+
+@code {
+    private MyMemberApiDto? _member;
+    private OfficerMemberStatementApiDto? _statement;
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _member = await MemberPortalApi.GetMyMemberAsync();
+            if (_member is not null)
+                _statement = await MemberPortalApi.GetMyStatementAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Load htx/me failed");
+            _error = $"Không tải được thông tin thành viên: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string MemberTypeLabel(string type) => type switch
+    {
+        "OfficialMember" => "Thành viên chính thức",
+        "LinkedCapitalMember" => "Liên kết góp vốn",
+        "LinkedNonCapitalMember" => "Liên kết không góp vốn",
+        _ => type
+    };
+}

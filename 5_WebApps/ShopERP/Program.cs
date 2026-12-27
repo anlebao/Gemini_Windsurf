@@ -1102,6 +1102,8 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<Services.OnboardingFlagsApiClient>();
             // Membership Infrastructure (2026-09-29): HTX review queue + member registry (Owner JWT — HtxMembershipOfficer).
             _ = builder.Services.AddScoped<Services.MembershipApiClient>();
+            // Member-as-User (2026-12-30): member portal — HtxMember JWT → /api/member/me/* + /api/membership/members/me.
+            _ = builder.Services.AddScoped<Services.MemberPortalApiClient>();
             // 2026-10-02 (user directive): 2 luồng admin — tenant→HTX + member add/nâng cấp CTV (SystemAdmin JWT).
             _ = builder.Services.AddScoped<Services.MembershipAdminApiClient>();
             // CEE CE-1.1 (2026-12-20): sổ vốn góp + roster quản trị HTX (SystemAdmin JWT).
@@ -1283,7 +1285,9 @@ namespace VanAn.ShopERP
                 // Tài chính: Owner + Kế toán trưởng (+ SystemAdmin).
                 .AddPolicy("FinancialAccess", policy => policy.RequireRole(UserRole.Owner.ToString(), UserRole.ChiefAccountant.ToString(), "SystemAdmin"))
                 // Wave 5: SystemAdmin — cross-tenant Tenant CRUD (platform-level admin)
-                .AddPolicy("SystemAdmin", policy => policy.RequireRole("SystemAdmin"));
+                .AddPolicy("SystemAdmin", policy => policy.RequireRole("SystemAdmin"))
+                // Member-as-User (2026-12-30): member HTX login ShopERP — chỉ trang /htx/* (xem hộ statement).
+                .AddPolicy("HtxMemberOnly", policy => policy.RequireRole(UserRole.HtxMember.ToString()));
 
             // Platform SystemAdmin: Register login service
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IPlatformUserLoginService, VanAn.CoreHub.Services.PlatformUserLoginService>();

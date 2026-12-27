@@ -55,6 +55,8 @@ public sealed class ShopErpMenuService : IShopErpMenuService
         var isChiefAccountant = user.IsInRole(UserRole.ChiefAccountant.ToString());
         var isDebtAccountant = user.IsInRole(UserRole.DebtAccountant.ToString());
         var isSystemAdmin = user.IsInRole("SystemAdmin");
+        // Member-as-User (2026-12-30): thành viên HTX login ShopERP — không phải nhân viên vận hành.
+        var isHtxMember = user.IsInRole(UserRole.HtxMember.ToString());
         // Issue #103: When SystemAdmin is impersonating, treat as Owner for menu visibility.
         // Hide platform-admin menus (Hệ thống, CRM Global, Hướng dẫn) and show Owner menus instead.
         if (user.FindFirst("impersonating")?.Value == "true")
@@ -640,6 +642,13 @@ public sealed class ShopErpMenuService : IShopErpMenuService
                     new() { Title = "Quét QR Guard", Icon = "qr-code-scan", Url = "/guard/scan" },
                 }
             });
+        }
+
+        // Member-as-User (2026-12-30): HtxMember CHỈ thấy "HTX của tôi" — ẩn toàn bộ
+        // POS/kho/kế toán (các section trên đều gate theo Staff/StoreKeeper/Owner/SystemAdmin).
+        if (isHtxMember)
+        {
+            items.Add(new() { Title = "HTX của tôi", Icon = "people-fill", Url = "/htx/me" });
         }
 
         // Logout: visible to all authenticated users

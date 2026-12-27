@@ -527,4 +527,46 @@ public class MemberStatementTests
         Assert.Equal("InternalOrder", list[0].Kind);
         Assert.Equal(3_000_000m, list[0].Amount);
     }
+
+    // ══════════════ Officer "xem hộ": resolve theo memberId + tenant claim ══════════════
+
+    [Fact]
+    public async Task StatementForOfficer_ResolvesWithinOwnHtx_SameDto()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxId) = await SeedHtxAsync(scope);
+        var customer = SeedCustomer(db, htxId, "0905555555");
+        var member = SeedMember(db, htxId, MembershipType.OfficialMember,
+            customer.Id, "MEM-test-0000O1", committed: 2_000_000m);
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        var from = new DateTime(2026, 1, 1);
+        var to = new DateTime(2027, 1, 1);
+        var viaOfficer = await svc.GetStatementForOfficerAsync(member.Id, htxId.Value, from, to);
+        var viaCustomer = await svc.GetStatementAsync(member.Id, customer.Id, from, to);
+
+        Assert.NotNull(viaOfficer);
+        Assert.Equal(viaCustomer!.MemberId, viaOfficer!.MemberId);
+        Assert.Equal(viaCustomer.CommittedCapital, viaOfficer.CommittedCapital);
+    }
+
+    [Fact]
+    public async Task StatementForOfficer_Isolation_WrongTenantReturnsNull()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var (db, htxA) = await SeedHtxAsync(scope);
+        var customer = SeedCustomer(db, htxA, "0906666666");
+        var member = SeedMember(db, htxA, MembershipType.OfficialMember,
+            customer.Id, "MEM-test-0000O2");
+        await db.SaveChangesAsync();
+
+        var svc = NewSvc(db);
+        // Officer của HTX B gọi member HTX A → null (không lộ member tồn tại).
+        Assert.Null(await svc.GetStatementForOfficerAsync(member.Id, Guid.NewGuid(),
+            DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(1)));
+        // memberId không tồn tại → null.
+        Assert.Null(await svc.GetStatementForOfficerAsync(Guid.NewGuid(), htxA.Value,
+            DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(1)));
+    }
 }

@@ -991,6 +991,14 @@
             return;
         }
 
+        // Member-as-User (2026-12-30): HtxMember → /htx/me — member không phải nhân viên vận hành,
+        // không được thấy sitemap toàn bộ màn merchant.
+        if (user.IsInRole(VanAn.Shared.Domain.Aggregates.UserAggregate.UserRole.HtxMember.ToString()))
+        {
+            NavigationManager.NavigateTo("/htx/me", forceLoad: true);
+            return;
+        }
+
         // Load KhachLink URL from configuration
         _khachLinkUrl = Configuration["ExternalUrls:KhachLink"] ?? string.Empty;
 

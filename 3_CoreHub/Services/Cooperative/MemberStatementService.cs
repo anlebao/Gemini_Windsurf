@@ -77,6 +77,13 @@ namespace VanAn.CoreHub.Services.Cooperative
         /// <summary>Giao dịch của member resolve theo MemberUserId + tenant_id — IDOR-safe như trên.</summary>
         Task<IReadOnlyList<MemberTransactionDto>> GetTransactionsForUserAsync(
             Guid userId, Guid htxTenantId, DateTime periodFrom, DateTime periodTo, CancellationToken ct = default);
+
+        /// <summary>
+        /// Officer "xem hộ" (2026-12-30): officer HTX xem statement của member thuộc HTX mình.
+        /// IDOR-safe: null nếu member không tồn tại hoặc member.TenantId != htxTenantId (officer's HTX).
+        /// </summary>
+        Task<MemberStatementDto?> GetStatementForOfficerAsync(
+            Guid memberId, Guid htxTenantId, DateTime periodFrom, DateTime periodTo, CancellationToken ct = default);
     }
 
     /// <summary>
@@ -114,6 +121,20 @@ namespace VanAn.CoreHub.Services.Cooperative
                 .FirstOrDefaultAsync(m => m.MemberUserId == userId && m.TenantId == htxVo, ct);
             if (member is null)
                 return null; // IDOR — user chưa link member nào trong HTX này
+
+            return await BuildStatementAsync(member, periodFrom, periodTo, ct);
+        }
+
+        /// <inheritdoc />
+        public async Task<MemberStatementDto?> GetStatementForOfficerAsync(
+            Guid memberId, Guid htxTenantId, DateTime periodFrom, DateTime periodTo, CancellationToken ct = default)
+        {
+            var htxVo = new TenantId(htxTenantId);
+            var member = await dbContext.Members
+                .IgnoreQueryFilters().AsNoTracking()
+                .FirstOrDefaultAsync(m => m.Id == memberId && m.TenantId == htxVo, ct);
+            if (member is null)
+                return null; // IDOR — member không thuộc HTX của officer
 
             return await BuildStatementAsync(member, periodFrom, periodTo, ct);
         }

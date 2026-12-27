@@ -174,6 +174,35 @@ public sealed class MembershipApiClient : GatewayAdminApiClientBase
         var resp = await HttpClient.SendAsync(req, ct);
         resp.EnsureSuccessStatusCode();
     }
+
+    // ── Member-as-User (2026-12-30): officer cấp/reset tài khoản + xem hộ ─────
+
+    /// <summary>POST /api/membership/members/{id}/account — cấp tk ShopERP cho member (pass mặc định Demo@2026, member bắt buộc đổi lần đầu).</summary>
+    public async Task<MemberAccountApiDto> ProvisionMemberAccountAsync(Guid memberId, string? username = null, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, $"api/membership/members/{memberId}/account",
+            username is null ? null : new { Username = username });
+        return await SendAndReadAsync<MemberAccountApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("ProvisionMemberAccount returned empty response.");
+    }
+
+    /// <summary>POST /api/membership/members/{id}/account/reprovision — reset pass về Demo@2026 + revoke JWT cũ.</summary>
+    public async Task<MemberAccountApiDto> ReprovisionMemberAccountAsync(Guid memberId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Post, $"api/membership/members/{memberId}/account/reprovision");
+        return await SendAndReadAsync<MemberAccountApiDto>(HttpClient, req, ct)
+            ?? throw new InvalidOperationException("ReprovisionMemberAccount returned empty response.");
+    }
+
+    /// <summary>GET /api/membership/members/{id}/statement — officer "xem hộ" statement member của HTX mình.</summary>
+    public async Task<OfficerMemberStatementApiDto?> GetMemberStatementAsync(Guid memberId, CancellationToken ct = default)
+    {
+        var req = await CreateRequestAsync(HttpMethod.Get, $"api/membership/members/{memberId}/statement");
+        var resp = await HttpClient.SendAsync(req, ct);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        resp.EnsureSuccessStatusCode();
+        return await resp.Content.ReadFromJsonAsync<OfficerMemberStatementApiDto>(GatewayJsonOptions, ct);
+    }
 }
 
 // ── DTOs (mirror Gateway MembershipApplicationDto/MemberDto — camelCase + string enums) ──
@@ -217,9 +246,31 @@ public sealed record MemberApiDto(
     DateTime? TerminatedAt,
     string? StatusReason,
     decimal? CapitalContributionAmount, // 2026-10-02: vốn góp cam kết (Luồng 2)
-    string? DisplayName = null); // QC #215: tên member (customer fullname / tenant name) — server resolve
+    string? DisplayName = null, // QC #215: tên member (customer fullname / tenant name) — server resolve
+    Guid? MemberUserId = null); // Member-as-User: tài khoản ShopERP đã cấp (null = chưa cấp)
 
 public sealed record ApproveResultApiDto(Guid MemberId);
+
+/// <summary>Member-as-User: kết quả cấp/reset tài khoản member.</summary>
+public sealed record MemberAccountApiDto(
+    Guid MemberId, string MemberNumber, Guid UserId, string Username, bool MustChangePassword);
+
+/// <summary>Officer "xem hộ" — slim mirror của MemberStatementDto (chỉ field hiển thị).</summary>
+public sealed record OfficerMemberStatementApiDto(
+    Guid MemberId, string MemberNumber, string LegalMemberType, string MemberStatus,
+    decimal? CommittedCapital, decimal ContributedCapital, decimal? RemainingCapital,
+    decimal? UsageAmount, decimal? LaborAmount, decimal? WeightedShare,
+    decimal? EstimatedBenefit, bool FinancialsPublished, decimal? FundClosingBalance,
+    decimal? SettledAmount, IReadOnlyList<string> SettledPeriods,
+    OfficerMoneyStoryApiDto? MoneyStory,
+    IReadOnlyList<string> Disclaimers);
+
+/// <summary>Slim mirror MemberMoneyStoryDto cho xem hộ.</summary>
+public sealed record OfficerMoneyStoryApiDto(
+    string Period, string RunStatus, string? ResolutionRef,
+    decimal TotalDistributable, decimal PatronagePool, decimal CapitalPool,
+    decimal? MyPatronageAmount, decimal? MyCapitalAmount,
+    decimal? MyWithheldAmount, decimal? MyNetAmount);
 
 /// <summary>DV-1: giấy tờ đính kèm hồ sơ — StorageReference = presigned URL (Gateway resolve từ R2 key).</summary>
 public sealed record MembershipDocumentApiDto(

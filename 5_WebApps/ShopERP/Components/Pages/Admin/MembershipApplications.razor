@@ -57,6 +57,8 @@
     }
 
     @ReasonDialog
+    @AccountDialog
+    @StatementDialog
 </div>
 
 @code {
@@ -425,22 +427,42 @@
                                 }
                             </td>
                             <td>
-                                @if (m.Status == "Active")
-                                {
-                                    <button class="btn btn-sm btn-outline-warning" @onclick="() => StartSuspend(m.Id)">
-                                        <i class="bi bi-pause"></i> Đình chỉ
+                                <div class="d-flex gap-1 flex-wrap">
+                                    @if (m.Status == "Active")
+                                    {
+                                        <button class="btn btn-sm btn-outline-warning" @onclick="() => StartSuspend(m.Id)">
+                                            <i class="bi bi-pause"></i> Đình chỉ
+                                        </button>
+                                    }
+                                    else if (m.Status == "Suspended")
+                                    {
+                                        <button class="btn btn-sm btn-outline-success" @onclick="() => ReactivateAsync(m.Id)">
+                                            <i class="bi bi-play"></i> Khôi phục
+                                        </button>
+                                    }
+                                    @* Member-as-User (2026-12-30): cấp/reset tk ShopERP + xem hộ statement *@
+                                    @if (m.MemberUserId is null)
+                                    {
+                                        <button class="btn btn-sm btn-outline-primary" title="Cấp tài khoản đăng nhập ShopERP (mật khẩu mặc định Demo@2026 — member bắt buộc đổi lần đầu)"
+                                                data-testid="provision-account-@m.Id"
+                                                @onclick="() => OpenAccountModal(m, isReset: false)">
+                                            <i class="bi bi-key"></i> Cấp TK
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-sm btn-outline-secondary" title="Đã có tài khoản — reset mật khẩu về Demo@2026 (thu hồi phiên cũ)"
+                                                data-testid="reprovision-account-@m.Id"
+                                                @onclick="() => OpenAccountModal(m, isReset: true)">
+                                            <i class="bi bi-arrow-repeat"></i> Reset MK
+                                        </button>
+                                    }
+                                    <button class="btn btn-sm btn-outline-info" title="Xem hộ statement của member"
+                                            data-testid="view-statement-@m.Id"
+                                            @onclick="() => OpenStatementModal(m)">
+                                        <i class="bi bi-eye"></i> Xem hộ
                                     </button>
-                                }
-                                else if (m.Status == "Suspended")
-                                {
-                                    <button class="btn btn-sm btn-outline-success" @onclick="() => ReactivateAsync(m.Id)">
-                                        <i class="bi bi-play"></i> Khôi phục
-                                    </button>
-                                }
-                                else
-                                {
-                                    <span class="text-muted small">—</span>
-                                }
+                                </div>
                             </td>
                         </tr>
                     }
@@ -504,6 +526,234 @@
                     <div class="modal-footer">
                         <button class="btn btn-secondary" @onclick="CloseDialog">Hủy</button>
                         <button class="btn btn-primary" @onclick="ConfirmReasonActionAsync">Xác nhận</button>
+                    </div>
+                </div>
+            </div>
+        </div>;
+    };
+
+    // ── Member-as-User: cấp/reset tài khoản + xem hộ (2026-12-30) ────────────
+
+    private MemberApiDto? _accountMember;
+    private bool _accountIsReset;
+    private string _accountUsername = string.Empty;
+    private string _accountError = string.Empty;
+    private bool _savingAccount;
+    private MemberAccountApiDto? _accountResult;
+
+    private MemberApiDto? _statementMember;
+    private OfficerMemberStatementApiDto? _statement;
+    private bool _loadingStatement;
+    private string _statementError = string.Empty;
+
+    private void OpenAccountModal(MemberApiDto m, bool isReset)
+    {
+        _accountMember = m;
+        _accountIsReset = isReset;
+        _accountUsername = $"mem-{m.MemberNumber.ToLowerInvariant()}";
+        _accountError = string.Empty;
+        _accountResult = null;
+    }
+
+    private void CloseAccountModal()
+    {
+        _accountMember = null;
+        _accountResult = null;
+    }
+
+    private async Task ConfirmAccountActionAsync()
+    {
+        if (_accountMember is null) return;
+        _savingAccount = true;
+        _accountError = string.Empty;
+        try
+        {
+            _accountResult = _accountIsReset
+                ? await MembershipApi.ReprovisionMemberAccountAsync(_accountMember.Id)
+                : await MembershipApi.ProvisionMemberAccountAsync(
+                    _accountMember.Id,
+                    string.IsNullOrWhiteSpace(_accountUsername) ? null : _accountUsername.Trim());
+            await LoadData();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Member account action failed for {MemberId}", _accountMember.Id);
+            _accountError = ex.Message;
+        }
+        finally
+        {
+            _savingAccount = false;
+        }
+    }
+
+    private async Task OpenStatementModal(MemberApiDto m)
+    {
+        _statementMember = m;
+        _statement = null;
+        _statementError = string.Empty;
+        _loadingStatement = true;
+        try
+        {
+            _statement = await MembershipApi.GetMemberStatementAsync(m.Id);
+            if (_statement is null)
+                _statementError = "Không tải được statement của member này.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Load member statement failed for {MemberId}", m.Id);
+            _statementError = ex.Message;
+        }
+        finally
+        {
+            _loadingStatement = false;
+        }
+    }
+
+    private void CloseStatementModal()
+    {
+        _statementMember = null;
+        _statement = null;
+    }
+
+    private RenderFragment AccountDialog => __builder =>
+    {
+        if (_accountMember is null) return;
+
+        <div class="modal d-block" tabindex="-1" style="background: rgba(0,0,0,0.4);" @onclick="CloseAccountModal">
+            <div class="modal-dialog" @onclick:stopPropagation="true">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">
+                            @(_accountIsReset ? "Reset mật khẩu thành viên" : "Cấp tài khoản đăng nhập")
+                        </h5>
+                        <button type="button" class="btn-close" @onclick="CloseAccountModal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="mb-2">
+                            <strong>@(_accountMember.DisplayName ?? _accountMember.MemberNumber)</strong>
+                            <span class="text-muted small ms-2"><code>@_accountMember.MemberNumber</code></span>
+                        </p>
+                        @if (_accountResult is not null)
+                        {
+                            <div class="alert alert-success small mb-0">
+                                ✅ Đã @(_accountIsReset ? "reset" : "cấp") tài khoản
+                                <strong>@_accountResult.Username</strong>.<br />
+                                Mật khẩu mặc định: <code>Demo@2026</code> — member <strong>bắt buộc đổi</strong>
+                                ngay lần đăng nhập đầu tiên. Giao username cho member qua kênh riêng.
+                            </div>
+                        }
+                        else
+                        {
+                            @if (_accountIsReset)
+                            {
+                                <div class="alert alert-warning small">
+                                    Reset mật khẩu về <code>Demo@2026</code> và thu hồi toàn bộ phiên đăng nhập hiện có
+                                    của tài khoản member này. Member đổi mật khẩu lại ở lần đăng nhập kế tiếp.
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="mb-3">
+                                    <label class="form-label">Username</label>
+                                    <input class="form-control" @bind="_accountUsername" placeholder="mem-htx-000001" />
+                                    <small class="text-muted">Mặc định = số thành viên viết thường. Password mặc định <code>Demo@2026</code>, member bắt buộc đổi lần đầu.</small>
+                                </div>
+                            }
+                            @if (!string.IsNullOrEmpty(_accountError))
+                            {
+                                <div class="alert alert-danger small">@_accountError</div>
+                            }
+                        }
+                    </div>
+                    @if (_accountResult is null)
+                    {
+                        <div class="modal-footer">
+                            <button class="btn btn-secondary" @onclick="CloseAccountModal">Hủy</button>
+                            <button class="btn btn-primary" @onclick="ConfirmAccountActionAsync" disabled="@_savingAccount">
+                                @(_savingAccount ? "Đang xử lý..." : (_accountIsReset ? "Reset mật khẩu" : "Cấp tài khoản"))
+                            </button>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>;
+    };
+
+    private RenderFragment StatementDialog => __builder =>
+    {
+        if (_statementMember is null) return;
+
+        <div class="modal d-block" tabindex="-1" style="background: rgba(0,0,0,0.4);" @onclick="CloseStatementModal">
+            <div class="modal-dialog modal-lg" @onclick:stopPropagation="true">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">
+                            Xem hộ — @(_statementMember.DisplayName ?? _statementMember.MemberNumber)
+                            <span class="text-muted small ms-2"><code>@_statementMember.MemberNumber</code></span>
+                        </h5>
+                        <button type="button" class="btn-close" @onclick="CloseStatementModal"></button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_loadingStatement)
+                        {
+                            <div class="text-center py-3"><VanASpinner Size="large" /><p class="text-muted small mt-2">Đang tải statement...</p></div>
+                        }
+                        else if (!string.IsNullOrEmpty(_statementError))
+                        {
+                            <div class="alert alert-danger small">@_statementError</div>
+                        }
+                        else if (_statement is not null)
+                        {
+                            var s = _statement;
+                            <div class="row g-2 small">
+                                <div class="col-6"><strong>Loại:</strong> @s.LegalMemberType</div>
+                                <div class="col-6"><strong>Trạng thái:</strong> @s.MemberStatus</div>
+                                <div class="col-6"><strong>Vốn cam kết:</strong> @(s.CommittedCapital?.ToString("N0") ?? "—") đ</div>
+                                <div class="col-6"><strong>Vốn đã góp:</strong> @s.ContributedCapital.ToString("N0") đ</div>
+                                <div class="col-6"><strong>Điểm giao dịch:</strong> @(s.UsageAmount?.ToString("N0") ?? "—")</div>
+                                <div class="col-6"><strong>Điểm thù lao:</strong> @(s.LaborAmount?.ToString("N0") ?? "—")</div>
+                                <div class="col-6"><strong>Quyền lợi dự kiến:</strong> @(s.EstimatedBenefit?.ToString("N0") ?? "—") đ</div>
+                                <div class="col-6"><strong>Đã quyết toán:</strong> @(s.SettledAmount?.ToString("N0") ?? "—") đ @(s.SettledPeriods.Count > 0 ? $"({string.Join(", ", s.SettledPeriods)})" : "")</div>
+                            </div>
+                            @if (s.MoneyStory is not null)
+                            {
+                                var ms = s.MoneyStory;
+                                <hr />
+                                <p class="small mb-1"><strong>Kỳ @ms.Period</strong> <span class="badge text-bg-secondary">@ms.RunStatus</span></p>
+                                <table class="table table-sm small mb-0">
+                                    <tbody>
+                                        <tr><td>Thặng dư phân phối</td><td class="text-end">@ms.TotalDistributable.ToString("N0") đ</td></tr>
+                                        <tr><td>Pool đóng góp</td><td class="text-end">@ms.PatronagePool.ToString("N0") đ</td></tr>
+                                        <tr><td>Pool vốn góp</td><td class="text-end">@ms.CapitalPool.ToString("N0") đ</td></tr>
+                                        @if (ms.MyPatronageAmount is not null)
+                                        {
+                                            <tr><td>→ Phần đóng góp của member</td><td class="text-end fw-bold">@ms.MyPatronageAmount.Value.ToString("N0") đ</td></tr>
+                                        }
+                                        @if (ms.MyCapitalAmount is not null)
+                                        {
+                                            <tr><td>→ Phần vốn góp của member</td><td class="text-end fw-bold">@ms.MyCapitalAmount.Value.ToString("N0") đ</td></tr>
+                                        }
+                                        @if (ms.MyNetAmount is not null)
+                                        {
+                                            <tr class="table-success"><td><strong>Thực nhận</strong></td><td class="text-end fw-bold">@ms.MyNetAmount.Value.ToString("N0") đ</td></tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                            @if (s.Disclaimers.Count > 0)
+                            {
+                                <hr />
+                                <ul class="small text-muted mb-0">
+                                    @foreach (var d in s.Disclaimers)
+                                    {
+                                        <li>@d</li>
+                                    }
+                                </ul>
+                            }
+                        }
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" @onclick="CloseStatementModal">Đóng</button>
                     </div>
                 </div>
             </div>

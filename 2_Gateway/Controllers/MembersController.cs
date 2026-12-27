@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using VanAn.CoreHub.Services.Cooperative;
 using VanAn.CoreHub.Services.Membership;
 using VanAn.Gateway.Services;
 
@@ -17,6 +18,7 @@ namespace VanAn.Gateway.Controllers
     [Route("api/membership/members")]
     public class MembersController(
         IMemberRegistryService registryService,
+        IMemberStatementService statementService,
         IHttpClientFactory httpClientFactory,
         ILogger<MembersController> logger) : ControllerBase
     {
@@ -131,6 +133,26 @@ namespace VanAn.Gateway.Controllers
             var dto = await registryService.ReprovisionUserAccountAsync(
                 memberId, GetUserIdFromClaim(), HttpContext.RequestAborted);
             return Ok(dto);
+        }
+
+        /// <summary>
+        /// Officer "xem hộ" (2026-12-30): statement của member — support/debug.
+        /// IDOR: service scope theo TenantId của member == tenant claim của officer.
+        /// </summary>
+        [HttpGet("{memberId:guid}/statement")]
+        [Authorize(Policy = "HtxMembershipOfficer")]
+        public async Task<IActionResult> GetMemberStatement(Guid memberId,
+            [FromQuery] DateTime? from = null, [FromQuery] DateTime? to = null)
+        {
+            var tenantId = GetTenantIdFromClaim();
+            if (tenantId == Guid.Empty)
+                return Unauthorized(new { error = "Missing or invalid tenant_id claim." });
+
+            var f = from ?? new DateTime(DateTime.UtcNow.Year, 1, 1);
+            var t = to ?? DateTime.UtcNow;
+            var dto = await statementService.GetStatementForOfficerAsync(
+                memberId, tenantId, f, t, HttpContext.RequestAborted);
+            return dto is null ? NotFound(new { error = "Member không tồn tại trong HTX này." }) : Ok(dto);
         }
 
         /// <summary>Member portal: member resolve chính mình theo JWT (sub + tenant_id). Policy HtxMember.</summary>
