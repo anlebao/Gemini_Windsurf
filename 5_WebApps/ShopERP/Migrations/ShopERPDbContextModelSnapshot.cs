@@ -399,6 +399,11 @@ namespace VanAn.ShopERP.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(15);
 
+                    b.Property<bool>("Price_Includes_Vat")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
                     b.Property<bool>("Price_Validation_Enabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")

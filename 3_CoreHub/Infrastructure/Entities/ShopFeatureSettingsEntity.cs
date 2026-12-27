@@ -53,6 +53,10 @@ public class ShopFeatureSettingsEntity : BaseEntity
     /// Small HKDs not issuing VAT invoices turn this OFF. Backend always computes VAT separately
     /// for future HKD→Công Ty migration.</summary>
     public bool VAT_Display_Enabled { get; private set; } = true;
+    /// <summary>F25: giá catalog/menu owner nhập đã gồm VAT (gross, chuẩn bán lẻ VN)
+    /// hay là giá trước thuế (net). Stored OrderItem.UnitPrice luôn là net — conversion
+    /// ở OrderService boundary. Default true = giá niêm yết là giá cuối khách trả.</summary>
+    public bool Price_Includes_Vat { get; private set; } = true;
 
     /// <summary>Phase 5: Toggle: validate QR/cart price against current product price before checkout.
     /// Default OFF (trust QR snapshot). When ON, KhachLink calls /api/products/{id}/validate-price.</summary>
@@ -166,6 +170,7 @@ public class ShopFeatureSettingsEntity : BaseEntity
         Accounting_Sync_Enabled = true;
         EInvoice_Auto_Export_Enabled = false;
         VAT_Display_Enabled = true;
+        Price_Includes_Vat = true;
         Price_Validation_Enabled = false;
         Campaign_Section_Enabled = true;
         VibeShowcase_Section_Enabled = true;
@@ -253,7 +258,9 @@ public class ShopFeatureSettingsEntity : BaseEntity
         bool? priorityEnabled = null,
         // VS1: loại hình quán — null = PRESERVE (sync payload cũ không có field → giữ nguyên,
         // không reset về Generic của tenant đang chọn).
-        VenueType? venueType = null)
+        VenueType? venueType = null,
+        // F25: giá catalog đã gồm VAT hay chưa — null = PRESERVE (call sites cũ không truyền).
+        bool? priceIncludesVat = null)
     {
         QR_TableNumber_Enabled = qrTableNumber;
         Kitchen_Workflow_Enabled = kitchenWorkflow;
@@ -309,6 +316,8 @@ public class ShopFeatureSettingsEntity : BaseEntity
         // VS1: null = preserve (cùng semantics priorityEnabled)
         if (venueType.HasValue)
             VenueType = venueType.Value;
+        if (priceIncludesVat.HasValue)
+            Price_Includes_Vat = priceIncludesVat.Value;
         UpdateAudit();
     }
 

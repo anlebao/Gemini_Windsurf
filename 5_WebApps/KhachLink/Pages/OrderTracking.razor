@@ -215,6 +215,21 @@
 
             <!-- Order details -->
             <VanAnCard Shadow="true" CssClass="mb-3">
+                @* F25: luôn hiển thị riêng nguyên giá + VAT trước tổng — đồng nhất mọi bước *@
+                @if (_orderSubTotal > 0)
+                {
+                    <div class="mb-2 d-flex justify-content-between">
+                        <span class="text-muted">Tạm tính (chưa VAT)</span>
+                        <span>@FormatVND(_orderSubTotal)</span>
+                    </div>
+                }
+                @if (_orderVatAmount > 0)
+                {
+                    <div class="mb-2 d-flex justify-content-between">
+                        <span class="text-muted">VAT</span>
+                        <span>@FormatVND(_orderVatAmount)</span>
+                    </div>
+                }
                 @if (_orderTotal > 0)
                 {
                     <div class="mb-2 d-flex justify-content-between">
@@ -352,6 +367,8 @@
     private int? _pointsAwarded;
     private bool _loyaltyEnabled = true;
     private decimal _orderTotal;
+    private decimal _orderSubTotal;
+    private decimal _orderVatAmount;
     private int _orderItemCount;
     private decimal? _priorityServiceFee;
     private string? _deliveryAddress;
@@ -459,6 +476,8 @@
                         catch { /* context recording is best-effort */ }
                     }
                     _orderTotal = dto.TotalPrice;
+                    _orderSubTotal = dto.SubTotal;
+                    _orderVatAmount = dto.TotalVatAmount;
                     _orderItemCount = dto.ItemCount;
                     _priorityServiceFee = dto.PriorityServiceFee;
                     // #99-3: Parse loyalty points awarded + tenant loyalty flag

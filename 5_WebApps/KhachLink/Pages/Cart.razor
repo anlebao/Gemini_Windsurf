@@ -202,6 +202,8 @@
             if (tenantId != Guid.Empty)
             {
                 _vatDisplayEnabled = await FeatureSettings.IsEnabledAsync(tenantId, nameof(ShopFeatureSettingsDto.VAT_Display_Enabled));
+                // F25: pricing mode — dòng VAT/tổng theo semantic gross|net của tenant
+                cartState.PriceIncludesVat = await FeatureSettings.IsEnabledAsync(tenantId, nameof(ShopFeatureSettingsDto.Price_Includes_Vat));
                 // Load voice note toggle
                 _voiceNoteEnabled = await FeatureSettings.IsEnabledAsync(tenantId, nameof(ShopFeatureSettingsDto.Voice_Note_Enabled));
             }

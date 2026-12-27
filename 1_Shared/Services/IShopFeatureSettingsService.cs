@@ -24,6 +24,10 @@ public record ShopFeatureSettingsDto
     public bool Accounting_Sync_Enabled { get; set; } = true;
     public bool EInvoice_Auto_Export_Enabled { get; set; }
     public bool VAT_Display_Enabled { get; set; } = true;
+    /// <summary>F25: giá catalog/menu owner nhập đã gồm VAT (gross — chuẩn bán lẻ VN,
+    /// giá niêm yết = giá khách trả) hay là giá trước thuế (net — VAT cộng thêm khi thanh toán).
+    /// Default true. Dòng VAT luôn hiển thị riêng ở mọi bước đặt hàng → thanh toán → in bill.</summary>
+    public bool Price_Includes_Vat { get; set; } = true;
     /// <summary>Phase 5: When ON, KhachLink validates QR/cart price against current product price
     /// before checkout. Prevents stale QR codes from charging wrong amount. Default OFF (trust QR).</summary>
     public bool Price_Validation_Enabled { get; set; }

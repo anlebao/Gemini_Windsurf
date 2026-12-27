@@ -269,6 +269,17 @@
                         </div>
                     </div>
 
+                    <div class="feature-row" data-testid="toggle-price-includes-vat">
+                        <div class="feature-info">
+                            <strong>Giá bán đã bao gồm VAT</strong>
+                            <p class="text-muted small">Bật (mặc định, chuẩn bán lẻ VN): giá nhập trên menu là giá cuối khách trả — hệ thống tự tách VAT ra để ghi sổ + hiển thị. Tắt: giá nhập là giá trước thuế — VAT được cộng thêm khi thanh toán. Mọi màn hình (giỏ hàng → thanh toán → in bill) luôn hiển thị riêng dòng nguyên giá và dòng VAT.</p>
+                        </div>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   id="price-includes-vat" @bind="settings.Price_Includes_Vat" />
+                        </div>
+                    </div>
+
                     <div class="feature-row" data-testid="toggle-price-validation">
                         <div class="feature-info">
                             <strong>Kiểm tra giá khi thanh toán (Phase 5)</strong>
@@ -1057,6 +1068,7 @@
         [nameof(ShopFeatureSettingsDto.Accounting_Sync_Enabled)] = "Đồng bộ kế toán",
         [nameof(ShopFeatureSettingsDto.EInvoice_Auto_Export_Enabled)] = "Tự xuất hóa đơn điện tử",
         [nameof(ShopFeatureSettingsDto.VAT_Display_Enabled)] = "Hiển thị VAT",
+        [nameof(ShopFeatureSettingsDto.Price_Includes_Vat)] = "Giá đã gồm VAT",
         [nameof(ShopFeatureSettingsDto.Price_Validation_Enabled)] = "Kiểm tra giá QR/cart",
         [nameof(ShopFeatureSettingsDto.Campaign_Section_Enabled)] = "Mục Khuyến mãi (trang shop)",
         [nameof(ShopFeatureSettingsDto.VibeShowcase_Section_Enabled)] = "Mục Giới thiệu SP (trang shop)",

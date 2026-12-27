@@ -1450,6 +1450,11 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(15);
 
+                    b.Property<bool>("Price_Includes_Vat")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<bool>("Price_Validation_Enabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")

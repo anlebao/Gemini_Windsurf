@@ -1029,6 +1029,18 @@
 
             cartSnapshot = cartState.Items.ToList();
 
+            // F25: tenant pricing mode — fetch trước khi tính tổng để dòng VAT/net đúng semantic.
+            var firstCartTenantId = cartState.Items.FirstOrDefault(i => i.TenantId != Guid.Empty)?.TenantId ?? Guid.Empty;
+            if (firstCartTenantId != Guid.Empty)
+            {
+                try
+                {
+                    cartState.PriceIncludesVat = await FeatureSettings.IsEnabledAsync(
+                        firstCartTenantId, nameof(ShopFeatureSettingsDto.Price_Includes_Vat));
+                }
+                catch { /* non-critical — default gross */ }
+            }
+
             orderTotal = cartState.TotalAmount;
 
 

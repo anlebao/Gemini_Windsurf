@@ -1233,6 +1233,14 @@ namespace VanAn.CoreHub.Services
                     ? await LoadProductsForSnapshotAsync(command.Items, tenantIdObj)
                     : [];
 
+                // F25: tenant declares catalog prices gross (incl. VAT, VN retail default)
+                // or net (VAT added on top). Stored OrderItem.UnitPrice is ALWAYS net —
+                // convert the client/product price once at this boundary so the order
+                // total equals the displayed menu price in gross mode.
+                bool priceIncludesVat = _shopFeatureSettingsService != null
+                    && await _shopFeatureSettingsService.IsEnabledAsync(
+                        tenantId, nameof(ShopFeatureSettingsDto.Price_Includes_Vat));
+
                 // Create OrderItems using DDD factory methods — pass snapshot ProductName + VatRate.
                 List<OrderItem> orderItems = [];
                 foreach (var i in command.Items)
@@ -1254,7 +1262,8 @@ namespace VanAn.CoreHub.Services
                         vatRate = product.VatRate;
                     }
 
-                    var orderItem = OrderItem.Create(Guid.NewGuid(), tenantIdObj, orderId, i.ProductId, i.Quantity, i.UnitPrice, productName, vatRate);
+                    decimal netUnitPrice = VatPricing.ToNetUnitPrice(i.UnitPrice, vatRate, priceIncludesVat);
+                    var orderItem = OrderItem.Create(Guid.NewGuid(), tenantIdObj, orderId, i.ProductId, i.Quantity, netUnitPrice, productName, vatRate);
                     // CAFE TAKE-AWAY W1-4 (FR-B5): note per-item từ QuickSheet chips
                     // ("Size L, ít đường, ít đá...") — domain method có sẵn (OrderItem.Notes)
                     if (!string.IsNullOrWhiteSpace(i.Notes))

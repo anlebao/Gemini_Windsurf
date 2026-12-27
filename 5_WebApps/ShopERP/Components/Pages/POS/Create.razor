@@ -359,6 +359,8 @@
     private string tableNumber = string.Empty;
     private string customerNotes = string.Empty;  // #114 r2: order notes for kitchen
     private bool _vatDisplayEnabled = true;
+    /// <summary>F25: tenant pricing mode — giá catalog đã gồm VAT (gross, default) hay chưa (net).</summary>
+    private bool _priceIncludesVat = true;
     // VS1 (venue-slots): terminology theo VenueType — Bàn/Phòng/Ghế
     private string _slotNoun = "Bàn";
     private string _slotNounLower = "bàn";
@@ -386,7 +388,7 @@
     private bool _cartFlash;
     private System.Threading.Timer? _toastTimer;
 
-    private decimal cartTotal => cartItems.Sum(i => i.UnitPrice * i.Quantity);
+    private decimal cartTotal => cartItems.Sum(i => i.PayableAmount);
 
     protected override async Task OnInitializedAsync()
     {
@@ -396,6 +398,9 @@
             // RC-7: Load VAT display toggle.
             _vatDisplayEnabled = await FeatureSettings.IsEnabledAsync(
                 TenantProvider.TenantId, nameof(ShopFeatureSettingsDto.VAT_Display_Enabled));
+            // F25: pricing mode — giá catalog gross|net, quyết định tách VAT thế nào
+            _priceIncludesVat = await FeatureSettings.IsEnabledAsync(
+                TenantProvider.TenantId, nameof(ShopFeatureSettingsDto.Price_Includes_Vat));
             // VS1: venue terminology — fail-open default Bàn
             var featureSettings = await FeatureSettings.GetSettingsAsync(TenantProvider.TenantId);
             _slotNoun = VanAn.Shared.Domain.VenueTerminology.Get(featureSettings.VenueType).SlotNoun;
@@ -471,6 +476,7 @@
                 UnitPrice = product.Price,
                 VatRate = product.VatRate,
                 Quantity = 1,
+                PriceIncludesVat = _priceIncludesVat,
                 IsPosOnly = product.IsPosOnly  // #114: propagate flag for inline editing
             });
         }
@@ -650,8 +656,12 @@
         /// <summary>#114: POS-only service product — show inline name/price/VAT inputs.</summary>
         public bool IsPosOnly { get; init; } = false;
         public bool IsPriceEditable => IsPosOnly;                // #114: use flag instead of UnitPrice==0 heuristic
+        /// <summary>F25: pricing mode snapshot lúc add — giá catalog đã gồm VAT (gross) hay chưa (net).</summary>
+        public bool PriceIncludesVat { get; init; } = true;
         public decimal TotalPrice => UnitPrice * Quantity;
-        public decimal VatAmount => TotalPrice - (TotalPrice / (1 + VatRate));
-        public decimal NetAmount => TotalPrice - VatAmount;
+        public decimal VatAmount => VanAn.Shared.Domain.VatPricing.VatAmount(TotalPrice, VatRate, PriceIncludesVat);
+        public decimal NetAmount => VanAn.Shared.Domain.VatPricing.NetAmount(TotalPrice, VatRate, PriceIncludesVat);
+        /// <summary>Số khách trả cho dòng này = net + VAT (gross: = giá catalog, net: catalog + VAT).</summary>
+        public decimal PayableAmount => NetAmount + VatAmount;
     }
 }
