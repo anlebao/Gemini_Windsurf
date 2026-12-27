@@ -1,7 +1,7 @@
 # TASK CARD: HTX Member = User — tài khoản officer + member trên tenant HTX
 
 > **Nguồn:** user directive 2026-12-26 — "hợp tác xã cũng như 1 loại tenant, thì cứ tạo Người dùng, cấp quyền tương tự" + chốt "member cũng là User" (chuyển qua officer hết).
-> **Status:** 📝 SPEC — chưa implement
+> **Status:** ✅ PHASE 1 DONE (commit `a57be166`) — Phase 2+ pending
 > **Quan hệ:** card `task_htx_member_dashboard.md` (Phase 1 money story đã xong trên KhachLink `/coop/statement`) — card này đưa member self-service lên **ShopERP bằng User account**; KhachLink surface giữ nguyên cho customer OTP (không gỡ).
 > **DoD gốc đều cập nhật:** "người dùng sử dụng được" = member/officer login được bằng username+password trên ShopERP, không phụ thuộc seed data mù.
 
@@ -48,22 +48,22 @@ Member       = DemoUser + UserTenant(HTX, HtxMember)  → policy "HtxMember" (M�
 
 | Change | Chi tiết |
 |---|---|
-| `UserRole.HtxMember = 6` | role member-scoped — chỉ xem record của mình |
+| `UserRole.HtxMember = 8` | role member-scoped — chỉ xem record của mình (6/7 đã chiếm bởi ChiefAccountant/DebtAccountant) |
 | `Member.MemberUserId` | `Guid?`, unique filtered index `WHERE MemberUserId IS NOT NULL`; nullable = member chưa cấp tài khoản (hợp lệ — cấp sau) |
 | EF config + migration | `MemberConfiguration` + PG migration |
 
 ### 3.3 Provisioning (officer cấp tài khoản cho member)
 
-- **API**: `POST /api/admin/membership/members/{id}/account` — `HtxMembershipOfficer` hoặc SystemAdmin. Body `{username, password}` → tạo `DemoUser` + `UserTenant(HTX, HtxMember)` + set `MemberUserId`. Guard: member đã có account → 409; username trùng → 409.
-- **Reset**: `POST .../account/reset-password` + `DELETE .../account` (deactivate user + clear link).
+- **API (đã ship)**: `POST /api/membership/members/{id}/account` — policy `HtxMembershipOfficer`. Body `{username?}` → `DemoUser(HtxMember)` + `UserTenant` + `MemberUserId`. **Password luôn = `Demo@2026`** (user chốt 2026-12-26) + `MustChangePassword` → bắt buộc đổi lần login đầu. Guard: member đã có account → 409; username trùng → 409.
+- **Reset (đã ship)**: `POST .../account/reprovision` — reset password về Demo@2026 trên CÙNG user row (giữ username + audit) + `BumpTokenVersion` revoke JWT cũ. Chưa có DELETE account (deactivate user tay khi cần).
 - **UI officer**: nút "Cấp tài khoản" trên member row (MembershipMembers.razor) + modal username/password. Username default = member number (`mem-htx-000001`, lowercase, unique).
 - MVP KHÔNG làm: self-register, quên mật khẩu email, MFA member.
 
 ### 3.4 Member-scoped endpoints (Gateway)
 
-- `GET /api/membership/members/me` — user-token (`HtxMember` policy) → resolve `Members.Where(MemberUserId == sub && TenantId == tenant_id)` → MemberDto. Multi-HTX: trả list.
-- `GET /api/membership/members/me/statement` → `MemberStatementService` overload `GetStatementForUserAsync(userId, htxId, from, to)` — IDOR = `MemberUserId == userId` (thay MemberCustomerId check). Reuse toàn bộ computation + money story.
-- Negative: user của HTX B không đọc được member record HTX A (tenant_id mismatch → null/403).
+- `GET /api/membership/members/me` — (đã ship) policy `HtxMember` → resolve `MemberUserId == sub && TenantId == tenant_id` → MemberDto. (Multi-HTX: mỗi HTX 1 member — mở rộng list khi cần.)
+- `GET /api/member/me/statement` + `GET /api/member/me/transactions` — (đã ship) `MemberStatementController`, policy `HtxMember` → `GetStatementForUserAsync`/`GetTransactionsForUserAsync` — IDOR = `MemberUserId == sub && TenantId == tenant_id`. Reuse toàn bộ computation + money story.
+- Negative (đã test): user HTX B gọi me/statement trên HTX A → null/404; user chưa link → null.
 
 ### 3.5 ShopERP member surface
 
@@ -81,14 +81,15 @@ Member       = DemoUser + UserTenant(HTX, HtxMember)  → policy "HtxMember" (M�
 
 ## 4. PHASES
 
-### PHASE 1 — Member account core (auth + API + seed)
-Domain (HtxMember + MemberUserId + migration) · policy `HtxMember` · provisioning API · `members/me` + `me/statement` · tests (resolve, IDOR negative, isolation).
+### PHASE 1 — Member account core (auth + API + seed) — ✅ DONE `a57be166`
+Domain (HtxMember + MemberUserId + MustChangePassword + migration) · policy `HtxMember` · provisioning API · `members/me` + `me/statement` + `me/transactions` · forced-change-password (login redirect + middleware gate + banner) · tests.
 **DoD:**
-- [ ] Member login bằng username/pass → `members/me` trả đúng record của mình
-- [ ] `me/statement` trả statement + money story (số khớp service tests)
-- [ ] User HTX B gọi `me/statement` trên HTX A → 403/null (isolation negative test)
-- [ ] Provision trùng → 409; member chưa có account → login 401 rõ
-- [ ] Migration apply sạch trên demo PG
+- [x] Member login bằng username/pass → `members/me` trả đúng record của mình (service-level; e2e login ở Phase 2 khi có UI)
+- [x] `me/statement` trả statement + money story (24/24 tests — same-DTO via user vs customer path)
+- [x] User HTX B gọi `me/statement` trên HTX A → null (isolation negative test ✓)
+- [x] Provision trùng → 409 Conflict; username trùng → 409; member chưa link → `me` trả 404 rõ
+- [x] Password Demo@2026 + bắt buộc đổi login đầu: `must_change_pw` claim + middleware gate + redirect `?required=1` + flag clear trong `DemoUser.ChangePassword`
+- [ ] Migration apply sạch trên demo PG — chờ deploy (CD deferred)
 
 ### PHASE 2 — ShopERP member dashboard + officer "xem hộ"
 Page `/htx/me` port money story · nav role-filter · officer member-row actions (cấp tk/reset/xem hộ) · seed demo credentials.
@@ -110,13 +111,13 @@ Officer (Owner trên HTX tenant) mở được các màn economic engine hiện 
 ### PHASE 4 — Dọn dẹp + quyết định KhachLink
 Quyết định giữ/gỡ `/coop/statement` trên KhachLink (đề xuất: GIỮ — customer-member vẫn xem được bằng OTP, chi phí 0) · member invitation email qua Brevo khi cấp tài khoản (reuse `IEmailService`) · notification wire ATRS (Phase 2 của dashboard card).
 
-## 5. OPEN QUESTIONS — trả lời trước khi IMPLEMENT Phase 1
+## 5. OPEN QUESTIONS — đã chốt khi Phase 1
 
-1. **Username convention:** member number (`mem-htx-000001`) hay để officer tự đặt? (đề xuất: default member number, cho override)
-2. **Password đầu:** officer tự đặt rồi đưa member, hay hệ thống sinh random hiển thị 1 lần? (đề xuất: officer đặt — đơn giản nhất cho pilot)
-3. **`MemberUserId` trên Member vs link table riêng?** (đề xuất: field trên Member — 1-0..1, đơn giản; link table nếu sau này 1 member nhiều user xem)
-4. **Officer role:** dùng luôn `Owner` (policy sẵn) hay tách `HtxOfficer`? (đề xuất: Owner cho pilot — policy `HtxMembershipOfficer` không cần đổi; tách sau khi cần phân quyền mịn KSV/Chủ tịch)
-5. **Member vẫn được là customer trên KhachLink song song?** (đề xuất: CÓ — mua hàng/điểm vẫn qua customer identity; User chỉ cho self-service dashboard)
+1. **Username convention:** ✅ `mem-{membernumber-lowercase}` mặc định (vd `mem-htx-2026-0001`), officer override qua `{username}` param.
+2. **Password đầu:** ✅ **`Demo@2026` cố định** (user chốt 2026-12-26) + `MustChangePassword` → bắt buộc đổi lần login đầu (middleware gate + redirect).
+3. **`MemberUserId` trên Member:** ✅ field trên Member + unique filtered index `UX_Members_MemberUserId` (1 user ≤ 1 member).
+4. **Officer role:** ✅ `Owner` (policy `HtxMembershipOfficer` không đổi).
+5. **Member song song customer:** ✅ CÓ — Customer cho kinh tế/điểm, User cho self-service dashboard.
 
 ## 6. RISKS
 
