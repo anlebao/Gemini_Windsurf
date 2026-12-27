@@ -796,6 +796,8 @@ namespace VanAn.ShopERP
             // không cache — G-4), rule engine pure, AI assist opt-in qua Gateway forward.
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.Priority.IPriorityConsentChecker, VanAn.ShopERP.Services.Priority.PriorityConsentGatewayClient>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.Priority.IPriorityOnboardingGatewayClient, VanAn.ShopERP.Services.Priority.PriorityOnboardingGatewayClient>();
+            // PR7B (SRS v2.3): silo plan CRUD forward → gateway internal (PG authoritative).
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Services.Priority.IPriorityPlansGatewayClient, VanAn.ShopERP.Services.Priority.PriorityPlansGatewayClient>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityAiGuidanceClient, VanAn.ShopERP.Modules.Priority.PriorityAiGuidanceClient>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityGuidanceService, VanAn.ShopERP.Modules.Priority.PriorityGuidanceService>();
 

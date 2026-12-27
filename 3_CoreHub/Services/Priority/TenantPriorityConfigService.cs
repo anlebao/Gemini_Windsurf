@@ -55,6 +55,10 @@ public interface ITenantPriorityConfigService
     /// <summary>PR6C3 (SRS v2.2): phí check-in VIP + discount annual 10–15% — in-place version hiện tại.</summary>
     Task<TenantPriorityConfig> SetVipCheckinPricingAsync(
         TenantId tenantId, decimal feeVnd, int? annualDiscountPercent, Guid? userId, CancellationToken ct = default);
+
+    /// <summary>PR7B (SRS v2.3 §4.2): tenant opt-in bán gói VIP riêng + % settle — in-place version hiện tại.</summary>
+    Task<TenantPriorityConfig> SetVipSiloAsync(
+        TenantId tenantId, bool enabled, decimal? settlementPercent, Guid? userId, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -161,6 +165,9 @@ public class TenantPriorityConfigService(
         var prevPricing = openRows.OrderByDescending(r => r.Version).FirstOrDefault();
         if (prevPricing?.VipCheckinFeeVnd is not null || prevPricing?.AnnualDiscountPercent is not null)
             next.SetVipCheckinPricing(prevPricing.VipCheckinFeeVnd ?? 0m, prevPricing.AnnualDiscountPercent);
+        // PR7B: carry-forward VIP silo flag — cùng lifecycle độc lập như pricing.
+        if (prevPricing is not null && (prevPricing.VipSiloEnabled || prevPricing.VipSiloSettlementPercent is not null))
+            next.SetVipSilo(prevPricing.VipSiloEnabled, prevPricing.VipSiloSettlementPercent);
         db.TenantPriorityConfigs.Add(next);
 
         // Outbox up-sync (ShopERP canonical → Gateway PG replica) enqueue TRƯỚC
@@ -181,7 +188,7 @@ public class TenantPriorityConfigService(
                     next.Id, next.Version, mode = next.ServiceFeeMode.ToString(),
                     next.ServiceFeePercent, next.ServiceFeeFixedVnd,
                     next.EffectiveFrom, next.EffectiveTo, next.ChangedByUserId,
-                    next.EnableAiGuidance, next.VipCheckinFeeVnd, next.AnnualDiscountPercent
+                    next.EnableAiGuidance, next.VipCheckinFeeVnd, next.AnnualDiscountPercent, next.VipSiloEnabled, next.VipSiloSettlementPercent
                 }
             }, SyncJsonOpts);
             await outbox.EnqueueAsync(new OutboxEvent(
@@ -276,7 +283,7 @@ public class TenantPriorityConfigService(
                     row.Id, row.Version, mode = row.ServiceFeeMode.ToString(),
                     row.ServiceFeePercent, row.ServiceFeeFixedVnd,
                     row.EffectiveFrom, row.EffectiveTo, row.ChangedByUserId,
-                    row.EnableAiGuidance, row.VipCheckinFeeVnd, row.AnnualDiscountPercent
+                    row.EnableAiGuidance, row.VipCheckinFeeVnd, row.AnnualDiscountPercent, row.VipSiloEnabled, row.VipSiloSettlementPercent
                 }
             }, SyncJsonOpts);
             await outbox.EnqueueAsync(new OutboxEvent(
@@ -333,7 +340,7 @@ public class TenantPriorityConfigService(
                     row.Id, row.Version, mode = row.ServiceFeeMode.ToString(),
                     row.ServiceFeePercent, row.ServiceFeeFixedVnd,
                     row.EffectiveFrom, row.EffectiveTo, row.ChangedByUserId,
-                    row.EnableAiGuidance, row.VipCheckinFeeVnd, row.AnnualDiscountPercent
+                    row.EnableAiGuidance, row.VipCheckinFeeVnd, row.AnnualDiscountPercent, row.VipSiloEnabled, row.VipSiloSettlementPercent
                 }
             }, SyncJsonOpts);
             await outbox.EnqueueAsync(new OutboxEvent(
@@ -387,7 +394,7 @@ public class TenantPriorityConfigService(
                     row.Id, row.Version, mode = row.ServiceFeeMode.ToString(),
                     row.ServiceFeePercent, row.ServiceFeeFixedVnd,
                     row.EffectiveFrom, row.EffectiveTo, row.ChangedByUserId,
-                    row.EnableAiGuidance, row.VipCheckinFeeVnd, row.AnnualDiscountPercent
+                    row.EnableAiGuidance, row.VipCheckinFeeVnd, row.AnnualDiscountPercent, row.VipSiloEnabled, row.VipSiloSettlementPercent
                 }
             }, SyncJsonOpts);
             await outbox.EnqueueAsync(new OutboxEvent(
@@ -399,6 +406,60 @@ public class TenantPriorityConfigService(
         logger?.LogInformation(
             "Priority config tenant {TenantId}: VIP checkin fee {Fee}đ discount {Discount}% by {UserId}",
             tenantId.Value, feeVnd, annualDiscountPercent, userId);
+        return row;
+    }
+
+    /// <summary>
+    /// PR7B (SRS v2.3 §4.2): owner bật/tắt bán gói VIP riêng + % settle — in-place trên
+    /// version hiện tại (precedent VIP pricing), sync full snapshot sang PG replica để
+    /// PrioritySalesModeResolver + plan-buy path đọc. Tenant chưa có config → tạo v1 mode None.
+    /// </summary>
+    public async Task<TenantPriorityConfig> SetVipSiloAsync(
+        TenantId tenantId, bool enabled, decimal? settlementPercent, Guid? userId, CancellationToken ct = default)
+    {
+        var row = await ResolveConfigAsync(tenantId, DateTime.UtcNow, ct);
+        if (row is null)
+        {
+            row = TenantPriorityConfig.Create(tenantId, ServiceFeeMode.None, null, null,
+                DateTime.UtcNow, 1, "VIP silo initial", userId);
+            db.TenantPriorityConfigs.Add(row);
+        }
+
+        row.SetVipSilo(enabled, settlementPercent);
+
+        if (outbox is not null)
+        {
+            var payload = JsonSerializer.Serialize(new
+            {
+                eventId = Guid.NewGuid(),
+                tenantId = tenantId.Value,
+                occurredAtUtc = DateTime.UtcNow,
+                vipSilo = new
+                {
+                    configId = row.Id,
+                    row.Version,
+                    enabled,
+                    settlementPercent,
+                    changedByUserId = userId
+                },
+                config = new
+                {
+                    row.Id, row.Version, mode = row.ServiceFeeMode.ToString(),
+                    row.ServiceFeePercent, row.ServiceFeeFixedVnd,
+                    row.EffectiveFrom, row.EffectiveTo, row.ChangedByUserId,
+                    row.EnableAiGuidance, row.VipCheckinFeeVnd, row.AnnualDiscountPercent,
+                    row.VipSiloEnabled, row.VipSiloSettlementPercent
+                }
+            }, SyncJsonOpts);
+            await outbox.EnqueueAsync(new OutboxEvent(
+                tenantId, new ElectronicInvoiceId(Guid.Empty),
+                EventTypes.PriorityConfigChanged, payload, correlationId: row.Id), ct);
+        }
+
+        await db.SaveChangesAsync(ct);
+        logger?.LogInformation(
+            "Priority config tenant {TenantId}: VIP silo {State} settle={Settle} by {UserId}",
+            tenantId.Value, enabled ? "enabled" : "disabled", settlementPercent, userId);
         return row;
     }
 }
