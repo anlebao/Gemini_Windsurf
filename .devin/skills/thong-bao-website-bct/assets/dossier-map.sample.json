@@ -1,0 +1,30 @@
+{
+  "_ghi_chu": "Mỗi khoá là tên file PDF cho một dòng trên form; giá trị là danh sách đường dẫn trang web, theo thứ tự, sẽ gộp vào file đó. Sửa cho đúng đường dẫn website của bạn.",
+  "1-chinh-sach-bao-mat.pdf": [
+    "/chinh-sach-bao-mat"
+  ],
+  "2-tiep-nhan-giai-quyet-khieu-nai.pdf": [
+    "/khieu-nai",
+    "/ho-tro"
+  ],
+  "3-chinh-sach-gia.pdf": [
+    "/bang-gia"
+  ],
+  "4-chinh-sach-thanh-toan.pdf": [
+    "/chinh-sach-thanh-toan"
+  ],
+  "5-dieu-kien-han-che-cung-cap.pdf": [
+    "/dieu-khoan"
+  ],
+  "6-giao-nhan-bao-hanh-doi-tra-hoan-tien.pdf": [
+    "/chinh-sach-giao-nhan",
+    "/chinh-sach-bao-hanh",
+    "/doi-tra-hoan-tien"
+  ],
+  "7-hinh-thuc-ho-tro-truc-tuyen.pdf": [
+    "/ho-tro"
+  ],
+  "8-gioi-thieu-thong-tin-nguoi-ban.pdf": [
+    "/gioi-thieu"
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "sellerType": "ca-nhan",
+  "legalName": "Nguyễn Văn A",
+  "brandName": "Thương hiệu Mẫu",
+  "domainName": "example.vn",
+  "baseUrl": "https://example.vn",
+  "taxCode": "001099000000",
+  "address": "Số 1 đường Mẫu, xã Mẫu, tỉnh Mẫu",
+  "representativeName": "Nguyễn Văn A",
+  "representativeTitle": "Chủ sở hữu",
+  "ispName": "Nhà cung cấp hosting Mẫu",
+  "contactPhone": "0900000000",
+  "contactEmail": "hotro@example.vn",
+  "workingHours": "8:00 - 21:00, Thứ 2 - Thứ 7",
+  "goodsDescription": "Dịch vụ trực tuyến ... (mô tả đúng thứ đang bán)",
+  "vatIncludedInPrice": true,
+  "bankAccount": {
+    "bank": "Ngân hàng Mẫu",
+    "number": "000111222333",
+    "holder": "NGUYEN VAN A"
+  },
+  "launchDate": "01/08/2026",
+  "policyRoutes": {
+    "privacy": "/chinh-sach-bao-mat",
+    "complaint": "/khieu-nai",
+    "price": "/bang-gia",
+    "payment": "/chinh-sach-thanh-toan",
+    "delivery": "/chinh-sach-giao-nhan",
+    "warranty": "/chinh-sach-bao-hanh",
+    "returnService": "/doi-tra-hoan-tien",
+    "terms": "/dieu-khoan",
+    "support": "/ho-tro",
+    "about": "/gioi-thieu",
+    "rights": "/quyen-va-nghia-vu-cua-cac-ben"
+  }
+}

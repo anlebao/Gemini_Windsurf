@@ -18,6 +18,14 @@ initialize: |
   # EF Core CLI — migrations are additive-only per governance
   export PATH="$PATH:$HOME/.dotnet/tools"
   dotnet tool list --global | grep -q dotnet-ef || dotnet tool install --global dotnet-ef
+  # Node.js 18+ + Playwright — tools/bct ops scripts (audit/capture storefront → PDF)
+  if ! node --version 2>/dev/null | grep -qE '^v(1[89]|[2-9][0-9])'; then
+    curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+    sudo apt-get install -y nodejs
+  fi
+  (cd tools/bct 2>/dev/null && npm ci 2>/dev/null || true)
+  # chromium for playwright-based scripts (headless only — no GUI needed to *run* scripts)
+  if [ -d tools/bct ]; then (cd tools/bct && npx playwright install --with-deps chromium 2>/dev/null || true); fi
 
 maintenance: |
   export PATH="$PATH:$HOME/.dotnet/tools"
@@ -40,3 +48,5 @@ knowledge:
     contents: pwsh ./guard-check.ps1
   - name: ef-migration-add
     contents: dotnet ef migrations add <Name> --project 3_CoreHub --startup-project 2_Gateway
+  - name: tools-bct-setup
+    contents: cd tools/bct && npm i -D playwright pdf-lib && npx playwright install chromium

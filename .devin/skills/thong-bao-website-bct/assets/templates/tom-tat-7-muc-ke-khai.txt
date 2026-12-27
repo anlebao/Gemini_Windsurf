@@ -1,0 +1,23 @@
+[Chính sách bảo mật]
+Quy định Chính sách bảo mật thông tin cá nhân trên nền tảng {{domainName}} được ban hành kèm theo Quyết định số {{issueNo}} {{dateLong}} của {{representativeTitle}} {{legalName}}. Thu thập họ tên, số điện thoại, thư điện tử, địa chỉ và thông tin xuất hóa đơn GTGT khi khách đăng ký hoặc đặt mua. Dữ liệu chỉ dùng nội bộ để xử lý đơn hàng, xuất hóa đơn, hỗ trợ kỹ thuật và giải quyết khiếu nại; không bán cho bên thứ ba. Khách hàng có quyền truy cập, chỉnh sửa hoặc yêu cầu hạn chế xử lý, xóa, hủy dữ liệu cá nhân theo 04 bước: gửi yêu cầu qua Ticket/email {{contactEmail}}/hotline {{contactPhone}}, xác thực chính chủ trong 24 giờ làm việc, xử lý trong tối đa 03 ngày làm việc và nhận thông báo kết quả. Chi tiết: {{baseUrl}}{{privacyRoute}}
+
+[Phương thức tiếp nhận và giải quyết phản ánh, yêu cầu, khiếu nại]
+Quy định Phương thức tiếp nhận và giải quyết phản ánh, yêu cầu, khiếu nại trên {{domainName}} được ban hành kèm theo Quyết định số {{issueNo}} {{dateLong}}. Tiếp nhận 24/7 qua Ticket, email {{contactEmail}}, hotline/Zalo {{contactPhone}} ({{workingHours}}) và trụ sở {{address}}. Thời hạn phản hồi ban đầu và giải quyết: sự cố hạ tầng khẩn cấp phản hồi 30 phút-02 giờ, xử lý 02-08 giờ (tối đa 24 giờ nếu thay phần cứng); lỗi cấu hình/giao nhận phản hồi 02-04 giờ làm việc, xử lý 01-02 ngày làm việc; phản ánh thanh toán/hóa đơn phản hồi trong 04 giờ làm việc, xử lý 01-03 ngày làm việc; khiếu nại hợp đồng/hoàn tiền phản hồi trong 24 giờ làm việc, xử lý 03-07 ngày làm việc; khiếu nại dữ liệu cá nhân xử lý tối đa 03 ngày làm việc. Chi tiết: {{baseUrl}}{{complaintRoute}}
+
+[Chính sách giá]
+Quy định Chính sách giá trên {{domainName}} được ban hành kèm theo Quyết định số {{issueNo}} {{dateLong}}. Giá mọi sản phẩm/dịch vụ niêm yết công khai bằng đồng Việt Nam; {{vatShort}}. Tại màn hình đặt mua trước khi xác nhận thanh toán, hệ thống hiển thị tách riêng giá trị tạm tính, tiền thuế GTGT, phí phát sinh (nếu có) và tổng thanh toán; xuất hóa đơn GTGT điện tử theo yêu cầu. Chi tiết: {{baseUrl}}{{priceRoute}}
+
+[Chính sách về thanh toán]
+Quy định Chính sách thanh toán trên {{domainName}} được ban hành kèm theo Quyết định số {{issueNo}} {{dateLong}}. Thanh toán qua chuyển khoản/VietQR về tài khoản {{bankNumber}} tại {{bankName}} (chủ tài khoản {{legalName}}) hoặc phương thức hợp lệ công bố trên website. Hệ thống dùng HTTPS, không lưu thông tin thẻ/OTP; sai lệch giao dịch được đối soát và hoàn trả trong 03-07 ngày làm việc. Chi tiết: {{baseUrl}}{{paymentRoute}}
+
+[Các điều kiện hoặc hạn chế trong việc cung cấp hàng hóa hoặc dịch vụ]
+Quy định Điều kiện, hạn chế cung cấp hàng hóa, dịch vụ trên {{domainName}} được ban hành kèm theo Quyết định số {{issueNo}} {{dateLong}}. Phục vụ cá nhân từ đủ 18 tuổi hoặc tổ chức hợp pháp trên toàn lãnh thổ Việt Nam; công bố đầy đủ thông số kỹ thuật, chu kỳ sử dụng, điều kiện gia hạn, giới hạn kỹ thuật và thông báo bảo trì trước tối thiểu 48 giờ. Quyền và nghĩa vụ các bên công khai tại {{baseUrl}}{{rightsRoute}}. Chi tiết: {{baseUrl}}{{conditionsRoute}}
+
+[Chính sách giao hàng, đổi trả và hoàn tiền / phương thức cung cấp dịch vụ, chấm dứt dịch vụ và hoàn tiền]
+Quy định Phương thức cung cấp, giao nhận, chấm dứt dịch vụ và hoàn tiền trên {{domainName}} được ban hành kèm theo Quyết định số {{issueNo}} {{dateLong}}. Giao hàng toàn quốc hoặc bàn giao điện tử qua email và Khu vực khách hàng; cho phép hủy đơn trước khi xuất kho/kích hoạt; chấm dứt dịch vụ khi ngừng gia hạn, hết ân hạn, vi phạm điều khoản hoặc ngừng dòng sản phẩm (báo trước tối thiểu 15 ngày); hoàn tiền/bồi hoàn SLA trong 05-10 ngày làm việc. Chi tiết: {{baseUrl}}{{returnServiceRoute}}
+
+[Hình thức hỗ trợ trực tuyến]
+Quy định Hình thức hỗ trợ trực tuyến trên {{domainName}} được ban hành kèm theo Quyết định số {{issueNo}} {{dateLong}}. Hotline/Zalo {{contactPhone}} ({{workingHours}}), email {{contactEmail}} (tiếp nhận 24/7, phản hồi trong 24 giờ làm việc), Ticket và nút Liên hệ trên mọi trang. Quyền và nghĩa vụ các bên: {{baseUrl}}{{rightsRoute}}. Chi tiết: {{baseUrl}}{{supportRoute}}
+
+[Cam kết theo đúng quy định tại Nghị định]
+{{legalName}} cam kết chịu trách nhiệm về tính chính xác của các thông tin cung cấp nêu trên cùng các tài liệu kèm theo và cam kết tuân thủ các quy định của pháp luật về thương mại điện tử và pháp luật có liên quan./.
