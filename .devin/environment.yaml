@@ -4,20 +4,22 @@
 
 initialize: |
   sudo apt-get update
-  # .NET 8 SDK — Ubuntu 22.04+ has it in default repos; fallback to packages.microsoft.com
+  # Microsoft package repo — REQUIRED for powershell (not in Ubuntu default repos)
+  if ! apt-cache show powershell >/dev/null 2>&1; then
+    wget -q "https://packages.microsoft.com/config/ubuntu/$(lsb_release -rs)/packages-microsoft-prod.deb" -O /tmp/pm.deb
+    sudo dpkg -i /tmp/pm.deb
+    sudo apt-get update
+  fi
+  # .NET 8 SDK
   if ! dotnet --list-sdks 2>/dev/null | grep -q '^8\.'; then
-    sudo apt-get install -y dotnet-sdk-8.0 || {
-      wget -q "https://packages.microsoft.com/config/ubuntu/$(lsb_release -rs)/packages-microsoft-prod.deb" -O /tmp/pm.deb
-      sudo dpkg -i /tmp/pm.deb
-      sudo apt-get update
-      sudo apt-get install -y dotnet-sdk-8.0
-    }
+    sudo apt-get install -y dotnet-sdk-8.0
   fi
   # PowerShell Core — required for guard-check.ps1 and scripts/ci-*.ps1
   command -v pwsh >/dev/null 2>&1 || sudo apt-get install -y powershell
   # EF Core CLI — migrations are additive-only per governance
+  # Pin 8.x: unversioned install resolves latest major whose package metadata breaks SDK 8.0.134
   export PATH="$PATH:$HOME/.dotnet/tools"
-  dotnet tool list --global | grep -q dotnet-ef || dotnet tool install --global dotnet-ef
+  dotnet tool list --global | grep -q dotnet-ef || dotnet tool install --global dotnet-ef --version "8.*"
   # Node.js 18+ + Playwright — tools/bct ops scripts (audit/capture storefront → PDF)
   if ! node --version 2>/dev/null | grep -qE '^v(1[89]|[2-9][0-9])'; then
     curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
