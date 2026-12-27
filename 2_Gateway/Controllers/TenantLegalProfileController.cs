@@ -8,15 +8,17 @@ namespace VanAn.Gateway.Controllers;
 
 /// <summary>
 /// Tenant tự khai hồ sơ pháp lý TMĐT của chính mình (tenant lấy từ JWT, không nhận từ client).
-/// CCCD chỉ hiện đầy đủ cho role Owner.
+/// CCCD chỉ hiện đầy đủ cho role Owner. HtxMember và GuardDevice cũng có tenant_id nên phải chặn bằng role.
 /// </summary>
 [ApiController]
 [Route("api/v1/tenants/me/legal-profile")]
-[Authorize(Policy = "RequireTenantAccess", AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+[Authorize(Policy = "RequireTenantAccess", Roles = AllowedRoles, AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
 public class TenantLegalProfileController(
     ITenantLegalComplianceService legalService,
     ITenantProvider tenantProvider) : ControllerBase
 {
+    public const string AllowedRoles = "Owner,StoreKeeper,Guard,Staff,Masterchef,ChiefAccountant,DebtAccountant";
+
     [HttpGet]
     public async Task<ActionResult<LegalProfileDto>> Get(CancellationToken ct)
     {

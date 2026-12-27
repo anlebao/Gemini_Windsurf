@@ -208,7 +208,9 @@ public sealed class TenantLegalComplianceServiceTests : IDisposable
     [Fact]
     public void Controllers_DeclareExpectedAuthorization()
     {
-        typeof(TenantLegalProfileController).GetCustomAttribute<AuthorizeAttribute>()!.Policy.Should().Be("RequireTenantAccess");
+        AuthorizeAttribute tenantAuth = typeof(TenantLegalProfileController).GetCustomAttribute<AuthorizeAttribute>()!;
+        tenantAuth.Policy.Should().Be("RequireTenantAccess");
+        tenantAuth.Roles!.Split(',').Should().Contain("Owner").And.NotContain("HtxMember").And.NotContain("GuardDevice");
         typeof(TenantLegalAdminController).GetCustomAttribute<AuthorizeAttribute>()!.Policy.Should().Be("SystemAdmin");
         foreach (string action in new[] { nameof(StoreLegalController.GetDisclosure), nameof(StoreLegalController.GetPage) })
             typeof(StoreLegalController).GetMethod(action)!.GetCustomAttribute<AllowAnonymousAttribute>().Should().NotBeNull();
