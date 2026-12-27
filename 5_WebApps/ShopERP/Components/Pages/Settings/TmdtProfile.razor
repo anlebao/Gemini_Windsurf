@@ -1,0 +1,523 @@
+@page "/settings/tmdt-profile"
+@rendermode InteractiveServer
+@using System.Globalization
+@using VanAn.CoreHub.Services.Compliance
+@using VanAn.Shared.Domain.Common
+@using VanAn.ShopERP.Services
+@using VanAn.UI.Platform.Components
+@inject ITmdtProfileApiClient ProfileApi
+@inject ITenantProvider TenantProvider
+@inject ILogger<TmdtProfile> Logger
+
+<PageTitle>Hồ sơ TMĐT</PageTitle>
+
+<div class="tmdt-profile-page" data-testid="tmdt-profile-page">
+    <header class="page-header mb-3">
+        <h1>Hồ sơ TMĐT (Bộ Công Thương)</h1>
+        <p class="text-muted mb-0">
+            Khai báo thông tin pháp lý để nộp hồ sơ thông báo website bán hàng với Bộ Công Thương.
+            Thông tin Mã số thuế, Địa chỉ, Số điện thoại và Email được lấy tự động từ cài đặt cửa hàng.
+        </p>
+    </header>
+
+    @if (!TenantProvider.HasTenant)
+    {
+        <VanAAlert Variant="warning" Dismissible="false" Message="Vui lòng chọn cửa hàng để quản lý hồ sơ TMĐT." />
+    }
+    else if (_loading)
+    {
+        <VanACard>
+            <div class="d-flex align-items-center gap-2">
+                <VanASpinner Size="small" />
+                <span class="text-muted">Đang tải hồ sơ TMĐT…</span>
+            </div>
+        </VanACard>
+    }
+    else if (_loadFailed)
+    {
+        <VanAAlert Variant="error" Dismissible="false" Message="@(_errorMessage ?? "Không thể tải hồ sơ TMĐT.")" data-testid="alert-load-error" />
+        <div class="mt-2">
+            <VanAButton Variant="outline" Text="Thử tải lại" OnClick="LoadAsync" data-testid="btn-retry-load" />
+        </div>
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(_successMessage))
+        {
+            <VanAAlert Variant="success" Message="@_successMessage" data-testid="alert-success" />
+        }
+
+        @if (!string.IsNullOrEmpty(_errorMessage))
+        {
+            <VanAAlert Variant="error" Message="@_errorMessage" data-testid="alert-error" />
+        }
+
+        @if (StoreSettingsErrors.Count > 0)
+        {
+            <VanAAlert Variant="error" Dismissible="false" data-testid="alert-store-settings-errors">
+                <div class="fw-semibold mb-1">Thông tin cài đặt cửa hàng cần bổ sung/chỉnh sửa:</div>
+                <ul class="mb-0 ps-3">
+                    @foreach (string err in StoreSettingsErrors)
+                    {
+                        <li>@err</li>
+                    }
+                </ul>
+            </VanAAlert>
+        }
+
+        <VanACard Header="Trạng thái hồ sơ" data-testid="dossier-status-card">
+            <div class="row g-3 align-items-center">
+                <div class="col-md-6">
+                    <div class="text-muted small">Tiến độ xử lý</div>
+                    <div class="fw-semibold" data-testid="dossier-status">@FormatDossierStatus(_dossierStatus)</div>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(_moitPublicUrl))
+                {
+                    <div class="col-md-6">
+                        <div class="text-muted small">Liên kết xác nhận Bộ Công Thương</div>
+                        <a href="@_moitPublicUrl" target="_blank" rel="noopener noreferrer" data-testid="moit-public-url">
+                            @_moitPublicUrl
+                        </a>
+                    </div>
+                }
+                @if (_updatedAt.HasValue)
+                {
+                    <div class="col-12">
+                        <div class="text-muted small">
+                            Cập nhật gần nhất: @_updatedAt.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+                        </div>
+                    </div>
+                }
+            </div>
+        </VanACard>
+
+        <VanACard Header="Thông tin hồ sơ TMĐT" data-testid="tmdt-profile-card">
+            <VanAForm OnValidSubmit="SaveAsync" data-testid="tmdt-profile-form">
+                <fieldset class="mb-3">
+                    <legend class="form-label fs-6 fw-semibold">Loại hình người bán</legend>
+                    <div class="d-flex gap-4 flex-wrap">
+                        <label class="d-flex align-items-center gap-2">
+                            <input type="radio"
+                                   name="sellerType"
+                                   value="ca-nhan"
+                                   checked="@(_sellerType == "ca-nhan")"
+                                   @onchange="@(() => SetSellerType("ca-nhan"))"
+                                   data-testid="seller-type-ca-nhan" />
+                            <span>Cá nhân kinh doanh</span>
+                        </label>
+                        <label class="d-flex align-items-center gap-2">
+                            <input type="radio"
+                                   name="sellerType"
+                                   value="doanh-nghiep"
+                                   checked="@(_sellerType == "doanh-nghiep")"
+                                   @onchange="@(() => SetSellerType("doanh-nghiep"))"
+                                   data-testid="seller-type-doanh-nghiep" />
+                            <span>Doanh nghiệp</span>
+                        </label>
+                    </div>
+                    @if (TryGetFieldError("sellerType", out string? sellerTypeErr))
+                    {
+                        <div class="text-danger small mt-1" data-testid="error-sellerType">@sellerTypeErr</div>
+                    }
+                </fieldset>
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <VanAInput Id="representative-name"
+                                   Label="Họ tên người đại diện"
+                                   @bind-Value="_representativeName"
+                                   Placeholder="Nguyễn Văn A"
+                                   data-testid="input-representative-name" />
+                        @if (TryGetFieldError("representativeName", out string? repNameErr))
+                        {
+                            <div class="text-danger small mt-1" data-testid="error-representativeName">@repNameErr</div>
+                        }
+                    </div>
+
+                    <div class="col-md-6">
+                        <VanAInput Id="representative-title"
+                                   Label="@(_sellerType == "doanh-nghiep" ? "Chức vụ người đại diện" : "Chức vụ (không bắt buộc)")"
+                                   @bind-Value="_representativeTitle"
+                                   Placeholder="Giám đốc / Chủ hộ kinh doanh"
+                                   data-testid="input-representative-title" />
+                        @if (TryGetFieldError("representativeTitle", out string? repTitleErr))
+                        {
+                            <div class="text-danger small mt-1" data-testid="error-representativeTitle">@repTitleErr</div>
+                        }
+                    </div>
+
+                    @if (_sellerType == "ca-nhan")
+                    {
+                        <div class="col-md-6">
+                            <VanAInput Id="cccd"
+                                       Label="Số CCCD (12 chữ số)"
+                                       @bind-Value="_cccd"
+                                       Placeholder="012345678901"
+                                       data-testid="input-cccd" />
+                            <div class="text-muted small mt-1">
+                                Dữ liệu dùng cho hồ sơ Bộ Công Thương, không công khai trên website.
+                                Nếu đang hiển thị dạng che (********xxxx) và không thay đổi, hệ thống giữ nguyên số đã lưu.
+                            </div>
+                            @if (TryGetFieldError("cccd", out string? cccdErr))
+                            {
+                                <div class="text-danger small mt-1" data-testid="error-cccd">@cccdErr</div>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="col-md-4">
+                            <VanAInput Id="business-license-no"
+                                       Label="Số Giấy chứng nhận ĐKDN"
+                                       @bind-Value="_businessLicenseNo"
+                                       Placeholder="0101234567"
+                                       data-testid="input-business-license-no" />
+                            @if (TryGetFieldError("businessLicenseNo", out string? licenseNoErr))
+                            {
+                                <div class="text-danger small mt-1" data-testid="error-businessLicenseNo">@licenseNoErr</div>
+                            }
+                        </div>
+
+                        <div class="col-md-4">
+                            <VanAInput Id="business-license-issue-date"
+                                       Label="Ngày cấp ĐKDN"
+                                       Type="date"
+                                       @bind-Value="_businessLicenseIssueDateInput"
+                                       data-testid="input-business-license-issue-date" />
+                            @if (TryGetFieldError("businessLicenseIssueDate", out string? licenseDateErr))
+                            {
+                                <div class="text-danger small mt-1" data-testid="error-businessLicenseIssueDate">@licenseDateErr</div>
+                            }
+                        </div>
+
+                        <div class="col-md-4">
+                            <VanAInput Id="business-license-issue-place"
+                                       Label="Nơi cấp ĐKDN"
+                                       @bind-Value="_businessLicenseIssuePlace"
+                                       Placeholder="Sở Kế hoạch và Đầu tư..."
+                                       data-testid="input-business-license-issue-place" />
+                            @if (TryGetFieldError("businessLicenseIssuePlace", out string? licensePlaceErr))
+                            {
+                                <div class="text-danger small mt-1" data-testid="error-businessLicenseIssuePlace">@licensePlaceErr</div>
+                            }
+                        </div>
+                    }
+
+                    <div class="col-md-4">
+                        <VanAInput Id="bank-name"
+                                   Label="Tên ngân hàng"
+                                   @bind-Value="_bankName"
+                                   Placeholder="Vietcombank"
+                                   data-testid="input-bank-name" />
+                        @if (TryGetFieldError("bankName", out string? bankNameErr))
+                        {
+                            <div class="text-danger small mt-1" data-testid="error-bankName">@bankNameErr</div>
+                        }
+                    </div>
+
+                    <div class="col-md-4">
+                        <VanAInput Id="bank-account-number"
+                                   Label="Số tài khoản ngân hàng"
+                                   @bind-Value="_bankAccountNumber"
+                                   Placeholder="0123456789"
+                                   data-testid="input-bank-account-number" />
+                        @if (TryGetFieldError("bankAccountNumber", out string? bankNoErr))
+                        {
+                            <div class="text-danger small mt-1" data-testid="error-bankAccountNumber">@bankNoErr</div>
+                        }
+                    </div>
+
+                    <div class="col-md-4">
+                        <VanAInput Id="bank-account-holder"
+                                   Label="Chủ tài khoản"
+                                   @bind-Value="_bankAccountHolder"
+                                   Placeholder="NGUYEN VAN A"
+                                   data-testid="input-bank-account-holder" />
+                        @if (TryGetFieldError("bankAccountHolder", out string? bankHolderErr))
+                        {
+                            <div class="text-danger small mt-1" data-testid="error-bankAccountHolder">@bankHolderErr</div>
+                        }
+                    </div>
+
+                    <div class="col-md-4">
+                        <VanAInput Id="isp-name"
+                                   Label="Đơn vị cung cấp hạ tầng / ISP"
+                                   @bind-Value="_ispName"
+                                   Placeholder="Viettel IDC / VNPT / FPT"
+                                   data-testid="input-isp-name" />
+                        @if (TryGetFieldError("ispName", out string? ispErr))
+                        {
+                            <div class="text-danger small mt-1" data-testid="error-ispName">@ispErr</div>
+                        }
+                    </div>
+
+                    <div class="col-md-4">
+                        <VanAInput Id="launch-date"
+                                   Label="Ngày chính thức hoạt động"
+                                   Type="date"
+                                   @bind-Value="_launchDateInput"
+                                   data-testid="input-launch-date" />
+                        @if (TryGetFieldError("launchDate", out string? launchDateErr))
+                        {
+                            <div class="text-danger small mt-1" data-testid="error-launchDate">@launchDateErr</div>
+                        }
+                    </div>
+
+                    <div class="col-md-4">
+                        <VanAInput Id="working-hours"
+                                   Label="Giờ làm việc (không bắt buộc)"
+                                   @bind-Value="_workingHours"
+                                   Placeholder="08:00 - 21:00"
+                                   data-testid="input-working-hours" />
+                        @if (TryGetFieldError("workingHours", out string? workingHoursErr))
+                        {
+                            <div class="text-danger small mt-1" data-testid="error-workingHours">@workingHoursErr</div>
+                        }
+                    </div>
+                </div>
+
+                <div class="mt-4 d-flex gap-2">
+                    <VanAButton Type="submit"
+                                Variant="primary"
+                                Text="Lưu hồ sơ TMĐT"
+                                Loading="@_saving"
+                                Disabled="@_saving"
+                                data-testid="btn-save-tmdt-profile" />
+                </div>
+            </VanAForm>
+        </VanACard>
+    }
+</div>
+
+@code {
+    private static readonly HashSet<string> FormFieldKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "sellerType",
+        "representativeName",
+        "representativeTitle",
+        "cccd",
+        "businessLicenseNo",
+        "businessLicenseIssueDate",
+        "businessLicenseIssuePlace",
+        "bankName",
+        "bankAccountNumber",
+        "bankAccountHolder",
+        "ispName",
+        "launchDate",
+        "workingHours"
+    };
+
+    private bool _loading = true;
+    private bool _loadFailed;
+    private bool _saving;
+    private string? _successMessage;
+    private string? _errorMessage;
+    private Dictionary<string, string> _validationErrors = new(StringComparer.OrdinalIgnoreCase);
+
+    private string _sellerType = "ca-nhan";
+    private string _representativeName = string.Empty;
+    private string _representativeTitle = string.Empty;
+    private string _cccd = string.Empty;
+    private string _businessLicenseNo = string.Empty;
+    private string _businessLicenseIssueDateInput = string.Empty;
+    private string _businessLicenseIssuePlace = string.Empty;
+    private string _bankName = string.Empty;
+    private string _bankAccountNumber = string.Empty;
+    private string _bankAccountHolder = string.Empty;
+    private string _ispName = string.Empty;
+    private string _launchDateInput = string.Empty;
+    private string _workingHours = string.Empty;
+
+    private string? _dossierStatus;
+    private string? _moitPublicUrl;
+    private DateTime? _updatedAt;
+
+    private List<string> StoreSettingsErrors =>
+        _validationErrors
+            .Where(kv => !FormFieldKeys.Contains(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
+            .Select(kv => kv.Value)
+            .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!TenantProvider.HasTenant)
+        {
+            _loading = false;
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _loadFailed = false;
+        _errorMessage = null;
+        try
+        {
+            TmdtProfileLoadResult result = await ProfileApi.GetProfileAsync();
+            if (!result.Success)
+            {
+                _loadFailed = true;
+                _errorMessage = result.ErrorMessage ?? "Không thể tải hồ sơ TMĐT.";
+                return;
+            }
+
+            if (result.Profile is not null)
+                ApplyProfile(result.Profile);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load TMDT profile");
+            _loadFailed = true;
+            _errorMessage = "Không thể tải hồ sơ TMĐT.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void SetSellerType(string value)
+    {
+        _sellerType = value;
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _successMessage = null;
+        _errorMessage = null;
+        _validationErrors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            SaveLegalProfileRequest request = new()
+            {
+                SellerType = _sellerType,
+                RepresentativeName = NullIfWhiteSpace(_representativeName),
+                RepresentativeTitle = NullIfWhiteSpace(_representativeTitle),
+                Cccd = _sellerType == "ca-nhan" ? NullIfWhiteSpace(_cccd) : null,
+                BusinessLicenseNo = _sellerType == "doanh-nghiep" ? NullIfWhiteSpace(_businessLicenseNo) : null,
+                BusinessLicenseIssueDate = _sellerType == "doanh-nghiep" ? FormatDateForApi(_businessLicenseIssueDateInput) : null,
+                BusinessLicenseIssuePlace = _sellerType == "doanh-nghiep" ? NullIfWhiteSpace(_businessLicenseIssuePlace) : null,
+                BankName = NullIfWhiteSpace(_bankName),
+                BankAccountNumber = NullIfWhiteSpace(_bankAccountNumber),
+                BankAccountHolder = NullIfWhiteSpace(_bankAccountHolder),
+                IspName = NullIfWhiteSpace(_ispName),
+                LaunchDate = FormatDateForApi(_launchDateInput),
+                WorkingHours = NullIfWhiteSpace(_workingHours)
+            };
+
+            TmdtProfileSaveResult saveResult = await ProfileApi.SaveProfileAsync(request);
+            if (!saveResult.Success)
+            {
+                _errorMessage = saveResult.ErrorMessage ?? "Lưu hồ sơ TMĐT không thành công.";
+                if (saveResult.ValidationErrors is not null)
+                {
+                    _validationErrors = new Dictionary<string, string>(
+                        saveResult.ValidationErrors,
+                        StringComparer.OrdinalIgnoreCase);
+                }
+                return;
+            }
+
+            TmdtProfileLoadResult reloadResult = await ProfileApi.GetProfileAsync();
+            if (reloadResult.Success && reloadResult.Profile is not null)
+                ApplyProfile(reloadResult.Profile);
+            else if (saveResult.Profile is not null)
+                ApplyProfile(saveResult.Profile);
+
+            _successMessage = "Đã lưu hồ sơ TMĐT thành công.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to save TMDT profile");
+            _errorMessage = "Không thể lưu hồ sơ TMĐT.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void ApplyProfile(LegalProfileDto dto)
+    {
+        _sellerType = string.Equals(dto.SellerType, "doanh-nghiep", StringComparison.OrdinalIgnoreCase)
+            ? "doanh-nghiep"
+            : "ca-nhan";
+        _representativeName = dto.RepresentativeName ?? string.Empty;
+        _representativeTitle = dto.RepresentativeTitle ?? string.Empty;
+        _cccd = dto.Cccd ?? string.Empty;
+        _businessLicenseNo = dto.BusinessLicenseNo ?? string.Empty;
+        _businessLicenseIssueDateInput = FormatDateForInput(dto.BusinessLicenseIssueDate);
+        _businessLicenseIssuePlace = dto.BusinessLicenseIssuePlace ?? string.Empty;
+        _bankName = dto.BankName ?? string.Empty;
+        _bankAccountNumber = dto.BankAccountNumber ?? string.Empty;
+        _bankAccountHolder = dto.BankAccountHolder ?? string.Empty;
+        _ispName = dto.IspName ?? string.Empty;
+        _launchDateInput = FormatDateForInput(dto.LaunchDate);
+        _workingHours = dto.WorkingHours ?? string.Empty;
+        _dossierStatus = dto.DossierStatus;
+        _moitPublicUrl = dto.MoitPublicUrl;
+        _updatedAt = dto.UpdatedAt;
+    }
+
+    private bool TryGetFieldError(string key, out string? message)
+    {
+        if (_validationErrors.TryGetValue(key, out string? found) && !string.IsNullOrWhiteSpace(found))
+        {
+            message = found;
+            return true;
+        }
+        message = null;
+        return false;
+    }
+
+    private static string? NullIfWhiteSpace(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string FormatDateForInput(string? apiDate)
+    {
+        if (string.IsNullOrWhiteSpace(apiDate))
+            return string.Empty;
+
+        string trimmed = apiDate.Trim();
+        if (DateOnly.TryParseExact(trimmed, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly d)
+            || DateOnly.TryParseExact(trimmed, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d))
+        {
+            return d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+
+        return trimmed;
+    }
+
+    private static string? FormatDateForApi(string? inputDate)
+    {
+        if (string.IsNullOrWhiteSpace(inputDate))
+            return null;
+
+        string trimmed = inputDate.Trim();
+        if (DateOnly.TryParseExact(trimmed, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly d)
+            || DateOnly.TryParseExact(trimmed, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out d))
+        {
+            return d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+        }
+
+        return trimmed;
+    }
+
+    private static string FormatDossierStatus(string? status) =>
+        status switch
+        {
+            null or "" => "Chưa khai báo",
+            "NotStarted" => "Chưa bắt đầu",
+            "IntakeDone" => "Đã tiếp nhận hồ sơ",
+            "AuditPassed" => "Đã kiểm duyệt website",
+            "Submitted" => "Đã nộp lên Bộ Công Thương",
+            "SupplementRequested" => "Yêu cầu bổ sung hồ sơ",
+            "Confirmed" => "Đã xác nhận (Bộ Công Thương)",
+            _ => status
+        };
+}

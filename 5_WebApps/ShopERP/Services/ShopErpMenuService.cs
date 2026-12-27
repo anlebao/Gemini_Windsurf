@@ -450,6 +450,11 @@ public sealed class ShopErpMenuService : IShopErpMenuService
                 // A5: quản lý camera giữ xe (Owner — trang policy OwnerOnly).
                 new() { Title = "Camera giữ xe", Icon = "camera-video", Url = "/parking/cameras" },
             };
+            // BCT Compliance G2: hồ sơ pháp lý TMĐT — chỉ Owner có tenant (SystemAdmin chưa impersonate không có tenant và không nằm trong AllowedRoles).
+            if (isOwner && _tenantProvider.HasTenant)
+            {
+                configChildren.Add(new() { Title = "Hồ sơ TMĐT", Icon = "file-earmark-check", Url = "/settings/tmdt-profile" });
+            }
             if (isSystemAdmin)
             {
                 configChildren.Add(new() { Title = "Cấu hình trạng thái đơn hàng", Icon = "diagram-3", Url = "/admin/order-flow" });
