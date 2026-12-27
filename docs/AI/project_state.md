@@ -33,6 +33,8 @@
 
 ## 2. Current Objective
 
+**🔴 BCT COMPLIANCE (thông báo website TMĐT Bộ Công Thương cho tenant — NEW 2026-12-27, concierge-first APPROVED).** Docs: `docs/specs/SRS_BCT_Compliance_v1.0.md` · `docs/AI/plans/bct-compliance-master-plan.md` · `docs/AI/tasks/bct_compliance/task_bct_concierge_mvp.md` · skill `.devin/skills/thong-bao-website-bct/` (verified dhigh.net, Sở CT Nghệ An). **Model:** cloud sessions G1→G2→G3 tuần tự (1 PR/phase, branch `feat/bct-compliance-*`) ∥ local: ops tooling + RV. **G1 (Domain `TenantLegalProfile`+`TenantLegalPage` + Gateway endpoints + migration + tests) — PR #225 OPEN** (cloud session `68c80276`, 3 commits, 18 files +15039, base `main`, CI xanh trên head mới nhất; Devin Review 2 findings đã fix). Local done: `tools/bct/` (generate-pages/audit-site/capture-pages + dossier-map + SOP) + `6_Testing/rv-scripts/bct-rv-sweep.mjs` — **chưa commit**. Devin Cloud env: blueprint verify build Linux 0-error (đã vá powershell MS-repo + dotnet-ef pin `8.*`); GH_TOKEN trong org secrets.
+
 **🔴 VANAN DEMO → DEV ENVIRONMENT (session 2026-12-20 — IN PROGRESS).** Demo host HP giờ làm luôn dev environment. **Core inner-loop DONE:** `deploy/demo/dev-deploy.sh` (artifact-deploy <4 phút thay vì CI 15–25 phút: publish → scp → mount → restart) + `docker-compose.artifacts.yml` (mount override opt-in) + `dev-backup.sh` (pg_dump ×2 + shoperp keys, cron 02:00 rotate 7d). Plan `docs/AI/plans/dev-environment-plan.md` (`c03ed9e9`) — Phase 2 done, Phase 3 partial (backup), còn lại deferred. **Deferred:** `develop` branch + `cd-dev.yml` (build tag `dev`, pull-based `dev-watch` timer), dev-snapshot/restore, reset-seed, Dozzle logs, PG forward, `dev-otp-window` script, host hardening (cloudflared restart, repo sync guard, disk monitor).
 
 **🔴 VANAN PRIORITY — SRS v2.0 + plan + 15 cards `docs/AI/tasks/vanan_priority/`.** **☁️ CLOUD SESSION RULE (user directive 2026-12-22): `devin --cloud` PHẢI kèm `--model swe-2.1` (family SWE-2.1 — Free tier, 262K context)
@@ -73,6 +75,7 @@
 
 ## 3. Current Status
 
+- **🚧 BCT COMPLIANCE (2026-12-27).** G1 **PR #225 OPEN** — review pending (base `main`, cân nhắc retarget `develop` theo cd-dev flow). Local done (untracked): `tools/bct/` ops scripts + SOP, `rv-scripts/bct-rv-sweep.mjs`. Next: review PR → merge → demo RV → dispatch G2 → G3. Open: chọn tenant pilot cá nhân.
 - **✅ VANAN DEMO HOST LIVE + DEV-ENV READY (2026-12-20).** Full chain `*-demo.timlathay.com` qua CF tunnel → 16 containers healthy. RV sweep 26+17 PASS 0 FAIL. **Session fixes:** O22 env inline-comment pollution (DevToken was LIVE — fixed `92d42837` + fail-closed verified) · O23 khachlink-nginx thiếu `/api/`+`/hubs/` → SignalR 405, order-status sync chỉ 1 chiều (fixed `5bda3f71`, negotiate 200) · cart badge MainLayout `5c697111` (deployed + badge=1 verified) · O24 ATRS WebAuthn Origins thiếu demo domains → passkey login 400 (fixed `e50fb22d`, 5 origins allowlisted, evil.example.com vẫn 400) · **Brevo mail live end-to-end**: account mới `dkkd.vanan@gmail.com` free tier 300/ngày, restricted key `vanan-demo-smtp`, domain `mail.timlathay.com` authenticated (7 DNS records Cloudflare), sender `noreply@mail.timlathay.com` verified, smoke mail vào inbox thật — `BREVO_API_KEY`+`BREVO_SENDER_EMAIL` trong `.env.demo` host (key cũ truncated đã delete). **Seeded:** KhachLinkInstance diemthuong2-demo + metering 100k credits + 2 tenants/5 users/9 products.
 - **⚠️ Demo gotchas:** scripts host cần `sed -i 's/\r$//'` sau scp (CRLF) · health check cần retry loop · `~/repo` phải `git pull` trước dev-deploy · `demo-khachlink-1` đang artifact-mount — revert = compose up không `-f artifacts.yml` · `DevToken__Secret` trống (governance — dev-token 404) · **artifact dir mount shadow file-mount `appsettings.demo.json`** — dev-deploy giờ tự overwrite (fix `e17b6ebd`) · bcrypt phải `$2b$` (BCrypt.Net reject `$2a$` → SaltParse 500) · sqlite3 UPDATE qua 2-shell quoting ăn `$` — pipe SQL qua stdin file · demo sysadmin pass đã reset → `RvDemo2026!x` (RV-only, KHÔNG commit) · demo tenant `be8afcb1-bdd3-4f24-9147-c1568c90b9b9` Priority_Enabled=1 + VIP thresholds 100/500/2000 (pilot) · PG `Customers.DeviceId` cần set cho my-stores (dev-token mint trước khi gán → re-resolve ok).
 - **✅ ATRS — Waves 1–5 + Wave 16 guest device identity ALL DEPLOYED + RV PASS.** Wave 5d notifications + metrics, W5c security policy maker-checker, guest recovery cap 3/day. Next: Wave 5 phần còn lại → Wave 6 (ATRS-14 hardening + ATRS-15 rollout).
@@ -108,7 +111,8 @@ QC test toàn bộ guide `docs/guides/htx-user-guide.md` trên demo. **14 issues
 
 | # | Việc | Context |
 |---|---|---|
-| 0 | **HTX member-as-User Phase 2** — ShopERP `/htx/me` dashboard + nav filter + officer actions + seed creds doc · sau đó dashboard P2/3 (action center, GroupOffer) · **CD prod blocked: GCP billing `vanan-prod`** | xem mục 3b |
+| 0 | **BCT Compliance** — review PR G1 → merge develop → `bct-rv-sweep` trên demo → dispatch G2/G3 → commit `tools/bct` | task card `docs/AI/tasks/bct_compliance/task_bct_concierge_mvp.md` |
+| 1 | **HTX member-as-User Phase 2** — ShopERP `/htx/me` dashboard + nav filter + officer actions + seed creds doc · sau đó dashboard P2/3 (action center, GroupOffer) · **CD prod blocked: GCP billing `vanan-prod`** | xem mục 3b |
 | 1 | ~~HTX admission rules~~ ✅ DONE 2026-12-25 — develop `c84b7774` + RV pass | backward-compat 200 · rule-check blocker · 409 enforcement · override+audit persisted · rule CRUD round-trip — chi tiết task card |
 | 2 | **VANAN PRIORITY PR3C+** | cards `docs/AI/tasks/vanan_priority/` — PR2D/E/F/PR3A done + RV demo |
 | 3 | **BC3 combo pilot** | Tingee merchant + purchase→redeem e2e + QR camera test; đổi `.env.test` KHACHLINK_URL |
@@ -157,6 +161,8 @@ See `docs/AI/project_state_archive.md` (full history + 2026-12-20 pre-compressio
 | `docs/AI/plans/dev-environment-plan.md` | Dev-env plan (Phase 2 done, rest deferred) |
 | `deploy/demo/windows/mass-provision.md` | Demo clone runbook + obstacle registry O1–O24 |
 | `6_Testing/rv-scripts/demo-rv-{sweep,internal}.{mjs,sh}` | Demo RV suite |
+| `tools/bct/` + `6_Testing/rv-scripts/bct-rv-sweep.mjs` | BCT ops tooling + RV sweep (untracked) |
+| `docs/AI/tasks/bct_compliance/` + `docs/specs/SRS_BCT_Compliance_v1.0.md` | BCT card + spec (approved 2026-12-27) |
 | `docs/AI/tasks/vanan_priority/` | Priority cards (15) — next PR2D |
 | `docs/AI/tasks/identity/` | Identity cards (ID-P1/MFA-1/P4/AF1 approved) |
 | `docs/AI/tasks/edge_cell_model/` | S0–S2 cards |
@@ -182,7 +188,7 @@ Demo:  CF tunnel → nginx → demo-* containers (gateway, shoperp, khachlink,
 ## 9. AI Health Check
 
 - **Assumptions:** 0
-- **Verified Facts:** Branch `main` @ `e17b6ebd` · demo host dev-env live · Brevo verified · order-sync regression fixed · passkey demo allowed
+- **Verified Facts:** Branch `main` @ `b26eb13d` · demo host dev-env live · Devin Cloud blueprint builds clean (Linux) · BCT G1 cloud session running
 - **Open Questions:** 4 (metering/voice health prod · token portability multi-VPS · Turnstile keys chưa config · PlatformAccountingTenantId chưa config)
 - **Gate 6:** ✅ CLEAR
 
@@ -192,6 +198,7 @@ Demo:  CF tunnel → nginx → demo-* containers (gateway, shoperp, khachlink,
 
 > Full log: `docs/AI/project_state_archive.md`
 
+* **2026-12-27 (BCT COMPLIANCE kickoff):** khảo sát repo skill `thong-bao-website-bct` → cài vào `.devin/skills/` · SRS + master plan + task card approved `b26eb13d` (concierge-first, tenant Vạn An, KhachLink storefront) · Devin Cloud blueprint verify: Linux build VanAn.sln 0-error, vá powershell MS-repo + dotnet-ef `8.*` · dispatch G1 cloud session `68c80276` (Domain+Gateway) · local: `tools/bct/` + RV sweep script (untracked).
 * **2026-12-24 (HTX economic seed + admission rules feature):** seed full chuỗi kinh tế HTX demo + RV member statement pass (positive+negative asserts) · user guide 10 chương verify-theo-code · RV audit phát hiện + sửa 8 findings (2 false-positive do grep methodology — URLs nằm trong API client không phải razor) · admission rules 3-phase merged main (`d00987c8`/`6ea3cf4a`/`6b6804e8`) + bizreg test fix `f1557e4e` · chờ CI xanh → cherry-pick develop.
 * **2026-12-21 (PR3A/PR3B/PR4B + realtime fix):** Priority Phase 3 done flag-off + PR4B RV pass — details in section 2. Realtime chat ShopERP↔KhachLink domain-agnostic fix `201969e3` (`Gateway:BaseUrl` config override, no domain hardcode).
 * **2026-12-20 (DEMO → DEV ENV + session fixes):** dev inner-loop core shipped (`082247b2` + plan `c03ed9e9`) · O22 env comment-pollution + DevToken LIVE fix (`92d42837`) · O23 order realtime sync fix (`5bda3f71`) · cart badge `5c697111` · O24 WebAuthn demo origins (`e50fb22d`) · Brevo account+domain+sender verified end-to-end (`c4919e22`) · **state file compressed 573→~150 lines + full snapshot archived.**
