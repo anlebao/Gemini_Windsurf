@@ -52,6 +52,7 @@ public class StorePageTakeawayRenderTests : TestContext
         Services.AddSingleton(sp => new LivestreamHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<LivestreamHttpService>>()));
         // T2 fix 2026-12-25: PriorityGeofenceBanner @inject trong Store.razor (PR-D e3f9e538 thiếu đăng ký)
         Services.AddSingleton(sp => new PriorityCheckInHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<PriorityCheckInHttpService>>()));
+        Services.AddSingleton(sp => new PriorityMembershipHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<PriorityMembershipHttpService>>()));
         Services.AddSingleton(sp => new PriorityExperienceHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<PriorityExperienceHttpService>>()));
         Services.AddSingleton(sp => new ComboHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<ComboHttpService>>()));
         Services.AddSingleton(sp => new SecurityHttpService(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<SecurityHttpService>>()));
