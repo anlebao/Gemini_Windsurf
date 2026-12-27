@@ -52,6 +52,7 @@
 | KhachLink instance config + NavFlags | Gateway `/api/v1/khachlink-instances/by-domain/{domain}` → `KhachLinkNavFlagsDto` | Public endpoint — verify flag qua đây trước khi đoán gating bug |
 | Instance profile presets | Reseller preset = all-true NavFlags | `ShowScan`, `ShowQrClaim`... cascade `NavFlags` trong KhachLink |
 | Multi-tenancy enforcement | `IMustHaveTenant` + `TenantId` (TEXT via TenantIdConverter) | Cấm `EF.Property<Guid>` cho TenantId (Pattern #1) |
+| Hồ sơ pháp lý TMĐT (BCT) + trang chính sách storefront | `3_CoreHub/Services/Compliance/TenantLegalComplianceService.cs` + validator `1_Shared/.../TenantAggregate/TenantLegalProfileValidator.cs` | PG-only; public endpoint `StoreLegalController` không trả CCCD/số ĐKDN/STK |
 | ShopInstances routing table | Gateway PG | Route orders → đúng VPS |
 
 ## Auth / Identity

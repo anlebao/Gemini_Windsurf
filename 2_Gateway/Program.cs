@@ -2081,6 +2081,9 @@ namespace VanAn.Gateway
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.PartnerNetworks.IPartnerNetworkTrustService, VanAn.CoreHub.Services.PartnerNetworks.PartnerNetworkTrustService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Registrations.IPartnerOnboardingCompletionService, VanAn.CoreHub.Services.Registrations.PartnerOnboardingCompletionService>();
 
+            // BCT Compliance G1: tenant legal profile + storefront legal pages.
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Compliance.ITenantLegalComplianceService, VanAn.CoreHub.Services.Compliance.TenantLegalComplianceService>();
+
             _ = builder.Services.AddHostedService<NatsSyncWorker>();
 
 
