@@ -248,4 +248,36 @@ public sealed class TmdtProfileTests : ComponentTestBase
             captured.WorkingHours.Should().Be("09:00 - 20:00");
         });
     }
+
+    [Fact(DisplayName = "BCT G2 T6: Load failure hides form to prevent overwrite and allows retry")]
+    public void LoadFailure_HidesFormAndAllowsRetry()
+    {
+        var mockApi = new Mock<ITmdtProfileApiClient>();
+        var calls = 0;
+        mockApi.Setup(a => a.GetProfileAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                calls++;
+                return calls == 1
+                    ? new TmdtProfileLoadResult(false, ErrorMessage: "Máy chủ tạm gián đoạn.")
+                    : new TmdtProfileLoadResult(true, MakeProfile(sellerType: "ca-nhan", cccd: "012345678901"));
+            });
+        Services.AddSingleton(mockApi.Object);
+
+        var cut = RenderComponent<TmdtProfile>();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[data-testid='alert-load-error']").TextContent.Should().Contain("Máy chủ tạm gián đoạn.");
+            cut.FindAll("form[data-testid='tmdt-profile-form']").Should().BeEmpty();
+        });
+
+        cut.Find("[data-testid='btn-retry-load']").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("form[data-testid='tmdt-profile-form']").Should().HaveCount(1);
+            cut.Find("[data-testid='input-representative-name']").GetAttribute("value").Should().Be("Nguyễn Văn A");
+        });
+    }
 }

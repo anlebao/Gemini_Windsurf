@@ -33,6 +33,13 @@
             </div>
         </VanACard>
     }
+    else if (_loadFailed)
+    {
+        <VanAAlert Variant="error" Dismissible="false" Message="@(_errorMessage ?? "Không thể tải hồ sơ TMĐT.")" data-testid="alert-load-error" />
+        <div class="mt-2">
+            <VanAButton Variant="outline" Text="Thử tải lại" OnClick="LoadAsync" data-testid="btn-retry-load" />
+        </div>
+    }
     else
     {
         @if (!string.IsNullOrEmpty(_successMessage))
@@ -302,6 +309,7 @@
     };
 
     private bool _loading = true;
+    private bool _loadFailed;
     private bool _saving;
     private string? _successMessage;
     private string? _errorMessage;
@@ -345,12 +353,14 @@
     private async Task LoadAsync()
     {
         _loading = true;
+        _loadFailed = false;
         _errorMessage = null;
         try
         {
             TmdtProfileLoadResult result = await ProfileApi.GetProfileAsync();
             if (!result.Success)
             {
+                _loadFailed = true;
                 _errorMessage = result.ErrorMessage ?? "Không thể tải hồ sơ TMĐT.";
                 return;
             }
@@ -361,6 +371,7 @@
         catch (Exception ex)
         {
             Logger.LogError(ex, "Failed to load TMDT profile");
+            _loadFailed = true;
             _errorMessage = "Không thể tải hồ sơ TMĐT.";
         }
         finally
