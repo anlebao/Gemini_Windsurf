@@ -347,6 +347,11 @@ namespace VanAn.CoreHub.Infrastructure
         public DbSet<VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.PartnerNetwork> PartnerNetworks { get; set; }
         public DbSet<VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.PartnerNetworkTenant> PartnerNetworkTenants { get; set; }
 
+        // BCT Compliance G1: hồ sơ pháp lý TMĐT + trang chính sách storefront. PG-only — KHÔNG thêm
+        // vào IVanAnDbContext (tránh ShopERPDbContext SQLite).
+        public DbSet<TenantLegalProfile> TenantLegalProfiles { get; set; }
+        public DbSet<TenantLegalPage> TenantLegalPages { get; set; }
+
         // Cooperative Economic Engine CE-1.1 (2026-12-20): sổ vốn góp append-only + nhiệm kỳ/chức danh
         // quản trị HTX (Luật HTX 2023 Đ62, Đ74–Đ75). PG-only — KHÔNG thêm vào IVanAnDbContext
         // (tránh ShopERPDbContext SQLite), pattern giống Booking*.
