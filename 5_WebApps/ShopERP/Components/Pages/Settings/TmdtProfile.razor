@@ -56,13 +56,12 @@
         {
             <VanAAlert Variant="error" Dismissible="false" data-testid="alert-store-settings-errors">
                 <div class="fw-semibold mb-1">Thông tin cài đặt cửa hàng cần bổ sung/chỉnh sửa:</div>
-                <ul class="mb-2 ps-3">
+                <ul class="mb-0 ps-3">
                     @foreach (string err in StoreSettingsErrors)
                     {
                         <li>@err</li>
                     }
                 </ul>
-                <a href="/settings/shop-features" class="small">Mở cài đặt cửa hàng →</a>
             </VanAAlert>
         }
 
