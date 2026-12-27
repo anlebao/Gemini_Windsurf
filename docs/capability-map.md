@@ -53,6 +53,7 @@
 | Instance profile presets | Reseller preset = all-true NavFlags | `ShowScan`, `ShowQrClaim`... cascade `NavFlags` trong KhachLink |
 | Multi-tenancy enforcement | `IMustHaveTenant` + `TenantId` (TEXT via TenantIdConverter) | Cấm `EF.Property<Guid>` cho TenantId (Pattern #1) |
 | Hồ sơ pháp lý TMĐT (BCT) + trang chính sách storefront | `3_CoreHub/Services/Compliance/TenantLegalComplianceService.cs` + validator `1_Shared/.../TenantAggregate/TenantLegalProfileValidator.cs` | PG-only; public endpoint `StoreLegalController` không trả CCCD/số ĐKDN/STK |
+| Hồ sơ TMĐT (BCT) — ShopERP settings UI | `5_WebApps/ShopERP/Components/Pages/Settings/TmdtProfile.razor` + `5_WebApps/ShopERP/Services/TmdtProfileApiClient.cs` (`/settings/tmdt-profile`) | Thin UI Platform form gọi `GET/PUT /api/v1/tenants/me/legal-profile` (giữ role thật trong JWT cho masking CCCD); validate ở API |
 | ShopInstances routing table | Gateway PG | Route orders → đúng VPS |
 
 ## Auth / Identity

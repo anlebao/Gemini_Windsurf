@@ -50,6 +50,8 @@ public class ComponentTestBase : TestContext
             sp => new Mock<ICredentialIssuerApiClient>().Object);
         Services.AddSingleton<IPrivacyRequestsAdminApiClient>(
             sp => new Mock<IPrivacyRequestsAdminApiClient>().Object);
+        Services.AddSingleton<ITmdtProfileApiClient>(
+            sp => new Mock<ITmdtProfileApiClient>().Object);
         
         // Register ITenantProvider mock — required by Blazor components with [Inject] ITenantProvider
         var mockTenantProvider = new Mock<ITenantProvider>();
