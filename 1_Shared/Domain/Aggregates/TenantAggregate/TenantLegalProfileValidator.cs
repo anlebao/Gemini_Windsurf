@@ -52,11 +52,13 @@ namespace VanAn.Shared.Domain.Aggregates.TenantAggregate
         }
 
         /// <summary>Kiểm tra thông tin liên hệ lấy từ TenantSettings (profile không lưu bản sao).</summary>
-        public static Dictionary<string, string> ValidateContact(string? taxCode, string? phone, string? email)
+        public static Dictionary<string, string> ValidateContact(string? taxCode, string? address, string? phone, string? email)
         {
             Dictionary<string, string> errors = [];
             if (!IsValidTaxCode(taxCode))
                 errors["taxCode"] = "Mã số thuế phải là 10 số, 10 số + '-xxx', hoặc 12 số. Cập nhật trong cài đặt cửa hàng.";
+            if (string.IsNullOrWhiteSpace(address))
+                errors["address"] = "Địa chỉ là bắt buộc. Cập nhật trong cài đặt cửa hàng.";
             if (!IsValidPhone(phone))
                 errors["contactPhone"] = "Số điện thoại Việt Nam không hợp lệ. Cập nhật trong cài đặt cửa hàng.";
             if (!IsValidEmail(email))

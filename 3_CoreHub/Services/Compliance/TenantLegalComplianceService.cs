@@ -246,7 +246,7 @@ public class TenantLegalComplianceService(VanAnDbContext context) : ITenantLegal
 
         Dictionary<string, string> errors = TenantLegalProfileValidator.ValidateDetails(details);
         foreach ((string field, string message) in TenantLegalProfileValidator.ValidateContact(
-            settings.TaxCode, settings.ContactPhone, settings.ContactEmail))
+            settings.TaxCode, settings.Address, settings.ContactPhone, settings.ContactEmail))
         {
             errors[field] = message;
         }

@@ -48,10 +48,10 @@ public sealed class TenantLegalComplianceServiceTests : IDisposable
         BusinessLicenseIssuePlace = "TP.HCM"
     };
 
-    private async Task<Guid> SeedTenantAsync(string? taxCode = "0312345678")
+    private async Task<Guid> SeedTenantAsync(string? taxCode = "0312345678", string? address = "1 Lê Lợi")
     {
         Guid id = Guid.NewGuid();
-        TenantSettings settings = new TenantSettings("shop@vanan.vn", "0901234567", "1 Lê Lợi");
+        TenantSettings settings = new TenantSettings("shop@vanan.vn", "0901234567", address);
         if (taxCode is not null)
             settings = settings.WithTaxCode(taxCode);
         _scope.Context.Tenants.Add(TenantEntity.CreateCompany(new TenantId(id), "Shop A", settings));
@@ -81,12 +81,12 @@ public sealed class TenantLegalComplianceServiceTests : IDisposable
     [Fact]
     public async Task SaveProfile_ReportsFieldErrors_IncludingTenantSettings()
     {
-        Guid id = await SeedTenantAsync(taxCode: "123");
+        Guid id = await SeedTenantAsync(taxCode: "123", address: " ");
         Func<Task> act = () => _service.SaveProfileAsync(
             id, Individual() with { Cccd = "1", LaunchDate = "2026-12-01" }, true, null, default);
 
         (await act.Should().ThrowAsync<LegalValidationException>())
-            .Which.Errors.Keys.Should().BeEquivalentTo("cccd", "launchDate", "taxCode");
+            .Which.Errors.Keys.Should().BeEquivalentTo("cccd", "launchDate", "taxCode", "address");
         (await _scope.Context.TenantLegalProfiles.IgnoreQueryFilters().CountAsync()).Should().Be(0);
     }
 
