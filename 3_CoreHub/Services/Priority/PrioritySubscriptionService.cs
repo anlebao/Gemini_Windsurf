@@ -40,7 +40,8 @@ public sealed record PriorityMembershipView(
     bool AutoRenew,
     DateTime? GraceUntil,
     DateTime? CancelledAt,
-    string? PendingCheckoutUrl);
+    string? PendingCheckoutUrl,
+    PlanIssuingTenant? ScopedTenant = null);
 
 /// <summary>Kết quả xử lý payment confirm cho subscription.</summary>
 public enum PaymentConfirmResult
@@ -444,10 +445,21 @@ public class PrioritySubscriptionService(
             await db.SaveChangesAsync(ct);
         }
 
+        PlanIssuingTenant? scopedTenant = null;
+        if (sub?.ScopedTenantId is { } scopedId && scopedId != Guid.Empty)
+        {
+            var name = await db.Tenants.IgnoreQueryFilters()
+                .Where(t => t.Id == new TenantId(scopedId))
+                .Select(t => t.Name)
+                .FirstOrDefaultAsync(ct);
+            scopedTenant = new PlanIssuingTenant(scopedId, name ?? string.Empty);
+        }
+
         return new PriorityMembershipView(membership.Id, customerId, membership.Level,
             membership.Status, membership.StartedAt, sub?.Id, sub?.Period, sub?.Status,
             sub?.PriceVnd, sub?.CurrentPeriodStart, sub?.CurrentPeriodEnd,
-            sub?.AutoRenew ?? false, sub?.GraceUntil, sub?.CancelledAt, sub?.PendingCheckoutUrl);
+            sub?.AutoRenew ?? false, sub?.GraceUntil, sub?.CancelledAt, sub?.PendingCheckoutUrl,
+            scopedTenant);
     }
 
     // ── internals ───────────────────────────────────────────────────────────

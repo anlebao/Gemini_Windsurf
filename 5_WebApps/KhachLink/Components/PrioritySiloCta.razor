@@ -1,0 +1,37 @@
+@using VanAn.KhachLink.Services.Http
+@inject PriorityMembershipHttpService MembershipHttp
+@inject NavigationManager Navigation
+
+@* PR7E (SRS v2.3 §6.3): CTA trên shop page — tenant có ≥1 active silo plan →
+   banner "Gói VIP dành riêng cho {tenantName}" deep-link tới /priority?tenant={id}
+   (picker preselect nhóm đó). Self-contained, fail-open: không có silo plan → ẩn hẳn.
+   Copy legal (SRS §3.2 / D1-A): "gói dành riêng cho quán", KHÔNG "quán bán thẻ". *@
+
+@if (_hasSiloPlan)
+{
+    <div class="silo-cta" data-testid="priority-silo-cta">
+        <div class="silo-cta-text">
+            <strong>Gói VIP dành riêng cho @TenantName</strong>
+            <span>Đón tiếp ưu tiên mỗi lần ghé quán — credit chỉ dùng tại đây.</span>
+        </div>
+        <button type="button" class="silo-cta-btn" @onclick="GoToPriority"
+                data-testid="priority-silo-cta-btn">Xem gói VIP</button>
+    </div>
+}
+
+@code {
+    /// <summary>Tenant của shop đang xem — Guid.Empty → component ẩn.</summary>
+    [Parameter] public Guid TenantId { get; set; }
+    [Parameter] public string? TenantName { get; set; }
+
+    private bool _hasSiloPlan;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (TenantId == Guid.Empty) return;
+        var plans = await MembershipHttp.GetPlansAsync();
+        _hasSiloPlan = plans.Any(p => p.IssuingTenant?.Id == TenantId);
+    }
+
+    private void GoToPriority() => Navigation.NavigateTo($"/priority?tenant={TenantId}");
+}

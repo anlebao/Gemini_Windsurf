@@ -19,6 +19,14 @@
                      data-testid="membership-level">
                     @(Membership.IsPremium ? "Premium" : "Miễn phí")
                 </div>
+                @* PR7E (task card §5): gói silo — credit chỉ dùng tại quán phát hành. *@
+                @if (Membership.ScopedTenant is { } scopedTenant)
+                {
+                    <div class="mt-1 small" style="color:var(--vanan-priority-text-secondary);"
+                         data-testid="membership-silo-scope">
+                        Gói @scopedTenant.Name — chỉ dùng tại quán này
+                    </div>
+                }
             </div>
             @if (Membership.HasActiveSubscription && Membership.CurrentPeriodEnd.HasValue)
             {

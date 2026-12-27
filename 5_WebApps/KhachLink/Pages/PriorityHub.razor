@@ -89,7 +89,7 @@
 
                 @* PR6C: ví credit + plan picker (vé/membership theo catalog). *@
                 <PriorityWalletCard CustomerToken="_customerToken" />
-                <PriorityPlanPicker CustomerToken="_customerToken" />
+                <PriorityPlanPicker CustomerToken="_customerToken" ContextTenant="ContextTenant" />
             </div>
         }
         else
@@ -180,7 +180,7 @@
 
             @* PR6C: ví credit + plan picker — member cũng nạp thêm credit được. *@
             <PriorityWalletCard CustomerToken="_customerToken" />
-            <PriorityPlanPicker CustomerToken="_customerToken" />
+            <PriorityPlanPicker CustomerToken="_customerToken" ContextTenant="ContextTenant" />
 
             @* Benefits section — static positive-data MVP + PR5C credentials secondary entry. *@
             <div class="card p-4 mb-3" data-testid="priority-benefits">
@@ -243,6 +243,14 @@
 </KhachLinkLayout>
 
 @code {
+    /// <summary>PR7E: deep-link từ shop page — /priority?tenant={id} → picker
+    /// preselect nhóm silo của quán đó.</summary>
+    [SupplyParameterFromQuery(Name = "tenant")]
+    public string? TenantParam { get; set; }
+
+    private Guid? ContextTenant =>
+        Guid.TryParse(TenantParam, out var g) && g != Guid.Empty ? g : null;
+
     private bool _loading = true;
     private bool _passBusy;
     private bool _conciergeOpen;

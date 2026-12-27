@@ -241,6 +241,40 @@ public class PrioritySiloBuyFlowTests
         view.ScopedBalance.ByTenant.Should().BeEmpty();
     }
 
+    // ── Membership view: scopedTenant (PR7E — membership card label) ──
+
+    [Fact(DisplayName = "PR7E-S1: silo sub → membership view ScopedTenant {id,name} resolve từ Tenants")]
+    public async Task MembershipView_ScopedTenant()
+    {
+        var (scope, svc, _) = CreateSut();
+        await SeedTenantAsync(scope, TenantX, "Cafe X");
+        await SeedSiloConfigAsync(scope, TenantX, true);
+        await SeedSiloPlanAsync(scope, TenantX, "cafex-vip-tuan");
+        await SetMechanismAsync(scope, PriorityMechanism.Subscription, true);
+        var result = await svc.SubscribePlanAsync(CustomerA, "cafex-vip-tuan", null, T0);
+        result.Success.Should().BeTrue(result.Error ?? "ok");
+
+        var view = await svc.GetMyMembershipAsync(CustomerA, T0);
+
+        view.ScopedTenant.Should().NotBeNull();
+        view.ScopedTenant!.Id.Should().Be(TenantX);
+        view.ScopedTenant.Name.Should().Be("Cafe X");
+    }
+
+    [Fact(DisplayName = "PR7E-S2: platform sub → membership view ScopedTenant null (regression)")]
+    public async Task MembershipView_Platform_NullScoped()
+    {
+        var (scope, svc, _) = CreateSut();
+        await SeedPlatformPlanAsync(scope, "vip-week");
+        await SetMechanismAsync(scope, PriorityMechanism.Subscription, true);
+        var result = await svc.SubscribePlanAsync(CustomerA, "vip-week", null, T0);
+        result.Success.Should().BeTrue(result.Error ?? "ok");
+
+        var view = await svc.GetMyMembershipAsync(CustomerA, T0);
+
+        view.ScopedTenant.Should().BeNull();
+    }
+
     // ── Plans API: issuingTenant + filter ──────────────────────────
 
     [Fact(DisplayName = "PR7C-8: GET plans — silo plan trả issuingTenant; tenant silo-off bị lọc")]

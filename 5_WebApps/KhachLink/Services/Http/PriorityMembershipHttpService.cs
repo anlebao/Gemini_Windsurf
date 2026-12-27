@@ -136,17 +136,36 @@ public sealed record PriorityPlanModel(
     decimal PriceVnd,
     bool AutoRenew,
     bool GrantsAnnualDiscount,
-    CreditExpiryPolicyMirror ExpiryPolicy)
+    CreditExpiryPolicyMirror ExpiryPolicy,
+    PlanIssuingTenantModel? IssuingTenant = null)
 {
     /// <summary>Vé VIP ngắn hạn: credit hết hạn theo duration — không gia hạn.</summary>
     public bool IsTicket => !AutoRenew && ExpiryPolicy == CreditExpiryPolicyMirror.ExpiresWithDuration;
+
+    /// <summary>PR7E: silo plan — credit chỉ dùng tại quán phát hành.</summary>
+    public bool IsSilo => IssuingTenant is not null;
 }
 
-/// <summary>PR6C — mirror CreditWalletView (Gateway): balance + lots FEFO order.</summary>
+/// <summary>PR7E — mirror PlanIssuingTenant (Gateway): tenant phát hành silo plan.</summary>
+public sealed record PlanIssuingTenantModel(Guid Id, string Name);
+
+/// <summary>PR6C — mirror CreditWalletView (Gateway): balance + lots FEFO order.
+/// PR7E: + ScopedBalance breakdown theo scope (platform vs per-tenant).</summary>
 public sealed record PriorityWalletViewModel(
     bool HasAccount,
     decimal BalanceVnd,
-    IReadOnlyList<PriorityCreditLotModel> Lots);
+    IReadOnlyList<PriorityCreditLotModel> Lots,
+    WalletScopedBalanceModel? ScopedBalance = null);
+
+/// <summary>PR7E — mirror CreditScopedBalance: platform total + per-tenant silo balances.</summary>
+public sealed record WalletScopedBalanceModel(
+    decimal Platform,
+    IReadOnlyList<TenantCreditBalanceModel> ByTenant);
+
+public sealed record TenantCreditBalanceModel(
+    Guid TenantId,
+    string TenantName,
+    decimal BalanceVnd);
 
 public sealed record PriorityCreditLotModel(
     Guid LotId,
@@ -171,7 +190,8 @@ public sealed record PriorityMembershipViewModel(
     bool AutoRenew,
     DateTime? GraceUntil,
     DateTime? CancelledAt,
-    string? PendingCheckoutUrl)
+    string? PendingCheckoutUrl,
+    PlanIssuingTenantModel? ScopedTenant = null)
 {
     public bool IsPremium => Level == PriorityMembershipLevelMirror.Premium;
     public bool HasActiveSubscription => SubscriptionStatus is PrioritySubscriptionStatusMirror.Active or PrioritySubscriptionStatusMirror.Grace;

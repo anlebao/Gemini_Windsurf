@@ -239,6 +239,10 @@ else
         <VanAn.KhachLink.Components.Priority.PriorityGeofenceBanner
             TenantId="_store.Id" ShopLat="_store.Latitude" ShopLng="_store.Longitude" />
 
+        @* PR7E (SRS v2.3 §6.3): silo CTA — tenant có gói VIP riêng → banner deep-link
+           /priority?tenant={id}. Tự ẩn khi tenant không bật silo / không có plan. *@
+        <PrioritySiloCta TenantId="_store.Id" TenantName="_store.Name" />
+
         @* SF-W2 (A2): semantic search bar — câu hỏi tự nhiên → answer ngắn + product
            cards, không cần mở bubble. Chỉ render khi AI bật; fail → ẩn kết quả. *@
         @if (AiFeaturesVisible)

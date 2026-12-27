@@ -41,6 +41,28 @@
                 }
             </div>
         }
+
+        @* PR7E (SRS v2.3 §6.2): breakdown theo scope — chỉ render khi có silo credit
+           (khách chỉ-platform → UI giữ nguyên, zero regression). *@
+        @if (_wallet.ScopedBalance is { ByTenant.Count: > 0 } scoped)
+        {
+            <div class="mt-3 pt-2" style="border-top:1px dashed var(--vanan-priority-border);"
+                 data-testid="wallet-scoped-breakdown">
+                <div class="d-flex justify-content-between small py-1"
+                     data-testid="wallet-scope-platform">
+                    <span style="color:var(--vanan-priority-text-secondary);">Dùng chung mọi quán</span>
+                    <span class="fw-bold">@scoped.Platform.ToString("N0")đ</span>
+                </div>
+                @foreach (var tenant in scoped.ByTenant)
+                {
+                    <div class="d-flex justify-content-between small py-1"
+                         data-testid="wallet-scope-@tenant.TenantId">
+                        <span style="color:var(--vanan-priority-text-secondary);">Chỉ dùng tại @tenant.TenantName</span>
+                        <span class="fw-bold">@tenant.BalanceVnd.ToString("N0")đ</span>
+                    </div>
+                }
+            </div>
+        }
     </div>
 }
 
