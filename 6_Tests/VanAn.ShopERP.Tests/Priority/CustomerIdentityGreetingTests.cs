@@ -51,6 +51,9 @@ public class CustomerIdentityGreetingTests
             Mock.Of<IOutboxRepository>(),
             readRouter,
             Mock.Of<ICustomerOtpDelivery>(),
+            new VanAn.ShopERP.Infrastructure.ShopERPDbContext(
+                new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<VanAn.ShopERP.Infrastructure.ShopERPDbContext>()
+                    .UseSqlite("Data Source=:memory:").Options),
             new ConfigurationBuilder().Build(),
             NullLogger<CustomerIdentityController>.Instance);
     }
