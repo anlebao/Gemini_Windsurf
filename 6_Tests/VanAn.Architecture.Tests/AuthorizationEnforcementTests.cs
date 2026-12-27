@@ -316,6 +316,10 @@ public class AuthorizationEnforcementTests
             // PR6D: InternalPriorityOnboardingController — internal api-key pattern giống Consent (class-level
             // [AllowAnonymous] + [InternalApiKey]); ShopERP proxy qua Owner/Staff authorize phía ngoài
             "InternalPriorityOnboardingController",
+            // PR7B: InternalPriorityPlansController — tenant silo plan CRUD, internal api-key pattern
+            // giống Onboarding (class-level [AllowAnonymous] + [InternalApiKey]); ShopERP validate
+            // owner role phía ngoài rồi forward kèm shared-secret header.
+            "InternalPriorityPlansController",
             // PR6F: PriorityGiftController — customer-facing X-Customer-Token header auth (Wave 17 pattern,
             // validate thủ công qua CustomerTokenValidationHelper giống LoyaltyController/RedemptionController)
             "PriorityGiftController",
