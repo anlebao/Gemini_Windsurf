@@ -31,6 +31,7 @@ namespace VanAn.ShopERP.Controllers
         IOutboxRepository outboxRepository,
         VanAn.CoreHub.Services.LoyaltyReadRouter readRouter,
         ICustomerOtpDelivery otpDelivery,
+        VanAn.ShopERP.Infrastructure.ShopERPDbContext dbContext,
         IConfiguration configuration,
         ILogger<CustomerIdentityController> logger) : ControllerBase
     {
@@ -41,6 +42,7 @@ namespace VanAn.ShopERP.Controllers
         private readonly IMissionService _missionService = missionService;
         private readonly ICustomerMergeService _customerMergeService = customerMergeService;
         private readonly IOutboxRepository _outboxRepository = outboxRepository;
+        private readonly VanAn.ShopERP.Infrastructure.ShopERPDbContext _dbContext = dbContext;
         private readonly IConfiguration _configuration = configuration;
         private readonly ILogger<CustomerIdentityController> _logger = logger;
         // Loyalty Consistency Fix Phase 2 (BUG #7): mode-aware balance for /api/customers/me
@@ -410,6 +412,10 @@ namespace VanAn.ShopERP.Controllers
                     "CustomerCreated",
                     eventData);
                 await _outboxRepository.EnqueueAsync(outboxEvent);
+                // IOutboxRepository.EnqueueAsync stages into the change tracker only — the caller
+                // owns the UoW. Dev-token has no later write in the request, so commit here or the
+                // event is discarded at scope dispose (customer never syncs to PG).
+                await _dbContext.SaveChangesAsync();
                 _logger.LogInformation("Enqueued CustomerCreated event to Outbox for customer {CustomerId}", customer.Id);
             }
             catch (Exception ex)
