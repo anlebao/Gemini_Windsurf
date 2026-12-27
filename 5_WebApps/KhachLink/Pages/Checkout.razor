@@ -742,7 +742,7 @@
 
         }
 
-        else
+        else if (_checkoutInitDone)
 
         {
 
@@ -757,6 +757,22 @@
                 </VanAnButton>
 
             </div>
+
+        }
+
+        else
+
+        {
+
+            <VanAnCard>
+
+                <div class="text-center">
+
+                    <VanASpinner Label="Đang tải giỏ hàng..." />
+
+                </div>
+
+            </VanAnCard>
 
         }
 
@@ -787,6 +803,8 @@
     private bool showQrModal;
 
     private bool showGuestForm;
+
+    private bool _checkoutInitDone;
 
     private string? qrImageUrl;
 
@@ -986,6 +1004,45 @@
         if (firstRender)
 
         {
+
+            try
+
+            {
+
+                await InitializeCheckoutFormAsync();
+
+            }
+
+            finally
+
+            {
+
+                _checkoutInitDone = true;
+
+                StateHasChanged();
+
+            }
+
+        }
+
+        else if (selectedOrderType == "DELIVERY" && !_pinMapInitialized)
+
+        {
+
+            // User vừa chuyển sang "Giao hàng" → map div vừa render → khởi tạo pin.
+
+            await InitializePinMapAsync();
+
+        }
+
+
+    }
+
+
+    private async Task InitializeCheckoutFormAsync()
+
+    {
+
 
             // JSRuntime is only available after hydration (not during static prerender).
 
@@ -1207,19 +1264,8 @@
 
             StateHasChanged();
 
-        }
-
-        else if (selectedOrderType == "DELIVERY" && !_pinMapInitialized)
-
-        {
-
-            // User vừa chuyển sang "Giao hàng" → map div vừa render → khởi tạo pin.
-
-            await InitializePinMapAsync();
-
-        }
-
     }
+
 
 
 
