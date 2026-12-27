@@ -83,6 +83,16 @@ public sealed class PriorityStaffCheckinService(
         if (!vipActive)
             return StaffCheckinResult.Fail("not_vip");
 
+        // PR7D (SRS v2.3 §5.2): subscription scope — sub effective phải thuộc scope tenant này
+        // (platform sub ScopedTenantId=null = mọi tenant; silo sub chỉ mở VIP tại quán phát hành).
+        // Customer không có sub non-expired nào → giữ semantics cũ (membership-driven, legacy data).
+        var subs = await db.PrioritySubscriptions.IgnoreQueryFilters().AsNoTracking()
+            .Where(s => s.CustomerId == customerId.Value && s.Status != PrioritySubscriptionStatus.Expired)
+            .ToListAsync(ct);
+        if (subs.Count > 0 && !subs.Any(s => s.IsEffectiveAt(now)
+                && (s.ScopedTenantId == null || s.ScopedTenantId == tenantId)))
+            return StaffCheckinResult.Fail("not_vip");
+
         // Gate 2: eligibility đầy đủ — opt-in + consent Presence + feature flag.
         var eligibility = await sessions.EvaluateEligibilityAsync(tenantId, customerId.Value, ct);
         if (eligibility != PriorityEligibility.Allowed)

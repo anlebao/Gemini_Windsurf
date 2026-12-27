@@ -218,13 +218,18 @@ public class PriorityCreditWalletService(
 
         // FEFO: lot sắp hết hạn trước, lot không hết hạn (null) cuối cùng.
         // Lot đã quá hạn (chờ worker xử lý) KHÔNG được burn — semantics expiry tại ExpiresAt, không phải tại lúc worker chạy.
-        var lots = await db.PriorityCreditLots.IgnoreQueryFilters()
+        // PR7D (SRS v2.3 §5.2, D5-A): 2-tầng — silo lot của tenant đang check-in trước → platform lots;
+        // lot AttributedTenantId của tenant khác KHÔNG eligible (không nằm trong result set).
+        var lots = (await db.PriorityCreditLots.IgnoreQueryFilters()
             .Where(l => l.AccountId == account.Id && l.Status == CreditLotStatus.Open && l.RemainingVnd > 0
-                && (l.ExpiresAt == null || l.ExpiresAt > now))
-            .OrderBy(l => l.ExpiresAt == null)
+                && (l.ExpiresAt == null || l.ExpiresAt > now)
+                && (l.AttributedTenantId == null || l.AttributedTenantId == tenantId))
+            .ToListAsync(ct))
+            .OrderBy(l => l.AttributedTenantId == tenantId ? 0 : 1)
+            .ThenBy(l => l.ExpiresAt == null)
             .ThenBy(l => l.ExpiresAt)
             .ThenBy(l => l.PurchasedAt)
-            .ToListAsync(ct);
+            .ToList();
 
         var totalBurned = 0m;
         foreach (var lot in lots)

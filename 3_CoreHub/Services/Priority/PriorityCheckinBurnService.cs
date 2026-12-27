@@ -55,7 +55,7 @@ public class PriorityCheckinBurnService(
         var charged = fee;
         if (config!.AnnualDiscountPercent is int pct)
         {
-            var isAnnualHolder = await IsAnnualPassholderAsync(customerId, now, ct);
+            var isAnnualHolder = await IsAnnualPassholderAsync(customerId, tenantId, now, ct);
             if (isAnnualHolder)
             {
                 discountApplied = pct;
@@ -87,8 +87,9 @@ public class PriorityCheckinBurnService(
         return new BurnReport(BurnOutcome.Burned, result.BurnedVnd, fee, discountApplied, result.Partial);
     }
 
-    /// <summary>Annual passholder = có subscription effective thuộc plan GrantsAnnualDiscount=true.</summary>
-    private async Task<bool> IsAnnualPassholderAsync(Guid customerId, DateTime now, CancellationToken ct)
+    /// <summary>Annual passholder = có subscription effective thuộc plan GrantsAnnualDiscount=true.
+    /// PR7D: sub phải thuộc scope tenant (platform sub mọi nơi; silo annual chỉ giảm ở quán phát hành).</summary>
+    private async Task<bool> IsAnnualPassholderAsync(Guid customerId, Guid tenantId, DateTime now, CancellationToken ct)
     {
         var subs = await db.PrioritySubscriptions.IgnoreQueryFilters()
             .Where(s => s.CustomerId == customerId
@@ -96,7 +97,8 @@ public class PriorityCheckinBurnService(
                 && s.PlanCode != null)
             .ToListAsync(ct);
         if (subs.Count == 0) return false;
-        var effective = subs.Where(s => s.IsEffectiveAt(now)).ToList();
+        var effective = subs.Where(s => s.IsEffectiveAt(now)
+            && (s.ScopedTenantId == null || s.ScopedTenantId == tenantId)).ToList();
         if (effective.Count == 0) return false;
 
         var planCodes = effective.Select(s => s.PlanCode!).Distinct().ToList();
