@@ -1,6 +1,9 @@
 # TASK CARD — BCT COMPLIANCE CONCIERGE MVP (G1–G4)
 
-> Status: ✅ Approved (2026-12-27) · SRS `docs/specs/SRS_BCT_Compliance_v1.0.md` · Master plan `docs/AI/plans/bct-compliance-master-plan.md`
+> Status: 🚧 **G1+G2+G3 MERGED + DEPLOYED DEMO + RV PASS (2026-12-27)** — còn checkout-consent live E2E + ShopERP form L4 (manual) + G4 pilot
+> PRs: G1 #225 (`859eb25f`) · G2 #227 (`236da9ca`) · G3 #228 (`0126471e`) · tools #226 (`b643a08f`) — tất cả cherry-pick → develop (`9f0bee3f`/`85371e4c`/`2da3eee5`/`0ad8b0bf`)
+> RV demo: 16 PASS + 4 struct — seed `van-an-trading` trên `trading-demo.timlathay.com` · report `6_Testing/rv-scripts/bct-rv-report.json`
+> SRS `docs/specs/SRS_BCT_Compliance_v1.0.md` · Master plan `docs/AI/plans/bct-compliance-master-plan.md` · User guide `docs/guides/bct-tmdt-user-guide.md`
 > Phạm vi: Domain entity mới + Gateway endpoints + ShopERP settings form + KhachLink legal pages/footer + ops scripts
 > **Gate 5: CÓ — entity mới `TenantLegalProfile` + `TenantLegalPage`**
 
@@ -63,13 +66,13 @@
 
 ## 4. ACCEPTANCE
 
-- [ ] ShopERP: tenant điền + lưu profile (validate chặn sai MST/phone/email); pre-fill TenantSettings đúng
-- [ ] KhachLink: `/store/{slug}/legal/privacy` render nội dung; footer đủ tên/MST/địa chỉ/SĐT/email + link; shop không profile → không footer mới, checkout y nguyên
-- [ ] Checkout tenant có profile: nút thanh toán khoá tới khi tick consent
-- [ ] Public API không trả CCCD/ĐKDN/STK (test âm + RV kiểm tay)
-- [ ] Ops: generate → audit 0 FAIL → 8 PDF đủ dòng trên storefront pilot
-- [ ] Badge hiện đúng sau khi admin nhập MoitBadgeHtml; trước đó không hiện
-- [ ] guard-check + build các project bị đụng PASS · test suite vào CI · CD + RV production
+- [ ] ShopERP: tenant điền + lưu profile (validate chặn sai MST/phone/email); pre-fill TenantSettings đúng — *code merged #227; L4 live cần login demo*
+- [x] KhachLink: `/store/{slug}/legal/privacy` render nội dung ✅ RV; footer đủ tên/MST/địa chỉ/SĐT/email + link ✅ RV; shop không profile → không footer ✅ RV negative
+- [ ] Checkout tenant có profile: nút thanh toán khoá tới khi tick consent — *code merged #228 + bUnit tests; live E2E cần cart — pending*
+- [x] Public API không trả CCCD/ĐKDN/STK ✅ RV negative-leak (admin cũng masked `********1122`)
+- [ ] Ops: generate → audit 0 FAIL → 8 PDF đủ dòng trên storefront pilot — *scripts ready, chưa chạy E2E*
+- [x] Badge hiện đúng sau khi admin nhập MoitBadgeHtml; trước đó không hiện ✅ RV (Disclosure gate `Confirmed`)
+- [x] guard-check + build PASS · test suite vào CI (22 G1 + 6 G2 + G3 tests) · CD demo + RV ✅
 
 ## 5. QUYẾT ĐỊNH (chốt trước IMPLEMENT)
 
