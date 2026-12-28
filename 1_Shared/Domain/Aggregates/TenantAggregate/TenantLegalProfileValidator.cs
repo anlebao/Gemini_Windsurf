@@ -19,23 +19,23 @@ namespace VanAn.Shared.Domain.Aggregates.TenantAggregate
             Require(errors, "representativeName", details.RepresentativeName);
             Require(errors, "ispName", details.IspName);
             if (details.LaunchDate is null)
-                errors["launchDate"] = "launchDate là bắt buộc.";
+                errors["launchDate"] = $"{Label("launchDate")} là bắt buộc.";
 
             switch (details.SellerType)
             {
                 case SellerType.CaNhan:
                     if (!CccdRegex().IsMatch(details.Cccd?.Trim() ?? string.Empty))
-                        errors["cccd"] = "cccd phải gồm đúng 12 chữ số khi sellerType là ca-nhan.";
+                        errors["cccd"] = "Số CCCD phải gồm đúng 12 chữ số.";
                     break;
                 case SellerType.DoanhNghiep:
                     Require(errors, "representativeTitle", details.RepresentativeTitle);
                     Require(errors, "businessLicenseNo", details.BusinessLicenseNo);
                     Require(errors, "businessLicenseIssuePlace", details.BusinessLicenseIssuePlace);
                     if (details.BusinessLicenseIssueDate is null)
-                        errors["businessLicenseIssueDate"] = "businessLicenseIssueDate là bắt buộc.";
+                        errors["businessLicenseIssueDate"] = $"{Label("businessLicenseIssueDate")} là bắt buộc.";
                     break;
                 default:
-                    errors["sellerType"] = "sellerType phải là ca-nhan hoặc doanh-nghiep.";
+                    errors["sellerType"] = "Vui lòng chọn loại người bán: cá nhân hoặc doanh nghiệp.";
                     break;
             }
 
@@ -105,16 +105,42 @@ namespace VanAn.Shared.Domain.Aggregates.TenantAggregate
             : cccd.Length <= 4 ? new string('*', cccd.Length)
             : new string('*', cccd.Length - 4) + cccd[^4..];
 
+        /// <summary>Nhãn tiếng Việt của field để thông báo lỗi hiển thị cho người dùng (không lộ tên kỹ thuật).</summary>
+        public static string Label(string field) =>
+            FieldLabels.TryGetValue(field, out string? label) ? label : field;
+
+        private static readonly IReadOnlyDictionary<string, string> FieldLabels =
+            new Dictionary<string, string>
+            {
+                ["sellerType"] = "Loại người bán",
+                ["representativeName"] = "Người đại diện",
+                ["representativeTitle"] = "Chức danh người đại diện",
+                ["cccd"] = "Số CCCD",
+                ["businessLicenseNo"] = "Số giấy chứng nhận đăng ký kinh doanh",
+                ["businessLicenseIssueDate"] = "Ngày cấp giấy chứng nhận",
+                ["businessLicenseIssuePlace"] = "Nơi cấp giấy chứng nhận",
+                ["bankName"] = "Tên ngân hàng",
+                ["bankAccountNumber"] = "Số tài khoản ngân hàng",
+                ["bankAccountHolder"] = "Chủ tài khoản",
+                ["ispName"] = "Nhà cung cấp hosting",
+                ["launchDate"] = "Ngày website chính thức hoạt động",
+                ["workingHours"] = "Giờ làm việc",
+                ["taxCode"] = "Mã số thuế",
+                ["address"] = "Địa chỉ",
+                ["contactPhone"] = "Số điện thoại",
+                ["contactEmail"] = "Email",
+            };
+
         private static void Require(Dictionary<string, string> errors, string field, string? value)
         {
             if (string.IsNullOrWhiteSpace(value))
-                errors[field] = $"{field} là bắt buộc.";
+                errors[field] = $"{Label(field)} là bắt buộc.";
         }
 
         private static void CheckLength(Dictionary<string, string> errors, string field, string? value, int max)
         {
             if (value?.Trim().Length > max)
-                errors[field] = $"{field} không được vượt quá {max} ký tự.";
+                errors[field] = $"{Label(field)} không được vượt quá {max} ký tự.";
         }
 
         [GeneratedRegex(@"^(?:[0-9]{10}(?:-[0-9]{3})?|[0-9]{12})\z")]

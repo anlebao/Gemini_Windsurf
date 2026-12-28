@@ -36,8 +36,8 @@ if (!base) {
 }
 
 const LEGAL_KEYS = (args.keys ? String(args.keys).split(",") : [
-  "privacy", "complaint", "price", "payment",
-  "delivery", "warranty", "returnService", "terms", "support", "about",
+  "privacy", "complaint", "price", "payment", "conditions", "delivery",
+  "returnService", "warranty", "support", "terms", "rights", "about",
 ]).map((s) => s.trim()).filter(Boolean);
 
 let routes;

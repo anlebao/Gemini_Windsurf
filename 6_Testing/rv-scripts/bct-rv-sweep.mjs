@@ -76,8 +76,9 @@ console.log('— L1 public API —');
   check('disclosure NOT leaking CCCD', !body.includes(V.CCCD), 'seeded CCCD absent from payload');
   check('disclosure NOT leaking bank number', !body.includes(V.BANKNO), 'seeded bank number absent');
 
-  for (const key of ['privacy', 'complaint', 'price', 'payment', 'delivery',
-                     'warranty', 'returnService', 'terms', 'support', 'about']) {
+  for (const key of ['privacy', 'complaint', 'price', 'payment', 'conditions',
+                     'delivery', 'returnService', 'warranty', 'support', 'terms',
+                     'rights', 'about']) {
     const pr = await GET(`${GW}/api/tenants/${V.TID}/legal-pages/${key}`);
     const pj = await J(pr);
     const html = pj?.renderedHtml ?? pj?.html ?? JSON.stringify(pj ?? {});

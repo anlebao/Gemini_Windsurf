@@ -64,7 +64,8 @@ public sealed record LegalDisclosureDto(
     string? WorkingHours,
     string LaunchDate,
     string? MoitPublicUrl,
-    string? MoitBadgeHtml);
+    string? MoitBadgeHtml,
+    IReadOnlyList<string> PageKeys);
 
 public sealed class LegalValidationException(IReadOnlyDictionary<string, string> errors)
     : ArgumentException("Dữ liệu hồ sơ pháp lý không hợp lệ.")
@@ -192,6 +193,14 @@ public class TenantLegalComplianceService(VanAnDbContext context) : ITenantLegal
         if (profile is null)
             return null;
 
+        // Footer chỉ link tới trang thực sự published — tránh link chết (unique (TenantId,Key)).
+        TenantId tid = new(tenantId);
+        List<string> pageKeys = await context.TenantLegalPages
+            .IgnoreQueryFilters()
+            .Where(p => p.TenantId == tid && p.IsPublished && !p.IsDeleted)
+            .Select(p => p.Key)
+            .ToListAsync(ct);
+
         bool confirmed = profile.DossierStatus == DossierStatus.Confirmed;
         return new LegalDisclosureDto(
             tenant.Name,
@@ -205,7 +214,8 @@ public class TenantLegalComplianceService(VanAnDbContext context) : ITenantLegal
             profile.WorkingHours,
             FormatDate(profile.LaunchDate),
             confirmed ? profile.MoitPublicUrl : null,
-            confirmed ? profile.MoitBadgeHtml : null);
+            confirmed ? profile.MoitBadgeHtml : null,
+            pageKeys);
     }
 
     public async Task<string?> GetPublishedPageHtmlAsync(Guid tenantId, string key, CancellationToken ct)
@@ -262,7 +272,7 @@ public class TenantLegalComplianceService(VanAnDbContext context) : ITenantLegal
             return null;
         if (TenantLegalProfileValidator.TryParseDate(value, out DateOnly date))
             return date;
-        errors[field] = $"{field} phải có dạng dd/mm/yyyy.";
+        errors[field] = $"{TenantLegalProfileValidator.Label(field)} phải có dạng dd/mm/yyyy.";
         return null;
     }
 

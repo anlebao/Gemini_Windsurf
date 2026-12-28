@@ -8,10 +8,14 @@ namespace VanAn.Shared.Domain.Aggregates.TenantAggregate
     /// </summary>
     public class TenantLegalPage : BaseEntity, IMustHaveTenant
     {
+        /// <summary>
+        /// Bộ key chuẩn 12 trang — khớp generator tools/bct (9 mẫu VBC + delivery/warranty/about tự sinh).
+        /// Thứ tự theo bố cục hồ sơ Thông báo TMĐT.
+        /// </summary>
         public static readonly IReadOnlyList<string> AllowedKeys =
         [
-            "privacy", "complaint", "price", "payment", "delivery", "warranty",
-            "returnService", "terms", "support", "about", "rights"
+            "privacy", "complaint", "price", "payment", "conditions", "delivery",
+            "returnService", "warranty", "support", "terms", "rights", "about"
         ];
 
         public TenantLegalPageId PageId { get; private set; } = null!;
