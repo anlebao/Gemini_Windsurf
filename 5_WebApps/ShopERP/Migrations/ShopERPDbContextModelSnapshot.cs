@@ -399,12 +399,32 @@ namespace VanAn.ShopERP.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(15);
 
+                    b.Property<bool>("Price_Includes_Vat")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
                     b.Property<bool>("Price_Validation_Enabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(false);
 
+                    b.Property<bool?>("Priority_CheckinBooking_Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("Priority_CheckinGeofencePrompt_Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("Priority_CheckinNfc_Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("Priority_CheckinStaffInitiated_Enabled")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool?>("Priority_Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("Priority_StaffAssistedOnboarding_Enabled")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("QR_TableNumber_Enabled")
@@ -3168,6 +3188,10 @@ namespace VanAn.ShopERP.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PhoneNumberHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PreferredName")
                         .HasColumnType("TEXT");
 
@@ -3203,6 +3227,8 @@ namespace VanAn.ShopERP.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PhoneNumberHash");
 
                     b.ToTable("Customers");
                 });
@@ -5195,6 +5221,61 @@ namespace VanAn.ShopERP.Migrations
                     b.ToTable("PendingInvoiceQueue");
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.PriorityBootstrapToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ConsumedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("CreatedByStaffUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PlanCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash");
+
+                    b.HasIndex("TenantId", "CustomerId");
+
+                    b.ToTable("PriorityBootstrapTokens", (string)null);
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.PriorityVisitSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5218,6 +5299,10 @@ namespace VanAn.ShopERP.Migrations
 
                     b.Property<string>("CheckInMethod")
                         .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CheckInSource")
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
@@ -6750,6 +6835,9 @@ namespace VanAn.ShopERP.Migrations
                     b.Property<Guid?>("AiGuidanceChangedByUserId")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("AnnualDiscountPercent")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid?>("ChangedByUserId")
                         .HasColumnType("TEXT");
 
@@ -6799,6 +6887,18 @@ namespace VanAn.ShopERP.Migrations
 
                     b.Property<int>("Version")
                         .HasColumnType("INTEGER");
+
+                    b.Property<decimal?>("VipCheckinFeeVnd")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("VipSiloEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
+                    b.Property<decimal?>("VipSiloSettlementPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 
@@ -7044,6 +7144,45 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("TenantId", "IsActive", "SortOrder");
 
                     b.ToTable("VenueSlots", (string)null);
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.VipStaffAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("AssignedByUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("StaffUserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "StaffUserId")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = 0");
+
+                    b.ToTable("VipStaffAssignments", (string)null);
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.Voucher", b =>

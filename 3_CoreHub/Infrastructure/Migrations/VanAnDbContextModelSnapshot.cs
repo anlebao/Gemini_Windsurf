@@ -1450,12 +1450,32 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(15);
 
+                    b.Property<bool>("Price_Includes_Vat")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<bool>("Price_Validation_Enabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
 
+                    b.Property<bool?>("Priority_CheckinBooking_Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("Priority_CheckinGeofencePrompt_Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("Priority_CheckinNfc_Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("Priority_CheckinStaffInitiated_Enabled")
+                        .HasColumnType("boolean");
+
                     b.Property<bool?>("Priority_Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("Priority_StaffAssistedOnboarding_Enabled")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("QR_TableNumber_Enabled")
@@ -1704,8 +1724,13 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
             modelBuilder.Entity("VanAn.CoreHub.Infrastructure.ProcessedSyncEvent", b =>
                 {
                     b.Property<Guid>("EventId")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Subscriber")
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasDefaultValue("");
 
                     b.Property<string>("EventType")
                         .IsRequired()
@@ -1726,7 +1751,7 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
-                    b.HasKey("EventId");
+                    b.HasKey("EventId", "Subscriber");
 
                     b.HasIndex("ProcessedAt");
 
@@ -7561,6 +7586,10 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("PhoneNumberHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("PreferredName")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
@@ -7600,6 +7629,8 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DeviceId");
+
+                    b.HasIndex("PhoneNumberHash");
 
                     b.HasIndex("TenantId", "DeviceId");
 
@@ -10359,6 +10390,251 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("PriorityConciergeCallGrants");
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.PriorityCreditAccount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("BalanceVnd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId")
+                        .IsUnique();
+
+                    b.ToTable("PriorityCreditAccounts");
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.PriorityCreditLedger", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("AmountVnd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("AttributedTenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("BalanceAfterVnd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("LotId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("ReferenceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReferenceType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("AttributedTenantId", "Kind");
+
+                    b.ToTable("PriorityCreditLedgerEntries");
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.PriorityCreditLot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AttributedTenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<decimal>("GrantedVnd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("PlanCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime>("PurchasedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<decimal>("RemainingVnd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttributedTenantId");
+
+                    b.HasIndex("AccountId", "Status");
+
+                    b.HasIndex("Status", "ExpiresAt");
+
+                    b.ToTable("PriorityCreditLots");
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.PriorityGiftCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ClaimExpiresAtUtc")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("GatewayPaymentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("PlanCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<Guid>("PurchaserCustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RedeemedAtUtc")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid?>("RedeemedByCustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("RedeemedSubscriptionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("PurchaserCustomerId", "Status");
+
+                    b.HasIndex("Status", "ClaimExpiresAtUtc");
+
+                    b.ToTable("PriorityGiftCodes");
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.PriorityMembership", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10406,6 +10682,125 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.ToTable("PriorityMemberships");
                 });
 
+            modelBuilder.Entity("VanAn.Shared.Domain.PriorityPlanCatalog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AutoRenew")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<int>("DurationDays")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ExpiryPolicy")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("GrantsAnnualDiscount")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("Mechanism")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("NameVi")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<decimal>("PriceVnd")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "IsActive");
+
+                    b.ToTable("PriorityPlanCatalogs");
+                });
+
+            modelBuilder.Entity("VanAn.Shared.Domain.PriorityStaffCheckinAudit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StaffUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantRef")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionId");
+
+                    b.HasIndex("StaffUserId");
+
+                    b.HasIndex("TenantRef", "CreatedAtUtc");
+
+                    b.ToTable("PriorityStaffCheckinAudits");
+                });
+
             modelBuilder.Entity("VanAn.Shared.Domain.PrioritySubscription", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10428,6 +10823,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text");
 
+                    b.Property<int?>("CreditExpiryPolicy")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("CurrentPeriodEnd")
                         .HasColumnType("timestamp without time zone");
 
@@ -10437,8 +10835,20 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("DurationDays")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("GraceUntil")
                         .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("GrantReason")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("GrantedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("GrantedTenantId")
+                        .HasColumnType("uuid");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
@@ -10458,9 +10868,15 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<int>("Period")
                         .HasColumnType("integer");
 
+                    b.Property<string>("PlanCode")
+                        .HasColumnType("text");
+
                     b.Property<decimal>("PriceVnd")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid?>("ScopedTenantId")
+                        .HasColumnType("uuid");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
@@ -10485,6 +10901,8 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.HasIndex("MembershipId")
                         .IsUnique()
                         .HasFilter("\"Status\" IN (0,1,2)");
+
+                    b.HasIndex("ScopedTenantId");
 
                     b.ToTable("PrioritySubscriptions");
                 });
@@ -11986,6 +12404,9 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
                     b.Property<Guid?>("AiGuidanceChangedByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("AnnualDiscountPercent")
+                        .HasColumnType("integer");
+
                     b.Property<Guid?>("ChangedByUserId")
                         .HasColumnType("uuid");
 
@@ -12035,6 +12456,18 @@ namespace VanAn.CoreHub.Infrastructure.Migrations
 
                     b.Property<int>("Version")
                         .HasColumnType("integer");
+
+                    b.Property<decimal?>("VipCheckinFeeVnd")
+                        .HasColumnType("numeric");
+
+                    b.Property<bool>("VipSiloEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<decimal?>("VipSiloSettlementPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
 
                     b.HasKey("Id");
 

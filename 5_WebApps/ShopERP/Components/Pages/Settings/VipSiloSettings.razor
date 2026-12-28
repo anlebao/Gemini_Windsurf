@@ -1,0 +1,331 @@
+@page "/settings/vip-silo"
+@rendermode InteractiveServer
+@using VanAn.UI.Platform.Components
+@using VanAn.Shared.Domain
+@using VanAn.Shared.Domain.Common
+@using VanAn.CoreHub.Services.Priority
+@using VanAn.ShopERP.Infrastructure
+@using VanAn.ShopERP.Services.Priority
+@inject ITenantPriorityConfigService ConfigService
+@inject IPriorityPlansGatewayClient PlansClient
+@inject ITenantProvider TenantProvider
+@inject ILogger<VipSiloSettings> Logger
+
+<PageTitle>Gói VIP riêng của quán</PageTitle>
+
+@* PR7F (SRS v2.3 §7): owner bán gói VIP riêng — credit chỉ dùng tại quán này.
+   Platform vẫn là bên thu tiền (NĐ 52/2013); quán được quyết toán % theo settlement.
+   Plans ghi PG trực tiếp qua gateway internal API (F20 lesson — không qua sync). *@
+
+<div class="priority-settings-page" data-testid="vip-silo-page">
+    <header class="page-header">
+        <h1>Gói VIP riêng của quán</h1>
+        <p class="text-muted">
+            Bán gói VIP mà khách chỉ dùng được tại quán mình. Khách thanh toán qua Vạn An
+            (hoá đơn VAT do Vạn An xuất); phần trăm doanh thu quyết toán về quán định kỳ.
+            Giới hạn: giá ≤ 500.000đ, thời hạn ≤ 90 ngày.
+        </p>
+    </header>
+
+    @if (!TenantProvider.HasTenant)
+    {
+        <VanAAlert Variant="warning" Message="Không tìm thấy thông tin tenant. Vui lòng đăng nhập lại." />
+    }
+    else if (_loading)
+    {
+        <VanAAlert Variant="info" Message="Đang tải..." />
+    }
+    else
+    {
+    <MeteringDenyGate ServiceCode="priority.membership">
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <VanAAlert Variant="error" Message="@_error" data-testid="alert-error" />
+        }
+        @if (!string.IsNullOrEmpty(_saved))
+        {
+            <VanAAlert Variant="success" Message="@_saved" data-testid="alert-success" />
+        }
+
+        @* ── Section 1: enable + settlement % ── *@
+        <VanACard Header="Bán gói VIP riêng" data-testid="silo-config-card">
+            @if (_current is not null)
+            {
+                <p class="mb-2 small text-muted">
+                    Trạng thái hiệu lực (v@_current.Version):
+                    <strong>@(_current.VipSiloEnabled ? "Đang bật" : "Đang tắt")</strong>
+                    @if (_current.VipSiloSettlementPercent is { } pct)
+                    {
+                        <text> · settle @pct%</text>
+                    }
+                </p>
+            }
+            <div class="row g-3 align-items-end">
+                <div class="col-md-4">
+                    <div class="form-check form-switch">
+                        <input id="silo-enabled" class="form-check-input" type="checkbox" role="switch"
+                               @bind="_siloEnabled" data-testid="silo-enabled-toggle" />
+                        <label class="form-check-label" for="silo-enabled">Bán gói VIP riêng của quán</label>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="silo-settle">% quyết toán về quán (0–100)</label>
+                    <input id="silo-settle" type="number" class="form-control" min="0" max="100" step="1"
+                           placeholder="Mặc định hệ thống" @bind="_siloSettle" data-testid="silo-settle-input" />
+                </div>
+                <div class="col-md-4">
+                    <VanAButton Variant="primary" OnClick="SaveSiloConfigAsync" IsLoading="@_saving"
+                                data-testid="btn-save-silo-config">
+                        Lưu cấu hình
+                    </VanAButton>
+                </div>
+            </div>
+        </VanACard>
+
+        @if (_siloNotEnabled)
+        {
+            <VanAAlert Variant="warning"
+                       Message="Chưa bật bán gói riêng — Bật bán gói riêng ở phần cấu hình phía trên rồi tạo plan."
+                       data-testid="silo-not-enabled-banner" />
+        }
+
+        @* ── Section 2: plan CRUD ── *@
+        <VanACard Header="Gói đang bán của quán" data-testid="silo-plans-card">
+            @if (_plans.Count == 0)
+            {
+                <p class="text-muted mb-0" data-testid="silo-plans-empty">
+                    Chưa có gói nào — tạo gói đầu tiên bên dưới.
+                </p>
+            }
+            else
+            {
+                <table class="table table-sm mb-0" data-testid="silo-plans-table">
+                    <thead>
+                        <tr>
+                            <th>Mã</th><th>Tên</th><th>Thời hạn</th><th>Giá</th><th>Hết hạn credit</th><th>Trạng thái</th><th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in _plans)
+                        {
+                            <tr data-testid="silo-plan-@p.Code">
+                                <td><code>@p.Code</code></td>
+                                <td>@p.NameVi</td>
+                                <td>@p.DurationDays ngày</td>
+                                <td>@p.PriceVnd.ToString("N0")đ</td>
+                                <td>@(p.ExpiryPolicy == CreditExpiryPolicy.NeverExpires ? "Không hết hạn" : "Theo vé")</td>
+                                <td>@(p.IsActive ? "Đang bán" : "Ẩn")</td>
+                                <td>
+                                    @if (p.IsActive)
+                                    {
+                                        <VanAButton Variant="outline" Size="small"
+                                                    OnClick="() => DeactivatePlanAsync(p.Code)"
+                                                    IsLoading="@_busy"
+                                                    data-testid="@($"silo-plan-deactivate-{p.Code}")">
+                                            Ẩn
+                                        </VanAButton>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </VanACard>
+
+        <VanACard Header="Tạo gói mới" data-testid="silo-plan-form-card">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label" for="plan-code">Mã gói (vd cafex-vip-tuan)</label>
+                    <input id="plan-code" type="text" class="form-control" maxlength="50"
+                           @bind="_formCode" data-testid="plan-code-input" />
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label" for="plan-name">Tên hiển thị</label>
+                    <input id="plan-name" type="text" class="form-control" maxlength="100"
+                           placeholder="vd: VIP tuần Cafe X" @bind="_formName" data-testid="plan-name-input" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="plan-price">Giá (đ, tối đa 500.000đ)</label>
+                    <input id="plan-price" type="number" class="form-control" min="1000" max="500000" step="1000"
+                           @bind="_formPrice" data-testid="plan-price-input" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="plan-duration">Thời hạn (ngày, ≤ 90)</label>
+                    <input id="plan-duration" type="number" class="form-control" min="1" max="90"
+                           @bind="_formDuration" data-testid="plan-duration-input" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="plan-expiry">Hết hạn credit</label>
+                    <select id="plan-expiry" class="form-select" @bind="_formExpiry" data-testid="plan-expiry-select">
+                        <option value="@CreditExpiryPolicy.ExpiresWithDuration">Hết hạn cùng vé</option>
+                        <option value="@CreditExpiryPolicy.NeverExpires">Không hết hạn</option>
+                    </select>
+                </div>
+                <div class="col-md-3 d-flex align-items-end">
+                    <div class="form-check">
+                        <input id="plan-discount" class="form-check-input" type="checkbox"
+                               @bind="_formDiscount" data-testid="plan-discount-check" />
+                        <label class="form-check-label" for="plan-discount">Giảm giá phí check-in</label>
+                    </div>
+                </div>
+            </div>
+            <div class="mt-3">
+                <VanAButton Variant="primary" OnClick="CreatePlanAsync" IsLoading="@_busy"
+                            Disabled="@(!IsFormValid())" data-testid="btn-create-plan">
+                    Tạo gói
+                </VanAButton>
+            </div>
+        </VanACard>
+
+        @* ── Section 3: report (read-only v1) ── *@
+        <VanACard Header="Báo cáo nhanh" data-testid="silo-report-card">
+            <div class="row g-3 text-center">
+                <div class="col-md-4">
+                    <div class="fs-5 fw-bold" data-testid="silo-report-sold">@_report.SoldVnd.ToString("N0")đ</div>
+                    <div class="small text-muted">Credit gói quán đã bán</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="fs-5 fw-bold" data-testid="silo-report-burned">@_report.BurnedVnd.ToString("N0")đ</div>
+                    <div class="small text-muted">Đã dùng tại quán</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="fs-5 fw-bold" data-testid="silo-report-plans">@_report.ActivePlans</div>
+                    <div class="small text-muted">Gói đang bán</div>
+                </div>
+            </div>
+            <p class="small text-muted mt-2 mb-0">
+                Báo cáo quyết toán đầy đủ (payout theo % settle) sẽ có ở phase sau.
+            </p>
+        </VanACard>
+    </MeteringDenyGate>
+    }
+</div>
+
+@code {
+    private bool _loading = true;
+    private bool _saving;
+    private bool _busy;
+    private string? _error;
+    private string? _saved;
+    private bool _siloNotEnabled;
+
+    private TenantPriorityConfig? _current;
+    private IReadOnlyList<SiloPlanInfo> _plans = [];
+    private SiloReportInfo _report = new(0m, 0m, 0);
+
+    private bool _siloEnabled;
+    private decimal? _siloSettle;
+
+    private string? _formCode;
+    private string? _formName;
+    private decimal? _formPrice;
+    private int _formDuration = 7;
+    private CreditExpiryPolicy _formExpiry = CreditExpiryPolicy.ExpiresWithDuration;
+    private bool _formDiscount;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (TenantProvider.HasTenant)
+            await ReloadAsync();
+        _loading = false;
+    }
+
+    private TenantId Tid => new(TenantProvider.TenantId);
+    private Guid TenantGuid => TenantProvider.TenantId;
+
+    private async Task ReloadAsync()
+    {
+        _current = await ConfigService.ResolveConfigAsync(Tid, DateTime.UtcNow);
+        _siloEnabled = _current?.VipSiloEnabled ?? false;
+        _siloSettle = _current?.VipSiloSettlementPercent;
+        _plans = await PlansClient.ListPlansAsync(TenantGuid);
+        _report = await PlansClient.GetReportAsync(TenantGuid);
+    }
+
+    private bool IsFormValid()
+        => !string.IsNullOrWhiteSpace(_formCode)
+           && !string.IsNullOrWhiteSpace(_formName)
+           && _formPrice is >= 1_000m and <= PriorityPlanCatalog.SiloMaxPriceVnd
+           && _formDuration is >= 1 and <= PriorityPlanCatalog.SiloMaxDurationDays;
+
+    private async Task SaveSiloConfigAsync()
+    {
+        _saving = true;
+        _error = null;
+        _saved = null;
+        _siloNotEnabled = false;
+        try
+        {
+            await ConfigService.SetVipSiloAsync(Tid, _siloEnabled, _siloSettle, userId: null);
+            _saved = _siloEnabled
+                ? "Đã bật bán gói riêng — khách sẽ thấy gói của quán trên trang shop."
+                : "Đã tắt bán gói riêng — các gói hiện có ngừng bán ngay.";
+            await ReloadAsync();
+        }
+        catch (ArgumentOutOfRangeException ex) { _error = ex.Message; }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "VIP silo save failed for tenant {TenantId}", TenantProvider.TenantId);
+            _error = "Không lưu được cấu hình — thử lại sau.";
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task CreatePlanAsync()
+    {
+        if (_busy || !IsFormValid()) return;
+        _busy = true;
+        _error = null;
+        _saved = null;
+        _siloNotEnabled = false;
+        try
+        {
+            var result = await PlansClient.CreatePlanAsync(TenantGuid, new SiloPlanUpsert(
+                _formCode, _formName, _formDuration, _formPrice!.Value, false,
+                _formExpiry, _formDiscount, null, null));
+            if (result.Success)
+            {
+                _saved = $"Đã tạo gói {_formCode} — khách thấy ngay trên trang shop.";
+                _formCode = _formName = null;
+                _formPrice = null;
+                await ReloadAsync();
+            }
+            else if (result.Error == "silo_not_enabled")
+            {
+                _siloNotEnabled = true;
+            }
+            else
+            {
+                _error = result.Error ?? "Không tạo được gói — thử lại.";
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Silo plan create failed for tenant {TenantId}", TenantProvider.TenantId);
+            _error = "Không tạo được gói — thử lại.";
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task DeactivatePlanAsync(string code)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await PlansClient.DeactivatePlanAsync(TenantGuid, code);
+            if (result.Success)
+            {
+                _saved = $"Đã ẩn gói {code}.";
+                await ReloadAsync();
+            }
+            else
+            {
+                _error = result.Error ?? "Không ẩn được gói — thử lại.";
+            }
+        }
+        finally { _busy = false; }
+    }
+}

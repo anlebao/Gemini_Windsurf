@@ -1171,5 +1171,114 @@ namespace VanAn.Core.Tests.Services
             _ = capturedEntries.Should().BeEmpty(
                 "OrderService phải tạo 0 JournalEntry trực tiếp — journal do bridge tạo từ AccountingEntry (double-revenue fix)");
         }
+
+        [Fact]
+        public async Task CreateOrderFromCommandAsync_PriceIncludesVat_ConvertsCatalogPriceToNet()
+        {
+            // F25: tenant gross mode → giá catalog 25.000 (đã gồm VAT 8%) convert sang net
+            // trước OrderItem.Create → tổng đơn = giá menu, không còn thu thừa VAT.
+            var mockFeatureSettings = new Mock<VanAn.Shared.Services.IShopFeatureSettingsService>();
+            _ = mockFeatureSettings
+                .Setup(x => x.IsEnabledAsync(
+                    _testTenantId.Value,
+                    nameof(VanAn.Shared.Services.ShopFeatureSettingsDto.Price_Includes_Vat),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+
+            var orderService = new OrderService(
+                _mockOrderRepository.Object,
+                _mockAccountingService.Object,
+                _mockHkdBookRepository.Object,
+                _mockAccountingEntryRepository.Object,
+                new NullLogger<OrderService>(),
+                productRepository: _mockProductRepository.Object,
+                shopFeatureSettingsService: mockFeatureSettings.Object);
+
+            CreateOrderCommand command = new()
+            {
+                CustomerDeviceId = Guid.NewGuid(),
+                Items =
+                [
+                    new()
+                    {
+                        ProductId = Guid.NewGuid(),
+                        Quantity = 1,
+                        UnitPrice = 25_000m,
+                        ProductName = "Cà phê sữa đá",
+                        VatRate = 0.08m
+                    }
+                ]
+            };
+
+            _ = _mockOrderRepository
+                .Setup(x => x.AddAsyncNoSave(It.IsAny<Order>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Order o, CancellationToken _) => o);
+            _mockOrderRepository
+                .Setup(x => x.BeginTransactionAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Mock<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction>().Object);
+
+            // Act
+            Order result = await orderService.CreateOrderFromCommandAsync(command, _testTenantId.Value);
+
+            // Assert: UnitPrice stored = net 23.148,15; total ≈ giá menu 25.000 (không phải 27.000)
+            OrderItem item = result.Items.Should().ContainSingle().Subject;
+            _ = item.UnitPrice.Should().Be(23_148.15m);
+            _ = item.VatAmount.Should().BeApproximately(1_851.85m, 0.01m);
+            _ = item.TotalAmount.Should().BeApproximately(25_000m, 0.01m);
+        }
+
+        [Fact]
+        public async Task CreateOrderFromCommandAsync_PriceExcludesVat_KeepsNetSemantics()
+        {
+            // F25: tenant net mode → giá catalog LÀ giá net → VAT cộng thêm đúng nghiệp vụ.
+            var mockFeatureSettings = new Mock<VanAn.Shared.Services.IShopFeatureSettingsService>();
+            _ = mockFeatureSettings
+                .Setup(x => x.IsEnabledAsync(
+                    _testTenantId.Value,
+                    nameof(VanAn.Shared.Services.ShopFeatureSettingsDto.Price_Includes_Vat),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(false);
+
+            var orderService = new OrderService(
+                _mockOrderRepository.Object,
+                _mockAccountingService.Object,
+                _mockHkdBookRepository.Object,
+                _mockAccountingEntryRepository.Object,
+                new NullLogger<OrderService>(),
+                productRepository: _mockProductRepository.Object,
+                shopFeatureSettingsService: mockFeatureSettings.Object);
+
+            CreateOrderCommand command = new()
+            {
+                CustomerDeviceId = Guid.NewGuid(),
+                Items =
+                [
+                    new()
+                    {
+                        ProductId = Guid.NewGuid(),
+                        Quantity = 1,
+                        UnitPrice = 25_000m,
+                        ProductName = "Cà phê sữa đá",
+                        VatRate = 0.08m
+                    }
+                ]
+            };
+
+            _ = _mockOrderRepository
+                .Setup(x => x.AddAsyncNoSave(It.IsAny<Order>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Order o, CancellationToken _) => o);
+            _mockOrderRepository
+                .Setup(x => x.BeginTransactionAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Mock<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction>().Object);
+
+            // Act
+            Order result = await orderService.CreateOrderFromCommandAsync(command, _testTenantId.Value);
+
+            // Assert: net mode giữ semantics cũ — UnitPrice 25.000 net, VAT 2.000, tổng 27.000
+            OrderItem item = result.Items.Should().ContainSingle().Subject;
+            _ = item.UnitPrice.Should().Be(25_000m);
+            _ = item.VatAmount.Should().Be(2_000m);
+            _ = item.TotalAmount.Should().Be(27_000m);
+        }
     }
 }

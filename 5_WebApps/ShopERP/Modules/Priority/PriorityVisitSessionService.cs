@@ -18,7 +18,8 @@ public sealed record PriorityCheckInCommand(
     Guid? BookingId = null,
     string? IdempotencyKey = null,
     string? DeviceId = null,
-    DateTime? UtcNow = null);
+    DateTime? UtcNow = null,
+    string? CheckInSource = null);
 
 /// <summary>Kết quả check-in — Existing=true khi replay idempotency/open-session.</summary>
 public sealed record PriorityCheckInResult(
@@ -125,7 +126,8 @@ public sealed class PriorityVisitSessionService(
         var session = PriorityVisitSession.Create(
             tenantId, cmd.CustomerId, cmd.Method, now, timeout, openKey,
             bookingId: cmd.BookingId,
-            idempotencyKey: cmd.IdempotencyKey);
+            idempotencyKey: cmd.IdempotencyKey,
+            checkInSource: cmd.CheckInSource);
         db.PriorityVisitSessions.Add(session);
 
         // Step 7 — cùng transaction: link visit (A8 — chỉ khi chưa link/cùng session)

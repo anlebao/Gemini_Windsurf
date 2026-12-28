@@ -111,6 +111,8 @@ public class PriorityStaffNotificationServiceTests : IDisposable
         typeof(DemoUser).GetProperty(nameof(DemoUser.Id))!.SetValue(u, staffUserId); // deterministic id
         db.Users.Add(u);
         db.Shifts.Add(new Shift(new TenantId(TenantA), ShiftType.Morning, staffUserId));
+        // PR-D: eligibility cứng — staff phải có VIP assignment mới nhận fan-out.
+        db.VipStaffAssignments.Add(VipStaffAssignment.Create(new TenantId(TenantA), staffUserId, Guid.NewGuid()));
         await db.SaveChangesAsync();
     }
 

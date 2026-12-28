@@ -1,4 +1,4 @@
-﻿@page "/sitemap"
+@page "/sitemap"
 @rendermode InteractiveServer
 @attribute [Authorize]
 @using Microsoft.AspNetCore.Authorization
@@ -137,6 +137,10 @@
                         <a href="/settings/priority" class="sitemap-link" data-testid="link-priority-config">
                             <span class="sitemap-link-icon">⚡</span>
                             <span>Phí dịch vụ ưu tiên</span>
+                        </a>
+                        <a href="/settings/vip-silo" class="sitemap-link" data-testid="link-vip-silo">
+                            <span class="sitemap-link-icon">💎</span>
+                            <span>Gói VIP riêng của quán</span>
                         </a>
                         <a href="/admin/tenant-ai" class="sitemap-link" data-testid="link-tenant-ai">
                             <span class="sitemap-link-icon">🤖</span>
@@ -661,6 +665,10 @@
                         <a href="/admin/privacy-requests" class="sitemap-link" data-testid="link-admin-privacy-requests">
                             <span class="sitemap-link-icon">🛡️</span>
                             <span>Yêu cầu quyền riêng tư (SLA 72h)</span>
+                        </a>
+                        <a href="/admin/priority-mechanisms" class="sitemap-link" data-testid="link-admin-priority-mechanisms">
+                            <span class="sitemap-link-icon">⭐</span>
+                            <span>Priority mechanisms + giá vé VIP</span>
                         </a>
                     </div>
                 </VanACard>

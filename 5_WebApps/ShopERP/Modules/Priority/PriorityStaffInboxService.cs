@@ -17,7 +17,14 @@ public sealed record PriorityInboxItem(
     DateTime ExpiresAt,
     Guid? AcknowledgedByStaffUserId,
     Guid? AssignedToStaffUserId,
-    PriorityMiniProfile Profile);
+    PriorityMiniProfile Profile,
+    string? CheckInSource = null,
+    IReadOnlyList<PriorityInboxOrderSummary>? Orders = null);
+
+/// <summary>PR-C: order thuộc session — staff theo dõi món của khách VIP ngay trong inbox.
+/// Không PII (order là của chính session này); Status là string domain value.</summary>
+public sealed record PriorityInboxOrderSummary(
+    Guid OrderId, string Status, decimal TotalAmount, DateTime CreatedAt);
 
 /// <summary>FeatureEnabled=false → controller 403 / page deny-state (regression guard 1).</summary>
 public sealed record PriorityInboxResult(bool FeatureEnabled, IReadOnlyList<PriorityInboxItem> Items);
@@ -116,6 +123,25 @@ public sealed class PriorityStaffInboxService(
                 .ToListAsync(ct)
             : new List<PriorityVisitSession>();
 
+        // PR-C: batch-load orders gắn session (cùng SQLite — POS tạo local, checkout
+        // replicate từ PG qua NATS). 1 query cho cả inbox thay vì N+1 per card.
+        var sessionIds = opens.Concat(closed).Select(x => x.Id).Take(Math.Max(1, take)).ToList();
+        // Materialize rồi map in-memory: OrderStatusId là VO converter — project .Value
+        // trực tiếp trong EF expression không translate được. Pilot scale nhỏ, 1 query.
+        var orderEntities = sessionIds.Count == 0
+            ? new List<Order>()
+            : await db.Orders
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(o => o.PrioritySessionId != null && sessionIds.Contains(o.PrioritySessionId.Value))
+                .ToListAsync(ct);
+        var ordersBySession = orderEntities
+            .GroupBy(o => o.PrioritySessionId!.Value)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<PriorityInboxOrderSummary>)g
+                .OrderByDescending(o => o.OrderDate)
+                .Select(o => new PriorityInboxOrderSummary(o.Id, o.Status.Value, o.TotalAmount, o.OrderDate))
+                .ToList());
+
         var items = new List<PriorityInboxItem>(opens.Count + closed.Count);
         foreach (var s in opens.Concat(closed).Take(Math.Max(1, take)))
         {
@@ -126,7 +152,9 @@ public sealed class PriorityStaffInboxService(
             items.Add(new PriorityInboxItem(
                 s.Id, s.Status.ToString(), s.CheckInMethod.ToString(),
                 s.CheckedInAt, s.ExpiresAt,
-                s.AcknowledgedByStaffUserId, s.AssignedToStaffUserId, profile));
+                s.AcknowledgedByStaffUserId, s.AssignedToStaffUserId, profile,
+                CheckInSource: s.CheckInSource,
+                Orders: ordersBySession.GetValueOrDefault(s.Id)));
         }
         return new PriorityInboxResult(true, items);
     }

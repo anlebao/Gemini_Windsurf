@@ -628,4 +628,48 @@ public class PriorityConsentEnforcementServiceTests
         ghostTenant.Allowed.Should().BeFalse();
         ghostTenant.Reason.Should().Be(PriorityAccessDenyReason.TenantMismatch);
     }
+
+    // ── C6 (QC 2026-12-28): grant create → mapped consent auto-grant ────────
+
+    [Fact(DisplayName = "C6: tạo grant Preferences → PreferenceSharing consent tự ghi (tenant-scoped) → shared-profile allow")]
+    public async Task C6_GrantCreate_RecordsMappedConsent_PreferencesShared()
+    {
+        using var h = CreateHarness();
+        var customerId = (await SeedCustomerAsync(h.Scope)).Id;
+        await SeedPurposeAsync(h.Scope, ConsentPurposeKind.PreferenceSharing);
+        await SeedTenantAsync(h.Scope, TenantA);
+        // Consent PreferenceSharing KHÔNG được grant trước — grant create phải tự ghi.
+
+        var outbox = new OutboxRepository(h.Scope.Context);
+        var grantSvc = new SharingGrantService(h.Scope.Context, outbox,
+            NullLogger<SharingGrantService>.Instance, h.Consent);
+        var grant = await grantSvc.CreateOrReactivateAsync(new CreateSharingGrantCommand(
+            customerId, TenantA, SharingDataCategory.Preferences, null, ConsentSource.Api,
+            $"sg-{Guid.NewGuid():N}"), CancellationToken.None);
+        grant.Status.Should().Be(SharingGrantStatus.Active);
+
+        var result = await h.Sut.BuildSharedProfileAsync(
+            customerId, TenantA, new[] { SharingDataCategory.Preferences }, null, CancellationToken.None);
+
+        result.Status.Should().Be(SharedProfileStatus.Shared);
+        result.AllowedCategories.Should().Contain(SharingDataCategory.Preferences,
+            "grant tạo xong phải effective ngay — audit fieldsAccessed ghi đúng category được share");
+    }
+
+    [Fact(DisplayName = "C6b: grant service không có consent wiring → giữ behavior cũ (grant tạo, không consent)")]
+    public async Task C6b_GrantCreate_WithoutConsentService_Unchanged()
+    {
+        using var h = CreateHarness();
+        var customerId = (await SeedCustomerAsync(h.Scope)).Id;
+        await SeedPurposeAsync(h.Scope, ConsentPurposeKind.PreferenceSharing);
+        await SeedTenantAsync(h.Scope, TenantA);
+
+        var grant = await h.Grants.CreateOrReactivateAsync(new CreateSharingGrantCommand(
+            customerId, TenantA, SharingDataCategory.Preferences, null, ConsentSource.Api,
+            $"sg-{Guid.NewGuid():N}"), CancellationToken.None);
+        grant.Status.Should().Be(SharingGrantStatus.Active);
+
+        var consents = await h.Consent.ListCurrentAsync(customerId, TenantA, CancellationToken.None);
+        consents.Should().BeEmpty("grant service không wire consent → không ghi consent (compat)");
+    }
 }

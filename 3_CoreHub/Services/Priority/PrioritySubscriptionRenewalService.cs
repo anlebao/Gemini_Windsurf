@@ -112,6 +112,13 @@ public class PrioritySubscriptionRenewalService(
 
         if (now > periodEnd)
         {
+            // SRS v2.2 (PR6C): vé ngắn hạn non-renewable — KHÔNG grace, hết hạn expire ngay.
+            if (sub.Period == SubscriptionPeriod.Ticket)
+            {
+                sub.Expire();
+                await ExpireMembershipAsync(membership, sub, now, ct);
+                return;
+            }
             // Quá hạn chưa trả → Grace.
             sub.StartGrace(graceDays);
             membership?.SetStatus(PriorityMembershipStatus.Grace, now);
@@ -131,7 +138,7 @@ public class PrioritySubscriptionRenewalService(
         // Phát link renewal 1 lần duy nhất (PendingGatewayPaymentId guard — T9).
         if (!sub.PendingGatewayPaymentId.HasValue)
         {
-            var link = await paymentLinks.CreateLinkAsync(sub.Id, sub.PriceVnd, sub.Period, ct);
+            var link = await paymentLinks.CreateLinkAsync(sub.Id, sub.PriceVnd, sub.Period, ct: ct);
             sub.AttachPendingPayment(link.GatewayPaymentId, link.CheckoutUrl);
         }
 

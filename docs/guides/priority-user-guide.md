@@ -1,8 +1,9 @@
 # Hướng dẫn sử dụng — Vạn An Priority
 
 > **Đối tượng:** Khách hàng (Customer) · Nhân viên (Staff) · Chủ shop (Owner) · Quản trị hệ thống (System Admin)
-> **Phạm vi:** Toàn bộ module Priority Phase 0–Phase 5 — Consent/Privacy → Priority Experience → Commercialization → Concierge → Cross-Tenant Expansion
-> **Nguồn:** SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` + codebase thực tế. Cập nhật 2026-12-25 — spine vận hành VIP hoàn chỉnh (PR-A entry/check-in + PR-B magic QR onboarding + PR-C order liên kết phiên + PR-D phân luồng nhân viên VIP đã merge + deploy demo).
+> **Phạm vi:** Toàn bộ module Priority Phase 0–Phase 5 + **Phase 7 VIP Silo** (gói VIP riêng của quán) — Consent/Privacy → Priority Experience → Commercialization → Concierge → Cross-Tenant Expansion → Tenant-owned VIP packages
+> **Nguồn:** SRS `docs/specs/SRS_VanAn_Priority_v2.0.md` + `SRS_VanAn_Priority_v2.3_VipSiloMode.md` + codebase thực tế. Cập nhật 2026-12-27 (VIP Silo PR7A–F shipped + RV demo pass; `Price_Includes_Vat` flag shipped).
+> **⚠️ Trạng thái UI:** các mục đánh dấu `🚧 PR5C` là tính năng backend đã hoạt động nhưng đang được bổ sung navigation/UI hoàn chỉnh — trước mắt truy cập bằng URL trực tiếp.
 
 ---
 
@@ -283,6 +284,35 @@ Tại `/admin/users`, mỗi nhân viên có nút toggle **VIP**:
 **⚠️ Bước bắt buộc khi bắt đầu dùng Priority:** phải flag **ít nhất 1 nhân viên VIP** — nếu không, khách check-in vào mà không ai nhận được alert (đúng thiết kế phân luồng, không phải lỗi).
 
 **Khuyến nghị pilot:** chọn 1-2 nhân viên đầu ca có kinh nghiệm chăm khách quen làm nhân viên VIP; mở rộng dần khi quen vận hành.
+### 4.6. Gói VIP riêng của quán — `/settings/vip-silo` (VIP Silo)
+
+Chủ quán bán gói VIP **mang brand chính quán**, credit chỉ dùng tại quán — phù hợp mô hình "khách quen trả trước":
+
+| Khu vực | Nội dung |
+|---|---|
+| **Bán gói VIP riêng** | Toggle `VipSiloEnabled` + **% quyết toán về quán** (0–100, để trống = mặc định hệ thống) → *Lưu cấu hình*. Config versioned append-only — thay đổi không retroactive |
+| **Gói đang bán** | Bảng plans của quán: mã, tên, thời hạn, giá, hết hạn credit, trạng thái + nút **Ẩn** (deactivate — gói ẩn khỏi khách nhưng credit đã bán vẫn burn tiếp) |
+| **Tạo gói mới** | Mã gói · tên hiển thị · giá VNĐ · thời hạn (ngày) · chính sách hết hạn credit |
+| **Báo cáo nhanh** | Số liệu bán/burn của silo trong kỳ |
+
+**Nguyên tắc:**
+- Tiền khách trả **do nền tảng giữ** (D1-A) — settle về quán theo % cấu hình, chu trình quyết toán là phase sau
+- Credit silo **khóa ngay lúc mua** vào tenant (`AttributedTenantId`) — khách KHÔNG thể dùng ở shop khác
+- Tắt toggle chỉ ẩn gói mới — **không** mất credit khách đã mua
+- SystemAdmin chỉ xem read-only trong `/admin/priority-mechanisms` — owner tự quản plans tại đây
+
+### 4.7. Giá bán đã bao gồm VAT — `Price_Includes_Vat`
+
+Toggle tại `/settings/shop-features` (per-tenant, **mặc định BẬT** = giá niêm yết đã gồm VAT — đúng chuẩn bán lẻ B2C):
+
+| Mode | Ý nghĩa | Ví dụ món 25.000đ (VAT 8%) |
+|---|---|---|
+| **BẬT (gross)** | Giá menu là giá cuối khách trả | Tạm tính 23.148 + VAT 1.852 = **Tổng 25.000** |
+| **TẮT (net)** | Giá menu chưa gồm VAT, thuế cộng thêm | Tạm tính 25.000 + VAT 2.000 = **Tổng 27.000** |
+
+- Mọi màn hình luôn hiển thị **3 dòng đồng nhất**: `Tạm tính (net) | VAT | Tổng` — ở giỏ hàng, checkout, theo dõi đơn, POS thanh toán và bill in
+- Đổi mode chỉ ảnh hưởng đơn tạo **sau** thay đổi — đơn cũ giữ nguyên số (sổ kế toán append-only)
+- Bút toán doanh thu/VAT (511/3331) luôn ghi nhận đúng theo tổng tiền thực thu
 
 ---
 

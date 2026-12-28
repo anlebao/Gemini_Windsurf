@@ -47,10 +47,14 @@ namespace VanAn.CoreHub.Services
                 }
 
                 // Check for duplicate customer with same phone number
-                // PhoneNumber is PII-encrypted + TenantId is value object — both require client-side evaluation
-                List<Customer> tenantCustomers = await _dbContext.Customers.ToListAsync();
+                // PHONE-HASH (2026-12-23): hash lookup thay full-scan in-memory — deterministic
+                // HMAC tail-9, canonical mọi format. TenantId value object vẫn client-eval.
+                var phoneHash = Infrastructure.Security.PhoneHashAccessor.ComputeHash(lead.PhoneNumber);
+                List<Customer> tenantCustomers = phoneHash == null
+                    ? new List<Customer>()
+                    : await _dbContext.Customers.Where(c => c.PhoneNumberHash == phoneHash).ToListAsync();
                 bool duplicateExists = tenantCustomers.Any(c =>
-                    c.PhoneNumber == lead.PhoneNumber &&
+                    c.PhoneNumberHash == phoneHash &&
                     c.TenantId.Value == lead.TenantId);
                 if (duplicateExists)
                 {

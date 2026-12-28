@@ -1,0 +1,144 @@
+@page "/priority/claim/{Code}"
+@using VanAn.KhachLink.Services.Http
+@inject PriorityGiftHttpService GiftHttp
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+@* PR6F (SRS v2.1 ONB-4): claim gift VIP — người nhận mở link/mở app nhập code.
+   Public info không-PII; redeem cần login (token trong localStorage). *@
+
+<PageTitle>Nhận quà VIP — KhachLink</PageTitle>
+
+<div class="container py-4" style="max-width:520px">
+    @if (_loading)
+    {
+        <div class="text-center py-5">
+            <span class="spinner-border text-primary" role="status"></span>
+        </div>
+    }
+    else if (!_info.Found)
+    {
+        <div class="card p-4 text-center" data-testid="claim-not-found">
+            <div class="display-6 mb-2">😕</div>
+            <h5 class="vanan-priority-display">Mã không hợp lệ</h5>
+            <p class="small" style="color:var(--vanan-priority-text-secondary);">
+                Mã quà này không tồn tại — kiểm tra lại mã người tặng đã gửi.
+            </p>
+        </div>
+    }
+    else if (_redeemed)
+    {
+        <div class="card p-4 text-center" data-testid="claim-success">
+            <div class="display-6 mb-2">🎉</div>
+            <h5 class="vanan-priority-display">Bạn đã nhận quà VIP!</h5>
+            <p class="small" style="color:var(--vanan-priority-text-secondary);">
+                Gói <strong>@_info.PlanName</strong> đã kích hoạt — credit đã vào ví VIP của bạn.
+            </p>
+            <a href="/priority" class="btn btn-primary mt-2" data-testid="claim-go-hub">Xem Priority Hub</a>
+        </div>
+    }
+    else
+    {
+        <div class="card p-4" data-testid="claim-card">
+            <div class="text-center mb-3">
+                <div class="display-6 mb-2">🎁</div>
+                <h5 class="vanan-priority-display mb-1">Bạn được tặng VIP</h5>
+                <div class="small" style="color:var(--vanan-priority-text-secondary);">Mã: <code>@Code</code></div>
+            </div>
+
+            <div class="border rounded p-3 mb-3">
+                <strong data-testid="claim-plan-name">@_info.PlanName</strong>
+                <div class="small" style="color:var(--vanan-priority-text-secondary);">
+                    Hiệu lực @_info.DurationDays ngày kể từ lúc nhận
+                    @if (_info.ClaimExpiresAt.HasValue)
+                    {
+                        <text> · Hạn nhận: @_info.ClaimExpiresAt.Value.ToString("dd/MM/yyyy")</text>
+                    }
+                </div>
+            </div>
+
+            @if (!_info.Claimable)
+            {
+                <div class="alert alert-warning small mb-0" data-testid="claim-not-claimable">
+                    @(_info.Status == "Redeemed"
+                        ? "Mã này đã được sử dụng rồi."
+                        : _info.Status == "Expired"
+                            ? "Mã này đã hết hạn sử dụng."
+                            : "Mã này chưa được kích hoạt — người tặng chưa hoàn tất thanh toán.")
+                </div>
+            }
+            else if (string.IsNullOrEmpty(_token))
+            {
+                <div class="alert alert-info small mb-2" data-testid="claim-login-required">
+                    Bạn cần đăng nhập KhachLink để nhận quà.
+                </div>
+                <a href="/login?returnUrl=/priority/claim/@Code" class="btn btn-primary w-100" data-testid="claim-login">
+                    Đăng nhập để nhận quà
+                </a>
+            }
+            else
+            {
+                <button type="button" class="btn btn-primary w-100"
+                        @onclick="RedeemAsync" disabled="@_busy"
+                        data-testid="claim-redeem">
+                    @(_busy ? "Đang nhận quà..." : "Nhận quà VIP")
+                </button>
+            }
+
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="alert alert-danger small mt-3 mb-0" data-testid="claim-error">@_error</div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string? Code { get; set; }
+
+    private bool _loading = true;
+    private bool _busy;
+    private bool _redeemed;
+    private string? _token;
+    private string? _error;
+    private PriorityGiftHttpService.GiftInfoModel _info = new(false, null, null, null, false, null);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _token = await JS.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+        if (!string.IsNullOrWhiteSpace(Code))
+            _info = await GiftHttp.GetGiftInfoAsync(Code);
+        _loading = false;
+        StateHasChanged();
+    }
+
+    private async Task RedeemAsync()
+    {
+        if (_busy || string.IsNullOrEmpty(_token) || string.IsNullOrEmpty(Code)) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await GiftHttp.RedeemAsync(Code, _token);
+            if (result.Success)
+            {
+                _redeemed = true;
+                return;
+            }
+            _error = result.Error switch
+            {
+                "code_not_found" => "Mã không tồn tại.",
+                "code_already_redeemed" => "Mã này đã được sử dụng rồi.",
+                "code_expired" => "Mã này đã hết hạn.",
+                "payment_pending" => "Người tặng chưa hoàn tất thanh toán — thử lại sau.",
+                "already_subscribed" => "Bạn đang có gói VIP hiệu lực — hãy nhận quà sau khi gói hiện tại hết hạn.",
+                _ => "Không nhận được quà — vui lòng thử lại."
+            };
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

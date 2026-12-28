@@ -131,6 +131,7 @@ namespace VanAn.KhachLink
 
             // 2026-11-26: Customer email-OTP login (Brevo) — anonymous otp/send + otp/verify
             _ = builder.Services.AddScoped<Services.Http.CustomerAuthHttpService>();
+            _ = builder.Services.AddScoped<Services.Http.PriorityMagicHttpService>(); // PR-B: magic QR onboarding
 
             // CC-S1-T1/T2 (Sprint 1): Community Commerce HTTP service (nearby orders + accept)
             _ = builder.Services.AddScoped<Services.Http.CommunityHttpService>();
@@ -160,6 +161,7 @@ namespace VanAn.KhachLink
 
             // PR3B: Priority membership/subscription (me | subscribe | cancel) via Gateway.
             _ = builder.Services.AddScoped<Services.Http.PriorityMembershipHttpService>();
+            _ = builder.Services.AddScoped<Services.Http.PriorityGiftHttpService>();
 
             // PR4A: concierge call intents (voice/video grant) via Gateway.
             _ = builder.Services.AddScoped<Services.Http.IPriorityConciergeHttpService, Services.Http.PriorityConciergeHttpService>();

@@ -3,6 +3,7 @@
 @using VanAn.KhachLink.Services.Http
 @inject CooperativeHttpService CooperativeHttp
 @inject NavigationManager Navigation
+@inject IConfiguration Config
 
 @* W2-2 (2026-11-14): Hoptacxa portal landing — Profile=Hoptacxa instances only.
    Data: public /api/cooperatives (Membership Infrastructure — HtxProfile + Member.MemberTenantId).
@@ -30,7 +31,7 @@
     <section class="htx-modules mb-4">
         <div class="row g-3">
             <div class="col-6 col-md-3">
-                <a href="https://commienphi.timlathay.com" class="htx-module-card text-decoration-none" target="_blank" rel="noopener">
+                <a href="@CharityStorefrontUrl" class="htx-module-card text-decoration-none" target="_blank" rel="noopener">
                     <i class="bi bi-heart-fill htx-module-icon text-danger"></i>
                     <div class="htx-module-title">Cơm từ thiện</div>
                     <div class="htx-module-sub">Ủng hộ bữa cơm miễn phí</div>
@@ -318,4 +319,12 @@
     /// KHÔNG fallback khachvip.online — apex DNS đã chết (fix 2026-10-09).</summary>
     private static string MemberStoreBaseUrl(CooperativeMemberDto m)
         => !string.IsNullOrEmpty(m.Slug) ? $"/store/{m.Slug}" : $"/store/by-id/{m.TenantId}";
+
+    /// <summary>Module "Cơm từ thiện" — storefront cơm miễn phí (cross-domain, env-dependent).
+    /// Config key HtxPortal:CharityStorefrontUrl — demo override trỏ storefront demo,
+    /// tránh hardcode domain prod. Fallback giữ URL prod cho backward-compat.</summary>
+    private string CharityStorefrontUrl
+        => Config["HtxPortal:CharityStorefrontUrl"] is { Length: > 0 } url
+            ? url
+            : "https://commienphi.timlathay.com";
 }

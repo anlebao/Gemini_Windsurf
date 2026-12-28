@@ -1,4 +1,4 @@
-﻿using VanAn.Shared.Domain;
+using VanAn.Shared.Domain;
 using VanAn.Shared.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -744,6 +744,7 @@ namespace VanAn.ShopERP
             // Timeout per-tenant qua SystemSetting (A4, cache ≤60s); timeout worker
             // honor BackgroundServices:EnablePrioritySessionTimeoutWorker (default ON).
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPrioritySessionTimeoutProvider, VanAn.CoreHub.Services.Priority.PrioritySessionTimeoutProvider>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityMechanismGate, VanAn.CoreHub.Services.Priority.PriorityMechanismGate>(); // PR6A
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityVisitSessionService, VanAn.ShopERP.Modules.Priority.PriorityVisitSessionService>();
             // PR2D (VanAn Priority service fee): canonical config trên SQLite — owner writes
             // qua /settings/priority → UpsertConfigAsync + outbox up-sync sang Gateway PG.
@@ -781,6 +782,8 @@ namespace VanAn.ShopERP
             // composer (PR1B enforcement) + shared inbox service cho controller/page.
             _ = builder.Services.AddSingleton<VanAn.CoreHub.Services.Priority.IPriorityRealtimeTokenService, VanAn.CoreHub.Services.Priority.PriorityRealtimeTokenService>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityStaffEligibilityService, VanAn.ShopERP.Modules.Priority.PriorityStaffEligibilityService>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IVipStaffAssignmentService, VanAn.ShopERP.Modules.Priority.VipStaffAssignmentService>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityBootstrapService, VanAn.ShopERP.Modules.Priority.PriorityBootstrapService>(); // PR-B: magic QR bootstrap
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityRealtimeNotifier, VanAn.ShopERP.Modules.Priority.PriorityRealtimeNotifier>();
             _ = builder.Services.AddSingleton<VanAn.ShopERP.Modules.Priority.IStaffPushSender, VanAn.ShopERP.Modules.Priority.StaffPushSender>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityStaffNotificationService, VanAn.ShopERP.Modules.Priority.PriorityStaffNotificationService>();
@@ -792,6 +795,9 @@ namespace VanAn.ShopERP
             // PR4B (contextual guidance): consent check → Gateway internal (fail-closed,
             // không cache — G-4), rule engine pure, AI assist opt-in qua Gateway forward.
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.Priority.IPriorityConsentChecker, VanAn.ShopERP.Services.Priority.PriorityConsentGatewayClient>();
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Services.Priority.IPriorityOnboardingGatewayClient, VanAn.ShopERP.Services.Priority.PriorityOnboardingGatewayClient>();
+            // PR7B (SRS v2.3): silo plan CRUD forward → gateway internal (PG authoritative).
+            _ = builder.Services.AddScoped<VanAn.ShopERP.Services.Priority.IPriorityPlansGatewayClient, VanAn.ShopERP.Services.Priority.PriorityPlansGatewayClient>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityAiGuidanceClient, VanAn.ShopERP.Modules.Priority.PriorityAiGuidanceClient>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Modules.Priority.IPriorityGuidanceService, VanAn.ShopERP.Modules.Priority.PriorityGuidanceService>();
 
@@ -1142,6 +1148,7 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<Services.IPartnerNetworkApiClient, Services.PartnerNetworkApiClient>();
             _ = builder.Services.AddScoped<Services.ICredentialIssuerApiClient, Services.CredentialIssuerApiClient>();
             _ = builder.Services.AddScoped<Services.IPrivacyRequestsAdminApiClient, Services.PrivacyRequestsAdminApiClient>();
+            _ = builder.Services.AddScoped<Services.IPriorityMechanismsAdminApiClient, Services.PriorityMechanismsAdminApiClient>(); // PR6A
             _ = builder.Services.AddScoped<Services.CommunityFundApiClient>();
             _ = builder.Services.AddScoped<Services.WithdrawalApiClient>(); // Settlement Batch-3 (TC-09)
             _ = builder.Services.AddScoped<Services.TncnWithholdingApiClient>(); // A1 TNCN (2026-12-08)
@@ -1360,6 +1367,11 @@ namespace VanAn.ShopERP
             // Wave 2: Initialize DataProtection provider for EF Core PII encryption
             DataProtectionProviderAccessor.Initialize(app.Services.GetRequiredService<IDataProtectionProvider>());
 
+            // PHONE-HASH: production PHAI set Security__PhoneHashKey — fallback dev deterministic.
+            var phoneHashKey = app.Configuration["Security:PhoneHashKey"];
+            if (!string.IsNullOrWhiteSpace(phoneHashKey))
+                VanAn.CoreHub.Infrastructure.Security.PhoneHashAccessor.Initialize(phoneHashKey);
+
             // Architect's Directive: Ensure SQLite schema exists and optimized for concurrency
             // TESTING: Skip migration + seeding — WebApplicationFactory sets environment to "Testing"
             // and handles schema via EnsureCreated() on the shared SQLite connection. Running MigrateAsync
@@ -1392,6 +1404,10 @@ namespace VanAn.ShopERP
                 ShopERPDbContext context = scope.ServiceProvider.GetRequiredService<ShopERPDbContext>();
                 await context.Database.MigrateAsync();
                 Console.WriteLine("SQLite database migrated");
+
+                // PHONE-HASH backfill ca 2 stores — idempotent, rows cu null hash.
+                await VanAn.CoreHub.Infrastructure.Security.CustomerPhoneHashBackfill.RunAsync(vanAnDb, app.Logger);
+                await VanAn.CoreHub.Infrastructure.Security.CustomerPhoneHashBackfill.RunAsync(context, app.Logger);
 
                 // Optimize SQLite for concurrency
                 _ = await context.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");

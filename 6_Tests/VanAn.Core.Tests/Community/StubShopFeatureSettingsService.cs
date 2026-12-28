@@ -32,6 +32,7 @@ public class StubShopFeatureSettingsService : IShopFeatureSettingsService
         return Task.FromResult(toggleName switch
         {
             nameof(ShopFeatureSettingsDto.Loyalty_Program_Enabled) => s.Loyalty_Program_Enabled,
+            nameof(ShopFeatureSettingsDto.Price_Includes_Vat) => s.Price_Includes_Vat,
             _ => false
         });
     }
