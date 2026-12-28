@@ -56,6 +56,29 @@ public sealed class ShopInboxApiClient
     }
 
     /// <summary>
+    /// Comms matrix card #1 (2026-12-29): GET /api/realtime/location/Order/{orderId}/latest —
+    /// staff xem vị trí shipper trên đơn của mình (D3: poll thay SignalR client). Fail-open:
+    /// non-200/403/transport error → Available=false, caller ẩn block chứ không phá trang đơn.
+    /// </summary>
+    public async Task<ShopOrderLocationResult> GetLatestOrderLocationAsync(Guid orderId, CancellationToken ct = default)
+    {
+        try
+        {
+            var req = await CreateRequestAsync(HttpMethod.Get, $"api/realtime/location/Order/{orderId}/latest");
+            var response = await _httpClient.SendAsync(req, ct);
+            if (!response.IsSuccessStatusCode)
+                return new ShopOrderLocationResult { Available = false };
+            var data = await response.Content.ReadFromJsonAsync<ShopOrderLocationResult>(GatewayJsonOptions, ct);
+            return data ?? new ShopOrderLocationResult { Available = false };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Realtime: latest location fetch failed for order {OrderId}", orderId);
+            return new ShopOrderLocationResult { Available = false };
+        }
+    }
+
+    /// <summary>
     /// Interaction Ecosystem I3: GET .../shop/conversations/{id}/ai-context — AI session linked
     /// to the handoff conversation (link-not-copy; vanan-ai enforces tenant-owns-session upstream).
     /// Fail-open: non-200/204, transport error, AI service down → empty result, caller shows
@@ -185,6 +208,21 @@ public class ShopInboxConversationItem
     /// <summary>I3: conversation carries an AI-session handoff link (staff shows expander).</summary>
     public bool HasAiContext { get; set; }
     public string? AiSessionRef { get; set; }
+}
+
+/// <summary>
+/// Comms matrix card #1: GET /api/realtime/location/Order/{id}/latest response — lat/lng/recordedAt
+/// là null khi chưa có ping nào (endpoint trả nulls, không 404). Available=false = lỗi/403.
+/// </summary>
+public class ShopOrderLocationResult
+{
+    public bool Available { get; set; } = true;
+    public string? SubjectType { get; set; }
+    public Guid SubjectId { get; set; }
+    public double? Lat { get; set; }
+    public double? Lng { get; set; }
+    public Guid? TrackerId { get; set; }
+    public DateTime? RecordedAt { get; set; }
 }
 
 /// <summary>I3: GET .../ai-context response — Available=false when the AI service or the link
