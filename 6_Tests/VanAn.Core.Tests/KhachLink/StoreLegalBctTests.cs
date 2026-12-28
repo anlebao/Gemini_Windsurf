@@ -86,10 +86,15 @@ public class StoreLegalBctTests : TestContext
         Services.AddScoped<IPriorityElevationState>(_ => new StubElevationState());
     }
 
+    private static readonly string[] AllCanonicalKeys =
+        ["privacy", "complaint", "price", "payment", "conditions", "delivery",
+         "returnService", "warranty", "support", "terms", "rights", "about"];
+
     private static object SampleDisclosure(
         string sellerType = "ca-nhan",
         string? moitPublicUrl = null,
-        string? moitBadgeHtml = null) => new
+        string? moitBadgeHtml = null,
+        string[]? pageKeys = null) => new
         {
             legalName = "Cửa hàng Vạn An",
             sellerType,
@@ -102,12 +107,13 @@ public class StoreLegalBctTests : TestContext
             workingHours = "08:00 - 21:00 hàng ngày",
             launchDate = "15/06/2026",
             moitPublicUrl,
-            moitBadgeHtml
+            moitBadgeHtml,
+            pageKeys = pageKeys ?? AllCanonicalKeys
         };
 
     // ── StoreLegalFooter ──────────────────────────────────────────────────────
 
-    [Fact(DisplayName = "Footer: disclosure 200 (ca-nhan) → render đủ thông tin pháp lý + 7 link chính sách, không badge")]
+    [Fact(DisplayName = "Footer: disclosure 200 (ca-nhan) → render đủ thông tin pháp lý + 12 link chính sách canonical, không badge")]
     public void StoreLegalFooter_RendersDisclosure_When200_CaNhan()
     {
         RegisterBaseServices(req =>
@@ -131,7 +137,7 @@ public class StoreLegalBctTests : TestContext
             cut.Find("[data-testid='legal-working-hours']").TextContent.Should().Contain("08:00 - 21:00 hàng ngày");
             cut.Find("[data-testid='legal-launch-date']").TextContent.Should().Contain("Ngày chính thức hoạt động: 15/06/2026");
 
-            foreach (var key in new[] { "privacy", "complaint", "price", "payment", "delivery", "warranty", "terms" })
+            foreach (var key in AllCanonicalKeys)
             {
                 var link = cut.Find($"[data-testid='legal-link-{key}']");
                 link.GetAttribute("href").Should().Be($"/store/van-an/legal/{key}");
@@ -168,6 +174,46 @@ public class StoreLegalBctTests : TestContext
 
         cut.FindAll("[data-testid='store-legal-footer']").Should().BeEmpty();
         cut.Markup.Trim().Should().BeEmpty();
+    }
+
+    [Fact(DisplayName = "Footer: chỉ link tới trang đã published (PageKeys subset), nav ẩn khi không có trang")]
+    public void StoreLegalFooter_RendersOnlyPublishedPageLinks()
+    {
+        RegisterBaseServices(req =>
+            req.RequestUri!.AbsolutePath.EndsWith("/legal-disclosure", StringComparison.OrdinalIgnoreCase)
+                ? JsonOk(SampleDisclosure(pageKeys: ["privacy", "terms"]))
+                : NotFound());
+
+        var cut = RenderComponent<StoreLegalFooter>(p => p
+            .Add(x => x.TenantId, SampleTenantId)
+            .Add(x => x.Slug, "van-an"));
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[data-testid='legal-link-privacy']").Should().NotBeNull();
+            cut.Find("[data-testid='legal-link-terms']").Should().NotBeNull();
+            cut.FindAll("[data-testid='legal-link-conditions']").Should().BeEmpty();
+            cut.FindAll("[data-testid='legal-link-about']").Should().BeEmpty();
+        });
+    }
+
+    [Fact(DisplayName = "Footer: PageKeys rỗng → không render block link chính sách")]
+    public void StoreLegalFooter_HidesPolicyNav_WhenNoPublishedPages()
+    {
+        RegisterBaseServices(req =>
+            req.RequestUri!.AbsolutePath.EndsWith("/legal-disclosure", StringComparison.OrdinalIgnoreCase)
+                ? JsonOk(SampleDisclosure(pageKeys: []))
+                : NotFound());
+
+        var cut = RenderComponent<StoreLegalFooter>(p => p
+            .Add(x => x.TenantId, SampleTenantId)
+            .Add(x => x.Slug, "van-an"));
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[data-testid='store-legal-footer']").Should().NotBeNull();
+            cut.FindAll("[data-testid='legal-policy-links']").Should().BeEmpty();
+        });
     }
 
     [Fact(DisplayName = "Footer: Confirmed (có moitBadgeHtml + moitPublicUrl) → render MarkupString badge + link ngoài")]

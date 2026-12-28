@@ -71,6 +71,8 @@ public sealed class TmdtProfileApiClient : ITmdtProfileApiClient
             using HttpRequestMessage request = await CreateRequestAsync(HttpMethod.Get, Endpoint);
             using HttpResponseMessage response = await _httpClient.SendAsync(request, ct);
 
+            if (response.StatusCode == HttpStatusCode.Forbidden)
+                return new TmdtProfileLoadResult(false, ErrorMessage: "Chỉ tài khoản chủ cửa hàng (Owner) mới được xem hồ sơ TMĐT.");
             if (response.StatusCode == HttpStatusCode.NotFound)
                 return new TmdtProfileLoadResult(true, Profile: null);
 
@@ -105,6 +107,10 @@ public sealed class TmdtProfileApiClient : ITmdtProfileApiClient
             }
 
             string body = await response.Content.ReadAsStringAsync(ct);
+            if (response.StatusCode == HttpStatusCode.Forbidden)
+                return new TmdtProfileSaveResult(
+                    Success: false,
+                    ErrorMessage: "Chỉ tài khoản chủ cửa hàng (Owner) mới được lưu hồ sơ TMĐT.");
             if (response.StatusCode == HttpStatusCode.BadRequest)
             {
                 (string? message, IReadOnlyDictionary<string, string>? errors) = ParseValidationError(body);

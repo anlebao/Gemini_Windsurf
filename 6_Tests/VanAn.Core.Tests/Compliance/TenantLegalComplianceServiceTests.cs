@@ -123,6 +123,21 @@ public sealed class TenantLegalComplianceServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Disclosure_ListsOnlyPublishedPageKeys()
+    {
+        Guid id = await SeedTenantAsync();
+        await _service.SaveProfileAsync(id, Individual(), true, null, default);
+        await _service.SavePageAsync(id, "privacy", new("<p/>", true), null, default);
+        await _service.SavePageAsync(id, "terms", new("<p/>", true), null, default);
+        await _service.SavePageAsync(id, "about", new("<p/>", false), null, default); // unpublished
+
+        LegalDisclosureDto dto = (await _service.GetDisclosureAsync(id, default))!;
+
+        dto.PageKeys.Should().BeEquivalentTo("privacy", "terms");
+        dto.PageKeys.Should().NotContain("about");
+    }
+
+    [Fact]
     public async Task Disclosure_ShowsBadgeOnlyWhenConfirmed_AndHidesInactiveTenant()
     {
         Guid id = await SeedTenantAsync();
@@ -162,7 +177,11 @@ public sealed class TenantLegalComplianceServiceTests : IDisposable
 
         await _service.SavePageAsync(id, "PRIVACY", new("<p>v2</p>", true), null, default);
         (await _service.GetPublishedPageHtmlAsync(id, "privacy", default)).Should().Be("<p>v2</p>");
-        (await _scope.Context.TenantLegalPages.IgnoreQueryFilters().CountAsync()).Should().Be(1);
+
+        // Canonical 12 keys: conditions (trang bắt buộc hồ sơ BCT) phải được chấp nhận.
+        await _service.SavePageAsync(id, "conditions", new("<p>dk</p>", true), null, default);
+        (await _service.GetPublishedPageHtmlAsync(id, "conditions", default)).Should().Be("<p>dk</p>");
+        (await _scope.Context.TenantLegalPages.IgnoreQueryFilters().CountAsync()).Should().Be(2);
 
         Func<Task> badKey = () => _service.SavePageAsync(id, "nope", new("<p/>", true), null, default);
         await badKey.Should().ThrowAsync<LegalValidationException>();
@@ -210,7 +229,7 @@ public sealed class TenantLegalComplianceServiceTests : IDisposable
     {
         AuthorizeAttribute tenantAuth = typeof(TenantLegalProfileController).GetCustomAttribute<AuthorizeAttribute>()!;
         tenantAuth.Policy.Should().Be("RequireTenantAccess");
-        tenantAuth.Roles!.Split(',').Should().Contain("Owner").And.NotContain("HtxMember").And.NotContain("GuardDevice");
+        tenantAuth.Roles.Should().Be("Owner", "hồ sơ pháp lý là trách nhiệm chủ shop — nhân viên không xem/sửa");
         typeof(TenantLegalAdminController).GetCustomAttribute<AuthorizeAttribute>()!.Policy.Should().Be("SystemAdmin");
         foreach (string action in new[] { nameof(StoreLegalController.GetDisclosure), nameof(StoreLegalController.GetPage) })
             typeof(StoreLegalController).GetMethod(action)!.GetCustomAttribute<AllowAnonymousAttribute>().Should().NotBeNull();
