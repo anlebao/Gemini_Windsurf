@@ -2607,8 +2607,11 @@ namespace VanAn.Gateway
 
                 _ = app.MapHub<KitchenHub>("/kitchenhub");
 
+                // DEPRECATED — removal when 30d zero joins (comms-matrix card #3).
+                // Telemetry: "LEGACY-HUB USAGE" log lines inside the hubs.
                 _ = app.MapHub<LocationHub>("/hubs/location");
 
+                // DEPRECATED — removal when 30d zero joins (comms-matrix card #3).
                 _ = app.MapHub<ChatHub>("/hubs/chat");
 
                 // Realtime Platform P3 (2026-09-17): subject-agnostic hubs. The order-specific hubs

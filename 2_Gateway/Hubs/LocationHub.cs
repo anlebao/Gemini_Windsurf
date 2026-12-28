@@ -11,6 +11,11 @@ namespace VanAn.Gateway.Hubs;
 /// Realtime Platform P3 (2026-09-17): kept as the order-scoped adapter for KhachLink builds that
 /// predate <see cref="TrackingHub"/> (<c>/hubs/tracking</c>). Group name and method names unchanged;
 /// auth + access rules delegate to the shared realtime layer (see <see cref="ChatHub"/>).
+///
+/// DEPRECATED — removal when 30d zero joins (comms-matrix card #3). Replacement:
+/// <see cref="TrackingHub"/> (<c>/hubs/tracking</c>). Not marked [Obsolete] on purpose —
+/// hub methods are a client contract and old WASM PWA builds would never see the warning;
+/// the "LEGACY-HUB USAGE" log lines below are the telemetry signal for the removal decision.
 /// </summary>
 public class LocationHub(
     RealtimeIdentityResolver identityResolver,
@@ -36,6 +41,8 @@ public class LocationHub(
             throw new HubException("Unauthorized: no valid customerToken or customerDeviceId.");
 
         Context.Items[MessagingHub.IdentityItemKey] = identity;
+        // comms-matrix card #3: deprecation telemetry — count in Seq for 30d zero-join removal.
+        _logger.LogInformation("LEGACY-HUB USAGE: /hubs/location connection {ConnectionId}", Context.ConnectionId);
         _logger.LogInformation("LocationHub: {Kind} {UserId} connected", identity.Kind, identity.UserId);
 
         await base.OnConnectedAsync();
@@ -57,6 +64,7 @@ public class LocationHub(
             throw new HubException("Access denied: not shipper or customer of this order");
 
         await Groups.AddToGroupAsync(Context.ConnectionId, $"order_{orderId}");
+        _logger.LogInformation("LEGACY-HUB USAGE: /hubs/location join order {OrderId} connection {ConnectionId}", orderId, Context.ConnectionId);
         _logger.LogInformation("LocationHub: {Kind} {UserId} joined order_{OrderId}", identity.Kind, identity.UserId, orderId);
     }
 
