@@ -1,6 +1,6 @@
 # Task Card #2: Salesman comms — kênh tư vấn khách do mình giới thiệu
 
-> **Status:** 📋 PLANNED — gated by product decision (Q1)
+> **Status:** ✅ MERGED 2026-12-29 (PR #235 → main `58070cec`) — Q1 = YES, spam-gate `ReferredCustomerId != null`
 > **Priority:** P1 — feature mới, không phải bug
 > **Created:** 2026-12-29
 > **Master plan:** `docs/AI/tasks/comms_matrix/master_plan.md`

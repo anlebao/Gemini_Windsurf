@@ -1,6 +1,6 @@
 # Task Card #1: Shop staff vào Order comms — chat + track shipper trên đơn của mình
 
-> **Status:** 📋 PLANNED
+> **Status:** ✅ MERGED 2026-12-29 (PR #234/#235/#236 → main `0bc11051`)
 > **Priority:** P0 — block ops thật (shop không điều phối được shipper khi đơn lỗi/hủy giữa đường)
 > **Created:** 2026-12-29
 > **Master plan:** `docs/AI/tasks/comms_matrix/master_plan.md`

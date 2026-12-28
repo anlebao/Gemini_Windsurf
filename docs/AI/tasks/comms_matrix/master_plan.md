@@ -1,6 +1,6 @@
 # Master Plan: Comms Matrix — liên lạc & giám sát vị trí giữa Shipper/Buyer/Salesman/Shop
 
-> **Status:** 📋 PLANNED
+> **Status:** ✅ MERGED 2026-12-29 (PR #234/#235/#236 → main `0bc11051`)
 > **Created:** 2026-12-29
 > **Source:** Comms audit 2026-12-29 (Realtime Platform P3 surface: `/api/realtime/*` + hubs messaging/tracking/voice + voice service `10_Voice`)
 > **Verdict audit:** Nền realtime tốt (default-deny authorizer, per-user push groups, fail-closed voice) nhưng ma trận comms có **4 lỗ trống chức năng** + 2 điểm hygiene/ops.

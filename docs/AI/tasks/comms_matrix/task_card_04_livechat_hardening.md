@@ -1,6 +1,6 @@
 # Task Card #4: LiveChatHub hardening — stream existence check cho join
 
-> **Status:** 📋 PLANNED
+> **Status:** ✅ MERGED 2026-12-29 (PR #234/#235/#236 → main `0bc11051`)
 > **Priority:** P2 — hardening nhỏ, thiết kế hiện tại là intentional nhưng lệch pattern default-deny
 > **Created:** 2026-12-29
 > **Master plan:** `docs/AI/tasks/comms_matrix/master_plan.md`
