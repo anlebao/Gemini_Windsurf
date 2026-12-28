@@ -1,6 +1,7 @@
 # TASK CARD — BCT COMPLIANCE CONCIERGE MVP (G1–G4)
 
-> Status: 🚧 **G1+G2+G3 MERGED + DEPLOYED DEMO + RV PASS (2026-12-27)** — còn checkout-consent live E2E + ShopERP form L4 (manual) + G4 pilot
+> Status: ✅ **G1+G2+G3 + QC FIX K1–K6 MERGED + DEPLOYED DEMO + RV/audit 0 FAIL (2026-12-28)** — còn G0 business (verify luật + giá + pilot) & G4
+> QC fix: PR #229 (`8edd47c1`→dev `46e945b2`) — owner-only profile, 12 canonical pages, combo consent, friendly errors; K6 re-seed 12 trang NĐ30 thật lên demo. QC report: `docs/AI/reports/bct-qc-report-2026-12-28.md`
 > PRs: G1 #225 (`859eb25f`) · G2 #227 (`236da9ca`) · G3 #228 (`0126471e`) · tools #226 (`b643a08f`) — tất cả cherry-pick → develop (`9f0bee3f`/`85371e4c`/`2da3eee5`/`0ad8b0bf`)
 > RV demo: 16 PASS + 4 struct — seed `van-an-trading` trên `trading-demo.timlathay.com` · report `6_Testing/rv-scripts/bct-rv-report.json`
 > SRS `docs/specs/SRS_BCT_Compliance_v1.0.md` · Master plan `docs/AI/plans/bct-compliance-master-plan.md` · User guide `docs/guides/bct-tmdt-user-guide.md`

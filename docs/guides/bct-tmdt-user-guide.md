@@ -41,7 +41,7 @@ Vạn An làm sẵn phần "mặt tiền" của hồ sơ:
 2. Chọn đúng cửa hàng cần khai (nếu quản lý nhiều shop)
 3. Menu hamburger → nhóm **Cấu hình & thiết lập** → **Hồ sơ TMĐT** (đường dẫn: `/settings/tmdt-profile`)
 
-> Menu chỉ hiện khi bạn là Owner và đã chọn cửa hàng. Nhân viên (Staff/Kế toán/Thủ kho) không thấy mục này trong menu — xem mục §6 về giới hạn hiện tại.
+> Menu chỉ hiện khi bạn là Owner và đã chọn cửa hàng. Nhân viên (Staff/Kế toán/Thủ kho) không thấy mục này; nếu truy cập trực tiếp bằng đường dẫn sẽ nhận thông báo chỉ chủ cửa hàng được thao tác.
 
 ### 2.2. Điền form
 
@@ -115,13 +115,13 @@ Mỗi chính sách là một trang riêng: `/store/{slug}/legal/{key}`. Bộ chu
 | Quyền và nghĩa vụ các bên | `rights` | Quyền/nghĩa vụ khi giao dịch |
 | Giới thiệu | `about` | Thông tin cửa hàng |
 
-> ⚠️ **Giới hạn hiện tại:** footer chỉ liệt kê 7 link (privacy, complaint, price, payment, delivery, warranty, terms) — các trang còn lại truy cập được qua đường dẫn trực tiếp nhưng chưa có link trong footer (xem §6).
+Footer tự liệt kê link tới tất cả trang đã xuất bản (tối đa 12). Trang chưa có nội dung sẽ không hiện link.
 
 ### 3.3. Checkbox đồng ý khi đặt hàng
 
 Với shop đã khai hồ sơ, khách thanh toán **qua giỏ hàng** (`/cart` → `/checkout`) phải tick **"Tôi đồng ý với điều khoản và chính sách của cửa hàng"** (link mở trang `terms` ở tab mới). Chưa tick thì nút đặt hàng bị khoá. Giỏ hàng có nhiều shop cùng lúc thì mỗi shop có hồ sơ sẽ có một checkbox riêng.
 
-> ⚠️ **Giới hạn hiện tại:** luồng **mua combo** (`/combo-buy/{id}`) chưa có checkbox đồng ý — chỉ hỏi họ tên + SĐT (xem §6).
+Luồng **mua combo** (`/combo-buy/{id}`) cũng có checkbox đồng ý tương tự — nút "Mua combo" chỉ mở khi đã tick.
 
 ### 3.4. Logo "Đã thông báo Bộ Công Thương"
 
@@ -137,7 +137,7 @@ Công cụ trong `tools/bct/` (Node 18+, `npm ci` trước khi dùng):
 
 | Script | Việc |
 |---|---|
-| `generate-pages.mjs` | Render 10 trang chính sách từ template + hồ sơ tenant → đẩy lên storefront |
+| `generate-pages.mjs` | Render 12 trang chính sách từ template + hồ sơ tenant → đẩy lên storefront |
 | `audit-site.cjs` | Kiểm tra storefront đủ điều kiện nộp hồ sơ (exit 1 nếu FAIL) |
 | `capture-pages.cjs` | Chụp 8 file PDF đúng thứ tự dòng đính kèm của form online.gov.vn |
 | `dossier-map.json` | Bản đồ trang → file PDF → dòng đính kèm |
@@ -170,12 +170,13 @@ Ops nhận yêu cầu, sửa phần liên quan (thường là nội dung trang c
 
 ## 6. Điểm đã biết cần nâng cấp (QC 2026-12-28)
 
-Các vấn đề phát hiện khi chạy nghiệp vụ đầy đủ trên demo — đang theo dõi để sửa, **không phải** hành vi đúng:
+Các vấn đề phát hiện khi chạy nghiệp vụ đầy đủ trên demo. **K1–K6 đã sửa và verify lại trên demo 2026-12-28** (PR #229 + re-seed nội dung thật) — xem `docs/AI/reports/bct-qc-report-2026-12-28.md` mục "Fix verification":
 
-| # | Vấn đề | Ảnh hưởng | Mức |
-|---|---|---|---|
-| K1 | Nhân viên (Staff/Kế toán/Thủ kho...) mở trực tiếp `/settings/tmdt-profile` vẫn xem & **sửa được** hồ sơ (menu đã ẩn nhưng trang + API chưa chặn) | Nhân viên có thể sửa thông tin pháp lý của shop; CCCD đã che nhưng STK ngân hàng vẫn hiện | Cao — cần giới hạn Owner |
-| K2 | Footer chỉ link 7/12 trang chính sách (`returnService`, `support`, `about`, `conditions`, `rights` không có link) | Trang bắt buộc hồ sơ không tìm thấy bằng điều hướng — rủi ro bị đánh giá thiếu khi audit | Trung bình |
-| K3 | Trang `conditions` + `rights` (điều kiện hạn chế + quyền nghĩa vụ — bắt buộc theo mẫu hồ sơ) chưa có tiêu đề tiếng Việt trong StoreLegal | 2 trang bắt buộc render thiếu heading chuẩn | Trung bình |
-| K4 | Luồng mua combo không có checkbox đồng ý | Consent chỉ áp cho checkout giỏ hàng | Trung bình |
-| K5 | Thông báo lỗi validation lộ tên kỹ thuật (`sellerType là ca-nhan`, viết thường) | Trải nghiệm kém chuyên nghiệp | Thấp |
+| # | Vấn đề | Trạng thái |
+|---|---|---|
+| K1 | Nhân viên mở trực tiếp `/settings/tmdt-profile` vẫn sửa được hồ sơ | ✅ Đã chặn — API chỉ nhận Owner (staff GET/PUT → 403, UI báo "chỉ chủ cửa hàng") |
+| K2 | Footer chỉ link 7/12 trang | ✅ Đã sửa — footer render theo `pageKeys` của disclosure, đủ 12 link |
+| K3 | `conditions` + `rights` thiếu title/canonical | ✅ Đã thêm vào catalog chuẩn 12 trang |
+| K4 | Mua combo không có checkbox đồng ý | ✅ Đã thêm — nút mua khoá tới khi tick |
+| K5 | Validation message lộ tên kỹ thuật | ✅ Đã sửa — message tiếng Việt thân thiện |
+| K6 | Trang legal seed nội dung demo ngắn | ✅ Đã re-seed bằng bộ template chuẩn NĐ30 (generate-pages.mjs) |

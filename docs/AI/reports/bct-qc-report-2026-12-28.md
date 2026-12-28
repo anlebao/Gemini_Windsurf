@@ -5,9 +5,9 @@
 
 ## Go/No-Go
 
-**No-Go cho pilot thật** cho tới khi K1 (staff write) được chặn — hồ sơ pháp lý là dữ liệu trọng yếu, nhân viên sửa được là rủi ro tuân thủ + audit-trail. K2+K3 cần sửa trước khi nộp hồ sơ thật (trang bắt buộc không link được = audit Sở CT có thể fail). K4/K5 không chặn pilot nhưng nên fix cùng đợt.
+**Go về mặt kỹ thuật (2026-12-28 chiều):** toàn bộ K1–K6 đã fix + verify lại trên demo, `audit-site.cjs` = 0 FAIL — xem mục "Fix verification" cuối report. Còn lại là việc business G0 (đối chiếu luật, giá concierge, tuyển pilot).
 
-Điều kiện vận hành: sau khi fix K1–K3, chạy lại `audit-site.cjs` phải 0 FAIL.
+~~No-Go cho pilot thật cho tới khi K1 (staff write) được chặn~~ — K1 đã chặn Owner-only, verify 403 trên demo.
 
 ## Test matrix
 
@@ -85,3 +85,27 @@
 3. Staff GET/PUT legal-profile → 403 (sau khi fix K1)
 4. Multi-tenant cart: checkbox per profile-tenant
 5. `audit-site.cjs` trong CI nightly chống storefront demo
+
+---
+
+## Fix verification (2026-12-28 chiều — sau PR #229 + K6 re-seed)
+
+Code fix K1–K5 merge `main` (`8edd47c1`), cherry-pick `develop` (`46e945b2`), deploy demo. K6: re-seed 12 trang legal nội dung chuẩn NĐ30 bằng `generate-pages.mjs` (profile `tmdt-profile.demo-van-an-trading.json`).
+
+| Finding | Verify trên demo | Kết quả |
+|---|---|---|
+| K1 staff write | staff GET/PUT `api/v1/tenants/me/legal-profile` → **403**; owner GET → 200; anon → 401 | ✅ PASS |
+| K2 footer links | `audit-site.cjs` → **"Footer link tới 12/12 trang legal"**, 0 FAIL | ✅ PASS |
+| K3 canonical keys | disclosure `pageKeys` = đủ 12 keys (gồm `conditions`, `rights`) | ✅ PASS |
+| K4 combo consent | `/combo-buy/{id}` (cafe combo) hiện checkbox "Tôi đồng ý với điều khoản và chính sách của Vạn An Cafe" + link terms; nút Mua **disabled** khi chưa tick, enabled sau tick | ✅ PASS |
+| K5 friendly message | PUT CCCD `123` → `"cccd":"Số CCCD phải gồm đúng 12 chữ số."` — không còn `sellerType là ca-nhan` | ✅ PASS |
+| K6 stub content | 12/12 trang upsert nội dung NĐ30 thật (privacy 3682 ký tự, rights 3068...); audit toàn bộ trang 200 + nội dung thật | ✅ PASS |
+| Re-audit tổng | `audit-site.cjs --base trading-demo` → **Không có mục FAIL** | ✅ PASS |
+
+**Ghi chú RV:**
+- Cafe (negative tenant) được seed tạm profile để test K4 positive (combo thuộc tenant cafe — ShopERP demo scope 1 tenant `Seed:TenantId`); **đã xóa sạch** sau test — cafe disclosure về 404, storefront không footer.
+- Combo test `cb0b0000-...` trên tenant trading đã xóa.
+- Badge demo đặt lại `Confirmed` + `MoitBadgeHtml` dạng link (URL online.gov.vn giả) — footer hiện badge "Đã thông báo Bộ Công Thương".
+- Gotcha mới: `docker compose up` trên demo host **bắt buộc** `--env-file .env.demo`, thiếu thì gateway crash-loop `Jwt:Secret missing`; admin PUT legal-profile cần body PascalCase (`DossierStatus`...).
+
+**Kết luận:** toàn bộ findings đã đóng trên demo. Điều kiện vận hành "audit 0 FAIL" đạt → sẵn sàng bước G0 business (verify luật + pilot).

@@ -1,0 +1,156 @@
+{
+  "gw": "https://api2-demo.timlathay.com",
+  "kl": "https://trading-demo.timlathay.com",
+  "tenant": "a5b6c7d8-1234-5678-9abc-def012345678",
+  "slug": "van-an-trading",
+  "at": "2026-12-27T16:47:09.258Z",
+  "pass": 18,
+  "structOnly": 4,
+  "fail": 1,
+  "results": [
+    {
+      "name": "legal-disclosure 200",
+      "ok": true,
+      "detail": "status=200",
+      "structOnly": false
+    },
+    {
+      "name": "disclosure has seeded taxCode (positive-data)",
+      "ok": true,
+      "detail": "{\"legalName\":\"Vạn An Trading Co. (DN vừa TT 133)\",\"sellerType\":\"ca-nhan\",\"representativeName\":\"Nguyen Van BCT\",\"representativeTitle\":null,\"taxCode\":\"0301234567\",\"address\":\"123 Le Loi, Q.1, TP.HCM\",\"co",
+      "structOnly": false
+    },
+    {
+      "name": "disclosure NOT leaking CCCD",
+      "ok": true,
+      "detail": "seeded CCCD absent from payload",
+      "structOnly": false
+    },
+    {
+      "name": "disclosure NOT leaking bank number",
+      "ok": true,
+      "detail": "seeded bank number absent",
+      "structOnly": false
+    },
+    {
+      "name": "legal-pages/privacy 200 + nội dung",
+      "ok": true,
+      "detail": "status=200 len=392",
+      "structOnly": false
+    },
+    {
+      "name": "legal-pages/complaint 200 + nội dung",
+      "ok": true,
+      "detail": "status=200 len=396",
+      "structOnly": false
+    },
+    {
+      "name": "legal-pages/price 200 + nội dung",
+      "ok": true,
+      "detail": "status=200 len=388",
+      "structOnly": false
+    },
+    {
+      "name": "legal-pages/payment 200 + nội dung",
+      "ok": true,
+      "detail": "status=200 len=392",
+      "structOnly": false
+    },
+    {
+      "name": "legal-pages/delivery 200 + nội dung",
+      "ok": true,
+      "detail": "status=200 len=394",
+      "structOnly": false
+    },
+    {
+      "name": "legal-pages/warranty 200 + nội dung",
+      "ok": true,
+      "detail": "status=200 len=394",
+      "structOnly": false
+    },
+    {
+      "name": "legal-pages/returnService 200 + nội dung",
+      "ok": true,
+      "detail": "status=200 len=404",
+      "structOnly": false
+    },
+    {
+      "name": "legal-pages/terms 200 + nội dung",
+      "ok": true,
+      "detail": "status=200 len=388",
+      "structOnly": false
+    },
+    {
+      "name": "legal-pages/support 200 + nội dung",
+      "ok": true,
+      "detail": "status=200 len=392",
+      "structOnly": false
+    },
+    {
+      "name": "legal-pages/about 200 + nội dung",
+      "ok": true,
+      "detail": "status=200 len=388",
+      "structOnly": false
+    },
+    {
+      "name": "legal-pages/bogus-key → 404",
+      "ok": true,
+      "detail": "status=404",
+      "structOnly": true
+    },
+    {
+      "name": "unknown tenant → 404",
+      "ok": true,
+      "detail": "status=404",
+      "structOnly": true
+    },
+    {
+      "name": "tenant profile w/o token → 401/403",
+      "ok": true,
+      "detail": "status=401",
+      "structOnly": true
+    },
+    {
+      "name": "admin profile w/o token → 401/403",
+      "ok": true,
+      "detail": "status=401",
+      "structOnly": true
+    },
+    {
+      "name": "admin reads profile (seeding exists)",
+      "ok": true,
+      "detail": "status=200",
+      "structOnly": false
+    },
+    {
+      "name": "tenant reads own profile + CCCD visible to owner",
+      "ok": true,
+      "detail": "status=200",
+      "structOnly": false
+    },
+    {
+      "name": "store /store/van-an-trading 200",
+      "ok": true,
+      "detail": "status=200",
+      "structOnly": false
+    },
+    {
+      "name": "store HTML has legal footer marker",
+      "ok": false,
+      "detail": "len=15261",
+      "structOnly": false
+    },
+    {
+      "name": "legal/privacy page 200",
+      "ok": true,
+      "detail": "status=200",
+      "structOnly": false
+    }
+  ],
+  "errors": [
+    {
+      "name": "store HTML has legal footer marker",
+      "detail": "len=15261"
+    }
+  ]
+}
