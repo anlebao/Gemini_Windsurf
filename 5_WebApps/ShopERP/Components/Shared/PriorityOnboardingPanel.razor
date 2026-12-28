@@ -6,6 +6,7 @@
 @using VanAn.ShopERP.Services.Priority
 @inject IPriorityOnboardingGatewayClient OnboardingClient
 @inject IShopFeatureSettingsService FeatureSettings
+@inject VanAn.CoreHub.Services.Priority.IPriorityMechanismGate MechanismGate
 @inject ITenantProvider TenantProvider
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IJSRuntime JS
@@ -148,6 +149,9 @@
 
             // Tương tự scan panel — behind feature flag, fail-open.
             if (!await FeatureSettings.IsEnabledAsync(_tenantId, "Priority_Enabled")) return;
+
+            // C3: mechanism gate — flag StaffAssistedOnboarding OFF → ẩn panel (trước đây write-only).
+            if (!await MechanismGate.IsActiveAsync(VanAn.Shared.Domain.PriorityMechanism.StaffAssistedOnboarding, _tenantId)) return;
 
             _plans = await FetchPlansAsync();
             _planCode = _plans.FirstOrDefault()?.Code;

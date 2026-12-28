@@ -253,10 +253,14 @@ public class PriorityPlanPurchaseTests
 
     // ── T3 regression: monthly legacy flow không đổi ─────────────────
 
-    [Fact(DisplayName = "PR6C-plan-T9: legacy SubscribeAsync(period) vẫn hoạt động — không credit grant")]
+    [Fact(DisplayName = "PR6C-plan-T9: SubscribeAsync(period) = catalog adapter — resolve plan đúng period + grant credit")]
     public async Task LegacySubscribe_Unchanged()
     {
         var (scope, svc, _, wallet, _) = CreateSut();
+        // C4: period-path map sang catalog plan (single price source) → qua uniform
+        // SubscribePlanAsync, cần plan + mechanism ON như mọi plan purchase.
+        await SeedPlanAsync(scope, "vip-monthly", 99_000m, 30, autoRenew: true,
+            CreditExpiryPolicy.NeverExpires, mechanism: PriorityMechanism.Subscription);
         var result = await svc.SubscribeAsync(CustomerA, SubscriptionPeriod.Monthly, null, T0);
         result.Success.Should().BeTrue(result.Error ?? "ok");
 
@@ -266,8 +270,8 @@ public class PriorityPlanPurchaseTests
 
         var sub = await scope.Context.PrioritySubscriptions.IgnoreQueryFilters().FirstAsync();
         sub.Status.Should().Be(PrioritySubscriptionStatus.Active);
-        sub.PlanCode.Should().BeNull("legacy path không có plan");
+        sub.PlanCode.Should().Be("vip-monthly", "C4: period-path giờ resolve sang catalog plan");
         var view = await wallet.GetMyWalletAsync(CustomerA);
-        view.HasAccount.Should().BeFalse("legacy path không grant credit");
+        view.HasAccount.Should().BeTrue("uniform path → credit grant như plan purchase");
     }
 }

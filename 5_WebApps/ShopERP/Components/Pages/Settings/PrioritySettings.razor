@@ -134,7 +134,7 @@
                         @foreach (var h in _history)
                         {
                             <tr>
-                                <td>v@h.Version</td>
+                                <td>v@(h.Version)</td>
                                 <td>@ModeLabel(h.ServiceFeeMode)</td>
                                 <td>@FeeSummary(h)</td>
                                 <td>@h.EffectiveFrom.ToLocalTime().ToString("dd/MM/yy HH:mm")</td>

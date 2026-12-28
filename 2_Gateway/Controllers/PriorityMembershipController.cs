@@ -44,7 +44,11 @@ public class PriorityMembershipController(
             customerId!.Value, ct: HttpContext.RequestAborted));
     }
 
-    /// <summary>Subscribe gói Premium — tạo payment link (Tingee/VietQR) cho kỳ đầu.</summary>
+    /// <summary>
+    /// Subscribe gói Premium — tạo payment link (Tingee/VietQR) cho kỳ đầu.
+    /// C4: thin adapter — period resolve sang catalog plan; caller mới nên dùng
+    /// POST subscribe-plan với planCode tường minh (single price source = catalog).
+    /// </summary>
     [HttpPost("subscribe")]
     [AllowAnonymous]
     [EnableRateLimiting("priority-write")]
@@ -54,8 +58,8 @@ public class PriorityMembershipController(
         if (error is not null) return error;
         if (!await SubscriptionAllowedAsync(HttpContext.RequestAborted))
             return StatusCode(503, new { error = "membership_disabled" });
-        if (!Enum.IsDefined(req.Period))
-            return BadRequest(new { error = "period phải là Monthly (1) hoặc Annual (2)." });
+        if (!Enum.IsDefined(req.Period) || req.Period == SubscriptionPeriod.Ticket)
+            return BadRequest(new { error = "period phải là Monthly (1) hoặc Annual (2); vé mua qua subscribe-plan." });
 
         var result = await subscriptionService.SubscribeAsync(
             customerId!.Value, req.Period, req.ReturnUrl, ct: HttpContext.RequestAborted);

@@ -110,12 +110,21 @@ public class PriorityStaffControllerTests : IDisposable
     private PriorityStaffController NewController(
         IServiceScope scope, Guid tenant, Guid staffUserId, string role)
     {
+        // C2: mọi staff endpoint giờ qua RequireVipEligibleAsync — actor role "Staff"
+        // phải tồn tại như một nhân viên VIP đủ điều kiện (assignment + shift + active).
+        if (role == "Staff")
+        {
+            var db = Db(scope);
+            SeedStaffUser(db, tenant, staffUserId, UserRole.Staff);
+            db.SaveChanges();
+        }
         var c = new PriorityStaffController(
             scope.ServiceProvider.GetRequiredService<IPriorityStaffInboxService>(),
             scope.ServiceProvider.GetRequiredService<IPriorityRealtimeTokenService>(),
             scope.ServiceProvider.GetRequiredService<IStaffPushSubscriptionService>(),
             scope.ServiceProvider.GetRequiredService<IShopFeatureSettingsService>(),
-            Mock.Of<IPriorityPresentationCheckinService>());
+            Mock.Of<IPriorityPresentationCheckinService>(),
+            scope.ServiceProvider.GetRequiredService<IPriorityStaffEligibilityService>());
         var claims = new List<Claim>
         {
             new("tenant_id", tenant.ToString()),
@@ -149,13 +158,19 @@ public class PriorityStaffControllerTests : IDisposable
 
     private static void SeedStaffUser(ShopERPDbContext db, Guid tenant, Guid id, UserRole role, bool onShift = true)
     {
-        var u = DemoUser.Create(new TenantId(tenant), $"u_{Guid.NewGuid():N}", "hash", $"staff-{id:N}", role);
-        typeof(DemoUser).GetProperty(nameof(DemoUser.Id))!.SetValue(u, id);
-        db.Users.Add(u);
-        if (onShift) db.Shifts.Add(new Shift(new TenantId(tenant), ShiftType.Morning, id));
+        // Idempotent — NewController auto-seed actor Staff nên seed tay sau đó phải no-op.
+        if (!db.Users.IgnoreQueryFilters().Any(u => u.Id == id))
+        {
+            var u = DemoUser.Create(new TenantId(tenant), $"u_{Guid.NewGuid():N}", "hash", $"staff-{id:N}", role);
+            typeof(DemoUser).GetProperty(nameof(DemoUser.Id))!.SetValue(u, id);
+            db.Users.Add(u);
+        }
+        if (onShift && !db.Shifts.IgnoreQueryFilters().Any(s => s.StaffUserId == id && s.EndTime == null))
+            db.Shifts.Add(new Shift(new TenantId(tenant), ShiftType.Morning, id));
         // PR-D: eligibility cứng — seed assignment để giữ semantics "eligible khi đủ điều kiện
         // khác". Case không-assignment cover ở VipStaffAssignmentTests.
-        db.VipStaffAssignments.Add(VipStaffAssignment.Create(new TenantId(tenant), id, Guid.NewGuid()));
+        if (!db.VipStaffAssignments.IgnoreQueryFilters().Any(a => a.StaffUserId == id))
+            db.VipStaffAssignments.Add(VipStaffAssignment.Create(new TenantId(tenant), id, Guid.NewGuid()));
     }
 
     private static int Status(IActionResult r) => r switch

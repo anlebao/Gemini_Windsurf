@@ -52,10 +52,16 @@ public class PriorityOnboardingLinkTests
                 configData["PriorityOnboarding:MagicBaseUrl"] = MagicBase;
             var config = new ConfigurationBuilder().AddInMemoryCollection(configData).Build();
 
+            var gate = new Mock<IPriorityMechanismGate>();
+            gate.Setup(g => g.IsActiveAsync(
+                    It.IsAny<PriorityMechanism>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+
             Controller = new InternalPriorityOnboardingController(
                 Scope.Context,
                 Mock.Of<IPrioritySubscriptionService>(),
                 Mock.Of<IPriorityGrantService>(),
+                gate.Object,
                 Mock.Of<IPriorityStaffCheckinService>(),
                 SessionGateway.Object,
                 config)

@@ -27,6 +27,7 @@ public class InternalPriorityOnboardingController(
     IVanAnDbContext db,
     IPrioritySubscriptionService subscriptionService,
     IPriorityGrantService grantService,
+    IPriorityMechanismGate mechanismGate,
     VanAn.Gateway.Services.Priority.IPriorityStaffCheckinService staffCheckins,
     VanAn.Gateway.Services.Priority.IPrioritySessionGatewayService sessionGateway,
     IConfiguration configuration) : ControllerBase
@@ -46,6 +47,9 @@ public class InternalPriorityOnboardingController(
             return BadRequest(new { error = "tenant_staff_required" });
         if (string.IsNullOrWhiteSpace(req.PlanCode))
             return BadRequest(new { error = "plan_required" });
+        // C3: flag ONB-3 OFF → chặn ngay tại Gateway, không chỉ UI/ShopERP proxy.
+        if (!await mechanismGate.IsActiveAsync(PriorityMechanism.StaffAssistedOnboarding, req.TenantId, ct))
+            return StatusCode(503, new { error = "mechanism_disabled" });
 
         // PR-B (magic QR): luôn mint bootstrap token qua ShopERP — khách quét là auto-login,
         // không cần OTP, kể cả khách đã có tài khoản. Subscribe xảy ra lúc consume
@@ -97,6 +101,8 @@ public class InternalPriorityOnboardingController(
             return BadRequest(new { error = "tenant_staff_required" });
         if (string.IsNullOrWhiteSpace(req.Reason) || req.Reason.Trim().Length < 10)
             return BadRequest(new { error = "reason_min_length" });
+        if (!await mechanismGate.IsActiveAsync(PriorityMechanism.StaffAssistedOnboarding, req.TenantId, ct))
+            return StatusCode(503, new { error = "mechanism_disabled" });
 
         var customerId = await ResolveCustomerByPhoneAsync(req.CustomerPhone, ct);
         if (customerId is null)

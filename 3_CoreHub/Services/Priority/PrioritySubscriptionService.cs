@@ -120,76 +120,35 @@ public class PrioritySubscriptionService(
     IPrioritySalesModeResolver? salesModeResolver = null)
     : IPrioritySubscriptionService
 {
+    /// <summary>
+    /// C4 (QC 2026-12-28): DEPRECATED surface — period-only subscribe giờ là thin adapter
+    /// map period → catalog plan rồi đi uniform path <see cref="SubscribePlanAsync"/>.
+    /// Single price source = PriorityPlanCatalogs; config PriorityMembership:*PriceVnd
+    /// không còn được đọc (drift giữa 2 nguồn giá gây price_not_configured trên demo).
+    /// Caller mới dùng subscribe-plan với PlanCode tường minh.
+    /// </summary>
     public async Task<PrioritySubscribeResult> SubscribeAsync(
         Guid customerId, SubscriptionPeriod period, string? returnUrl = null,
         DateTime? nowUtc = null, CancellationToken ct = default)
     {
         if (!IsEnabled())
             return PrioritySubscribeResult.Fail("membership_disabled");
-        var now = (nowUtc ?? DateTime.UtcNow).ToUniversalTime();
-        var price = PriceFor(period);
-        if (price <= 0)
+        if (period == SubscriptionPeriod.Ticket)
+            return PrioritySubscribeResult.Fail("price_not_configured"); // vé mua theo PlanCode tường minh
+
+        // Inverse của derivation trong SubscribePlanAsync: AutoRenew + DurationDays >62 = Annual,
+        // ≤62 = Monthly. Chọn platform plan rẻ nhất khớp — deterministic khi có nhiều plan.
+        var (minDays, maxDays) = period == SubscriptionPeriod.Annual ? (63, 3660) : (1, 62);
+        var plan = (await db.PriorityPlanCatalogs.IgnoreQueryFilters()
+                .Where(p => p.IsActive && p.AutoRenew && p.TenantId == TenantId.Empty
+                    && (p.Mechanism == null || p.Mechanism == PriorityMechanism.Subscription)
+                    && p.DurationDays >= minDays && p.DurationDays <= maxDays)
+                .ToListAsync(ct))
+            .MinBy(p => p.PriceVnd); // ORDER BY client-side — SQLite không order được decimal
+        if (plan == null || plan.PriceVnd <= 0)
             return PrioritySubscribeResult.Fail("price_not_configured");
 
-        // Global rows — CustomerId-scoped query (membership là customer-global, không theo tenant).
-        var membership = await db.PriorityMemberships.IgnoreQueryFilters()
-            .FirstOrDefaultAsync(m => m.CustomerId == customerId, ct);
-        if (membership == null)
-        {
-            membership = PriorityMembership.Create(customerId, now);
-            db.PriorityMemberships.Add(membership);
-        }
-
-        var open = await db.PrioritySubscriptions.IgnoreQueryFilters()
-            .Where(s => s.MembershipId == membership.Id
-                && s.Status != PrioritySubscriptionStatus.Expired)
-            .OrderByDescending(s => s.CreatedAt)
-            .FirstOrDefaultAsync(ct);
-
-        if (open != null)
-        {
-            if (open.Status == PrioritySubscriptionStatus.PendingPayment)
-            {
-                if (open.IsPendingExpired(now, PendingTtlHours()))
-                {
-                    open.Expire();
-                }
-                else
-                {
-                    // Re-subscribe khi đang chờ → trả lại link hiện có (T1c).
-                    await db.SaveChangesAsync(ct);
-                    return new PrioritySubscribeResult(true, null, membership.Id, open.Id,
-                        open.PendingGatewayPaymentId, open.PriceVnd, open.PendingCheckoutUrl);
-                }
-            }
-            else if (open.Status == PrioritySubscriptionStatus.Cancelled)
-            {
-                // Cancelled-in-window: đã trả kỳ này → re-subscribe tạo kỳ mới sau khi hết hạn.
-                if (open.IsEffectiveAt(now))
-                    return PrioritySubscribeResult.Fail("already_subscribed");
-                open.Expire();
-            }
-            else
-            {
-                return PrioritySubscribeResult.Fail("already_subscribed");
-            }
-        }
-
-        var sub = PrioritySubscription.CreatePending(membership.Id, customerId, period, price);
-        db.PrioritySubscriptions.Add(sub);
-        try
-        {
-            var link = await paymentLinks.CreateLinkAsync(sub.Id, price, period, returnUrl, ct);
-            sub.AttachPendingPayment(link.GatewayPaymentId, link.CheckoutUrl);
-        }
-        catch (Exception ex)
-        {
-            logger?.LogError(ex, "Priority subscribe: payment link failed for customer {CustomerId}", customerId);
-            return PrioritySubscribeResult.Fail("payment_link_failed");
-        }
-        await db.SaveChangesAsync(ct);
-        return new PrioritySubscribeResult(true, null, membership.Id, sub.Id,
-            sub.PendingGatewayPaymentId, price, sub.PendingCheckoutUrl);
+        return await SubscribePlanAsync(customerId, plan.Code, returnUrl, nowUtc, ct);
     }
 
     public async Task<PaymentConfirmResult> HandlePaymentConfirmedAsync(
@@ -332,11 +291,22 @@ public class PrioritySubscriptionService(
             db.PriorityMemberships.Add(membership);
         }
 
-        var open = await db.PrioritySubscriptions.IgnoreQueryFilters()
+        var opens = await db.PrioritySubscriptions.IgnoreQueryFilters()
             .Where(s => s.MembershipId == membership.Id
                 && s.Status != PrioritySubscriptionStatus.Expired)
             .OrderByDescending(s => s.CreatedAt)
-            .FirstOrDefaultAsync(ct);
+            .ToListAsync(ct);
+        var open = opens.FirstOrDefault();
+
+        // C5 (QC 2026-12-28): guard 1 pending sub/customer — dọn mọi pending THỪA ngoài
+        // row mới nhất (race 2 request hoặc pending tạo qua path khác trước khi unify).
+        var extras = opens.Skip(1)
+            .Where(s => s.Status == PrioritySubscriptionStatus.PendingPayment).ToList();
+        if (extras.Count > 0)
+        {
+            foreach (var extra in extras) extra.Expire();
+            await db.SaveChangesAsync(ct);
+        }
 
         if (open != null)
         {
@@ -528,10 +498,4 @@ public class PrioritySubscriptionService(
 
     private int PendingTtlHours()
         => int.TryParse(config["PriorityMembership:PendingPaymentTtlHours"], out var h) && h > 0 ? h : 72;
-
-    private decimal PriceFor(SubscriptionPeriod period)
-        => decimal.TryParse(
-            config[period == SubscriptionPeriod.Annual
-                ? "PriorityMembership:AnnualPriceVnd" : "PriorityMembership:MonthlyPriceVnd"],
-            out var p) ? p : 0m;
 }

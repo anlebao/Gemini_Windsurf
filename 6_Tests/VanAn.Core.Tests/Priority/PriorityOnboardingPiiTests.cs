@@ -4,6 +4,8 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
+using VanAn.CoreHub.Services.Priority;
+using VanAn.Shared.Domain;
 using VanAn.Shared.Services;
 using VanAn.ShopERP.Controllers;
 using VanAn.ShopERP.Services.Priority;
@@ -29,7 +31,7 @@ public class PriorityOnboardingPiiTests
         features.Setup(f => f.IsEnabledAsync(It.IsAny<Guid>(), "Priority_Enabled", It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
 
-        var controller = new PriorityOnboardingController(gateway.Object, features.Object);
+        var controller = new PriorityOnboardingController(gateway.Object, features.Object, OnboardingGateOn());
         var claims = new ClaimsPrincipal(new ClaimsIdentity(new[]
         {
             new Claim("tenant_id", TenantX.ToString()),
@@ -41,6 +43,17 @@ public class PriorityOnboardingPiiTests
             HttpContext = new DefaultHttpContext { User = claims }
         };
         return controller;
+    }
+
+    // C3: onboarding surface yêu cầu cả Priority_Enabled + mechanism StaffAssistedOnboarding —
+    // mặc định gate ON cho các test PII (gate-OFF case cover ở controller-level tests riêng).
+    private static IPriorityMechanismGate OnboardingGateOn()
+    {
+        var gate = new Mock<IPriorityMechanismGate>();
+        gate.Setup(g => g.IsActiveAsync(
+                It.IsAny<PriorityMechanism>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        return gate.Object;
     }
 
     private static string Serialize(object? value)
@@ -127,7 +140,7 @@ public class PriorityOnboardingPiiTests
         var features = new Mock<IShopFeatureSettingsService>();
         features.Setup(f => f.IsEnabledAsync(It.IsAny<Guid>(), "Priority_Enabled", It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
-        var controller = new PriorityOnboardingController(gateway.Object, features.Object);
+        var controller = new PriorityOnboardingController(gateway.Object, features.Object, OnboardingGateOn());
         var claims = new ClaimsPrincipal(new ClaimsIdentity(new[]
         {
             new Claim("tenant_id", TenantX.ToString()),

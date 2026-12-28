@@ -17,7 +17,8 @@ namespace VanAn.ShopERP.Controllers;
 [Authorize(Roles = "Owner,Staff")]
 public class PriorityOnboardingController(
     IPriorityOnboardingGatewayClient gateway,
-    IShopFeatureSettingsService featureSettings) : ControllerBase
+    IShopFeatureSettingsService featureSettings,
+    VanAn.CoreHub.Services.Priority.IPriorityMechanismGate mechanismGate) : ControllerBase
 {
     private Guid TenantClaim()
         => Guid.TryParse(
@@ -34,6 +35,11 @@ public class PriorityOnboardingController(
     private async Task<bool> PriorityEnabledAsync(Guid tenant, CancellationToken ct)
         => tenant != Guid.Empty && await featureSettings.IsEnabledAsync(tenant, "Priority_Enabled", ct);
 
+    // C3: mechanism gate ONB-3 — flag Priority_StaffAssistedOnboarding OFF → chặn toàn bộ
+    // onboarding surface (link/grant/quota/grants) thay vì chỉ là write-only toggle.
+    private Task<bool> OnboardingEnabledAsync(Guid tenant, CancellationToken ct)
+        => mechanismGate.IsActiveAsync(VanAn.Shared.Domain.PriorityMechanism.StaffAssistedOnboarding, tenant, ct);
+
     public sealed record LinkRequest(string CustomerPhone, string PlanCode);
     public sealed record GrantRequest(string CustomerPhone, string Reason);
 
@@ -48,6 +54,7 @@ public class PriorityOnboardingController(
             return BadRequest(new { error = "phone_plan_required" });
 
         if (!await PriorityEnabledAsync(tenant, ct)) return NotFound(new { error = "priority_disabled" });
+        if (!await OnboardingEnabledAsync(tenant, ct)) return NotFound(new { error = "onboarding_disabled" });
         var result = await gateway.CreateOnboardingLinkAsync(tenant, staff, req.CustomerPhone, req.PlanCode, ct);
         if (!result.Success)
             return result.Error switch
@@ -77,6 +84,7 @@ public class PriorityOnboardingController(
             return BadRequest(new { error = "reason_min_length" });
 
         if (!await PriorityEnabledAsync(tenant, ct)) return NotFound(new { error = "priority_disabled" });
+        if (!await OnboardingEnabledAsync(tenant, ct)) return NotFound(new { error = "onboarding_disabled" });
         var result = await gateway.CreateGrantAsync(tenant, staff, req.CustomerPhone, req.Reason.Trim(), ct);
         if (!result.Success)
             return result.Error switch
@@ -124,6 +132,7 @@ public class PriorityOnboardingController(
         var tenant = TenantClaim();
         if (tenant == Guid.Empty) return Unauthorized();
         if (!await PriorityEnabledAsync(tenant, ct)) return NotFound(new { error = "priority_disabled" });
+        if (!await OnboardingEnabledAsync(tenant, ct)) return NotFound(new { error = "onboarding_disabled" });
         var result = await gateway.GetQuotaAsync(tenant, ct);
         if (!result.Success) return StatusCode(503, new { error = "unavailable" });
         return Ok(new { result.Used, result.Quota, result.Remaining });
@@ -137,6 +146,7 @@ public class PriorityOnboardingController(
         var tenant = TenantClaim();
         if (tenant == Guid.Empty) return Unauthorized();
         if (!await PriorityEnabledAsync(tenant, ct)) return NotFound(new { error = "priority_disabled" });
+        if (!await OnboardingEnabledAsync(tenant, ct)) return NotFound(new { error = "onboarding_disabled" });
         return Ok(await gateway.ListGrantsAsync(tenant, take, ct));
     }
 }

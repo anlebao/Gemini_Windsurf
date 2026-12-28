@@ -20,7 +20,8 @@ public class PriorityStaffController(
     IPriorityRealtimeTokenService realtimeTokens,
     IStaffPushSubscriptionService pushSubs,
     IShopFeatureSettingsService featureSettings,
-    IPriorityPresentationCheckinService presentationCheckins) : ControllerBase
+    IPriorityPresentationCheckinService presentationCheckins,
+    IPriorityStaffEligibilityService eligibility) : ControllerBase
 {
     private Guid TenantClaim()
         => Guid.TryParse(
@@ -34,6 +35,21 @@ public class PriorityStaffController(
 
     private bool IsOwner => User.IsInRole("Owner");
 
+    /// <summary>
+    /// QC 2026-12-28 (C2): PR-D hard partition enforce ở API layer — trước đây chỉ
+    /// UI/notification filter, non-VIP staff gọi thẳng API vẫn đọc được mini-profile khách.
+    /// Owner bypass (giám sát); Staff cần VipStaffAssignment + shift mở.
+    /// </summary>
+    private async Task<IActionResult?> RequireVipEligibleAsync(Guid tenant, CancellationToken ct)
+    {
+        if (IsOwner) return null;
+        var staff = StaffUserId();
+        if (staff == Guid.Empty) return Unauthorized();
+        return await eligibility.IsEligibleAsync(tenant, staff, ct)
+            ? null
+            : StatusCode(403, new { errorCode = "NOT_VIP_ELIGIBLE" });
+    }
+
     private IActionResult Map(PriorityMutationResult r) => r.Status switch
     {
         PriorityMutationStatus.Ok => Ok(new { ok = true }),
@@ -46,20 +62,22 @@ public class PriorityStaffController(
 
     /// <summary>GET /api/v1/priority/staff/realtime-token → {token, expiresAt} (≤10 phút).</summary>
     [HttpGet("realtime-token")]
-    public Task<IActionResult> GetRealtimeToken(CancellationToken ct)
+    public async Task<IActionResult> GetRealtimeToken(CancellationToken ct)
     {
         var tenant = TenantClaim();
         var staff = StaffUserId();
         if (tenant == Guid.Empty || staff == Guid.Empty)
-            return Task.FromResult<IActionResult>(Unauthorized());
+            return Unauthorized();
+        if (await RequireVipEligibleAsync(tenant, ct) is { } denied)
+            return denied;
 
         var lifetime = TimeSpan.FromMinutes(10);
         var token = realtimeTokens.CreateToken(tenant, staff, lifetime);
-        return Task.FromResult<IActionResult>(Ok(new
+        return Ok(new
         {
             token,
             expiresAt = DateTime.UtcNow + lifetime
-        }));
+        });
     }
 
     /// <summary>GET /api/v1/priority/staff/inbox?includeCompleted=false&take=50</summary>
@@ -70,6 +88,8 @@ public class PriorityStaffController(
         var tenant = TenantClaim();
         if (tenant == Guid.Empty)
             return Unauthorized();
+        if (await RequireVipEligibleAsync(tenant, ct) is { } denied)
+            return denied;
 
         var result = await inbox.GetInboxAsync(
             tenant, StaffUserId(), includeCompleted, take <= 0 ? 50 : take, ct);
@@ -80,37 +100,54 @@ public class PriorityStaffController(
 
     /// <summary>GET /api/v1/priority/staff/eligible — dropdown cho assign (staff ids, not PII).</summary>
     [HttpGet("eligible")]
-    public async Task<IActionResult> GetEligible(
-        [FromServices] IPriorityStaffEligibilityService eligibility, CancellationToken ct)
+    public async Task<IActionResult> GetEligible(CancellationToken ct)
     {
         var tenant = TenantClaim();
         if (tenant == Guid.Empty)
             return Unauthorized();
         if (!await featureSettings.IsEnabledAsync(tenant, "Priority_Enabled", ct))
             return StatusCode(403, new { errorCode = "PRIORITY_DISABLED" });
+        if (await RequireVipEligibleAsync(tenant, ct) is { } denied)
+            return denied;
         return Ok(await eligibility.GetEligibleStaffAsync(tenant, ct));
     }
 
     /// <summary>POST /api/v1/priority/staff/sessions/{sessionId}/acknowledge</summary>
     [HttpPost("sessions/{sessionId:guid}/acknowledge")]
     public async Task<IActionResult> Acknowledge(Guid sessionId, CancellationToken ct)
-        => Map(await inbox.AcknowledgeAsync(TenantClaim(), sessionId, StaffUserId(), ct));
+    {
+        var tenant = TenantClaim();
+        if (tenant == Guid.Empty) return Unauthorized();
+        if (await RequireVipEligibleAsync(tenant, ct) is { } denied)
+            return denied;
+        return Map(await inbox.AcknowledgeAsync(tenant, sessionId, StaffUserId(), ct));
+    }
 
     /// <summary>POST /api/v1/priority/staff/sessions/{sessionId}/assign {staffUserId}</summary>
     [HttpPost("sessions/{sessionId:guid}/assign")]
     public async Task<IActionResult> Assign(
         Guid sessionId, [FromBody] PriorityAssignRequest request, CancellationToken ct)
     {
+        var tenant = TenantClaim();
+        if (tenant == Guid.Empty) return Unauthorized();
         if (request is null || request.StaffUserId == Guid.Empty)
             return BadRequest(new { errorCode = "STAFF_USER_ID_REQUIRED" });
+        if (await RequireVipEligibleAsync(tenant, ct) is { } denied)
+            return denied;
         return Map(await inbox.AssignAsync(
-            TenantClaim(), sessionId, StaffUserId(), IsOwner, request.StaffUserId, ct));
+            tenant, sessionId, StaffUserId(), IsOwner, request.StaffUserId, ct));
     }
 
     /// <summary>POST /api/v1/priority/staff/sessions/{sessionId}/complete</summary>
     [HttpPost("sessions/{sessionId:guid}/complete")]
     public async Task<IActionResult> Complete(Guid sessionId, CancellationToken ct)
-        => Map(await inbox.CompleteAsync(TenantClaim(), sessionId, StaffUserId(), IsOwner, ct));
+    {
+        var tenant = TenantClaim();
+        if (tenant == Guid.Empty) return Unauthorized();
+        if (await RequireVipEligibleAsync(tenant, ct) is { } denied)
+            return denied;
+        return Map(await inbox.CompleteAsync(tenant, sessionId, StaffUserId(), IsOwner, ct));
+    }
 
     /// <summary>POST /api/v1/priority/staff/push/subscribe {subscriptionJson, userAgent?}</summary>
     [HttpPost("push/subscribe")]
@@ -121,6 +158,8 @@ public class PriorityStaffController(
         var staff = StaffUserId();
         if (tenant == Guid.Empty || staff == Guid.Empty)
             return Unauthorized();
+        if (await RequireVipEligibleAsync(tenant, ct) is { } denied)
+            return denied;
         if (request is null || string.IsNullOrWhiteSpace(request.SubscriptionJson))
             return BadRequest(new { errorCode = "SUBSCRIPTION_REQUIRED" });
 
@@ -163,6 +202,8 @@ public class PriorityStaffController(
         var staff = StaffUserId();
         if (tenant == Guid.Empty || staff == Guid.Empty)
             return Unauthorized();
+        if (await RequireVipEligibleAsync(tenant, ct) is { } denied)
+            return denied;
         if (request?.TenantId != tenant)
             return StatusCode(403, new { errorCode = "TENANT_MISMATCH" });
         if (string.IsNullOrWhiteSpace(request.QrPayload))

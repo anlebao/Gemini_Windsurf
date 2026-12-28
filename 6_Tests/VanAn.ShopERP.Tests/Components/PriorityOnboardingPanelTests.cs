@@ -28,6 +28,14 @@ public class PriorityOnboardingPanelTests : ComponentTestBase
             .ReturnsAsync(featureOn);
         Services.AddSingleton(mockSettings.Object);
 
+        // C3: panel gate bằng mechanism StaffAssistedOnboarding — base default = OFF,
+        // test này cần ON để panel render.
+        var mockGate = new Mock<VanAn.CoreHub.Services.Priority.IPriorityMechanismGate>();
+        mockGate.Setup(g => g.IsActiveAsync(
+                It.IsAny<VanAn.Shared.Domain.PriorityMechanism>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        Services.AddSingleton(mockGate.Object);
+
         // Plans fetch qua GatewayInternal — 1 plan đủ để hiện nút.
         Services.AddSingleton<IHttpClientFactory>(new FakeHttpFactory());
 
@@ -113,5 +121,23 @@ public class PriorityOnboardingPanelTests : ComponentTestBase
             cut.Find("[data-testid='onboarding-qr-result']").Should().NotBeNull();
         }, TimeSpan.FromSeconds(5));
         cut.FindAll("[data-testid='onboarding-new-customer']").Should().BeEmpty();
+    }
+
+    [Fact(DisplayName = "C3 regression: mechanism StaffAssistedOnboarding OFF → panel không render")]
+    public async Task MechanismOff_PanelHidden()
+    {
+        // KHÔNG override gate — ComponentTestBase default IsActiveAsync=false (flag OFF).
+        var mockSettings = new Mock<IShopFeatureSettingsService>();
+        mockSettings.Setup(s => s.IsEnabledAsync(It.IsAny<Guid>(), "Priority_Enabled", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        Services.AddSingleton(mockSettings.Object);
+        Services.AddSingleton<IHttpClientFactory>(new FakeHttpFactory());
+        Services.AddSingleton(new Mock<IPriorityOnboardingGatewayClient>().Object);
+
+        var cut = RenderComponent<PriorityOnboardingPanel>();
+        await Task.Delay(300);
+
+        cut.FindAll("[data-testid='priority-onboarding-panel']").Should().BeEmpty(
+            "flag StaffAssistedOnboarding OFF phải ẩn toàn bộ panel (trước đây write-only)");
     }
 }
