@@ -298,6 +298,7 @@ TREO: RV demo host (Tailscale bootstrap) — gom PR6C+PR6D+PR6E. Con lai: PR6F.
 > Full log: `docs/AI/project_state_archive.md`
 
 * **2026-12-28 (HTX docs↔code↔demo audit + unify merge):** đối chiếu `docs/HopTacXa` với codebase + demo host → 15 sai lệch · merge develop→main (`2ef4f12d`, 21 conflicts resolved, build 0-err, tests 257/257) · fixes `44502b9d` (charity link config-driven, members endpoint tenant-status, portal guide v1.1) · instance hoptacxa đã có trên demo (#209 closable) · `~/repo` không phải git repo.
+* **2026-12-28 (HTX deploy + seed + RV pass):** PR #230 merged → main/develop đồng bộ `56f9cb16` → CD Dev build :dev → dev-watch auto-pull, gateway/shoperp/khachlink restart · seed 2 tenant-member (Vạn An Cafe + Trading) vào HTX `3c0b2535` → `memberCount=2`, portal "Cửa hàng thành viên" 2 cards · charity link → `trading-demo` (scp `khachlink-appsettings.demo.json` lên host — `~/repo` không tự sync) · member-as-User endpoints live · `7a1bb6ef` page title portal theo instance Label (editable /admin/khachlink-instances).
 * **2026-12-28 (Priority QC fix batch C1–C7):** implement 5 items approved trên develop `907ed498` (worktree pr5) — security C1/C2, flag-gate C3, single-price-source C4+C5, consent/audit C6, Razor C7 · tests 680 xanh · demo PG 2 pending test subs expired · chờ push + deploy + RV.
 * **2026-12-27 (BCT COMPLIANCE kickoff):** khảo sát repo skill `thong-bao-website-bct` → cài vào `.devin/skills/` · SRS + master plan + task card approved `b26eb13d` (concierge-first, tenant Vạn An, KhachLink storefront) · Devin Cloud blueprint verify: Linux build VanAn.sln 0-error, vá powershell MS-repo + dotnet-ef `8.*` · dispatch G1 cloud session `68c80276` (Domain+Gateway) · local: `tools/bct/` + RV sweep script (untracked).
 * **2026-12-27 (VIP Silo done + 4 bug fixes từ RV):** feature/vip-silo → develop FF `97f56694` (PR7A–F, ~107 tests mới) · RV API chain PASS toàn bộ trên demo · browser RV (Devin tab) verify CTA/picker/wallet/checkout · fixes `7a1c315a` `6a5d1971` `4d1cbcc6` `3c93128f` `1d9e7039` · QC env plan + 3 task cards `47870d9c` · deploy lessons `f5022ef5` · CI đỏ 2 commit do T2 (đã fix).
@@ -307,7 +308,7 @@ TREO: RV demo host (Tailscale bootstrap) — gom PR6C+PR6D+PR6E. Con lai: PR6F.
 * **2026-12-19 (VANAN DEMO HOST LIVE):** Debian 13 unattended trên HP 4GB + CF tunnel · mass-provision + firstboot + make-demo-usb v3 · RV sweep 26+17 PASS · seeding done (instance + metering 100k + tenants).
 * **2026-12-15 (PRIORITY SRS v2.0 + 13 cards):** consent engine PR1A–D implemented + RV prod; PR2A/B/C done 16/12.
 
-> **Last Updated:** 2026-12-28 · **Current Branch:** `merge/develop-into-main` → main (merge develop↔main unify + HTX portal fixes `44502b9d`)
+> **Last Updated:** 2026-12-28 · **Current Branch:** `main` @ `7a1bb6ef` · `develop` @ `7a1bb6ef` (đồng bộ — HTX portal title fix)
 
 
 ---
