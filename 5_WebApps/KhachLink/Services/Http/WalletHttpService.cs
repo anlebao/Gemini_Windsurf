@@ -33,6 +33,7 @@ public class WalletHttpService(IHttpClientFactory httpClientFactory, ILogger<Wal
                     Success = true,
                     Balance = data?.Balance ?? 0m,
                     CodHeld = data?.CodHeld ?? 0m,
+                    BondHeld = data?.BondHeld ?? 0m,
                     AvailableBalance = data?.AvailableBalance ?? 0m,
                     Transactions = data?.Transactions ?? new List<WalletTransactionResponse>()
                 };
@@ -324,6 +325,7 @@ public class WalletHttpService(IHttpClientFactory httpClientFactory, ILogger<Wal
     {
         public decimal Balance { get; set; }
         public decimal CodHeld { get; set; }
+        public decimal BondHeld { get; set; }
         public decimal AvailableBalance { get; set; }
         public List<WalletTransactionResponse> Transactions { get; set; } = new();
     }
@@ -397,6 +399,7 @@ public class WalletHttpService(IHttpClientFactory httpClientFactory, ILogger<Wal
         public bool Success { get; set; }
         public decimal Balance { get; set; }
         public decimal CodHeld { get; set; }
+        public decimal BondHeld { get; set; }
         public decimal AvailableBalance { get; set; }
         public List<WalletTransactionResponse> Transactions { get; set; } = new();
         public string? ErrorMessage { get; set; }

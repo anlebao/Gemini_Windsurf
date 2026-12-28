@@ -5407,7 +5407,10 @@ namespace VanAn.Shared.Domain
         SmsOtpFee = 13,          // SMS OTP verification fee deducted from deposit wallet
         // Settlement Batch-3 (TC-08, Q1) — shipper nộp tiền COD thu hộ về chủ sở hữu
         Remittance = 14,         // Shipper remits collected COD (Marketplace→shop / Reseller→PlatformWallet)
-        TncnWithholding = 15     // A1: khấu trừ TNCN tại nguồn (liability, không phải ví owner — chỉ metadata link)
+        TncnWithholding = 15,    // A1: khấu trừ TNCN tại nguồn (liability, không phải ví owner — chỉ metadata link)
+        // COD risk control (G3) — shipper bond (ký quỹ COD)
+        ShipperBond = 16,        // Admin-confirmed bond deposit — held, không rút được khi đang active
+        BondForfeit = 17         // Bond trừ khi shipper quá SLA nộp COD (bù cho PlatformWallet)
     }
 
     public enum CommissionStatus

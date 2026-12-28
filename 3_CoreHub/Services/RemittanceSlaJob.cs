@@ -71,6 +71,8 @@ public class RemittanceSlaJob : BackgroundService
     {
         using var scope = _serviceProvider.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<IVanAnDbContext>();
+        // CC-RC (G3): wallet service cho bond forfeit — optional (tests không đăng ký → skip).
+        var walletService = scope.ServiceProvider.GetService<IWalletService>();
 
         var slaHours = await GetRemitSlaHoursAsync(dbContext, ct);
         if (slaHours <= 0)
@@ -225,6 +227,38 @@ public class RemittanceSlaJob : BackgroundService
             }
         }
 
+        // 4.5. CC-RC (G3): forfeit bond TRƯỚC khi suspend — bù cho platform bằng ký quỹ
+        //    (BondForfeit → PlatformWallet). Best-effort: không đủ/không có bond → skip,
+        //    flag + suspend vẫn chạy. Per-order idempotent (guard trong ForfeitBondAsync).
+        int bondsForfeited = 0;
+        if (walletService != null)
+        {
+            foreach (var (shipperId, items) in overdueByShipper)
+            {
+                foreach (var (order, _, codAmount) in items)
+                {
+                    try
+                    {
+                        await walletService.ForfeitBondAsync(shipperId, order.Id, codAmount);
+                        bondsForfeited++;
+                        _logger.LogWarning(
+                            "RemittanceSlaJob: forfeited bond of shipper {ShipperId} for overdue order {OrderId}",
+                            shipperId, order.Id);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Không đủ bond / đã forfeit — bình thường, flag + suspend xử lý tiếp.
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex,
+                            "RemittanceSlaJob: forfeit bond failed — Shipper={ShipperId} Order={OrderId}",
+                            shipperId, order.Id);
+                    }
+                }
+            }
+        }
+
         // 5. Shipper có ≥1 đơn quá hạn → suspend CommunityRole(Shipper). Accept-order
         //    đã enforce IsActive qua CommunityController.CheckShipperRoleAsync →
         //    shipper không nhận đơn mới cho tới khi admin re-activate.
@@ -247,8 +281,8 @@ public class RemittanceSlaJob : BackgroundService
         await dbContext.SaveChangesAsync(ct);
 
         _logger.LogInformation(
-            "RemittanceSlaJob: {Overdue} overdue orders, {Flags} fraud flags created, {Suspended} shippers suspended (sla={SlaHours}h)",
-            overdueOrders.Count, flagsCreated, suspended, slaHours);
+            "RemittanceSlaJob: {Overdue} overdue orders, {Flags} fraud flags created, {Suspended} shippers suspended, {Forfeits} bonds forfeited (sla={SlaHours}h)",
+            overdueOrders.Count, flagsCreated, suspended, bondsForfeited, slaHours);
 
         return new CycleResult(overdueOrders.Count, flagsCreated, suspended);
     }

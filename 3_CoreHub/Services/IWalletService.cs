@@ -125,6 +125,28 @@ namespace VanAn.CoreHub.Services
         /// WalletTransaction(Withdrawal, -amount) exactly once in the same transaction.
         /// </summary>
         Task<VanAn.Shared.Domain.Aggregates.WalletAggregate.WithdrawalRequest> MarkWithdrawalPaidAsync(Guid requestId, Guid adminId, string bankReference);
+
+        /// <summary>
+        /// CC-RC (G3): shipper bond balance — Σ ShipperBond deposits + Σ BondForfeit
+        /// (negative legs). Bond money is earmarked: excluded from AvailableBalance.
+        /// Release = reverse the deposit tx (ReverseTransactionAsync).
+        /// </summary>
+        Task<decimal> GetBondBalanceAsync(Guid ownerId);
+
+        /// <summary>
+        /// CC-RC (G3) admin: record a shipper bond deposit after confirming the bank
+        /// transfer (manual bank-ref model — same as MarkWithdrawalPaidAsync).
+        /// </summary>
+        Task<WalletTransaction> DepositBondAsync(Guid ownerId, decimal amount, string? reference, Guid adminId);
+
+        /// <summary>
+        /// CC-RC (G3): forfeit part/all of the bond to PlatformWallet when the shipper
+        /// breaches remit SLA. Legs: BondForfeit(-amount, shipper) + Settlement(+amount,
+        /// PlatformWallet). Atomic + idempotent per (owner, orderId).
+        /// NOTE: does NOT clear the per-order pending remittance — forfeit compensates
+        /// the platform, the un-remitted cash fact remains until real remit.
+        /// </summary>
+        Task<WalletTransaction> ForfeitBondAsync(Guid ownerId, Guid orderId, decimal amount);
     }
 
     /// <summary>Wallet summary DTO — balance + transaction history.</summary>
@@ -133,7 +155,9 @@ namespace VanAn.CoreHub.Services
         public decimal Balance { get; set; }
         /// <summary>TC-08: COD collected but not yet remitted ("đang giữ hộ") — 0 for non-shippers.</summary>
         public decimal CodHeld { get; set; }
-        /// <summary>TC-09: Balance − CodHeld − Pending/Approved withdrawal requests.</summary>
+        /// <summary>CC-RC (G3): shipper bond held — earmarked, không rút được (0 for non-shippers).</summary>
+        public decimal BondHeld { get; set; }
+        /// <summary>TC-09: Balance − CodHeld − BondHeld − Pending/Approved withdrawal requests.</summary>
         public decimal AvailableBalance { get; set; }
         public List<WalletTransactionDto> Transactions { get; set; } = new();
     }

@@ -373,6 +373,10 @@ namespace VanAn.Core.Tests.BookingScheduling
             public Task ApproveWithdrawalAsync(Guid requestId, Guid adminId) => throw new NotImplementedException();
             public Task RejectWithdrawalAsync(Guid requestId, Guid adminId, string reason) => throw new NotImplementedException();
             public Task<VanAn.Shared.Domain.Aggregates.WalletAggregate.WithdrawalRequest> MarkWithdrawalPaidAsync(Guid requestId, Guid adminId, string bankReference) => throw new NotImplementedException();
+            // CC-RC (G3): bond members — fake không dùng.
+            public Task<decimal> GetBondBalanceAsync(Guid ownerId) => Task.FromResult(0m);
+            public Task<WalletTransaction> DepositBondAsync(Guid ownerId, decimal amount, string? reference, Guid adminId) => throw new NotImplementedException();
+            public Task<WalletTransaction> ForfeitBondAsync(Guid ownerId, Guid orderId, decimal amount) => throw new NotImplementedException();
         }
     }
 }

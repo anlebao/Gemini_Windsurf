@@ -25,6 +25,12 @@ public class CommunityOrderService(
     private const string KeyMaxCodOutstanding = "Community_MaxCodOutstanding";
     private const decimal DefaultMaxCodOutstanding = 3_000_000m;
 
+    // COD risk control (G3) — shipper bond (ký quỹ). RequireShipperBond=false
+    // default → rollout không block shipper cũ; BondAmount = mức quỹ tối thiểu.
+    private const string KeyRequireShipperBond = "Community_RequireShipperBond";
+    private const string KeyShipperBondAmount = "Community_ShipperBondAmount";
+    private const decimal DefaultShipperBondAmount = 1_000_000m;
+
     public async Task<List<NearbyOrderDto>> GetNearbyOrdersAsync(double lat, double lng, int radiusKm, Guid shipperId)
     {
         // Query DELIVERY orders, cross-tenant (IgnoreQueryFilters).
@@ -162,6 +168,22 @@ public class CommunityOrderService(
                         $"Bạn đang giữ {outstanding:N0}đ COD chưa nộp — nộp trước khi nhận đơn mới.");
                 }
             }
+
+            // CC-RC (G3): shipper bond — khi RequireShipperBond ON, đơn COD yêu cầu
+            // shipper có ký quỹ >= Community_ShipperBondAmount trước khi nhận.
+            if (await GetSettingBoolAsync(KeyRequireShipperBond))
+            {
+                var requiredBond = await GetSettingDecimalAsync(KeyShipperBondAmount, DefaultShipperBondAmount);
+                var bondBalance = await _walletService.GetBondBalanceAsync(shipperId);
+                if (bondBalance < requiredBond)
+                {
+                    _logger.LogWarning(
+                        "AcceptOrder: Shipper {ShipperId} blocked — bond {Bond} < required {Required}",
+                        shipperId, bondBalance, requiredBond);
+                    throw new InvalidOperationException(
+                        $"Bạn cần ký quỹ COD tối thiểu {requiredBond:N0}đ để nhận đơn thu hộ tiền (hiện có {bondBalance:N0}đ).");
+                }
+            }
         }
 
         // Load tenant for shop coordinates
@@ -230,6 +252,18 @@ public class CommunityOrderService(
             .Select(s => s.Value)
             .FirstOrDefaultAsync();
         return decimal.TryParse(raw, out var value) ? value : defaultValue;
+    }
+
+    /// <summary>CC-RC (G3): bool SystemSetting — "true"/"1" (case-insensitive); missing → false.</summary>
+    private async Task<bool> GetSettingBoolAsync(string key)
+    {
+        var raw = await _dbContext.SystemSettings
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.Key == key)
+            .Select(s => s.Value)
+            .FirstOrDefaultAsync();
+        return string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase) || raw == "1";
     }
 
     /// <summary>

@@ -423,11 +423,95 @@ public class CommunityOrderServiceTests : IDisposable
         Assert.Contains("COD chưa nộp", ex.Message);
     }
 
+    // === CC-RC-3 (G3): shipper bond gate tests ===
+
+    [Fact(DisplayName = "RC6: AcceptOrder_RequireBond_NoBond_Throws")]
+    public async Task AcceptOrder_RequireBond_NoBond_Throws()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        await SeedOrderAsync(CreateDeliveryOrder(orderId, Tenant1Id, "ready"));
+        await SeedSystemSettingAsync("Community_RequireShipperBond", "true");
+        _walletService.BondBalance = 0m; // chưa ký quỹ
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _service.AcceptOrderAsync(orderId, ShipperId));
+
+        Assert.Contains("ký quỹ COD", ex.Message);
+        Assert.Empty(await _context.DeliveryTasks.IgnoreQueryFilters().Where(t => t.OrderId == orderId).ToListAsync());
+    }
+
+    [Fact(DisplayName = "RC7: AcceptOrder_RequireBond_InsufficientBond_Throws")]
+    public async Task AcceptOrder_RequireBond_InsufficientBond_Throws()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        await SeedOrderAsync(CreateDeliveryOrder(orderId, Tenant1Id, "ready"));
+        await SeedSystemSettingAsync("Community_RequireShipperBond", "true");
+        await SeedSystemSettingAsync("Community_ShipperBondAmount", "2000000");
+        _walletService.BondBalance = 500_000m; // < 2tr required
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _service.AcceptOrderAsync(orderId, ShipperId));
+
+        Assert.Contains("ký quỹ COD", ex.Message);
+    }
+
+    [Fact(DisplayName = "RC8: AcceptOrder_RequireBond_SufficientBond_Succeeds")]
+    public async Task AcceptOrder_RequireBond_SufficientBond_Succeeds()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        await SeedOrderAsync(CreateDeliveryOrder(orderId, Tenant1Id, "ready"));
+        await SeedSystemSettingAsync("Community_RequireShipperBond", "true");
+        _walletService.BondBalance = 1_000_000m; // >= default 1tr
+
+        var result = await _service.AcceptOrderAsync(orderId, ShipperId);
+
+        Assert.NotNull(result);
+    }
+
+    [Fact(DisplayName = "RC9: AcceptOrder_BondOff_NoBond_Succeeds")]
+    public async Task AcceptOrder_BondOff_NoBond_Succeeds()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        await SeedOrderAsync(CreateDeliveryOrder(orderId, Tenant1Id, "ready"));
+        // Không seed RequireShipperBond → default OFF (rollout-safe)
+        _walletService.BondBalance = 0m;
+
+        var result = await _service.AcceptOrderAsync(orderId, ShipperId);
+
+        Assert.NotNull(result);
+    }
+
+    [Fact(DisplayName = "RC10: AcceptOrder_PrepaidOrder_BondGateSkipped")]
+    public async Task AcceptOrder_PrepaidOrder_BondGateSkipped()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        var order = CreateDeliveryOrder(orderId, Tenant1Id, "ready");
+        SetProp(order, "PaymentStatus", "Paid"); // prepaid — shipper không ôm tiền → không cần bond
+        await SeedOrderAsync(order);
+        await SeedSystemSettingAsync("Community_RequireShipperBond", "true");
+        _walletService.BondBalance = 0m;
+
+        var result = await _service.AcceptOrderAsync(orderId, ShipperId);
+
+        Assert.NotNull(result);
+    }
+
     // ── Fake IWalletService — chỉ GetPendingRemittancesAsync hoạt động ──
     private sealed class FakeWalletService : IWalletService
     {
         public List<PendingRemittanceDto> Pending { get; set; } = new();
         public Task<List<PendingRemittanceDto>> GetPendingRemittancesAsync(Guid shipperId) => Task.FromResult(Pending);
+
+        // CC-RC (G3): bond gate — settable balance cho test RequireShipperBond.
+        public decimal BondBalance { get; set; }
+        public Task<decimal> GetBondBalanceAsync(Guid ownerId) => Task.FromResult(BondBalance);
+        public Task<WalletTransaction> DepositBondAsync(Guid ownerId, decimal amount, string? reference, Guid adminId) => throw new NotImplementedException();
+        public Task<WalletTransaction> ForfeitBondAsync(Guid ownerId, Guid orderId, decimal amount) => throw new NotImplementedException();
 
         public Task<WalletTransaction> CreateTransactionAsync(Guid ownerId, WalletTransactionType type, decimal amount, string description,
             Guid? relatedOrderId = null, Guid? relatedTransactionId = null, TenantId? tenantIdOverride = null) => throw new NotImplementedException();
