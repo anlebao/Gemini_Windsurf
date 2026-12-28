@@ -5451,7 +5451,10 @@ namespace VanAn.Shared.Domain
         WashTrading = 4,           // order → cancel → re-order
         SuspiciousFingerprint = 5, // fingerprint match blacklisted
         DeviceLimitExceeded = 6,   // >3 devices per customer
-        HighRiskScore = 7          // RiskScore>=60 catch-all
+        HighRiskScore = 7,         // RiskScore>=60 catch-all
+        // COD risk control (G2, Option A approved): shipper thu COD quá
+        // Community_RemitSlaHours chưa nộp — raised by RemittanceSlaJob.
+        RemittanceOverdue = 8
     }
 
     public enum FraudFlagStatus // v1.2 NEW

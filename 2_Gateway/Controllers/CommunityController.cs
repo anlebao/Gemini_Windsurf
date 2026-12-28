@@ -346,6 +346,12 @@ namespace VanAn.Gateway.Controllers
                     status = deliveryTask.Status.ToString()
                 });
             }
+            catch (InvalidOperationException ex)
+            {
+                // CC-RC-1 (G1): COD outstanding cap — shipper giữ quá ngưỡng COD
+                // chưa nộp → 409 kèm lý do rõ để KhachLink hiển thị cho shipper.
+                return Conflict(new { error = ex.Message });
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error accepting order {OrderId} for shipper {ShipperId}", orderId, customerId.Value);
