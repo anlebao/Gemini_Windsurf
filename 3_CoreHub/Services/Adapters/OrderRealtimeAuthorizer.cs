@@ -13,7 +13,9 @@ namespace VanAn.CoreHub.Services.Adapters;
 ///
 /// Access = assigned shipper (active DeliveryTask) OR conversation participant
 /// (ShipperId/CustomerId or a ConversationParticipant row) OR order owner (CustomerId) OR the
-/// guest that placed the order (Order.CustomerDeviceId == userId).
+/// guest that placed the order (Order.CustomerDeviceId == userId) OR — tenant-aware overload —
+/// SHOP STAFF of the order's tenant (staff JWT <c>tenant_id</c> claim == Order.TenantId,
+/// comms matrix card #1, 2026-12-29).
 /// </summary>
 public class OrderRealtimeAuthorizer(
     IVanAnDbContext dbContext,
@@ -79,5 +81,34 @@ public class OrderRealtimeAuthorizer(
             _logger.LogDebug("OrderRealtimeAuthorizer: denied user {UserId} for order {OrderId}", userId, orderId);
 
         return isOwner;
+    }
+
+    /// <summary>
+    /// Comms matrix card #1 (2026-12-29): tenant-aware overload — giữ nguyên mọi path userId
+    /// (shipper/buyer/participant/guest) rồi thêm branch cuối cho shop staff: caller có
+    /// <c>tenant_id</c> (staff JWT) trùng <c>Order.TenantId</c> → được vào chat + tracking của
+    /// đơn. Customer/guest không có tenant → branch này tự bỏ qua (default-deny giữ nguyên).
+    /// </summary>
+    public async Task<bool> CanAccessAsync(
+        RealtimeSubjectType subjectType, Guid subjectId, Guid userId, Guid? tenantId, CancellationToken ct = default)
+    {
+        // userId paths first — unchanged behavior for shipper/buyer/participant/guest.
+        if (await CanAccessAsync(subjectType, subjectId, userId, ct))
+            return true;
+
+        if (subjectId == Guid.Empty || !tenantId.HasValue || tenantId.Value == Guid.Empty)
+            return false;
+
+        // Staff branch: caller's tenant (staff JWT tenant_id claim) must own the order.
+        var tid = new TenantId(tenantId.Value);
+        var isShopStaff = await _dbContext.Orders
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .AnyAsync(o => o.Id == subjectId && o.TenantId == tid, ct);
+
+        if (!isShopStaff)
+            _logger.LogDebug("OrderRealtimeAuthorizer: denied staff {UserId} tenant {TenantId} for order {OrderId}", userId, tenantId.Value, subjectId);
+
+        return isShopStaff;
     }
 }

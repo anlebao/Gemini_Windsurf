@@ -222,6 +222,106 @@ public class RealtimePlatformP2Tests : IDisposable
         Assert.False(await _authorizer.CanAccessAsync(RealtimeSubjectType.Order, guestOrderId, StrangerId));
     }
 
+    // === T10b (comms matrix card #1, 2026-12-29): staff của tenant sở hữu đơn được vào
+    // comms (chat + tracking + location/latest — cùng 1 authorizer qua tenant-aware overload) ===
+    [Fact(DisplayName = "T10b: OrderAuthorizer_StaffSameTenant_Allowed")]
+    public async Task OrderAuthorizer_StaffSameTenant_Allowed()
+    {
+        var orderId = Guid.NewGuid();
+        var order = new Order(Tenant, null, 0);
+        SetProp(order, "Id", orderId);
+        SetProp(order, "OrderId", new OrderId(orderId));
+        SetProp(order, "OrderType", "DELIVERY");
+        _context.Orders.Add(order);
+        await _context.SaveChangesAsync();
+
+        // Staff user — KHÔNG phải shipper/buyer/participant: chỉ tenant JWT khớp mới được vào.
+        var staffUserId = Guid.NewGuid();
+        Assert.True(await _authorizer.CanAccessAsync(RealtimeSubjectType.Order, orderId, staffUserId, TenantGuid));
+    }
+
+    // === T10c: staff tenant khác → deny (negative trước positive — default-deny giữ nguyên) ===
+    [Fact(DisplayName = "T10c: OrderAuthorizer_StaffOtherTenant_Denied")]
+    public async Task OrderAuthorizer_StaffOtherTenant_Denied()
+    {
+        var orderId = Guid.NewGuid();
+        var order = new Order(Tenant, null, 0);
+        SetProp(order, "Id", orderId);
+        SetProp(order, "OrderId", new OrderId(orderId));
+        SetProp(order, "OrderType", "DELIVERY");
+        _context.Orders.Add(order);
+        await _context.SaveChangesAsync();
+
+        var staffUserId = Guid.NewGuid();
+        Assert.False(await _authorizer.CanAccessAsync(RealtimeSubjectType.Order, orderId, staffUserId, OtherTenantGuid));
+        // userId-only path cũng deny — staff không có quan hệ nào khác với đơn.
+        Assert.False(await _authorizer.CanAccessAsync(RealtimeSubjectType.Order, orderId, staffUserId));
+    }
+
+    // === T10d: tenantId null/empty → fall through về userId logic (customer/guest path y nguyên) ===
+    [Fact(DisplayName = "T10d: OrderAuthorizer_NullOrEmptyTenant_FallsBackToUserIdLogic")]
+    public async Task OrderAuthorizer_NullOrEmptyTenant_FallsBackToUserIdLogic()
+    {
+        var customer = new Customer(Tenant, "Test Customer", "0901234567");
+        SetProp(customer, "Id", CustomerId);
+        _context.Customers.Add(customer);
+
+        var orderId = Guid.NewGuid();
+        var order = new Order(Tenant, null, 0);
+        SetProp(order, "Id", orderId);
+        SetProp(order, "OrderId", new OrderId(orderId));
+        SetProp(order, "OrderType", "DELIVERY");
+        SetProp(order, "CustomerId", CustomerId);
+        _context.Orders.Add(order);
+
+        var task = new DeliveryTask(Tenant, orderId, ShipperId, 10.8, 106.7);
+        _context.DeliveryTasks.Add(task);
+        await _context.SaveChangesAsync();
+
+        // tenantId=null/empty không mở thêm quyền cho stranger.
+        Assert.False(await _authorizer.CanAccessAsync(RealtimeSubjectType.Order, orderId, StrangerId, (Guid?)null));
+        Assert.False(await _authorizer.CanAccessAsync(RealtimeSubjectType.Order, orderId, StrangerId, Guid.Empty));
+
+        // Các path userId cũ vẫn hoạt động khi overload tenant-aware được gọi.
+        Assert.True(await _authorizer.CanAccessAsync(RealtimeSubjectType.Order, orderId, ShipperId, (Guid?)null));
+        Assert.True(await _authorizer.CanAccessAsync(RealtimeSubjectType.Order, orderId, CustomerId, Guid.Empty));
+    }
+
+    // === T10e: staff trên đơn đã có conversation → send → participant row RoleCode='Shop'
+    // (EnsureOrderParticipantsAsync path — RealtimeController gọi EnsureParticipantAsync với
+    // identity.RoleCode, staff tự resolve = 'Shop'). ===
+    [Fact(DisplayName = "T10e: OrderComms_StaffParticipant_RegisteredAsShop")]
+    public async Task OrderComms_StaffParticipant_RegisteredAsShop()
+    {
+        var customer = new Customer(Tenant, "Test Customer", "0901234567");
+        SetProp(customer, "Id", CustomerId);
+        _context.Customers.Add(customer);
+
+        var orderId = Guid.NewGuid();
+        var order = new Order(Tenant, null, 0);
+        SetProp(order, "Id", orderId);
+        SetProp(order, "OrderId", new OrderId(orderId));
+        SetProp(order, "OrderType", "DELIVERY");
+        SetProp(order, "CustomerId", CustomerId);
+        _context.Orders.Add(order);
+
+        var conversation = new Conversation(Tenant, orderId, ShipperId, CustomerId);
+        _context.Conversations.Add(conversation);
+        await _context.SaveChangesAsync();
+
+        var staffUserId = Guid.NewGuid();
+        await _messaging.EnsureParticipantAsync(conversation, staffUserId, RealtimeParticipantRole.Shop, CancellationToken.None);
+
+        var row = await _context.ConversationParticipants
+            .IgnoreQueryFilters()
+            .SingleAsync(p => p.ConversationId == conversation.Id && p.ParticipantId == staffUserId);
+        Assert.Equal(RealtimeParticipantRole.Shop, row.RoleCode);
+        Assert.True(row.IsActive);
+
+        // Participant row cũng tự grant access qua userId path (dự phòng ngoài tenant branch).
+        Assert.True(await _authorizer.CanAccessAsync(RealtimeSubjectType.Order, orderId, staffUserId, TenantGuid));
+    }
+
     // === T11: multi-tenancy — same subject id in another tenant is a different conversation ===
     [Fact(DisplayName = "T11: EnsureConversation_IsTenantScoped")]
     public async Task EnsureConversation_IsTenantScoped()

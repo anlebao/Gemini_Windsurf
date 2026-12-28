@@ -1,12 +1,14 @@
 ﻿@page "/orders/{OrderId:guid}"
 @rendermode InteractiveServer
 @attribute [Authorize(Policy = "StaffOrAbove")]
+@implements IAsyncDisposable
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.SignalR.Client
 @using Microsoft.EntityFrameworkCore
 @using VanAn.UI.Platform.Components
 @using VanAn.UI.Platform.Components.Composite
 @using VanAn.UI.Platform.Components.Data
+@using VanAn.UI.Platform.Components.Realtime
 @using VanAn.UI.Platform.Models
 @using VanAn.UI.Platform.Tokens
 @using VanAn.Shared.Domain
@@ -23,6 +25,7 @@
 @inject IJSRuntime JSRuntime
 @inject VanAn.ShopERP.Services.DeliveryEvidenceApiClient EvidenceApi
 @inject VanAn.ShopERP.Services.IComboService ComboService
+@inject VanAn.ShopERP.Services.ShopInboxApiClient RealtimeApi
 
 <div class="order-detail-page @ThemeProvider.CurrentTheme">
     <header class="page-header">
@@ -240,6 +243,48 @@
                 </Columns>
             </VanAnDataGrid>
         </VanACard>
+
+        @* Comms matrix card #1 (2026-12-29): staff liên lạc trên đơn DELIVERY —
+           chat chung thread 3-party (khách ↔ shipper ↔ shop, quyết định D1) qua
+           RealtimeChatPanel + StaffToken; quyền mở bởi OrderRealtimeAuthorizer
+           (tenant staff JWT == order.TenantId). Vị trí shipper: poll
+           /api/realtime/location/Order/{id}/latest mỗi 15s khi mở section (D3). *@
+        @if (order.OrderType == "DELIVERY" && _staffToken != null)
+        {
+            <VanACard Header="Liên lạc">
+                <RealtimeChatPanel SubjectType="Order"
+                                   SubjectId="OrderId"
+                                   CurrentUserId="_staffUserId"
+                                   StaffToken="@_staffToken"
+                                   HeaderTitle="Chat đơn hàng"
+                                   ScrollContainerId="order-comms-scroll" />
+
+                <div class="action-row" style="margin-top:12px;align-items:center;">
+                    <VanAButton Variant="secondary" Size="small" OnClick="ToggleShipperTrackingAsync" data-testid="btn-shipper-tracking">
+                        @(_trackingOpen ? "▾ Ẩn vị trí shipper" : "📍 Xem vị trí shipper")
+                    </VanAButton>
+                </div>
+                @if (_trackingOpen)
+                {
+                    @if (_shipperLat.HasValue && _shipperLng.HasValue)
+                    {
+                        <div class="info-row" data-testid="shipper-coords">
+                            <span class="info-label">Vị trí shipper</span>
+                            <span>@_shipperLat.Value.ToString("F5"), @_shipperLng.Value.ToString("F5")</span>
+                        </div>
+                        <div class="info-row">
+                            <span class="info-label">Cập nhật</span>
+                            <span>@_shipperPingAt?.ToLocalTime().ToString("HH:mm:ss dd/MM")</span>
+                        </div>
+                        <VanAnMap MapElementId="order-shipper-map" ShipperLat="_shipperLat" ShipperLng="_shipperLng" Height="220px" />
+                    }
+                    else
+                    {
+                        <p style="font-size:0.85em;opacity:.7;margin-top:8px;" data-testid="shipper-no-signal">Chưa có tín hiệu vị trí từ shipper.</p>
+                    }
+                }
+            </VanACard>
+        }
     }
 </div>
 
@@ -274,6 +319,15 @@
     private string _clipFrom = "";
     private string _clipTo = "";
 
+    // Comms matrix card #1: staff chat + shipper tracking trên đơn DELIVERY
+    private Guid _staffUserId;
+    private string? _staffToken;
+    private bool _trackingOpen;
+    private double? _shipperLat;
+    private double? _shipperLng;
+    private DateTime? _shipperPingAt;
+    private CancellationTokenSource? _trackingCts;
+
     protected override async Task OnInitializedAsync()
     {
         await ReloadOrder();
@@ -305,6 +359,19 @@
             _evidenceEnabled = !list.FeatureDisabled;
             _evidence = list.Items.ToList();
             SetClipDefaults();
+
+            // Comms matrix card #1: mint staff JWT cho chat panel + tracking poll (fail-open —
+            // lỗi mint → section "Liên lạc" ẩn, trang đơn vẫn dùng được).
+            try
+            {
+                _staffUserId = await RealtimeApi.GetCurrentUserIdAsync();
+                _staffToken = await RealtimeApi.MintOwnerTokenAsync();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Order detail: mint staff token failed — comms section hidden");
+                _staffToken = null;
+            }
         }
         BuildFlowState();
         await StartSignalRConnection();
@@ -383,6 +450,55 @@
     {
         var list = await EvidenceApi.GetEvidenceAsync(OrderId);
         _evidence = list.Items.ToList();
+    }
+
+    /// <summary>Comms matrix card #1 (D3): mở section → poll vị trí shipper 15s; đóng → dừng.</summary>
+    private async Task ToggleShipperTrackingAsync()
+    {
+        _trackingOpen = !_trackingOpen;
+        if (_trackingOpen)
+        {
+            _trackingCts = new CancellationTokenSource();
+            _ = PollShipperLocationAsync(_trackingCts.Token);
+        }
+        else
+        {
+            _trackingCts?.Cancel();
+            _trackingCts?.Dispose();
+            _trackingCts = null;
+        }
+        await Task.CompletedTask;
+    }
+
+    /// <summary>Poll GET /api/realtime/location/Order/{id}/latest — fetch ngay, sau đó mỗi 15s.</summary>
+    private async Task PollShipperLocationAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        try
+        {
+            do
+            {
+                await RefreshShipperLocationAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+            while (await timer.WaitForNextTickAsync(ct));
+        }
+        catch (OperationCanceledException) { /* section đóng hoặc rời trang */ }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Shipper location poll stopped for order {OrderId}", OrderId);
+        }
+    }
+
+    /// <summary>1 lần fetch — API client fail-open (Available=false khi lỗi/403), chỉ cập nhật khi có ping.</summary>
+    private async Task RefreshShipperLocationAsync()
+    {
+        var loc = await RealtimeApi.GetLatestOrderLocationAsync(OrderId);
+        if (!loc.Available || loc.Lat is not { } lat || loc.Lng is not { } lng)
+            return;
+        _shipperLat = lat;
+        _shipperLng = lng;
+        _shipperPingAt = loc.RecordedAt;
     }
 
     private static string StageLabel(string? stage) => stage switch
@@ -734,6 +850,8 @@
 
     public async ValueTask DisposeAsync()
     {
+        _trackingCts?.Cancel();
+        _trackingCts?.Dispose();
         if (_hubConnection != null)
         {
             await _hubConnection.DisposeAsync();
