@@ -44,7 +44,9 @@ namespace VanAn.CoreHub.Services
         // PA-10 (FR-9): số biên lai local RC-<cellcode>-<seq> — chỉ có impl trên cell deploy.
         ILocalReceiptNumberService? localReceiptNumberService = null,
         // PR2D (VanAn Priority): resolve tenant fee config tại checkout — PG replica.
-        VanAn.CoreHub.Services.Priority.ITenantPriorityConfigService? priorityConfigService = null) : IOrderService
+        VanAn.CoreHub.Services.Priority.ITenantPriorityConfigService? priorityConfigService = null,
+        // CC-RC (card 04): fraud flag khi Reseller margin âm — optional như các dep khác.
+        IFraudFlagService? fraudFlagService = null) : IOrderService
     {
         // EXISTING DEPENDENCIES (keep)
         private readonly IOrderRepository _orderRepository = orderRepository;
@@ -94,6 +96,15 @@ namespace VanAn.CoreHub.Services
 
         // VALCN v2.0 Phase 2: Feature flag for per-tenant PlatformFee on Marketplace orders (default OFF)
         private readonly IFeatureFlagService? _featureFlagService = featureFlagService;
+
+        // CC-RC (card 04): FraudFlag khi Reseller margin âm (cost price misconfigured).
+        private readonly IFraudFlagService? _fraudFlagService = fraudFlagService;
+
+        // CC-RC (cards 04/05): SystemSetting keys — đọc trực tiếp theo pattern
+        // GetPlatformAccountingTenantIdAsync (tránh interface churn trên ICommerceModeService).
+        private const string KeyResellerRequireCostPrice = "Reseller_RequireCostPrice";
+        private const string KeyResellerRequireOwnerTenant = "Reseller_RequireOwnerTenant";
+        private const string KeyResellerFallbackOwnerTenantId = "Reseller_FallbackOwnerTenantId";
 
         // Issue #194: Notification Hub — ghi TenantNotification "Đơn hàng mới" vào PG khi tạo đơn.
         // Fail-safe bên trong service (không bao giờ throw / không làm hỏng tạo đơn).
@@ -857,6 +868,26 @@ namespace VanAn.CoreHub.Services
             }
 
             return guid;
+        }
+
+        /// <summary>CC-RC (cards 04/05): read a raw SystemSetting value (cross-tenant, global scope).</summary>
+        private async Task<string?> GetSystemSettingRawAsync(string key)
+        {
+            if (_dbContext == null)
+                return null;
+
+            var setting = await _dbContext.SystemSettings
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Key == key);
+            return setting?.Value;
+        }
+
+        /// <summary>CC-RC: bool SystemSetting — accepts "true"/"1" (case-insensitive); missing → false.</summary>
+        private async Task<bool> GetBoolSettingAsync(string key)
+        {
+            var raw = await GetSystemSettingRawAsync(key);
+            return string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase) || raw == "1";
         }
 
         /// <summary>
@@ -1636,7 +1667,8 @@ namespace VanAn.CoreHub.Services
         /// All fields are snapshotted — immutable for this order's financial flow (WalletService reads them at COD/external payment).
         /// R2.2: sourceDomain — KhachLink instance domain, used to look up KhachLinkInstance.OwnerTenantId (Reseller tenant).
         /// </summary>
-        private async Task SnapshotCommerceModeAsync(Order order, Guid tenantId, List<OrderItemRequest> items, string? sourceDomain = null)
+        // internal for VanAn.Core.Tests (InternalsVisibleTo) — CC-RC cards 04/05 coverage.
+        internal async Task SnapshotCommerceModeAsync(Order order, Guid tenantId, List<OrderItemRequest> items, string? sourceDomain = null)
         {
             // If CommerceModeService not wired (unit tests, legacy), skip — order stays Marketplace (default).
             if (_commerceModeService == null)
@@ -1682,6 +1714,20 @@ namespace VanAn.CoreHub.Services
                     .Where(p => p.TenantId == tenantIdValue && productIds.Contains(p.ProductId))
                     .ToDictionaryAsync(p => p.ProductId, p => p.CostPrice);
 
+                // CC-RC (card 04): missing ProductCostPrice rows contribute 0đ → margin overstated
+                // silently. Detect explicitly: warn always, block when strict setting ON.
+                var missingProductIds = productIds.Where(id => !costPriceLookup.ContainsKey(id)).ToList();
+                if (missingProductIds.Count > 0)
+                {
+                    _logger.LogWarning(
+                        "SnapshotCommerceModeAsync: Order {OrderId} Reseller — {Count} products missing ProductCostPrice: {Ids}. CostPrice understated → margin overstated.",
+                        order.Id, missingProductIds.Count, string.Join(",", missingProductIds));
+
+                    if (await GetBoolSettingAsync(KeyResellerRequireCostPrice))
+                        throw new ResellerPricingException(
+                            $"Reseller order requires ProductCostPrice for all items — missing {missingProductIds.Count} product(s): {string.Join(",", missingProductIds)}");
+                }
+
                 // Calculate total CostPrice = sum(qty × costPrice per product)
                 decimal totalCostPrice = 0m;
                 foreach (var item in items)
@@ -1694,14 +1740,42 @@ namespace VanAn.CoreHub.Services
                 decimal sellPrice = order.TotalAmount;
                 decimal platformMargin = sellPrice - totalCostPrice;
 
+                // CC-RC (card 04): negative margin = anomaly (cost > sell) — always flag for review.
+                if (platformMargin < 0m)
+                {
+                    _logger.LogWarning(
+                        "SnapshotCommerceModeAsync: Order {OrderId} Reseller negative margin {Margin} (SellPrice={SellPrice} CostPrice={CostPrice}) — flagging for review",
+                        order.Id, platformMargin, sellPrice, totalCostPrice);
+                    if (_fraudFlagService != null)
+                    {
+                        try
+                        {
+                            await _fraudFlagService.CreateFlagAsync(
+                                tenantId,
+                                FraudEntityType.Order,
+                                order.Id,
+                                null,
+                                FraudFlagType.HighRiskScore,
+                                80,
+                                $"{{\"reason\":\"negative_margin\",\"margin\":{platformMargin}}}",
+                                $"Reseller order {order.Id} has negative platform margin ({platformMargin:N0}đ) — cost price likely misconfigured.");
+                        }
+                        catch (Exception fex)
+                        {
+                            _logger.LogWarning(fex, "SnapshotCommerceModeAsync: failed to create fraud flag for order {OrderId}", order.Id);
+                        }
+                    }
+                }
+
                 // Get default rates (PlatformFeeRate, CommunityFundRate, DeliveryFee) from SystemSetting
                 var (platformFeeRate, communityFundRate, deliveryFee) = await _commerceModeService.GetDefaultRatesAsync();
 
                 // R2.2: Look up KhachLinkInstance by source domain to get OwnerTenantId (Reseller tenant).
                 // The Reseller tenant issues VAT to the customer — distinct from TenantId (supplier).
-                // If sourceDomain is null (POS/legacy) or no KhachLinkInstance found, OwnerTenantId stays null
-                // and the Reseller accounting branch will log a warning + degrade to supplier-only entries.
+                // CC-RC (card 05): fallback chain — domain → Reseller_FallbackOwnerTenantId → platform
+                // tenant. Trong BOM Cấp 1 platform là reseller mặc định; null chỉ khi cả 3 tầng fail.
                 Guid? ownerTenantId = null;
+                string? ownerSource = null;
                 if (!string.IsNullOrWhiteSpace(sourceDomain))
                 {
                     var normalizedDomain = sourceDomain.Trim().ToLowerInvariant();
@@ -1713,22 +1787,44 @@ namespace VanAn.CoreHub.Services
                     if (kli?.OwnerTenantId != null && kli.OwnerTenantId.Value != Guid.Empty)
                     {
                         ownerTenantId = kli.OwnerTenantId.Value;
+                        ownerSource = "domain";
                         _logger.LogInformation(
                             "SnapshotCommerceModeAsync: Order {OrderId} Reseller OwnerTenantId={OwnerTenantId} resolved from domain {Domain}",
                             order.Id, ownerTenantId, normalizedDomain);
                     }
-                    else
+                }
+
+                if (ownerTenantId == null)
+                {
+                    var fallbackRaw = await GetSystemSettingRawAsync(KeyResellerFallbackOwnerTenantId);
+                    if (Guid.TryParse(fallbackRaw, out var fallbackId) && fallbackId != Guid.Empty)
                     {
-                        _logger.LogWarning(
-                            "SnapshotCommerceModeAsync: Order {OrderId} Reseller mode but no KhachLinkInstance with OwnerTenantId found for domain {Domain} — OwnerTenantId will be null",
-                            order.Id, normalizedDomain);
+                        ownerTenantId = fallbackId;
+                        ownerSource = KeyResellerFallbackOwnerTenantId;
                     }
                 }
-                else
+
+                if (ownerTenantId == null)
                 {
-                    _logger.LogWarning(
-                        "SnapshotCommerceModeAsync: Order {OrderId} Reseller mode but SourceDomain is null — OwnerTenantId will be null (POS/legacy caller)",
-                        order.Id);
+                    ownerTenantId = await GetPlatformAccountingTenantIdAsync();
+                    if (ownerTenantId != null)
+                        ownerSource = "PlatformAccountingTenantId";
+                }
+
+                if (ownerTenantId == null)
+                {
+                    _logger.LogError(
+                        "SnapshotCommerceModeAsync: Order {OrderId} Reseller — OwnerTenantId unresolved after fallback chain (domain={Domain}) — reseller bookset will be skipped",
+                        order.Id, sourceDomain);
+                    if (await GetBoolSettingAsync(KeyResellerRequireOwnerTenant))
+                        throw new ResellerPricingException(
+                            $"Reseller order {order.Id} requires an owner tenant — no KhachLinkInstance mapping, Reseller_FallbackOwnerTenantId, or PlatformAccountingTenantId configured.");
+                }
+                else if (ownerSource != "domain")
+                {
+                    _logger.LogInformation(
+                        "SnapshotCommerceModeAsync: Order {OrderId} Reseller OwnerTenantId={OwnerTenantId} resolved via {Source} (domain={Domain})",
+                        order.Id, ownerTenantId, ownerSource, sourceDomain);
                 }
 
                 // Snapshot all Reseller pricing fields on the order
@@ -1737,6 +1833,12 @@ namespace VanAn.CoreHub.Services
                 _logger.LogInformation(
                     "SnapshotCommerceModeAsync: Order {OrderId} snapshotted as Reseller — CostPrice={CostPrice} SellPrice={SellPrice} Margin={Margin} DeliveryFee={DeliveryFee} PlatformFeeRate={PlatformFeeRate} CommunityFundRate={CommunityFundRate} OwnerTenantId={OwnerTenantId}",
                     order.Id, totalCostPrice, sellPrice, platformMargin, deliveryFee, platformFeeRate, communityFundRate, ownerTenantId);
+            }
+            catch (ResellerPricingException)
+            {
+                // CC-RC (cards 04/05): strict-mode validation must propagate — checkout rejects
+                // the order instead of silently creating a mispriced Reseller order.
+                throw;
             }
             catch (Exception ex)
             {
