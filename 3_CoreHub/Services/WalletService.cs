@@ -262,8 +262,10 @@ namespace VanAn.CoreHub.Services
 
             var balance = transactions.FirstOrDefault()?.BalanceAfter ?? 0m;
 
-            // TC-08/TC-09: số dư khả dụng = balance − COD đang giữ hộ − pending withdrawals
+            // TC-08/TC-09 + CC-RC (G3): số dư khả dụng = balance − COD đang giữ hộ
+            // − bond đang ký quỹ − pending withdrawals
             var codHeld = await ComputeHeldCodAsync(ownerId);
+            var bondHeld = await GetBondBalanceAsync(ownerId);
             var pendingWithdrawalAmounts = await _dbContext.WithdrawalRequests
                 .IgnoreQueryFilters()
                 .AsNoTracking()
@@ -277,7 +279,8 @@ namespace VanAn.CoreHub.Services
             {
                 Balance = balance,
                 CodHeld = codHeld,
-                AvailableBalance = balance - codHeld - pendingWithdrawals,
+                BondHeld = bondHeld,
+                AvailableBalance = balance - codHeld - bondHeld - pendingWithdrawals,
                 Transactions = transactions.Select(t => new WalletTransactionDto
                 {
                     Id = t.Id,
@@ -999,6 +1002,123 @@ namespace VanAn.CoreHub.Services
                 .ToList();
         }
 
+        /// <inheritdoc />
+        public async Task<decimal> GetBondBalanceAsync(Guid ownerId)
+        {
+            // Bond ledger = Σ ShipperBond (+deposit / −refund) + Σ BondForfeit (−)
+            // + Σ Reversal legs linked tới ShipperBond txs (admin release qua
+            // ReverseTransactionAsync — reversal phải giảm earmark, không chỉ balance).
+            var legs = await _dbContext.WalletTransactions
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(w => w.OwnerId == ownerId &&
+                    (w.Type == WalletTransactionType.ShipperBond || w.Type == WalletTransactionType.BondForfeit))
+                .Select(w => new { w.Id, w.Amount })
+                .ToListAsync();
+
+            var bondTxIds = legs.Where(l => l.Amount != 0)
+                .Select(l => l.Id).ToHashSet();
+            var reversalSum = bondTxIds.Count == 0 ? 0m : (await _dbContext.WalletTransactions
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(w => w.OwnerId == ownerId
+                    && w.Type == WalletTransactionType.Reversal
+                    && w.RelatedTransactionId != null
+                    && bondTxIds.Contains(w.RelatedTransactionId.Value))
+                .Select(w => w.Amount)
+                .ToListAsync()).Sum();
+
+            return legs.Sum(l => l.Amount) + reversalSum;
+        }
+
+        /// <inheritdoc />
+        public async Task<WalletTransaction> DepositBondAsync(Guid ownerId, decimal amount, string? reference, Guid adminId)
+        {
+            if (amount <= 0)
+                throw new ArgumentOutOfRangeException(nameof(amount), "Bond amount must be positive.");
+
+            var bondTx = await CreateTransactionAsync(
+                ownerId,
+                WalletTransactionType.ShipperBond,
+                amount,
+                $"Shipper COD bond deposit (admin {adminId}){(string.IsNullOrWhiteSpace(reference) ? "" : $" — ref {reference}")}",
+                null,
+                null);
+
+            _logger.LogInformation("Shipper bond deposited: Owner={OwnerId} Amount={Amount} Admin={AdminId} Ref={Ref}",
+                ownerId, amount, adminId, reference);
+            return bondTx;
+        }
+
+        /// <inheritdoc />
+        public async Task<WalletTransaction> ForfeitBondAsync(Guid ownerId, Guid orderId, decimal amount)
+        {
+            if (amount <= 0)
+                throw new ArgumentOutOfRangeException(nameof(amount), "Forfeit amount must be positive.");
+
+            WalletTransaction forfeitTx = null!;
+            await _dbContext.ExecuteAtomicAsync(async () =>
+            {
+                await using var tx = await _dbContext.BeginTransactionAsync();
+                try
+                {
+                    // Idempotent per (owner, order): at most one BondForfeit per overdue order.
+                    var existing = await _dbContext.WalletTransactions
+                        .IgnoreQueryFilters()
+                        .AsNoTracking()
+                        .AnyAsync(w => w.OwnerId == ownerId
+                            && w.Type == WalletTransactionType.BondForfeit
+                            && w.RelatedOrderId == orderId);
+                    if (existing)
+                        throw new InvalidOperationException(
+                            $"Bond already forfeited for order {orderId} — idempotency guard.");
+
+                    var bondBalance = await GetBondBalanceAsync(ownerId);
+                    var forfeitAmount = Math.Min(amount, Math.Max(bondBalance, 0m));
+                    if (forfeitAmount <= 0)
+                        throw new InvalidOperationException(
+                            $"Owner {ownerId} has no bond balance to forfeit.");
+
+                    var balances = new Dictionary<Guid, decimal>();
+
+                    // 1. BondForfeit (-forfeitAmount, shipper) — trừ ký quỹ
+                    forfeitTx = await CreateWalletTxCoreAsync(
+                        ownerId,
+                        WalletTransactionType.BondForfeit,
+                        -forfeitAmount,
+                        $"Bond forfeited — COD remit overdue for order {orderId}",
+                        orderId,
+                        null,
+                        balances);
+
+                    // 2. Settlement (+forfeitAmount, PlatformWallet) — bù cho platform
+                    await CreateWalletTxCoreAsync(
+                        SystemWalletIds.PlatformWallet,
+                        WalletTransactionType.Settlement,
+                        forfeitAmount,
+                        $"Shipper bond forfeiture for order {orderId} (owner {ownerId})",
+                        orderId,
+                        forfeitTx.Id,
+                        balances);
+
+                    await tx.CommitAsync();
+
+                    _logger.LogInformation(
+                        "Bond forfeited: Owner={OwnerId} Order={OrderId} Amount={Amount}",
+                        ownerId, orderId, forfeitAmount);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to forfeit bond: Owner={OwnerId} Order={OrderId}",
+                        ownerId, orderId);
+                    await tx.RollbackAsync();
+                    throw;
+                }
+            });
+
+            return forfeitTx;
+        }
+
         /// <summary>
         /// TC-08/TC-09: sum of COD amounts the owner collected but has not remitted/reversed —
         /// "tiền đang giữ hộ" that must not be withdrawable. 0 for non-shippers.
@@ -1327,6 +1447,7 @@ namespace VanAn.CoreHub.Services
                             "A withdrawal request is already pending or approved — wait for it to be processed or cancel it first.");
 
                     // Available balance = ledger balance − COD đang giữ hộ (TC-08)
+                    // − bond đang ký quỹ (CC-RC G3)
                     var lastTx = await _dbContext.WalletTransactions
                         .IgnoreQueryFilters()
                         .AsNoTracking()
@@ -1335,10 +1456,11 @@ namespace VanAn.CoreHub.Services
                         .Select(w => w.BalanceAfter)
                         .FirstOrDefaultAsync();
                     var codHeld = await ComputeHeldCodAsync(ownerId);
-                    var available = lastTx - codHeld;
+                    var bondHeld = await GetBondBalanceAsync(ownerId);
+                    var available = lastTx - codHeld - bondHeld;
                     if (amount > available)
                         throw new InvalidOperationException(
-                            $"Insufficient available balance: {available:N0}đ (balance {lastTx:N0}đ − COD held {codHeld:N0}đ), requested {amount:N0}đ.");
+                            $"Insufficient available balance: {available:N0}đ (balance {lastTx:N0}đ − COD held {codHeld:N0}đ − bond {bondHeld:N0}đ), requested {amount:N0}đ.");
 
                     request = new WithdrawalRequest(new TenantId(_tenantProvider.TenantId), ownerId, amount);
                     _dbContext.WithdrawalRequests.Add(request);
