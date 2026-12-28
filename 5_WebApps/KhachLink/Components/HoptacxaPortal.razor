@@ -4,6 +4,11 @@
 @inject CooperativeHttpService CooperativeHttp
 @inject NavigationManager Navigation
 @inject IConfiguration Config
+@inject VanAn.KhachLink.Services.InstanceContextService InstanceContext
+
+@* Page title theo instance Label (editable qua /admin/khachlink-instances);
+   render sau Home.razor <PageTitle> nên override được. *@
+<PageTitle>@(InstanceContext.Config?.Label is { Length: > 0 } label ? label : "Cổng Hợp tác xã")</PageTitle>
 
 @* W2-2 (2026-11-14): Hoptacxa portal landing — Profile=Hoptacxa instances only.
    Data: public /api/cooperatives (Membership Infrastructure — HtxProfile + Member.MemberTenantId).
