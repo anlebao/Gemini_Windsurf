@@ -1535,6 +1535,12 @@ namespace VanAn.Gateway
 
                 VanAn.Shared.Domain.RealtimeSubjectType.Shop);
 
+            // Comms matrix card #2 (2026-12-29): salesman ↔ referred customer chat — SubjectId is
+            // the SalesReferral id; access = referral parties or staff of the referral's tenant.
+            _ = builder.Services.AddKeyedScoped<VanAn.CoreHub.Services.IRealtimeParticipantAuthorizer, VanAn.CoreHub.Services.Adapters.SalesmanRealtimeAuthorizer>(
+
+                VanAn.Shared.Domain.RealtimeSubjectType.Salesman);
+
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IRealtimeSubjectResolver, VanAn.CoreHub.Services.RealtimeSubjectResolver>();
 
 
