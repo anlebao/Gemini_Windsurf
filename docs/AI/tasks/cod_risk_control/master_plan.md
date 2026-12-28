@@ -1,6 +1,7 @@
 # Master Plan: COD Risk Control — Reseller Cấp 1 Readiness Gaps (G1–G5)
 
-> **Status:** 📋 PLANNED — chưa triển khai
+> **Status:** ✅ IMPLEMENTED — G1+G2 (PR #231), G4+G5 (PR #232), G3 bond (PR #233) đều merged main b4f5e847
+> **Residual:** G6 einvoice-issuer verify (Phase V card #5) — follow-up riêng; G7 enhancements chưa lên lịch
 > **Created:** 2026-10-30
 > **Source:** BOM `docs/specs/BOM-community-commerce-v2.md` (Cấp 1 — Reseller-led) + Audit session 2026-10-30
 > **Verdict audit:** Core money-flow + kế toán + commission + TNCN ✅ sẵn; **lớp kiểm soát rủi ro tiền mặt thiếu** → chưa đạt "sẵn sàng 100%" cho pilot COD thật.

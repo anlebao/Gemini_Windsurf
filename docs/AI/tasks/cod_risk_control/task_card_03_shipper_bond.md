@@ -1,6 +1,7 @@
 # Task Card #3: Shipper Bond — ký quỹ trước khi nhận đơn COD
 
-> **Status:** 📋 PLANNED — Phase 2 (sau pilot)
+> **Status:** ✅ DONE — merged PR #233 (Lane C, commit b4f5e847)
+>   ShipperBond=16/BondForfeit=17, toggles Community_RequireShipperBond (OFF default) + Community_ShipperBondAmount, forfeit-first trong RemittanceSlaJob, admin bond deposit/release endpoints
 > **Priority:** P1 — High nhưng không block pilot nếu G1+G2 đã có
 > **Created:** 2026-10-30
 > **Master plan:** `docs/AI/tasks/cod_risk_control/master_plan.md`
