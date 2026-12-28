@@ -29,6 +29,11 @@ public interface ILivestreamService
     /// <summary>Public playback DTO — viewer page + share link.</summary>
     Task<LivestreamPublicDto?> GetPublicAsync(Guid streamId, CancellationToken ct = default);
 
+    /// <summary>comms-matrix card #4: exists-check nhẹ cho LiveChatHub.JoinLive — session
+    /// tồn tại + global switch ON = viewable (gate giống <see cref="GetPublicAsync"/>: mọi
+    /// status kể cả Created/Ended vì trang watch public vẫn render; chặn GUID bịa/enumerate).</summary>
+    Task<bool> IsViewableAsync(Guid streamId, CancellationToken ct = default);
+
     /// <summary>Stream đang Live của tenant (badge storefront) — mới nhất nếu nhiều.</summary>
     Task<LivestreamPublicDto?> GetLiveByTenantAsync(Guid tenantId, CancellationToken ct = default);
 
@@ -143,6 +148,13 @@ public class LivestreamService(
         var s = await db.LivestreamSessions.IgnoreQueryFilters()
             .FirstOrDefaultAsync(x => x.Id == streamId, ct);
         return s == null ? null : await ToPublicDtoAsync(s, ct);
+    }
+
+    public async Task<bool> IsViewableAsync(Guid streamId, CancellationToken ct = default)
+    {
+        if (!await GlobalOnAsync(ct)) return false; // global OFF → playback đóng
+        return await db.LivestreamSessions.IgnoreQueryFilters().AsNoTracking()
+            .AnyAsync(x => x.Id == streamId, ct);
     }
 
     public async Task<LivestreamPublicDto?> GetLiveByTenantAsync(Guid tenantId, CancellationToken ct = default)

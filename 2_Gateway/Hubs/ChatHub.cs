@@ -15,6 +15,11 @@ namespace VanAn.Gateway.Hubs;
 /// <c>IRealtimeParticipantAuthorizer</c>) instead of a private copy, so this hub and the generic one
 /// can no longer disagree about who may join. Reading the device id from the query string also lets
 /// guest connections authenticate here (F3).
+///
+/// DEPRECATED — removal when 30d zero joins (comms-matrix card #3). Replacement:
+/// <see cref="MessagingHub"/> (<c>/hubs/messaging</c>). Not marked [Obsolete] on purpose —
+/// hub methods are a client contract and old WASM PWA builds would never see the warning;
+/// the "LEGACY-HUB USAGE" log lines below are the telemetry signal for the removal decision.
 /// </summary>
 public class ChatHub(
     RealtimeIdentityResolver identityResolver,
@@ -36,6 +41,8 @@ public class ChatHub(
             throw new HubException("Unauthorized: no valid customerToken or customerDeviceId.");
 
         Context.Items[MessagingHub.IdentityItemKey] = identity;
+        // comms-matrix card #3: deprecation telemetry — count in Seq for 30d zero-join removal.
+        _logger.LogInformation("LEGACY-HUB USAGE: /hubs/chat connection {ConnectionId}", Context.ConnectionId);
         _logger.LogInformation("ChatHub: {Kind} {UserId} connected", identity.Kind, identity.UserId);
 
         await base.OnConnectedAsync();
@@ -57,6 +64,7 @@ public class ChatHub(
             throw new HubException("Access denied: not shipper or customer of this order");
 
         await Groups.AddToGroupAsync(Context.ConnectionId, $"chat_{orderId}");
+        _logger.LogInformation("LEGACY-HUB USAGE: /hubs/chat join order {OrderId} connection {ConnectionId}", orderId, Context.ConnectionId);
         _logger.LogInformation("ChatHub: {Kind} {UserId} joined chat_{OrderId}", identity.Kind, identity.UserId, orderId);
     }
 

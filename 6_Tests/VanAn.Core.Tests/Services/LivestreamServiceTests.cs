@@ -364,6 +364,71 @@ public class LivestreamServiceTests
         var parsed = LivestreamService.ParseSessionId(path);
         Assert.Equal(shouldParse, parsed.HasValue);
     }
+
+    // ── IsViewableAsync (comms-matrix card #4 — LiveChatHub join gate) ──
+
+    [Fact(DisplayName = "IsViewable: session không tồn tại → false (chặn join GUID bịa/enumerate)")]
+    public async Task IsViewable_MissingSession_False()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var svc = NewService(scope);
+
+        Assert.False(await svc.IsViewableAsync(Guid.NewGuid()));
+    }
+
+    [Fact(DisplayName = "IsViewable: session Created (chưa publish) vẫn viewable — watch page public render được")]
+    public async Task IsViewable_CreatedSession_True()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await EnableFlagAsync(scope, TenantA);
+        var svc = NewService(scope);
+        var (session, _) = await svc.CreateAsync(TenantA, null);
+
+        Assert.True(await svc.IsViewableAsync(session.Id));
+    }
+
+    [Fact(DisplayName = "IsViewable: session Live + Ended đều viewable (gate giống GetPublicAsync)")]
+    public async Task IsViewable_LiveAndEnded_True()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await EnableFlagAsync(scope, TenantA);
+        var svc = NewService(scope);
+        var (session, _) = await svc.CreateAsync(TenantA, null);
+
+        await svc.OnPublishAsync(PathOf(session.Id));
+        Assert.True(await svc.IsViewableAsync(session.Id)); // Live
+
+        await svc.EndAsync(TenantA, session.Id);
+        Assert.True(await svc.IsViewableAsync(session.Id)); // Ended — VOD/chat replay vẫn public
+    }
+
+    [Fact(DisplayName = "IsViewable: global kill-switch OFF → false dù session tồn tại (playback đóng)")]
+    public async Task IsViewable_GlobalOff_False()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        await EnableFlagAsync(scope, TenantA);
+        var svc = NewService(scope);
+        var (session, _) = await svc.CreateAsync(TenantA, null);
+
+        var gated = new LivestreamService(
+            scope.Context,
+            new ShopFeatureSettingsService(scope.Context, NullLogger<ShopFeatureSettingsService>.Instance),
+            Options.Create(new LivestreamOptions()),
+            NullLogger<LivestreamService>.Instance,
+            featureFlags: new FakeFeatureFlags(enabled: false));
+
+        Assert.False(await gated.IsViewableAsync(session.Id));
+    }
+
+    private sealed class FakeFeatureFlags(bool enabled) : IFeatureFlagService
+    {
+        public Task<bool> IsEnabledAsync(string featureName, bool defaultWhenMissing = false, CancellationToken ct = default)
+            => Task.FromResult(enabled);
+        public Task<IReadOnlyList<FeatureFlagDto>> GetAllAsync(CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<FeatureFlagDto>>([]);
+        public Task SetEnabledAsync(string featureName, bool enabled, Guid updatedBy, CancellationToken ct = default)
+            => Task.CompletedTask;
+    }
 }
 
 // ── W4: free quota + wallet deny-gate (D10) ──────────────────────
