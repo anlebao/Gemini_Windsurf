@@ -116,7 +116,8 @@ public class RealtimeController(
         // Order takes the dedicated path (it also covers the caller — incl. guest devices).
         if (subjectType == RealtimeSubjectType.Order)
             await EnsureOrderParticipantsAsync(conversation, identity, ct);
-        else if (subjectType == RealtimeSubjectType.Shop || identity.Kind == RealtimeIdentityKind.Device)
+        else if (subjectType == RealtimeSubjectType.Shop || subjectType == RealtimeSubjectType.Salesman
+            || identity.Kind == RealtimeIdentityKind.Device)
             await _messaging.EnsureParticipantAsync(conversation, identity.UserId, identity.RoleCode, ct);
 
         try
@@ -576,6 +577,47 @@ public class RealtimeController(
             shops = shopRows.ToDictionary(x => x.Id.Value, x => (x.Name, x.Slug, x.LogoUrl));
         }
 
+        // Comms matrix card #2: Salesman subject → counterpart is the OTHER party of the referral
+        // (customer sees the salesman's name, salesman sees the customer's name) — a flat
+        // "Tư vấn viên" label would make every thread identical on the salesman's list.
+        var salesmanReferralIds = myConversations
+            .Where(c => c.SubjectType == SalesmanSubject)
+            .Select(c => c.SubjectId)
+            .Distinct()
+            .ToList();
+        var salesmanNames = new Dictionary<Guid, string>();
+        if (salesmanReferralIds.Count > 0)
+        {
+            var parties = await _dbContext.SalesReferrals
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(r => salesmanReferralIds.Contains(r.Id))
+                .Select(r => new { r.Id, r.SalesmanId, r.ReferredCustomerId })
+                .ToDictionaryAsync(x => x.Id, ct);
+
+            var partyIds = parties.Values
+                .SelectMany(p => new[] { p.SalesmanId, p.ReferredCustomerId ?? Guid.Empty })
+                .Where(id => id != Guid.Empty)
+                .Distinct()
+                .ToList();
+            // Scalar projection only (PII-encrypted columns — same pattern as the shop inbox).
+            var names = await _dbContext.Customers
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(c => partyIds.Contains(c.Id))
+                .Select(c => new { c.Id, c.FullName })
+                .ToDictionaryAsync(x => x.Id, x => x.FullName, ct);
+
+            foreach (var (referralId, p) in parties)
+            {
+                var counterpartId = myIds.Contains(p.SalesmanId)
+                    ? p.ReferredCustomerId ?? Guid.Empty   // viewer is the salesman → show the customer
+                    : p.SalesmanId;                        // viewer is the customer → show the salesman
+                salesmanNames[referralId] = counterpartId != Guid.Empty
+                    && names.TryGetValue(counterpartId, out var n) ? n : "Tư vấn viên";
+            }
+        }
+
         var items = myConversations
             .Select(c =>
             {
@@ -583,6 +625,8 @@ public class RealtimeController(
                 (string Name, string? Slug, string? LogoUrl) counterpart = (DefaultCounterpartLabel(c.SubjectType), null, null);
                 if (c.SubjectType == ShopSubject && shops.TryGetValue(c.SubjectId, out var shop))
                     counterpart = shop;
+                else if (c.SubjectType == SalesmanSubject && salesmanNames.TryGetValue(c.SubjectId, out var partyName))
+                    counterpart = (partyName, null, null);
                 return new MyConversationItem
                 {
                     ConversationId = c.Id,
@@ -756,6 +800,14 @@ public class RealtimeController(
             .ToListAsync(ct);
 
     private const string ShopSubject = nameof(RealtimeSubjectType.Shop);
+    private const string SalesmanSubject = nameof(RealtimeSubjectType.Salesman);
+
+    /// <summary>
+    /// Comms matrix card #2: participant RoleCode stamped for the salesman side of a Salesman
+    /// thread. Kept as a literal here (not in Domain RealtimeParticipantRole) — Gate 5 scoped the
+    /// Domain diff to the additive enum value only; the code is an opaque string either way.
+    /// </summary>
+    private const string SalesmanParticipantRole = "Salesman";
 
     private static string DefaultCounterpartLabel(string subjectType) => subjectType switch
     {
@@ -764,6 +816,7 @@ public class RealtimeController(
         nameof(RealtimeSubjectType.Shipment) => "Vận đơn",
         nameof(RealtimeSubjectType.JobApplication) => "Việc làm",
         nameof(RealtimeSubjectType.Ticket) => "Hỗ trợ",
+        nameof(RealtimeSubjectType.Salesman) => "Tư vấn viên",
         _ => "Trò chuyện"
     };
 
@@ -879,6 +932,29 @@ public class RealtimeController(
                 ? identity.UserId
                 : identity.DeviceId;
             return await _chatService.GetOrCreateConversationAsync(subjectId, guestDeviceId);
+        }
+
+        if (subjectType == RealtimeSubjectType.Salesman)
+        {
+            // Comms matrix card #2: lazy-create the salesman↔customer thread. The referral is the
+            // anchor — the authorizer already verified the caller is a party, so creation here is
+            // safe. The referred customer is the CANONICAL initiator regardless of who sends first:
+            // EnsureConversationAsync keys on (tenant, subject, CustomerId==initiator), so keying
+            // by the customer keeps ONE thread per referral instead of one per whoever sent first.
+            var referral = await _dbContext.SalesReferrals
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(r => r.Id == subjectId)
+                .Select(r => new { r.TenantId, r.SalesmanId, r.ReferredCustomerId })
+                .FirstOrDefaultAsync(ct);
+
+            if (referral?.ReferredCustomerId is not { } customerId || customerId == Guid.Empty)
+                return null;
+
+            return await _messaging.EnsureConversationAsync(
+                referral.TenantId, RealtimeSubjectType.Salesman, subjectId,
+                customerId, referral.SalesmanId,
+                RealtimeParticipantRole.Customer, SalesmanParticipantRole, ct: ct);
         }
 
         return null;

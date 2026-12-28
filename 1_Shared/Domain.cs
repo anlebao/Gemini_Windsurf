@@ -5663,7 +5663,10 @@ namespace VanAn.Shared.Domain
         Ticket = 5,
 
         /// <summary>Module-defined subject — the module owns the meaning of SubjectId.</summary>
-        Custom = 6
+        Custom = 6,
+
+        /// <summary>Salesman ↔ referred customer — SubjectId is the SalesReferral id.</summary>
+        Salesman = 7
     }
 
     /// <summary>
