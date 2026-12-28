@@ -2126,6 +2126,9 @@ namespace VanAn.Gateway
 
             _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.HeldTimeoutJob>();
 
+            // COD risk control (G2): hourly — flag + suspend shipper quá hạn nộp COD
+            _ = builder.Services.AddHostedService<VanAn.CoreHub.Services.RemittanceSlaJob>();
+
 
 
             // VALCN v2.0 Phase 3: Loyalty budget reset jobs (Gateway — PG is source of truth for LoyaltyTenantConfigs)
