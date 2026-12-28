@@ -95,6 +95,30 @@ curl https://diemthuong2-demo.timlathay.com/          # KhachLink PWA
   → pull + `up -d --no-deps` (`deploy/demo/dev-watch.sh`, log `~/dev-deploy.log`).
   Inner-loop nhanh hơn: `dev-deploy.sh` (artifact-mount, <4 phút, bỏ qua image).
   DevToken RV window: `dev-otp-window.sh <minutes>` (auto close + verify 404).
+- **Compose tay trên host (HARD RULE, incident 2026-12-27):** `.env.demo` pin
+  `IMAGE_TAG=dev` — đồng bộ với dev-watch. Mọi `docker compose up` chạy tay PHẢI
+  thêm `--no-deps` khi target 1 service (không thì compose recreate cả dependency
+  chain). Nếu image tag mismatch (vd `.env.demo=latest`): compose kéo services về
+  `:latest` cũ → controller mới biến mất → request rơi YARP fallback → khachlink →
+  gateway → **loop → 502 trên mọi endpoint**. Chữa: `IMAGE_TAG=dev docker compose
+  -f ... --env-file deploy/demo/.env.demo up -d` (full reconcile).
+- **Lessons 2026-12-27 (silo RV session):**
+  - nginx resolve proxy hostname 1 lần lúc start → sau mọi recreate container:
+    `docker exec demo-nginx-1 nginx -s reload`, không thì upstream về IP cũ → 502.
+  - `sqlite3`/`python` KHÔNG có trong container shoperp — đọc/ghi SQLite trực tiếp
+    qua host: `sudo sqlite3 /var/lib/docker/volumes/demo_shoperp_data/_data/vanan_shoperp.db`.
+    GUID trong SQLite là TEXT UPPERCASE — WHERE phải viết hoa.
+  - `OutboxMessages`: Status 0=pending, 2=synced. NatsSyncWorker poll 1s — có thể
+    backfill event sót (vd CustomerCreated của dev-token, đã fix `7a1c315a`) bằng
+    1 INSERT, worker tự publish → DataSyncSubscriber upsert PG.
+  - dev-token customer phải tồn tại ở **cả** SQLite lẫn PG `Customers` — opt-in/
+    check-in đọc PG. Verify PG trước khi test flow customer.
+  - Forge Tingee webhook cho RV: `POST /api/payments/tingee/webhook`, header
+    `x-request-timestamp` (UTC+7 `yyyyMMddHHmmssfff`) + `x-signature` = HMAC-SHA512
+    hex của `{ts}:{body}` ký bằng `Tingee__VerifySecret` (env trên host); body cần
+    `orderId`=ProviderOrderRef, `status:"success"`, `paidAmount`, `transactionCode`.
+  - Đóng RV window: recreate shoperp KHÔNG `DEV_TOKEN_SECRET` → verify `env | grep -c
+    DEV_TOKEN` = 0 + endpoint 404 (retry sau ~15s — container cần boot).
 - **Backup:** pg_dump + `tar` `shoperp_data` (DP keys — mất = toàn bộ customer login lại).
 - **Logs:** không có Seq → `docker logs <svc> -f`.
 - **Mất internet giữa demo:** laptop vẫn phục vụ LAN — trỏ hosts file máy trình diễn `api2-demo/app2-demo/diemthuong2-demo.timlathay.com` → LAN IP laptop.
@@ -106,3 +130,33 @@ curl https://diemthuong2-demo.timlathay.com/          # KhachLink PWA
 - Email OTP off (Brevo trống) → dùng DevToken.
 - ATRS absent → `Atrs__BaseUrl` → `127.0.0.1:9`, lỗi sync trong log là benign.
 - Tunnel phụ thuộc WiFi nhà — WiFi rớt = public down (LAN fallback vẫn sống).
+
+## DPDEFECT migration — shared DataProtection keyring (2026-12-24, BẮT BUỘC một lần)
+
+**Triệu chứng:** `demo-shoperp-1` crash loop `CryptographicException` sau deploy encryption fix —
+customer ciphertext trong shared PG được encrypt bởi keyring của Gateway, ShopERP có keyring RIÊNG
+→ không decrypt được → startup backfill throw → crash loop → 502.
+
+**Root cause (architectural):** DataProtection keyring per-service nhưng database dùng chung.
+Fix = shared keyring volume `dp_keys` mount `/app/dp-keys` cho cả gateway + shoperp
+(đã sửa trong `docker-compose.demo.yml`).
+
+**Migrate một lần trước khi up compose mới** — copy union keys cũ vào shared volume
+(ciphertext cũ vẫn decrypt được nhờ key-id embedded trong payload):
+
+```bash
+bash deploy/demo/migrate-dp-keys.sh
+# sau đó
+cd deploy/demo && docker compose -f docker-compose.demo.yml up -d gateway shoperp
+# verify KHÔNG còn crash:
+docker logs demo-shoperp-1 2>&1 | grep -i cryptographic | head -3   # expect: rỗng
+docker ps --filter name=shoperp --format "{{.Status}}"              # expect: Up, không restarting
+```
+
+**Lưu ý vận hành:**
+- `gateway_keys` giờ là legacy — giữ vài ngày phòng rollback rồi xóa (backup trước).
+- `shoperp_data` vẫn còn SQLite db file — KHÔNG xóa.
+- Backup/restore host mới phải copy thêm volume `dp_keys` (cập nhật dev-backup.sh nếu cần).
+- Nếu thấy log `PHONE-HASH backfill: ciphertext không decrypt được` — nghĩa là còn rows encrypt
+  bởi key ngoài union (không thể xảy ra nếu migrate đủ) — rows đó invisible với phone lookup,
+  cần re-encrypt migration riêng.

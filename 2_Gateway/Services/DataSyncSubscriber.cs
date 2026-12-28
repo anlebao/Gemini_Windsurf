@@ -26,6 +26,7 @@ namespace VanAn.Gateway.Services
     /// </summary>
     public class DataSyncSubscriber : BackgroundService
     {
+        private const string SyncSubscriberName = "DataSync";
         private readonly IServiceProvider _serviceProvider;
         private readonly IConfiguration _configuration;
         private readonly ILogger<DataSyncSubscriber> _logger;
@@ -124,7 +125,7 @@ namespace VanAn.Gateway.Services
                 if (eventId.HasValue
                     && await dbContext.ProcessedSyncEvents
                         .IgnoreQueryFilters()
-                        .AnyAsync(e => e.EventId == eventId.Value, cancellationToken))
+                        .AnyAsync(e => e.EventId == eventId.Value && e.Subscriber == SyncSubscriberName, cancellationToken))
                 {
                     _logger.LogDebug("DataSyncSubscriber: duplicate event {EventId} — skip + re-ack", eventId);
                     await PublishSyncAckAsync(eventId.Value, eventType, routingKey, scopeSp, cancellationToken);
@@ -211,6 +212,7 @@ namespace VanAn.Gateway.Services
                         dbContext.ProcessedSyncEvents.Add(new ProcessedSyncEvent
                         {
                             EventId = eventId.Value,
+                            Subscriber = SyncSubscriberName,
                             Subject = subject,
                             EventType = eventType,
                             RoutingKey = routingKey,
@@ -631,7 +633,51 @@ namespace VanAn.Gateway.Services
                 }
             }
 
-            Order order = Order.Create(orderId, tenantIdObj, null, items);
+            // F9b (QC 2026-12-25): parse CustomerId từ payload — trước đây hardcode null → POS order
+            // của khách VIP sync lên PG mất customer context (không reconcile/reporting được).
+            // Chỉ link khi customer tồn tại trong PG: walk-in stub SQLite không có counterpart ở PG,
+            // link mù → FK violation crash sync. Platform customer (VIP) đã có sẵn trong PG.
+            Guid? customerId = null;
+            if (data.TryGetProperty("CustomerId", out var cidProp)
+                && cidProp.ValueKind == JsonValueKind.String
+                && Guid.TryParse(cidProp.GetString(), out Guid cid)
+                && cid != Guid.Empty)
+            {
+                if (await dbContext.Customers.IgnoreQueryFilters().AnyAsync(c => c.Id == cid, ct))
+                {
+                    customerId = cid;
+                }
+                else
+                {
+                    _logger.LogDebug("SyncOrderCreatedAsync: customer {CustomerId} không tồn tại trong PG — order {OrderId} sync không link customer",
+                        cid, orderId);
+                }
+            }
+
+            Order order = Order.Create(orderId, tenantIdObj, customerId, items);
+
+            // F9b: sync priority session + fee snapshot — cùng contract với chiều PG→SQLite.
+            Guid? prioritySessionId = null;
+            if (data.TryGetProperty("PrioritySessionId", out var psProp)
+                && psProp.ValueKind == JsonValueKind.String
+                && Guid.TryParse(psProp.GetString(), out Guid psGuid)
+                && psGuid != Guid.Empty)
+            {
+                prioritySessionId = psGuid;
+                order.LinkPrioritySession(psGuid);
+            }
+            if (data.TryGetProperty("PriorityServiceFee", out var feeProp)
+                && feeProp.ValueKind == JsonValueKind.Number
+                && data.TryGetProperty("PriorityServiceFeeConfigVersion", out var verProp)
+                && verProp.ValueKind == JsonValueKind.Number)
+            {
+                decimal feeAmount = feeProp.GetDecimal();
+                int configVersion = verProp.GetInt32();
+                if (!order.PriorityServiceFee.HasValue)
+                {
+                    order.ApplyPriorityServiceFee(feeAmount, configVersion, prioritySessionId);
+                }
+            }
 
             // Set customer info if provided
             if (data.TryGetProperty("CustomerInfo", out var infoProp))
@@ -1018,15 +1064,26 @@ namespace VanAn.Gateway.Services
                 && acProp.ValueKind == JsonValueKind.Object;
             var hasAiGuidance = data.TryGetProperty("aiGuidance", out var agProp)
                 && agProp.ValueKind == JsonValueKind.Object;
+            // PR6C3: in-place pricing update — version row đã tồn tại nên upsert skip,
+            // cần apply riêng theo pattern aiGuidance.
+            var hasVipPricing = data.TryGetProperty("vipCheckinPricing", out var vpProp)
+                && vpProp.ValueKind == JsonValueKind.Object;
+            // PR7A: VIP silo toggle + settlement % — cùng pattern in-place.
+            var hasVipSilo = data.TryGetProperty("vipSilo", out var vsProp)
+                && vsProp.ValueKind == JsonValueKind.Object;
 
             if (!data.TryGetProperty("config", out var cfgProp) || cfgProp.ValueKind != JsonValueKind.Object)
             {
-                if (!hasAccountantConfirm && !hasAiGuidance)
+                if (!hasAccountantConfirm && !hasAiGuidance && !hasVipPricing && !hasVipSilo)
                     _logger.LogWarning("SyncTenantPriorityConfigAsync: missing config payload for tenant {TenantId}", tenantId);
                 if (hasAccountantConfirm)
                     await SyncAccountantConfirmAsync(acProp, tenantId, dbContext, scopeSp, ct);
                 if (hasAiGuidance)
                     await SyncAiGuidanceAsync(agProp, tenantId, dbContext, scopeSp, ct);
+                if (hasVipPricing)
+                    await SyncVipCheckinPricingAsync(vpProp, tenantId, dbContext, scopeSp, ct);
+                if (hasVipSilo)
+                    await SyncVipSiloAsync(vsProp, tenantId, dbContext, scopeSp, ct);
                 return;
             }
 
@@ -1090,6 +1147,20 @@ namespace VanAn.Gateway.Services
                 // event có thể tới trước upsert — snapshot đủ để apply flag luôn).
                 if (cfgProp.TryGetProperty("enableAiGuidance", out var ag) && ag.ValueKind == JsonValueKind.True)
                     entity.SetAiGuidanceEnabled(true, changedBy);
+                // PR6C3: VIP checkin pricing trong snapshot — burn subscriber đọc từ replica này.
+                decimal vipFee = cfgProp.TryGetProperty("vipCheckinFeeVnd", out var vf) && vf.ValueKind == JsonValueKind.Number
+                    ? vf.GetDecimal() : 0m;
+                int? discPct = cfgProp.TryGetProperty("annualDiscountPercent", out var dp) && dp.ValueKind == JsonValueKind.Number
+                    ? dp.GetInt32() : null;
+                if (vipFee > 0m || discPct is not null)
+                    entity.SetVipCheckinPricing(vipFee, discPct);
+                // PR7A: silo flag trong snapshot (out-of-order safe như aiGuidance/pricing).
+                bool vipSiloEnabled = cfgProp.TryGetProperty("vipSiloEnabled", out var vs)
+                    && vs.ValueKind == JsonValueKind.True;
+                decimal? siloSettle = cfgProp.TryGetProperty("vipSiloSettlementPercent", out var ss)
+                    && ss.ValueKind == JsonValueKind.Number ? ss.GetDecimal() : null;
+                if (vipSiloEnabled || siloSettle is not null)
+                    entity.SetVipSilo(vipSiloEnabled, siloSettle);
                 dbContext.TenantPriorityConfigs.Add(entity);
             }
 
@@ -1098,11 +1169,43 @@ namespace VanAn.Gateway.Services
                 "Synced TenantPriorityConfig for tenant {TenantId} → PG replica (v{Version}, mode={Mode})",
                 tenantId, version, mode);
 
-            // 3) Sau upsert — apply confirm-state + aiGuidance (row vừa tạo/tồn tại sẵn).
+            // 3) Sau upsert — apply confirm-state + aiGuidance + vipPricing (row vừa tạo/tồn tại sẵn).
             if (hasAccountantConfirm)
                 await SyncAccountantConfirmAsync(acProp, tenantId, dbContext, scopeSp, ct);
             if (hasAiGuidance)
                 await SyncAiGuidanceAsync(agProp, tenantId, dbContext, scopeSp, ct);
+            if (hasVipPricing)
+                await SyncVipCheckinPricingAsync(vpProp, tenantId, dbContext, scopeSp, ct);
+            if (hasVipSilo)
+                await SyncVipSiloAsync(vsProp, tenantId, dbContext, scopeSp, ct);
+        }
+
+        /// <summary>PR7A: apply VIP silo toggle lên row khớp (TenantId,Version) — idempotent, pattern vipCheckinPricing.</summary>
+        private async Task SyncVipSiloAsync(
+            JsonElement vsProp, Guid tenantId, IVanAnDbContext dbContext, IServiceProvider scopeSp, CancellationToken ct)
+        {
+            int? version = vsProp.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.Number
+                ? v.GetInt32() : null;
+            var enabled = vsProp.TryGetProperty("enabled", out var en)
+                && en.ValueKind == JsonValueKind.True;
+            decimal? settlePct = vsProp.TryGetProperty("settlementPercent", out var sp) && sp.ValueKind == JsonValueKind.Number
+                ? sp.GetDecimal() : null;
+
+            var tenantProvider = scopeSp.GetRequiredService<ITenantProvider>();
+            tenantProvider.SetTenant(tenantId);
+            var tenantIdObj = new TenantId(tenantId);
+            var row = await dbContext.TenantPriorityConfigs
+                .FirstOrDefaultAsync(c => version != null && c.TenantId == tenantIdObj && c.Version == version.Value, ct);
+            if (row is null)
+            {
+                _logger.LogWarning("SyncVipSiloAsync: config v{Version} not found in PG replica for tenant {TenantId} — lagged sync",
+                    version, tenantId);
+                return;
+            }
+            row.SetVipSilo(enabled, settlePct);
+            await dbContext.SaveChangesAsync(ct);
+            _logger.LogInformation("Synced VIP silo toggle for config v{Version} tenant {TenantId} (enabled={Enabled}, settle={Settle})",
+                version, tenantId, enabled, settlePct);
         }
 
         /// <summary>PR4B: apply aiGuidance toggle-state lên row khớp (TenantId,Version) — idempotent.</summary>
@@ -1130,6 +1233,36 @@ namespace VanAn.Gateway.Services
             await dbContext.SaveChangesAsync(ct);
             _logger.LogInformation("Synced AI guidance toggle for config v{Version} tenant {TenantId} (enabled={Enabled})",
                 version, tenantId, enabled);
+        }
+
+        /// <summary>PR6C3: apply VIP checkin pricing lên row khớp (TenantId,Version) — idempotent, pattern aiGuidance.</summary>
+        private async Task SyncVipCheckinPricingAsync(
+            JsonElement vpProp, Guid tenantId, IVanAnDbContext dbContext, IServiceProvider scopeSp, CancellationToken ct)
+        {
+            int? version = vpProp.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.Number
+                ? v.GetInt32() : null;
+            Guid? byUserId = vpProp.TryGetProperty("changedByUserId", out var bu) && bu.ValueKind == JsonValueKind.String
+                ? bu.GetGuid() : null;
+            var feeVnd = vpProp.TryGetProperty("feeVnd", out var fv) && fv.ValueKind == JsonValueKind.Number
+                ? fv.GetDecimal() : 0m;
+            int? discPct = vpProp.TryGetProperty("annualDiscountPercent", out var dp) && dp.ValueKind == JsonValueKind.Number
+                ? dp.GetInt32() : null;
+
+            var tenantProvider = scopeSp.GetRequiredService<ITenantProvider>();
+            tenantProvider.SetTenant(tenantId);
+            var tenantIdObj = new TenantId(tenantId);
+            var row = await dbContext.TenantPriorityConfigs
+                .FirstOrDefaultAsync(c => version != null && c.TenantId == tenantIdObj && c.Version == version.Value, ct);
+            if (row is null)
+            {
+                _logger.LogWarning("SyncVipCheckinPricingAsync: config v{Version} not found in PG replica for tenant {TenantId} — lagged sync",
+                    version, tenantId);
+                return;
+            }
+            row.SetVipCheckinPricing(feeVnd, discPct);
+            await dbContext.SaveChangesAsync(ct);
+            _logger.LogInformation("Synced VIP checkin pricing for config v{Version} tenant {TenantId} (fee={Fee}, discount={Disc})",
+                version, tenantId, feeVnd, discPct);
         }
 
         /// <summary>PR3A: apply accountant confirm-state lên row khớp configId (idempotent).</summary>

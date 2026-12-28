@@ -14,6 +14,8 @@ namespace VanAn.ShopERP.Components.Pages.Admin
     public partial class UserManagement : ComponentBase
     {
         private List<DemoUser> _users = new();
+        // PR-D: id nhân viên được gán phục vụ VIP của tenant hiện tại (phân luồng cứng).
+        private HashSet<Guid> _vipStaffIds = new();
         private bool _isLoading = true;
         private bool _isSaving = false;
         private bool _showCreateModal = false;
@@ -101,6 +103,50 @@ namespace VanAn.ShopERP.Components.Pages.Admin
             finally
             {
                 _isLoading = false;
+            }
+
+            // PR-D: load vip staff ids — fail-open rỗng (toggle hiện trạng thái off).
+            try
+            {
+                var tid = TenantProvider.TenantId;
+                if (tid != Guid.Empty)
+                    _vipStaffIds = (await VipStaff.GetVipStaffIdsAsync(tid, CancellationToken.None)).ToHashSet();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "UserManagement: vip staff ids load failed");
+            }
+        }
+
+        /// <summary>PR-D: owner toggle nhân viên phục vụ VIP — idempotent server-side.</summary>
+        private async Task ToggleVipStaffAsync(DemoUser user)
+        {
+            var tid = TenantProvider.TenantId;
+            if (tid == Guid.Empty) return;
+            try
+            {
+                var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+                Guid.TryParse(auth.User.FindFirst("sub")?.Value
+                    ?? auth.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actorId);
+                if (actorId == Guid.Empty) actorId = user.Id; // fallback an toàn — audit không block action
+
+                if (_vipStaffIds.Contains(user.Id))
+                {
+                    if (await VipStaff.UnassignAsync(tid, user.Id, CancellationToken.None))
+                        _vipStaffIds.Remove(user.Id);
+                }
+                else
+                {
+                    await VipStaff.AssignAsync(tid, user.Id, actorId, CancellationToken.None);
+                    // false = đã active sẵn (idempotent) — UI vẫn show on đúng trạng thái.
+                    _vipStaffIds.Add(user.Id);
+                }
+                StateHasChanged();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "Toggle VIP staff failed for {UserId}", user.Id);
+                ShowAlert("Không đổi được trạng thái VIP. Thử lại.", "error");
             }
         }
 

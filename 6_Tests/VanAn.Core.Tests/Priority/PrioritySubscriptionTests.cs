@@ -47,8 +47,26 @@ public class PrioritySubscriptionTests
         IVanAnDbContext db, FakePaymentLinkService links,
         IConfiguration? config = null, RecordingNotifier? notify = null,
         IOutboxRepository? outbox = null)
-        => new(db, links, config ?? Config(), notify, outbox,
+    {
+        var cfg = config ?? Config();
+        SeedMembershipPlans(db, cfg);
+        return new(db, links, cfg, notify, outbox,
             NullLogger<PrioritySubscriptionService>.Instance);
+    }
+
+    // C4 (QC 2026-12-28): period-path giờ resolve giá từ PriorityPlanCatalogs (single
+    // price source) — test seed catalog plan tương đương config monthly/annual cũ.
+    private static void SeedMembershipPlans(IVanAnDbContext db, IConfiguration cfg)
+    {
+        if (db.PriorityPlanCatalogs.IgnoreQueryFilters().Any(p => p.Code == "vip-monthly")) return;
+        var monthly = decimal.TryParse(cfg["PriorityMembership:MonthlyPriceVnd"], out var m) ? m : 99_000m;
+        var annual = decimal.TryParse(cfg["PriorityMembership:AnnualPriceVnd"], out var a) ? a : 990_000m;
+        db.PriorityPlanCatalogs.Add(new PriorityPlanCatalog("vip-monthly", "VIP tháng", 30, monthly,
+            autoRenew: true, expiryPolicy: CreditExpiryPolicy.NeverExpires));
+        db.PriorityPlanCatalogs.Add(new PriorityPlanCatalog("vip-annual", "VIP năm", 365, annual,
+            autoRenew: true, expiryPolicy: CreditExpiryPolicy.NeverExpires));
+        db.SaveChangesAsync().GetAwaiter().GetResult();
+    }
 
     private static PrioritySubscriptionRenewalService NewRenewal(
         IVanAnDbContext db, FakePaymentLinkService links,
@@ -66,7 +84,7 @@ public class PrioritySubscriptionTests
         public int Counter;
 
         public async Task<PriorityPaymentLink> CreateLinkAsync(
-            Guid subscriptionId, decimal amountVnd, SubscriptionPeriod period, CancellationToken ct = default)
+            Guid subscriptionId, decimal amountVnd, SubscriptionPeriod period, string? returnUrl = null, CancellationToken ct = default)
         {
             Calls.Add((subscriptionId, amountVnd, period));
             Counter++;
@@ -227,8 +245,9 @@ public class PrioritySubscriptionTests
         var s = await scope.Context.PrioritySubscriptions.IgnoreQueryFilters().SingleAsync();
         s.Status.Should().Be(PrioritySubscriptionStatus.Active);
         s.CurrentPeriodStart.Should().Be(T0);
+        // C4: kỳ hạn giờ do plan DurationDays quyết định (30d/365d), không còn AddMonths/AddYears.
         s.CurrentPeriodEnd.Should().Be(
-            period == SubscriptionPeriod.Monthly ? T0.AddMonths(1) : T0.AddYears(1));
+            period == SubscriptionPeriod.Monthly ? T0.AddDays(30) : T0.AddDays(365));
 
         var m = await scope.Context.PriorityMemberships.IgnoreQueryFilters().SingleAsync();
         m.Level.Should().Be(PriorityMembershipLevel.Premium);
@@ -365,7 +384,7 @@ public class PrioritySubscriptionTests
         first.Should().Be(PaymentConfirmResult.Applied);
         second.Should().Be(PaymentConfirmResult.AlreadyProcessed);
         var s = await scope.Context.PrioritySubscriptions.IgnoreQueryFilters().SingleAsync();
-        s.CurrentPeriodEnd.Should().Be(T0.AddMonths(1)); // không +2 tháng
+        s.CurrentPeriodEnd.Should().Be(T0.AddDays(30)); // không +2 kỳ
     }
 
     // ══════════════ T9: renewal link idempotency ══════════════
@@ -435,7 +454,7 @@ public class PrioritySubscriptionTests
         var s2 = await scope.Context.PrioritySubscriptions.IgnoreQueryFilters().SingleAsync();
         s2.Status.Should().Be(PrioritySubscriptionStatus.Active);
         s2.CurrentPeriodStart.Should().Be(periodEnd);
-        s2.CurrentPeriodEnd.Should().Be(periodEnd.AddMonths(1));
+        s2.CurrentPeriodEnd.Should().Be(periodEnd.AddDays(30)); // kỳ mới = plan DurationDays
     }
 
     [Fact(DisplayName = "T11b: quá grace → Expired + membership downgrade Free")]

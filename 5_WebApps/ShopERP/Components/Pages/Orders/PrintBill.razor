@@ -123,6 +123,13 @@
                         <span>@order.ShippingFee.ToString("N0") đ</span>
                     </div>
                 }
+                @if (order.PriorityServiceFee > 0)
+                {
+                    <div class="bill-total-row">
+                        <span>Phụ thu dịch vụ ưu tiên:</span>
+                        <span>@order.PriorityServiceFee.Value.ToString("N0") đ</span>
+                    </div>
+                }
                 @if (order.TotalVatAmount > 0)
                 {
                     <div class="bill-total-row">

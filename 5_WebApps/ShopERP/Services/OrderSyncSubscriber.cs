@@ -326,6 +326,31 @@ namespace VanAn.ShopERP.Services
                     order.SetOutletId(outletGuid);
                 }
 
+                // F9c (QC 2026-12-25): sync priority session + fee snapshot từ payload — trước đây
+                // đơn checkout của khách VIP xuống SQLite mất link session → inbox không tracking
+                // được order của phiên. Defensive parse: payload cũ không có field thì bỏ qua.
+                Guid? prioritySessionId = null;
+                if (root.TryGetProperty("PrioritySessionId", out var psProp)
+                    && psProp.ValueKind == JsonValueKind.String
+                    && Guid.TryParse(psProp.GetString(), out Guid psGuid)
+                    && psGuid != Guid.Empty)
+                {
+                    prioritySessionId = psGuid;
+                    order.LinkPrioritySession(psGuid);
+                }
+                if (root.TryGetProperty("PriorityServiceFee", out var feeProp)
+                    && feeProp.ValueKind == JsonValueKind.Number
+                    && root.TryGetProperty("PriorityServiceFeeConfigVersion", out var verProp)
+                    && verProp.ValueKind == JsonValueKind.Number)
+                {
+                    decimal feeAmount = feeProp.GetDecimal();
+                    int configVersion = verProp.GetInt32();
+                    if (!order.PriorityServiceFee.HasValue)
+                    {
+                        order.ApplyPriorityServiceFee(feeAmount, configVersion, prioritySessionId);
+                    }
+                }
+
                 // Set customer info if provided
                 if (root.TryGetProperty("CustomerInfo", out var infoProp))
                 {

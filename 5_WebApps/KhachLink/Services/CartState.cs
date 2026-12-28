@@ -20,10 +20,19 @@ namespace VanAn.KhachLink.Services
         /// <summary>LIVESTREAM W3 (FR-B5): phiên live dẫn đơn — TakeawayStore đọc ?live=,
         /// Checkout append [Live: {id}] vào CustomerNotes để seller biết đơn từ live nào.</summary>
         public Guid? LiveSessionId { get; set; }
+        /// <summary>F25: tenant pricing mode — giá catalog đã gồm VAT (gross, default)
+        /// hay chưa gồm (net → VAT cộng thêm). Set từ ShopFeatureSettings.Price_Includes_Vat
+        /// bởi trang checkout/cart; default true khớp chuẩn bán lẻ VN.</summary>
+        public bool PriceIncludesVat { get; set; } = true;
+
+        /// <summary>Subtotal theo giá catalog (gross mode = giá khách trả, net mode = giá chưa thuế).</summary>
         public decimal SubTotal => Items.Sum(item => item.TotalPrice);
-        public decimal NetSubTotal => Items.Sum(item => item.NetAmount);
-        public decimal TotalVatAmount => Items.Sum(item => item.VatAmount);
-        public decimal TotalAmount => Items.Sum(item => item.TotalPrice);
+        /// <summary>Nguyên giá chưa VAT — dòng "Tạm tính" hiển thị đồng nhất ở mọi mode.</summary>
+        public decimal NetSubTotal => Items.Sum(item => VatPricing.NetAmount(item.TotalPrice, item.VatRate, PriceIncludesVat));
+        /// <summary>Dòng VAT riêng — gross: trích ra từ giá, net: cộng thêm trên giá.</summary>
+        public decimal TotalVatAmount => Items.Sum(item => VatPricing.VatAmount(item.TotalPrice, item.VatRate, PriceIncludesVat));
+        /// <summary>Tổng khách trả = nguyên giá + VAT (gross: = giá catalog, net: = catalog + VAT).</summary>
+        public decimal TotalAmount => NetSubTotal + TotalVatAmount;
 
         public void AddItem(ProductDto product, int quantity = 1)
         {

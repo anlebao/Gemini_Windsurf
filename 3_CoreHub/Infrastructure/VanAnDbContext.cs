@@ -221,6 +221,12 @@ namespace VanAn.CoreHub.Infrastructure
 
         // Loyalty Alliance System — cross-tenant wallet (PG-only)
         public DbSet<LoyaltyGlobalConfig> LoyaltyGlobalConfigs { get; set; } // single-row global config (TenantId = Empty)
+        public DbSet<PriorityPlanCatalog> PriorityPlanCatalogs { get; set; } // PR6A: VIP plan catalog — global, platform-owned (TenantId = Empty)
+        public DbSet<PriorityCreditAccount> PriorityCreditAccounts { get; set; } // PR6C: prepaid wallet — global (SRS v2.2)
+        public DbSet<PriorityStaffCheckinAudit> PriorityStaffCheckinAudits { get; set; } // PR6E: CI-D staff check-in audit — global
+        public DbSet<PriorityGiftCode> PriorityGiftCodes { get; set; } // PR6F: ONB-4 gift VIP claim codes — global
+        public DbSet<PriorityCreditLedger> PriorityCreditLedgerEntries { get; set; } // PR6C: append-only ledger
+        public DbSet<PriorityCreditLot> PriorityCreditLots { get; set; } // PR6C: credit lots FEFO
         public DbSet<LoyaltyTenantConfig> LoyaltyTenantConfigs { get; set; } // per-tenant override (tenant-scoped)
         public DbSet<AllianceWallet> AllianceWallets { get; set; } // cross-tenant wallet (TenantId = Empty)
         public DbSet<AllianceTransaction> AllianceTransactions { get; set; } // append-only transaction log (TenantId = Empty)
@@ -454,6 +460,8 @@ namespace VanAn.CoreHub.Infrastructure
             // không map sang PG. VO Ignored (single-identity).
             modelBuilder.Ignore<VenueSlot>();
             modelBuilder.Ignore<VenueSlotId>();
+            // PR-B: PriorityBootstrapToken — ShopERP SQLite-only, không map sang PG.
+            modelBuilder.Ignore<PriorityBootstrapToken>();
             // Order.PaidByComboId: map CẢ PG — Orders là shared entity, integration tests
             // EnsureCreated schema từ VanAnDbContext (superset model) cho cùng DB SQLite
             // mà ShopERPDbContext cũng ghi vào → Ignore gây "no column named PaidByComboId".
@@ -661,5 +669,20 @@ namespace VanAn.CoreHub.Infrastructure
 
         /// <summary>EF Core provider name — used for provider-specific query logic (e.g. FOR UPDATE on PG).</summary>
         public string ProviderName => Database.ProviderName ?? string.Empty;
+
+        // PHONE-HASH (2026-12-23): recompute PhoneNumberHash trên mọi write — xem
+        // CustomerPhoneHashHook. Chỉ override 2 overload lõi — base DbContext route
+        // SaveChanges()/SaveChangesAsync(ct) qua chúng nên mọi path đều covered.
+        public override int SaveChanges(bool acceptAllChangesOnSuccess)
+        {
+            Security.CustomerPhoneHashHook.Apply(ChangeTracker);
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+
+        public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+        {
+            Security.CustomerPhoneHashHook.Apply(ChangeTracker);
+            return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
     }
 }

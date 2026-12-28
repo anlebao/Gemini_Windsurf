@@ -50,6 +50,23 @@ public class ComponentTestBase : TestContext
             sp => new Mock<ICredentialIssuerApiClient>().Object);
         Services.AddSingleton<IPrivacyRequestsAdminApiClient>(
             sp => new Mock<IPrivacyRequestsAdminApiClient>().Object);
+
+        // PR6A (T2): ShopFeatures page [Inject] IPriorityMechanismGate;
+        // PriorityMechanisms admin page [Inject] IPriorityMechanismsAdminApiClient.
+        var mockGate = new Mock<VanAn.CoreHub.Services.Priority.IPriorityMechanismGate>();
+        mockGate.Setup(g => g.GetStatesAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<VanAn.CoreHub.Services.Priority.PriorityMechanismStateDto>());
+        mockGate.Setup(g => g.IsActiveAsync(It.IsAny<VanAn.Shared.Domain.PriorityMechanism>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        Services.AddSingleton(mockGate.Object);
+        Services.AddSingleton<IPriorityMechanismsAdminApiClient>(
+            sp => new Mock<IPriorityMechanismsAdminApiClient>().Object);
+
+        // PR7F (T2): VipSiloSettings page [Inject] IPriorityPlansGatewayClient.
+        Services.AddSingleton<VanAn.ShopERP.Services.Priority.IPriorityPlansGatewayClient>(
+            sp => new Mock<VanAn.ShopERP.Services.Priority.IPriorityPlansGatewayClient>().Object);
+
+        // BCT G2 (T2): TmdtProfile page [Inject] ITmdtProfileApiClient.
         Services.AddSingleton<ITmdtProfileApiClient>(
             sp => new Mock<ITmdtProfileApiClient>().Object);
         
@@ -149,6 +166,19 @@ public class ComponentTestBase : TestContext
         Services.AddSingleton(new VanAn.KhachLink.Services.Http.LivestreamHttpService(
             liveFactory.Object,
             NullLogger<VanAn.KhachLink.Services.Http.LivestreamHttpService>.Instance));
+
+        // T2 fix (2026-12-25 — PR-D e3f9e538 thiếu mock, CI develop đỏ):
+        // - PriorityExperienceHttpService: PriorityGeofenceBanner @inject (storefront render tree) —
+        //   cùng shape LivestreamHttpService (concrete, factory "gateway", fail-open khi transport lỗi)
+        // - IVipStaffAssignmentService: UserManagement.razor @inject (PR-D) — interface mock thuần
+        Services.AddSingleton(new VanAn.KhachLink.Services.Http.PriorityExperienceHttpService(
+            liveFactory.Object,
+            NullLogger<VanAn.KhachLink.Services.Http.PriorityExperienceHttpService>.Instance));
+        Services.AddSingleton(new VanAn.KhachLink.Services.Http.PriorityCheckInHttpService(
+            liveFactory.Object,
+            NullLogger<VanAn.KhachLink.Services.Http.PriorityCheckInHttpService>.Instance));
+        Services.AddSingleton<VanAn.ShopERP.Modules.Priority.IVipStaffAssignmentService>(
+            _ => new Mock<VanAn.ShopERP.Modules.Priority.IVipStaffAssignmentService>().Object);
 
         // THU CHI & CÔNG NỢ MVP (P2, 2026-10-07): ICongNoService + IReversalService — mock by default
         Services.AddSingleton<ICongNoService>(_ => new Mock<ICongNoService>().Object);

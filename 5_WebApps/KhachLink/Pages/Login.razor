@@ -184,6 +184,7 @@
     // CC-S1-T0c (v1.5): LoginStep.Otp removed — SMS OTP no longer in primary flow.
     // 2026-11-26: EmailEntry/OtpEntry — email OTP login qua Brevo (0đ), thay thế SMS.
     private enum LoginStep { Choice, EmailEntry, OtpEntry, Success }
+    private string? _returnUrl; // PR-A2: quay lại đúng trang sau login (QR/NFC check-in flow)
     private LoginStep _step = LoginStep.Choice;
     private string? _error;
     private string? _info;
@@ -212,6 +213,15 @@
             var callbackProvider = query["provider"];
             var callbackCustomerId = query["customerId"];
             var callbackError = query["error"];
+            _returnUrl = query["returnUrl"];
+            // PR-A2: OAuth round-trip — query không có returnUrl (callback chỉ chứa token)
+            // → đọc từ localStorage đã lưu trước khi redirect; one-time (xóa sau đọc).
+            if (string.IsNullOrEmpty(_returnUrl))
+            {
+                _returnUrl = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "login_return_url");
+                if (!string.IsNullOrEmpty(_returnUrl))
+                    await JSRuntime.InvokeVoidAsync("localStorage.removeItem", "login_return_url");
+            }
 
             if (!string.IsNullOrEmpty(callbackError))
             {
@@ -243,15 +253,15 @@
                 // CC-S0-T3: Register device fingerprint after OAuth login success
                 _ = RegisterDeviceFingerprintAsync(callbackToken);
                 await Task.Delay(1500);
-                Navigation.NavigateTo("/profile");
+                Navigation.NavigateTo(PostLoginRedirect.Sanitize(_returnUrl));
                 return;
             }
 
-            // If already logged in, redirect to profile
+            // If already logged in, redirect to profile (hoặc returnUrl nếu có)
             var existingToken = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
             if (!string.IsNullOrEmpty(existingToken))
             {
-                Navigation.NavigateTo("/profile");
+                Navigation.NavigateTo(PostLoginRedirect.Sanitize(_returnUrl));
                 return;
             }
 
@@ -283,6 +293,10 @@
         if (!string.IsNullOrEmpty(deviceId))
             query += $"&redirectTo={Uri.EscapeDataString(deviceId)}";
 
+        // PR-A2: returnUrl survive OAuth round-trip qua localStorage (state param server
+        // đã dùng cho deviceId+klOrigin — không đụng). Callback đọc lại ở OnAfterRender.
+        if (!string.IsNullOrWhiteSpace(_returnUrl))
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", "login_return_url", _returnUrl);
         Navigation.NavigateTo($"{gatewayBase}api/auth/google/login{query}", forceLoad: true);
     }
 
@@ -407,7 +421,7 @@
             _step = LoginStep.Success;
             StateHasChanged();
             await Task.Delay(1500);
-            Navigation.NavigateTo("/profile");
+            Navigation.NavigateTo(PostLoginRedirect.Sanitize(_returnUrl));
         }
         finally
         {
@@ -559,7 +573,7 @@
         _step = LoginStep.Success;
         StateHasChanged();
         await Task.Delay(1200);
-        Navigation.NavigateTo("/profile");
+        Navigation.NavigateTo(PostLoginRedirect.Sanitize(_returnUrl));
     }
 
     /// <summary>Guest (chưa login) tạo passkey trên thiết bị này — gắn guest TrustSubject

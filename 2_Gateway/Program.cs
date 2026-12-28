@@ -504,15 +504,31 @@ namespace VanAn.Gateway
                 });
 
                 // PR1A (VanAn Priority): consent/sharing writes are customer-authenticated legal
-                // actions. 30/hour/IP matches the existing customer write/upload abuse pattern;
+                // actions. 30/hour matches the existing customer write/upload abuse pattern;
                 // reads remain unrestricted.
+                // F14 round 2: partition theo customer token thay IP — endpoint này đã
+                // customer-authenticated nên per-customer đúng ngữ nghĩa hơn per-IP, đồng thời
+                // né hẳn vấn đề XFF/ForwardLimit=1/Cloudflare khiến per-IP không khả thi
+                // (client-supplied XFF không bao giờ được middleware xử lý → toàn hệ thống
+                // share chung bucket của nginx edge). Fallback IP cho request không token.
                 options.AddPolicy("priority-write", context =>
 
                 {
 
-                    string clientIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                    string partitionKey;
+                    var token = context.Request.Headers["X-Customer-Token"].FirstOrDefault();
+                    if (!string.IsNullOrEmpty(token))
+                    {
+                        var hash = System.Security.Cryptography.SHA256.HashData(
+                            System.Text.Encoding.UTF8.GetBytes(token));
+                        partitionKey = "cust:" + Convert.ToHexString(hash)[..16];
+                    }
+                    else
+                    {
+                        partitionKey = "ip:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+                    }
 
-                    return RateLimitPartition.GetFixedWindowLimiter(clientIp, _ => new FixedWindowRateLimiterOptions
+                    return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
 
                     {
 
@@ -1586,6 +1602,9 @@ namespace VanAn.Gateway
 
             _ = builder.Services.AddScoped<VanAn.Shared.Services.ILoyaltyModeResolver, VanAn.CoreHub.Services.LoyaltyModeResolver>();
 
+            // PR7A (SRS v2.3): VIP silo sales-mode resolver — đọc TenantPriorityConfigs PG replica.
+            _ = builder.Services.AddScoped<VanAn.Shared.Services.IPrioritySalesModeResolver, VanAn.CoreHub.Services.Priority.PrioritySalesModeResolver>();
+
             _ = builder.Services.AddScoped<VanAn.Shared.Services.IAllianceWalletService, VanAn.CoreHub.Services.AllianceWalletService>();
 
 
@@ -1980,6 +1999,7 @@ namespace VanAn.Gateway
             // (payment-confirm, net 511/3331/632) + WalletService COD/external-payment trigger.
 
             _ = builder.Services.AddHostedService<VanAn.Gateway.Services.DataSyncSubscriber>();
+            _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityBookingAutoCheckinWorker>(); // PR6B CI-A
 
 
 
@@ -2011,6 +2031,7 @@ namespace VanAn.Gateway
 
             // PR1D (VanAn Priority): opt-in flags + onboarding orchestration over PR1A services.
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityOnboardingService, VanAn.CoreHub.Services.Priority.PriorityOnboardingService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityMechanismGate, VanAn.CoreHub.Services.Priority.PriorityMechanismGate>(); // PR6A
 
             // PR1B (VanAn Priority): consent enforcement — fail-closed decisions, short-TTL
             // decision cache, NATS invalidation subscriber. Internal surface only;
@@ -2023,6 +2044,8 @@ namespace VanAn.Gateway
             // vanan.shoperp.priority.check.in.completed → TenantNotification (category
             // Priority=11), dedup via ProcessedSyncEvent, body không PII.
             _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityCheckInNotificationSubscriber>();
+            _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityCreditBurnSubscriber>();
+            _ = builder.Services.AddHostedService<VanAn.Gateway.Services.Priority.PriorityCreditExpiryWorker>();
 
             // PR2D (VanAn Priority service fee): resolve config từ PG replica (up-sync từ
             // ShopERP canonical qua vanan.shoperp.priority.config.changed). Consumed by
@@ -2033,6 +2056,7 @@ namespace VanAn.Gateway
             // (tenant flag + opt-in/mode + consent Presence) + multi-VPS routing
             // tới ShopERP internal endpoint. Dùng chung cho public API + booking hook.
             _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPrioritySessionGatewayService, VanAn.Gateway.Services.Priority.PrioritySessionGatewayService>();
+            _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPriorityOrderSessionResolver, VanAn.Gateway.Services.Priority.PriorityOrderSessionResolver>();
             // PR2C: hub experience + presentation-pass orchestration.
             _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPriorityExperienceGatewayService, VanAn.Gateway.Services.Priority.PriorityExperienceGatewayService>();
 
@@ -2043,6 +2067,14 @@ namespace VanAn.Gateway
             // PrioritySubscription:RenewalJobEnabled + toggle "PrioritySubscriptionRenewalJob".
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityPaymentLinkService, VanAn.CoreHub.Services.Priority.PriorityPaymentLinkService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPrioritySubscriptionService, VanAn.CoreHub.Services.Priority.PrioritySubscriptionService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityGiftService, VanAn.CoreHub.Services.Priority.PriorityGiftService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityGiftPaymentLinkService, VanAn.CoreHub.Services.Priority.PriorityGiftPaymentLinkService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityCreditWalletService, VanAn.CoreHub.Services.Priority.PriorityCreditWalletService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.PriorityCreditExpiryNoticeService>(); // M1: T-2h vé expiry notice
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.IPriorityGrantService, VanAn.CoreHub.Services.Priority.PriorityGrantService>();
+            _ = builder.Services.AddSingleton<VanAn.Gateway.Services.Priority.StaffCheckinRateLimiter>();
+            _ = builder.Services.AddScoped<VanAn.Gateway.Services.Priority.IPriorityStaffCheckinService, VanAn.Gateway.Services.Priority.PriorityStaffCheckinService>();
+            _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Priority.PriorityCheckinBurnService>();
 
             // PR4B: guidance consent gate — Gateway-authoritative check (PR1B purposes)
             // cho internal endpoint; AI assist opt-in qua TenantAiForwarder priority caller.
@@ -2290,6 +2322,12 @@ namespace VanAn.Gateway
 
                 app.Services.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>());
 
+            // PHONE-HASH: key tu config Security:PhoneHashKey (env Security__PhoneHashKey).
+            // Vang -> dev fallback deterministic (production PHAI set).
+            var phoneHashKey = app.Configuration["Security:PhoneHashKey"];
+            if (!string.IsNullOrWhiteSpace(phoneHashKey))
+                VanAn.CoreHub.Infrastructure.Security.PhoneHashAccessor.Initialize(phoneHashKey);
+
 
 
             try
@@ -2325,6 +2363,10 @@ namespace VanAn.Gateway
                         var vanAnDb = migrateScope.ServiceProvider.GetRequiredService<VanAn.CoreHub.Infrastructure.VanAnDbContext>();
 
                         await vanAnDb.Database.MigrateAsync();
+
+                        // PHONE-HASH backfill: rows cu null hash -> recompute (idempotent).
+                        await VanAn.CoreHub.Infrastructure.Security.CustomerPhoneHashBackfill.RunAsync(
+                            vanAnDb, app.Logger);
 
                         Log.Information("PostgreSQL database migrated (Gateway)");
 
@@ -2481,7 +2523,12 @@ namespace VanAn.Gateway
 
                 // Forwarded headers for nginx reverse proxy (Docker networking)
 
-                _ = app.UseForwardedHeaders(new ForwardedHeadersOptions
+                // F14: collection-initializer rỗng `KnownProxies = { }` là NO-OP —
+                // phải Clear() thật thì XFF mới được trust. Không Clear → mọi request
+                // có RemoteIp = nginx ingress container → rate limiter partition sai
+                // (toàn hệ thống share chung 1 bucket). An toàn vì gateway không publish
+                // port ra host — nginx là entry duy nhất, XFF do chính chain ta append.
+                var forwardedHeaderOptions = new ForwardedHeadersOptions
 
                 {
 
@@ -2489,15 +2536,15 @@ namespace VanAn.Gateway
 
                                        ForwardedHeaders.XForwardedProto |
 
-                                       ForwardedHeaders.XForwardedHost,
+                                       ForwardedHeaders.XForwardedHost
 
-                    // Clear loopback restrictions for Docker networking
+                };
 
-                    KnownProxies = { },
+                forwardedHeaderOptions.KnownProxies.Clear();
 
-                    KnownNetworks = { }
+                forwardedHeaderOptions.KnownNetworks.Clear();
 
-                });
+                _ = app.UseForwardedHeaders(forwardedHeaderOptions);
 
 
 

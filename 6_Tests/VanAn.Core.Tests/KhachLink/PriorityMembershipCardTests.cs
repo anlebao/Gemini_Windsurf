@@ -24,11 +24,33 @@ public class PriorityMembershipCardTests : TestContext
     private static readonly Guid MembershipId = Guid.Parse("60000000-0000-0000-0000-0000000000aa");
     private static readonly Guid SubscriptionId = Guid.Parse("70000000-0000-0000-0000-0000000000aa");
 
+    /// <summary>F12: membership card giờ load plan catalog qua GET /plans —
+    /// stub handler trả 1 membership plan (autoRenew=true) để nút subscribe render.</summary>
+    private sealed class StubPlansHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath.Contains("/membership/plans") == true)
+            {
+                const string plansJson = """
+                    [{"code":"vip-monthly","nameVi":"Priority tháng","durationDays":30,
+                      "priceVnd":99000,"autoRenew":true,"grantsAnnualDiscount":false,"expiryPolicy":"NeverExpires"}]
+                    """;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(plansJson, System.Text.Encoding.UTF8, "application/json")
+                });
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+
     private void RegisterServices()
     {
         var httpFactory = new Mock<IHttpClientFactory>();
         httpFactory.Setup(f => f.CreateClient(It.IsAny<string>()))
-            .Returns(new HttpClient { BaseAddress = new Uri("http://localhost") });
+            .Returns(new HttpClient(new StubPlansHandler()) { BaseAddress = new Uri("http://localhost") });
         Services.AddSingleton(httpFactory.Object);
         Services.AddSingleton(new PriorityMembershipHttpService(
             httpFactory.Object, NullLogger<PriorityMembershipHttpService>.Instance));
@@ -40,11 +62,11 @@ public class PriorityMembershipCardTests : TestContext
     private static PriorityMembershipViewModel PremiumActive(
         DateTime? periodEnd = null, string? pendingUrl = null, bool autoRenew = true)
         => new(MembershipId, CustomerId,
-            Level: 1,          // Premium
-            Status: 1,         // Active
+            Level: PriorityMembershipLevelMirror.Premium,
+            Status: PriorityMembershipStatusMirror.Active,
             StartedAt: DateTime.UtcNow.AddMonths(-2),
-            SubscriptionId, Period: 1,
-            SubscriptionStatus: 1, // Active
+            SubscriptionId, Period: SubscriptionPeriodMirror.Monthly,
+            SubscriptionStatus: PrioritySubscriptionStatusMirror.Active,
             PriceVnd: 99_000m,
             CurrentPeriodStart: DateTime.UtcNow.AddDays(-10),
             CurrentPeriodEnd: periodEnd ?? DateTime.UtcNow.AddDays(20),
@@ -54,7 +76,7 @@ public class PriorityMembershipCardTests : TestContext
             PendingCheckoutUrl: pendingUrl);
 
     private static PriorityMembershipViewModel FreeNoSubscription()
-        => new(null, CustomerId, 0, 0, null, null, null, null, null, null, null, false, null, null, null);
+        => new(null, CustomerId, PriorityMembershipLevelMirror.Free, PriorityMembershipStatusMirror.None, null, null, null, null, null, null, null, false, null, null, null);
 
     [Fact(DisplayName = "T22a: membership card render level Premium + hạn")]
     public void Card_Renders_Level_And_Expiry()

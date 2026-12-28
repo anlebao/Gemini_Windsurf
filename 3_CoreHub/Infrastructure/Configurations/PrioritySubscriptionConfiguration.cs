@@ -37,6 +37,9 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.Status).HasConversion<int>().IsRequired();
             _ = builder.Property(e => e.AutoRenew).IsRequired();
             _ = builder.Property(e => e.CancelReason).HasMaxLength(500);
+            // PR7A (SRS v2.3 §4.6): silo sub scope — null = platform.
+            _ = builder.Property(e => e.ScopedTenantId);
+            _ = builder.HasIndex(e => e.ScopedTenantId); // per-tenant sub queries
             _ = builder.Property(e => e.Version).IsRequired().IsConcurrencyToken();
             _ = builder.HasIndex(e => e.MembershipId);
             _ = builder.HasIndex(e => e.CustomerId);

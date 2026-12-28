@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -51,6 +52,9 @@ public class CustomerIdentityGreetingTests
             Mock.Of<IOutboxRepository>(),
             readRouter,
             Mock.Of<ICustomerOtpDelivery>(),
+            new VanAn.ShopERP.Infrastructure.ShopERPDbContext(
+                new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<VanAn.ShopERP.Infrastructure.ShopERPDbContext>()
+                    .UseSqlite("Data Source=:memory:").Options),
             new ConfigurationBuilder().Build(),
             NullLogger<CustomerIdentityController>.Instance);
     }

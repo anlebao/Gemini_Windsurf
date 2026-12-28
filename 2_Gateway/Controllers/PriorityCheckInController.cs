@@ -20,7 +20,8 @@ namespace VanAn.Gateway.Controllers;
 [Route("api/v1/priority")]
 public class PriorityCheckInController(
     IPrioritySessionGatewayService priority,
-    IHttpClientFactory httpClientFactory) : ControllerBase
+    IHttpClientFactory httpClientFactory,
+    VanAn.CoreHub.Services.Priority.IPriorityMechanismGate mechanismGate) : ControllerBase
 {
     /// <summary>POST /api/v1/priority/check-in {tenantId,method,bookingId?,idempotencyKey?,deviceId?}</summary>
     [HttpPost("check-in")]
@@ -36,9 +37,18 @@ public class PriorityCheckInController(
             return BadRequest(new { error = "idempotencyKey too long (max 100)." });
         if (request.DeviceId is { Length: > 64 })
             return BadRequest(new { error = "deviceId too long (max 64)." });
+        if (request.Source is { Length: > 20 })
+            return BadRequest(new { error = "source too long (max 20)." });
 
         var (customerId, tokenError) = await GetCustomerIdFromTokenAsync();
         if (tokenError is not null) return tokenError;
+
+        // PR6A (SRS v2.1 §6): mechanism gate theo check-in method — global AND tenant.
+        // Qr door/NFC cùng mechanism CheckinNfc; Manual là legacy fallback không gate.
+        var mechanism = MapMechanism(method);
+        if (mechanism is not null
+            && !await mechanismGate.IsActiveAsync(mechanism.Value, request.TenantId.Value, ct))
+            return StatusCode(403, new { error = $"Priority check-in method '{method}' is currently disabled." });
 
         var eligibility = await priority.EvaluateEligibilityAsync(request.TenantId.Value, customerId!.Value, ct);
         var gate = MapEligibility(eligibility);
@@ -51,7 +61,8 @@ public class PriorityCheckInController(
                 method,
                 BookingId: request.BookingId,
                 IdempotencyKey: request.IdempotencyKey,
-                DeviceId: request.DeviceId), ct));
+                DeviceId: request.DeviceId,
+                Source: request.Source), ct));
     }
 
     /// <summary>POST /api/v1/priority/check-out {tenantId,sessionId} — idempotent.</summary>
@@ -96,6 +107,15 @@ public class PriorityCheckInController(
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────
+
+    private static PriorityMechanism? MapMechanism(string method) =>
+        method switch
+        {
+            nameof(PriorityCheckInMethod.Qr) => PriorityMechanism.CheckinNfc,
+            nameof(PriorityCheckInMethod.Geofence) => PriorityMechanism.CheckinGeofencePrompt,
+            nameof(PriorityCheckInMethod.Booking) => PriorityMechanism.CheckinBooking,
+            _ => null, // Manual — legacy fallback, không gate (SRS v2.1 §6)
+        };
 
     private static bool TryParseMethod(string? value, out string normalized)
     {
@@ -169,7 +189,8 @@ public sealed record PriorityCheckInApiRequest(
     string? Method,
     Guid? BookingId = null,
     string? IdempotencyKey = null,
-    string? DeviceId = null);
+    string? DeviceId = null,
+    string? Source = null);
 
 public sealed record PriorityCheckOutApiRequest(
     Guid? TenantId,

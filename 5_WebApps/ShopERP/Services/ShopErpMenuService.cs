@@ -450,6 +450,12 @@ public sealed class ShopErpMenuService : IShopErpMenuService
                 // A5: quản lý camera giữ xe (Owner — trang policy OwnerOnly).
                 new() { Title = "Camera giữ xe", Icon = "camera-video", Url = "/parking/cameras" },
             };
+            // F1 (QC 2026-12): Priority settings page tồn tại nhưng không có nav link —
+            // owner phải gõ URL tay. Gate cùng Priority_Enabled như inbox.
+            if (priorityOn)
+            {
+                configChildren.Add(new() { Title = "Priority VIP", Icon = "star", Url = "/settings/priority" });
+            }
             // BCT Compliance G2: hồ sơ pháp lý TMĐT — chỉ Owner có tenant (SystemAdmin chưa impersonate không có tenant và không nằm trong AllowedRoles).
             if (isOwner && _tenantProvider.HasTenant)
             {

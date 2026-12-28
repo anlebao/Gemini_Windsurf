@@ -1,0 +1,44 @@
+/* PR7E — silo CTA trên shop page (light theme — KHÔNG dùng --vanan-priority-* tokens
+   vì store page không nằm trong PriorityElevationScope). */
+
+.silo-cta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 1rem 0;
+    padding: 0.9rem 1.1rem;
+    border: 1px solid #d9c289;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #fbf7ec 0%, #f6edd8 100%);
+}
+
+.silo-cta-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    font-size: 0.9rem;
+    color: #3a3428;
+}
+
+.silo-cta-text span {
+    font-size: 0.8rem;
+    color: #6f6650;
+}
+
+.silo-cta-btn {
+    flex-shrink: 0;
+    padding: 0.5rem 1rem;
+    border: none;
+    border-radius: 8px;
+    background-color: #b08a2e;
+    color: #fff;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.silo-cta-btn:hover {
+    background-color: #97741f;
+}

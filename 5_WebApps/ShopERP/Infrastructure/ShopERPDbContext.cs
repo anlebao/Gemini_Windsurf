@@ -37,6 +37,13 @@ namespace VanAn.ShopERP.Infrastructure
 
         // Outbox pattern tables
         public DbSet<CoreOutboxMessage> OutboxMessages { get; set; }
+        // PR6A: interface contract only — Ignored in SQLite model (PG platform-owned, SRS v2.1 §5.1).
+        public DbSet<PriorityPlanCatalog> PriorityPlanCatalogs { get; set; }
+        public DbSet<PriorityCreditAccount> PriorityCreditAccounts { get; set; } // PR6C — PG-only, Ignored below
+        public DbSet<PriorityStaffCheckinAudit> PriorityStaffCheckinAudits { get; set; } // PR6E — PG-only, Ignored below
+        public DbSet<PriorityGiftCode> PriorityGiftCodes { get; set; } // PR6F — PG-only, Ignored below
+        public DbSet<PriorityCreditLedger> PriorityCreditLedgerEntries { get; set; } // PR6C — PG-only
+        public DbSet<PriorityCreditLot> PriorityCreditLots { get; set; } // PR6C — PG-only
         // PA-7: interface contract only — Ignored in SQLite model below (central PG-only).
         public DbSet<VanAn.CoreHub.Infrastructure.ProcessedSyncEvent> ProcessedSyncEvents { get; set; }
         // PA-10: interface contract only — Ignored in SQLite model (central PG-only mirror).
@@ -236,6 +243,8 @@ namespace VanAn.ShopERP.Infrastructure
         // VS2 (venue-slots): registry bàn/phòng/ghế — LOCAL ShopERP SQLite (D1).
         // Trạng thái không lưu; derive từ Orders.SlotCode + Status/PaymentStatus.
         public DbSet<VenueSlot> VenueSlots { get; set; }
+        public DbSet<VipStaffAssignment> VipStaffAssignments { get; set; } // PR-D: nhân viên phục vụ VIP — SQLite-only
+        public DbSet<PriorityBootstrapToken> PriorityBootstrapTokens { get; set; } // PR-B: magic QR onboarding bootstrap — SQLite-only
 
         // PR2A (VanAn Priority, A1): visit session canonical — LOCAL ShopERP SQLite.
         // PG VanAnDbContext Ignore whole entity; no Customer FK (A13 logical reference).
@@ -440,6 +449,30 @@ namespace VanAn.ShopERP.Infrastructure
                 _ = b.ToTable("VenueSlots");
             });
 
+            // PR-D (VIP ops flow): VipStaffAssignment — unique (tenant, staff), query filter chuẩn.
+            _ = modelBuilder.Entity<VipStaffAssignment>(b =>
+            {
+                _ = b.HasKey(e => e.Id);
+                _ = b.HasIndex(e => new { e.TenantId, e.StaffUserId })
+                    .IsUnique()
+                    .HasFilter("\"IsDeleted\" = 0");
+                _ = b.HasQueryFilter(e => !e.IsDeleted);
+                _ = b.ToTable("VipStaffAssignments");
+            });
+
+            // PR-B (magic QR onboarding): bootstrap token — hash lookup unique-when-set,
+            // consume query theo hash. TTL + single-use enforce ở service layer.
+            _ = modelBuilder.Entity<PriorityBootstrapToken>(b =>
+            {
+                _ = b.HasKey(e => e.Id);
+                _ = b.Property(e => e.TokenHash).HasMaxLength(PriorityBootstrapToken.TokenHashLength);
+                _ = b.Property(e => e.PlanCode).HasMaxLength(PriorityBootstrapToken.PlanCodeMaxLength);
+                _ = b.HasIndex(e => e.TokenHash);
+                _ = b.HasIndex(e => new { e.TenantId, e.CustomerId });
+                _ = b.HasQueryFilter(e => !e.IsDeleted);
+                _ = b.ToTable("PriorityBootstrapTokens");
+            });
+
             // PR2A (VanAn Priority): visit session — SQLite-only, tenant-scoped (A1/A6).
             // One open session per (tenant, customer) via unique nullable OpenSessionKey
             // (SQLite unique index allows multiple NULLs). IdempotencyKey unique-when-set.
@@ -452,6 +485,7 @@ namespace VanAn.ShopERP.Infrastructure
                 _ = b.Property(e => e.EndReason).HasConversion<string>().HasMaxLength(20);
                 _ = b.Property(e => e.OpenSessionKey).HasMaxLength(100);
                 _ = b.Property(e => e.IdempotencyKey).HasMaxLength(100);
+                _ = b.Property(e => e.CheckInSource).HasMaxLength(20); // PR6B CI-B
                 _ = b.HasIndex(e => e.OpenSessionKey).IsUnique();
                 _ = b.HasIndex(e => e.IdempotencyKey).IsUnique();
                 _ = b.HasIndex(e => new { e.TenantId, e.CustomerId, e.CheckedInAt });
@@ -575,6 +609,22 @@ namespace VanAn.ShopERP.Infrastructure
             _ = modelBuilder.Ignore<AppointmentOffering>(); // I4.5 — PG-only (Gateway)
             _ = modelBuilder.Ignore<Cell>(); // Edge-Cell S2-9 — fleet registry is PG-only (Gateway)
             _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.ProcessedSyncEvent>(); // PA-7 — ingest dedup ledger is central PG-only
+            _ = modelBuilder.Ignore<PriorityPlanCatalog>(); // PR6A — PG platform-owned (SRS v2.1 §5.1)
+            _ = modelBuilder.Ignore<PriorityCreditAccount>(); // PR6C — PG-only (SRS v2.2)
+            _ = modelBuilder.Ignore<PriorityStaffCheckinAudit>(); // PR6E — PG-only
+            _ = modelBuilder.Ignore<PriorityGiftCode>(); // PR6F — PG-only
+            _ = modelBuilder.Ignore<PriorityCreditLedger>(); // PR6C — PG-only
+            _ = modelBuilder.Ignore<PriorityCreditLot>(); // PR6C — PG-only
+            _ = modelBuilder.Ignore<PriorityPlanCatalogId>();
+            // PR6A: credential + partner-network entities are Gateway PG-only (leak vào model qua
+            // ApplyConfigurationsFromAssembly) — never queried from ShopERP SQLite.
+            _ = modelBuilder.Ignore<CredentialIssuer>();
+            _ = modelBuilder.Ignore<CredentialPresentation>();
+            _ = modelBuilder.Ignore<CustomerCredential>();
+            _ = modelBuilder.Ignore<CustomerCredentialEvent>();
+            _ = modelBuilder.Ignore<CustomerCredentialEvidence>();
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.PartnerNetwork>();
+            _ = modelBuilder.Ignore<VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.PartnerNetworkTenant>();
             _ = modelBuilder.Ignore<VanAn.CoreHub.Infrastructure.CellReceipt>(); // PA-10 — receipt↔voucher mirror is central PG-only
 
             // PA-10: SQLITE-ONLY — per-cell receipt counter (RC-<cellcode>-<seq>).
@@ -724,6 +774,8 @@ namespace VanAn.ShopERP.Infrastructure
                     .HasMaxLength(500)
                     .HasConversion(new EncryptedStringConverter(
                         DataProtectionProviderAccessor.CreateProtector("Customer.PhoneNumber")));
+                _ = entity.Property(e => e.PhoneNumberHash).HasMaxLength(64);
+                _ = entity.HasIndex(e => e.PhoneNumberHash);
                 _ = entity.Property(e => e.Email)
                     .HasMaxLength(500)
                     .HasConversion(new EncryptedStringConverter(
@@ -799,5 +851,19 @@ namespace VanAn.ShopERP.Infrastructure
 
         /// <summary>EF Core provider name — used for provider-specific query logic.</summary>
         public string ProviderName => Database.ProviderName ?? string.Empty;
+
+        // PHONE-HASH (2026-12-23): recompute PhoneNumberHash trên mọi write — shared hook
+        // với VanAnDbContext (PG) để 2 stores không drift.
+        public override int SaveChanges(bool acceptAllChangesOnSuccess)
+        {
+            VanAn.CoreHub.Infrastructure.Security.CustomerPhoneHashHook.Apply(ChangeTracker);
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+
+        public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+        {
+            VanAn.CoreHub.Infrastructure.Security.CustomerPhoneHashHook.Apply(ChangeTracker);
+            return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
     }
 }

@@ -53,6 +53,10 @@ public class ShopFeatureSettingsEntity : BaseEntity
     /// Small HKDs not issuing VAT invoices turn this OFF. Backend always computes VAT separately
     /// for future HKD→Công Ty migration.</summary>
     public bool VAT_Display_Enabled { get; private set; } = true;
+    /// <summary>F25: giá catalog/menu owner nhập đã gồm VAT (gross, chuẩn bán lẻ VN)
+    /// hay là giá trước thuế (net). Stored OrderItem.UnitPrice luôn là net — conversion
+    /// ở OrderService boundary. Default true = giá niêm yết là giá cuối khách trả.</summary>
+    public bool Price_Includes_Vat { get; private set; } = true;
 
     /// <summary>Phase 5: Toggle: validate QR/cart price against current product price before checkout.
     /// Default OFF (trust QR snapshot). When ON, KhachLink calls /api/products/{id}/validate-price.</summary>
@@ -139,6 +143,15 @@ public class ShopFeatureSettingsEntity : BaseEntity
     /// Nullable; null = OFF for legacy rows (runtime coalesce false trong ToDto).</summary>
     public bool? Priority_Enabled { get; private set; }
 
+    // ── PR6A (SRS v2.1 D-TGL2): per-tenant priority mechanism toggles — nullable,
+    /// null = chưa từng set (gate coalesce theo D-TGL3 default). Write qua dedicated setter
+    /// SetPriorityMechanismToggles — KHÔNG qua UpdateToggles positional chain (null-preserve).
+    public bool? Priority_CheckinBooking_Enabled { get; private set; }
+    public bool? Priority_CheckinNfc_Enabled { get; private set; }
+    public bool? Priority_CheckinGeofencePrompt_Enabled { get; private set; }
+    public bool? Priority_CheckinStaffInitiated_Enabled { get; private set; }
+    public bool? Priority_StaffAssistedOnboarding_Enabled { get; private set; }
+
     /// <summary>VS1 (venue-slots, approved 2026-12-15): loại hình quán — tenant tự chọn ở
     /// /settings/shop-features. Stored as int (EF enum default). Default Generic = Bàn/Bếp —
     /// backward compatible với label hiện tại. Drives VenueTerminology labels.</summary>
@@ -157,6 +170,7 @@ public class ShopFeatureSettingsEntity : BaseEntity
         Accounting_Sync_Enabled = true;
         EInvoice_Auto_Export_Enabled = false;
         VAT_Display_Enabled = true;
+        Price_Includes_Vat = true;
         Price_Validation_Enabled = false;
         Campaign_Section_Enabled = true;
         VibeShowcase_Section_Enabled = true;
@@ -244,7 +258,9 @@ public class ShopFeatureSettingsEntity : BaseEntity
         bool? priorityEnabled = null,
         // VS1: loại hình quán — null = PRESERVE (sync payload cũ không có field → giữ nguyên,
         // không reset về Generic của tenant đang chọn).
-        VenueType? venueType = null)
+        VenueType? venueType = null,
+        // F25: giá catalog đã gồm VAT hay chưa — null = PRESERVE (call sites cũ không truyền).
+        bool? priceIncludesVat = null)
     {
         QR_TableNumber_Enabled = qrTableNumber;
         Kitchen_Workflow_Enabled = kitchenWorkflow;
@@ -300,6 +316,25 @@ public class ShopFeatureSettingsEntity : BaseEntity
         // VS1: null = preserve (cùng semantics priorityEnabled)
         if (venueType.HasValue)
             VenueType = venueType.Value;
+        if (priceIncludesVat.HasValue)
+            Price_Includes_Vat = priceIncludesVat.Value;
+        UpdateAudit();
+    }
+
+    /// <summary>PR6A: dedicated setter cho priority mechanism toggles — null = preserve từng flag
+    /// độc lập (partial update an toàn: UI/SystemAdmin đổi 1 flag không clobber 4 flag còn lại).</summary>
+    public void SetPriorityMechanismToggles(
+        bool? checkinBooking,
+        bool? checkinNfc,
+        bool? checkinGeofencePrompt,
+        bool? checkinStaffInitiated,
+        bool? staffAssistedOnboarding)
+    {
+        if (checkinBooking.HasValue) Priority_CheckinBooking_Enabled = checkinBooking.Value;
+        if (checkinNfc.HasValue) Priority_CheckinNfc_Enabled = checkinNfc.Value;
+        if (checkinGeofencePrompt.HasValue) Priority_CheckinGeofencePrompt_Enabled = checkinGeofencePrompt.Value;
+        if (checkinStaffInitiated.HasValue) Priority_CheckinStaffInitiated_Enabled = checkinStaffInitiated.Value;
+        if (staffAssistedOnboarding.HasValue) Priority_StaffAssistedOnboarding_Enabled = staffAssistedOnboarding.Value;
         UpdateAudit();
     }
 
