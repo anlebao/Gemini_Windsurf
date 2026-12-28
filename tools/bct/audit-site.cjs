@@ -81,10 +81,21 @@ async function launch() {
     return el ? el.innerText.replace(/\s+/g, " ").trim() : "";
   });
 
+  // Blazor WASM hydrate sau networkidle — poll tới khi main có nội dung thật
+  // (không còn "Đang tải..."), tối đa 45s mỗi trang.
+  async function waitHydrated() {
+    await page.waitForFunction(() => {
+      const el = document.querySelector("main") || document.body;
+      const t = (el?.innerText || "").replace(/\s+/g, " ").trim();
+      return t.length > 0 && !/đang tải|loading/i.test(t);
+    }, { timeout: 45000 }).catch(() => {});
+  }
+
   // SPA baseline: route chắc chắn không tồn tại
   let fallback = "";
   try {
     await page.goto(`${base}/__khong-ton-tai-${Date.now()}`, { waitUntil: "networkidle", timeout: 45000 });
+    await waitHydrated();
     fallback = await readMain();
   } catch {}
   const sameAsFallback = (t) => fallback.length > 0 && t.slice(0, 300) === fallback.slice(0, 300);
@@ -94,6 +105,7 @@ async function launch() {
     let status = "ERR", text = "";
     try {
       const res = await page.goto(base + r, { waitUntil: "networkidle", timeout: 45000 });
+      await waitHydrated();
       status = res ? res.status() : "ERR";
       text = await readMain();
     } catch (e) {
@@ -107,10 +119,11 @@ async function launch() {
 
   // Footer trên trang store
   await page.goto(base + storePath, { waitUntil: "networkidle", timeout: 45000 });
-  await page.waitForTimeout(3000); // Blazor WASM boot
+  await waitHydrated();
+  await page.waitForSelector(".store-legal-footer, [data-testid=store-legal-footer]", { timeout: 15000 }).catch(() => {});
   const f = await page.evaluate(() => {
-    const el = document.querySelector("footer") || document.querySelector("[role=contentinfo]")
-      || document.querySelector(".store-legal-footer, .tmdt-footer, [class*=legal-footer]");
+    const el = document.querySelector(".store-legal-footer, [data-testid=store-legal-footer], .tmdt-footer, [class*=legal-footer]")
+      || document.querySelector("footer") || document.querySelector("[role=contentinfo]");
     const text = el ? el.innerText : "";
     const links = el ? [...el.querySelectorAll("a")].map((a) => a.getAttribute("href") || "") : [];
     return { found: !!el, text, links };
@@ -133,7 +146,7 @@ async function launch() {
 
   if (args.checkout && args.checkout !== true) {
     await page.goto(base + args.checkout, { waitUntil: "networkidle", timeout: 45000 });
-    await page.waitForTimeout(3000);
+    await waitHydrated();
     const boxes = await page.$$eval("input[type=checkbox]", (els) => els.map((e) => e.checked));
     console.log("");
     log(boxes.length > 0, `Trang ${args.checkout} có ô tích đồng ý (${boxes.length} ô)`);

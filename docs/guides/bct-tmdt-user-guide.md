@@ -39,9 +39,9 @@ Vạn An làm sẵn phần "mặt tiền" của hồ sơ:
 
 1. Đăng nhập **ShopERP** bằng tài khoản **Owner** của cửa hàng
 2. Chọn đúng cửa hàng cần khai (nếu quản lý nhiều shop)
-3. Menu **Cài đặt** → **Hồ sơ TMĐT** (đường dẫn: `/settings/tmdt-profile`)
+3. Menu hamburger → nhóm **Cấu hình & thiết lập** → **Hồ sơ TMĐT** (đường dẫn: `/settings/tmdt-profile`)
 
-> Menu chỉ hiện khi bạn là Owner và đã chọn cửa hàng. Nhân viên (Staff/Kế toán/Thủ kho) không thấy mục này.
+> Menu chỉ hiện khi bạn là Owner và đã chọn cửa hàng. Nhân viên (Staff/Kế toán/Thủ kho) không thấy mục này trong menu — xem mục §6 về giới hạn hiện tại.
 
 ### 2.2. Điền form
 
@@ -77,7 +77,7 @@ Cuối form có ô **Trạng thái hồ sơ** (chỉ đọc — do đội vận 
 | Website đạt yêu cầu | Đã audit storefront đủ điều kiện |
 | Đã nộp hồ sơ | Đã gửi trên online.gov.vn |
 | Cần bổ sung | Sở Công Thương yêu cầu sửa/thêm — ops sẽ liên hệ bạn |
-| **Đã xác nhận** | Hoàn tất — logo "Đã thông báo" tự hiện trên storefront |
+| **Đã xác nhận (Bộ Công Thương)** | Hoàn tất — logo "Đã thông báo" tự hiện trên storefront + link xác nhận hiện trong form |
 
 ---
 
@@ -98,7 +98,7 @@ Cuối trang `/store/{slug}` hiện khối thông tin pháp lý:
 
 ### 3.2. Trang chính sách
 
-Mỗi chính sách là một trang riêng: `/store/{slug}/legal/{key}`
+Mỗi chính sách là một trang riêng: `/store/{slug}/legal/{key}`. Bộ chuẩn gồm **12 trang**:
 
 | Link | Key | Nội dung |
 |---|---|---|
@@ -106,15 +106,22 @@ Mỗi chính sách là một trang riêng: `/store/{slug}/legal/{key}`
 | Giải quyết khiếu nại | `complaint` | Quy trình tiếp nhận & xử lý |
 | Chính sách giá | `price` | Giá niêm yết, đã gồm/chưa gồm thuế |
 | Chính sách thanh toán | `payment` | Phương thức + tài khoản nhận tiền |
-| Chính sách giao hàng | `delivery` | Phạm vi, phí, thời gian |
-| Bảo hành / đổi trả | `warranty` / `returnService` | Điều kiện, quy trình |
-| Điều khoản sử dụng | `terms` | Điều khoản chung |
-| Hỗ trợ khách hàng | `support` | Kênh & giờ hỗ trợ |
+| Điều kiện hạn chế cung cấp | `conditions` | Điều kiện/hạn chế khi cung cấp hàng hóa, dịch vụ |
+| Giao hàng | `delivery` | Phạm vi, phí, thời gian giao |
+| Đổi trả / hoàn tiền | `returnService` | Giao nhận, chấm dứt dịch vụ, hoàn tiền |
+| Bảo hành | `warranty` | Điều kiện, quy trình bảo hành |
+| Hỗ trợ trực tuyến | `support` | Kênh & giờ hỗ trợ |
+| Điều khoản giao dịch | `terms` | Điều khoản sử dụng chung |
+| Quyền và nghĩa vụ các bên | `rights` | Quyền/nghĩa vụ khi giao dịch |
 | Giới thiệu | `about` | Thông tin cửa hàng |
+
+> ⚠️ **Giới hạn hiện tại:** footer chỉ liệt kê 7 link (privacy, complaint, price, payment, delivery, warranty, terms) — các trang còn lại truy cập được qua đường dẫn trực tiếp nhưng chưa có link trong footer (xem §6).
 
 ### 3.3. Checkbox đồng ý khi đặt hàng
 
-Với shop đã khai hồ sơ, khách thanh toán phải tick **"Tôi đồng ý với điều khoản và chính sách của cửa hàng"** (link mở trang `terms` ở tab mới). Chưa tick thì nút đặt hàng bị khoá. Giỏ hàng có nhiều shop cùng lúc thì mỗi shop có hồ sơ sẽ có một checkbox riêng.
+Với shop đã khai hồ sơ, khách thanh toán **qua giỏ hàng** (`/cart` → `/checkout`) phải tick **"Tôi đồng ý với điều khoản và chính sách của cửa hàng"** (link mở trang `terms` ở tab mới). Chưa tick thì nút đặt hàng bị khoá. Giỏ hàng có nhiều shop cùng lúc thì mỗi shop có hồ sơ sẽ có một checkbox riêng.
+
+> ⚠️ **Giới hạn hiện tại:** luồng **mua combo** (`/combo-buy/{id}`) chưa có checkbox đồng ý — chỉ hỏi họ tên + SĐT (xem §6).
 
 ### 3.4. Logo "Đã thông báo Bộ Công Thương"
 
@@ -158,3 +165,17 @@ Kiểm tra: (1) lưu thành công chưa, (2) xem đúng trang storefront `/store
 
 **Hồ sơ bị Sở Công Thương trả về "Cần bổ sung"?**
 Ops nhận yêu cầu, sửa phần liên quan (thường là nội dung trang chính sách hoặc thông tin footer), chạy lại audit + capture PDF, hẹn bạn nộp lại. Trạng thái trong form sẽ hiện "Cần bổ sung".
+
+---
+
+## 6. Điểm đã biết cần nâng cấp (QC 2026-12-28)
+
+Các vấn đề phát hiện khi chạy nghiệp vụ đầy đủ trên demo — đang theo dõi để sửa, **không phải** hành vi đúng:
+
+| # | Vấn đề | Ảnh hưởng | Mức |
+|---|---|---|---|
+| K1 | Nhân viên (Staff/Kế toán/Thủ kho...) mở trực tiếp `/settings/tmdt-profile` vẫn xem & **sửa được** hồ sơ (menu đã ẩn nhưng trang + API chưa chặn) | Nhân viên có thể sửa thông tin pháp lý của shop; CCCD đã che nhưng STK ngân hàng vẫn hiện | Cao — cần giới hạn Owner |
+| K2 | Footer chỉ link 7/12 trang chính sách (`returnService`, `support`, `about`, `conditions`, `rights` không có link) | Trang bắt buộc hồ sơ không tìm thấy bằng điều hướng — rủi ro bị đánh giá thiếu khi audit | Trung bình |
+| K3 | Trang `conditions` + `rights` (điều kiện hạn chế + quyền nghĩa vụ — bắt buộc theo mẫu hồ sơ) chưa có tiêu đề tiếng Việt trong StoreLegal | 2 trang bắt buộc render thiếu heading chuẩn | Trung bình |
+| K4 | Luồng mua combo không có checkbox đồng ý | Consent chỉ áp cho checkout giỏ hàng | Trung bình |
+| K5 | Thông báo lỗi validation lộ tên kỹ thuật (`sellerType là ca-nhan`, viết thường) | Trải nghiệm kém chuyên nghiệp | Thấp |

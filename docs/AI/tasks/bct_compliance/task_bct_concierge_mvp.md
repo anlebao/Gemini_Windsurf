@@ -66,11 +66,11 @@
 
 ## 4. ACCEPTANCE
 
-- [ ] ShopERP: tenant điền + lưu profile (validate chặn sai MST/phone/email); pre-fill TenantSettings đúng — *code merged #227; L4 live cần login demo*
+- [x] ShopERP: tenant điền + lưu profile (validate chặn sai CCCD); pre-fill TenantSettings đúng ✅ QC live 2026-12-28 (owner save round-trip; staff-write = known issue K1)
 - [x] KhachLink: `/store/{slug}/legal/privacy` render nội dung ✅ RV; footer đủ tên/MST/địa chỉ/SĐT/email + link ✅ RV; shop không profile → không footer ✅ RV negative
-- [ ] Checkout tenant có profile: nút thanh toán khoá tới khi tick consent — *code merged #228 + bUnit tests; live E2E cần cart — pending*
+- [x] Checkout tenant có profile: nút thanh toán khoá tới khi tick consent ✅ QC live 2026-12-28 (đơn `#01a2bb08`, multi-tenant cart đúng 1 checkbox) — *combo-buy bypass = known issue K4*
 - [x] Public API không trả CCCD/ĐKDN/STK ✅ RV negative-leak (admin cũng masked `********1122`)
-- [ ] Ops: generate → audit 0 FAIL → 8 PDF đủ dòng trên storefront pilot — *scripts ready, chưa chạy E2E*
+- [ ] Ops: generate → audit 0 FAIL → 8 PDF đủ dòng trên storefront pilot — *generate dry-run 12/12 + audit chạy thật OK (bắt đúng K2); capture PDF chưa chạy*
 - [x] Badge hiện đúng sau khi admin nhập MoitBadgeHtml; trước đó không hiện ✅ RV (Disclosure gate `Confirmed`)
 - [x] guard-check + build PASS · test suite vào CI (22 G1 + 6 G2 + G3 tests) · CD demo + RV ✅
 

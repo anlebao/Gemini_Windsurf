@@ -65,7 +65,7 @@ const DOCS = [
   { key: "returnService", src: "06-giao-nhan-doi-tra-cham-dut-hoan-tien.html",    title: "Phương thức cung cấp, giao nhận, chấm dứt dịch vụ và hoàn tiền" },
   { key: "support",       src: "07-ho-tro-truc-tuyen.html",                       title: "Hình thức hỗ trợ trực tuyến" },
   { key: "terms",         src: "08-dieu-khoan-giao-dich-chung.html",              title: "Điều khoản sử dụng và điều kiện giao dịch chung" },
-  { key: "rights",        src: "09-quyen-va-nghia-vu-cua-cac-ben.html",           title: "Quyền và nghĩa vụ của các bên khi giao dịch" },
+  { key: "rights",        src: "09-quyen-va-nghia-vu-cac-ben.html",           title: "Quyền và nghĩa vụ của các bên khi giao dịch" },
 ];
 const legalRoute = (key) => `/legal/${key}`;
 
