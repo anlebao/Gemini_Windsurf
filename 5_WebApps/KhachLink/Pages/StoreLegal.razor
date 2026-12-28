@@ -65,21 +65,7 @@
     private bool _loading = true;
     private string? _loadedSignature;
 
-    private string PageHeading => Key?.Trim().ToLowerInvariant() switch
-    {
-        "privacy" => "Chính sách bảo mật",
-        "complaint" => "Giải quyết khiếu nại",
-        "price" => "Chính sách giá",
-        "payment" => "Chính sách thanh toán",
-        "delivery" => "Chính sách giao hàng",
-        "warranty" => "Chính sách bảo hành",
-        "returnservice" => "Chính sách đổi trả",
-        "terms" => "Điều khoản sử dụng",
-        "support" => "Hỗ trợ khách hàng",
-        "about" => "Giới thiệu",
-        "rights" => "Quyền và nghĩa vụ",
-        _ => "Thông tin pháp lý"
-    };
+    private string PageHeading => LegalPageCatalog.LabelFor(Key);
 
     protected override async Task OnParametersSetAsync()
     {

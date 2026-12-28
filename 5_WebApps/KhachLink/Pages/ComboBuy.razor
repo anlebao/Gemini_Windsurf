@@ -4,6 +4,7 @@
 @using VanAn.KhachLink.Models
 @using VanAn.KhachLink.Services.Http
 @inject ComboHttpService ComboHttp
+@inject StoreLegalHttpService StoreLegalService
 @inject IHttpClientFactory HttpClientFactory
 @inject IJSRuntime JSRuntime
 @inject NavigationManager Navigation
@@ -55,13 +56,32 @@
                        placeholder="Nhập số điện thoại" data-testid="combo-buy-phone" />
             </div>
 
+            @* BCT K4: tenant có hồ sơ pháp lý → khách phải đồng ý điều khoản trước khi mua *@
+            @if (_disclosure is not null)
+            {
+                <div class="form-check mb-3" data-testid="combo-buy-legal-consent">
+                    <input class="form-check-input" type="checkbox"
+                           id="combo-buy-legal-consent-checkbox"
+                           data-testid="combo-buy-legal-consent-checkbox"
+                           @bind="_consentAccepted" />
+                    <label class="form-check-label" for="combo-buy-legal-consent-checkbox">
+                        Tôi đồng ý với
+                        <a href="/store/by-id/@_template.TenantId/legal/terms"
+                           target="_blank" rel="noopener noreferrer"
+                           data-testid="combo-buy-legal-terms-link">
+                            điều khoản và chính sách của @(string.IsNullOrWhiteSpace(_disclosure.LegalName) ? "cửa hàng" : _disclosure.LegalName)
+                        </a>
+                    </label>
+                </div>
+            }
+
             @if (!string.IsNullOrEmpty(_error))
             {
                 <div class="alert alert-danger py-2">@_error</div>
             }
 
             <VanAnButton Variant="ButtonVariant.Success" FullWidth="true"
-                         Disabled="@_submitting" OnClick="PurchaseAsync"
+                         Disabled="@(_submitting || HasPendingConsent)" OnClick="PurchaseAsync"
                          data-testid="combo-buy-submit">
                 @(_submitting ? "Đang xử lý..." : $"Mua combo — {_template.Price.ToString("N0")}đ")
             </VanAnButton>
@@ -119,6 +139,9 @@
     private string _orderId = string.Empty;
     private Guid _orderTenantId;
     private string? _cardQrDataUrl;
+    private StoreLegalDisclosureDto? _disclosure;
+    private bool _consentAccepted;
+    private bool HasPendingConsent => _disclosure is not null && !_consentAccepted;
 
     protected override async Task OnInitializedAsync()
     {
@@ -129,6 +152,10 @@
 
         _template = await ComboHttp.GetTemplateAsync(TemplateId);
         _state = _template is { Available: true, SoldOut: false } ? BuyState.Form : BuyState.SoldOut;
+
+        // BCT K4: chỉ gate khi shop có hồ sơ pháp lý — shop chưa khai vẫn bán combo bình thường.
+        if (_template is { TenantId: { } tid } && tid != Guid.Empty)
+            _disclosure = await StoreLegalService.GetDisclosureAsync(tid);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -146,7 +173,7 @@
 
     private async Task PurchaseAsync()
     {
-        if (_template == null || _submitting) return;
+        if (_template == null || _submitting || HasPendingConsent) return;
         _submitting = true;
         _error = null;
         try

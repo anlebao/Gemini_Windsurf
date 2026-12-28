@@ -14,7 +14,9 @@
     "/store/{slug}/legal/payment"
   ],
   "5-dieu-kien-han-che-cung-cap.pdf": [
-    "/store/{slug}/legal/terms"
+    "/store/{slug}/legal/conditions",
+    "/store/{slug}/legal/terms",
+    "/store/{slug}/legal/rights"
   ],
   "6-giao-nhan-bao-hanh-doi-tra-hoan-tien.pdf": [
     "/store/{slug}/legal/delivery",

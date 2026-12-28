@@ -37,6 +37,8 @@ public class ComboUiTests : TestContext
         Services.AddSingleton(httpFactory.Object);
         Services.AddSingleton(new ComboHttpService(
             httpFactory.Object, NullLogger<ComboHttpService>.Instance));
+        Services.AddSingleton(new StoreLegalHttpService(
+            httpFactory.Object, NullLogger<StoreLegalHttpService>.Instance));
         Services.AddSingleton<ICssAdapter, BootstrapAdapter>();
         Services.AddSingleton<IThemeProvider, ThemeProvider>();
         JSInterop.Mode = JSRuntimeMode.Loose;
@@ -223,6 +225,61 @@ public class ComboUiTests : TestContext
         JSInterop.Invocations["vananQrWallet.generateQrDataUrl"].Should().NotBeEmpty();
         JSInterop.Invocations["vananQrWallet.generateQrDataUrl"]
             .SelectMany(i => i.Arguments).Should().Contain(statusUrl);
+    }
+
+    // ==================== BCT K4: combo-buy consent gate ====================
+
+    private static string DisclosureJson =>
+        $$"""{"legalName":"Quán Vạn An","sellerType":"ca-nhan","representativeName":"Nguyễn Văn A","launchDate":"01/12/2026","pageKeys":["terms"]}""";
+
+    [Fact(DisplayName = "BCT K4: tenant có legal profile → combo-buy hiện checkbox + nút khoá tới khi tick")]
+    public void ComboBuy_LocksSubmit_UntilConsentChecked_WhenTenantHasLegalProfile()
+    {
+        RegisterClients(req =>
+        {
+            if (Is(req, $"api/public/combo-templates/{TemplateId}")) return Json(TemplateJson());
+            if (Is(req, $"api/tenants/{TenantId}/legal-disclosure")) return Json(DisclosureJson);
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        Services.GetRequiredService<FakeNavigationManager>().NavigateTo($"/combo-buy/{TemplateId}");
+
+        var cut = RenderComponent<ComboBuy>(p => p.Add(c => c.TemplateId, TemplateId));
+
+        cut.WaitForAssertion(() =>
+        {
+            var checkbox = cut.Find("[data-testid='combo-buy-legal-consent-checkbox']");
+            checkbox.HasAttribute("checked").Should().BeFalse();
+            cut.Find("[data-testid='combo-buy-legal-terms-link']")
+                .GetAttribute("href").Should().Be($"/store/by-id/{TenantId}/legal/terms");
+            cut.Find("[data-testid='combo-buy-submit']").HasAttribute("disabled")
+                .Should().BeTrue("nút mua phải khoá khi chưa đồng ý điều khoản");
+        }, TimeSpan.FromSeconds(5));
+
+        cut.Find("[data-testid='combo-buy-legal-consent-checkbox']").Change(true);
+
+        cut.WaitForAssertion(() =>
+            cut.Find("[data-testid='combo-buy-submit']").HasAttribute("disabled")
+                .Should().BeFalse("nút mua mở khoá sau khi tick đồng ý"),
+            TimeSpan.FromSeconds(5));
+    }
+
+    [Fact(DisplayName = "BCT K4: tenant KHÔNG có legal profile (404) → không checkbox, nút không khoá")]
+    public void ComboBuy_NoConsent_WhenTenantHasNoLegalProfile()
+    {
+        RegisterClients(req =>
+        {
+            if (Is(req, $"api/public/combo-templates/{TemplateId}")) return Json(TemplateJson());
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        Services.GetRequiredService<FakeNavigationManager>().NavigateTo($"/combo-buy/{TemplateId}");
+
+        var cut = RenderComponent<ComboBuy>(p => p.Add(c => c.TemplateId, TemplateId));
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[data-testid='combo-buy-legal-consent']").Should().BeEmpty();
+            cut.Find("[data-testid='combo-buy-submit']").HasAttribute("disabled").Should().BeFalse();
+        }, TimeSpan.FromSeconds(5));
     }
 
     private sealed class StubGatewayHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)
