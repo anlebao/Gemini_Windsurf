@@ -206,10 +206,13 @@
                               Zoom="14"
                               ShopLat="_shopLat"
                               ShopLng="_shopLng"
+                              ShopLabel="🏪 Cửa hàng"
                               CustomerLat="_customerLat"
                               CustomerLng="_customerLng"
+                              CustomerLabel="📍 Điểm giao"
                               ShipperLat="_shipperLat"
-                              ShipperLng="_shipperLng" />
+                              ShipperLng="_shipperLng"
+                              ShipperLabel="🛵 Shipper" />
                 </VanAnCard>
             }
 
@@ -389,9 +392,8 @@
     private double? _shipperLat;
     private double? _shipperLng;
 
-    private HubConnection? _hubConnection;
-    // P4 (UI-11): generic tracking hub (/hubs/tracking) — live shipper pings recorded via the
-    // generic surface land in group loc_Order_{orderId}; the legacy hub stays for status pushes.
+    // QC fix (2026-12-29): legacy /hubs/location connection removed — only the generic
+    // tracking hub remains (carries pings + mirrored status pushes).
     private HubConnection? _trackingHubConnection;
     private System.Threading.CancellationTokenSource? _pollingCts;
 
@@ -423,7 +425,6 @@
         {
             await LoadOrderStatusAsync();
             await LoadTrackingAsync();
-            await StartSignalRConnectionAsync();
             await ConnectTrackingHubAsync();
             StartPolling();
         }
@@ -572,80 +573,12 @@
         }
     }
 
-    private async Task StartSignalRConnectionAsync()
-    {
-        if (string.IsNullOrEmpty(_customerToken)) return;
-
-        try
-        {
-            var baseUrl = Navigation.BaseUri.TrimEnd('/');
-            var hubUrl = $"{baseUrl}/hubs/location?customerToken={_customerToken}";
-
-            _hubConnection = new HubConnectionBuilder()
-                .WithUrl(hubUrl)
-                .WithAutomaticReconnect()
-                .Build();
-
-            _hubConnection.On<string, double, double, string>("LocationUpdate", (taskId, lat, lng, recordedAt) =>
-            {
-                _shipperLat = lat;
-                _shipperLng = lng;
-                _isLiveTracking = true;
-                // D3: a live ping is enough to draw the map even if shop/delivery coords are absent.
-                if (!_showMap && HasCoords(lat, lng))
-                {
-                    _centerLat = lat;
-                    _centerLng = lng;
-                    _showMap = true;
-                }
-                _lastUpdate = DateTime.Now;
-                StateHasChanged();
-            });
-
-            _hubConnection.On<string, string, string>("DeliveryStatusUpdate", (orderId, status, timestamp) =>
-            {
-                _deliveryStatus = status;
-                _lastUpdate = DateTime.Now;
-                if (status == "Delivered" || status == "Failed")
-                    _isLiveTracking = false;
-                StateHasChanged();
-            });
-
-            // #98 fix: Listen for order status updates pushed from Gateway OrderNotificationService
-            // (was previously only updated via 15s polling — caused "stale status" flicker for customers)
-            _hubConnection.On<object>("OrderStatusUpdated", (payload) =>
-            {
-                try
-                {
-                    // Payload is anonymous object { orderId, oldStatus, newStatus, timestamp }
-                    var json = System.Text.Json.JsonSerializer.Serialize(payload);
-                    var dto = System.Text.Json.JsonSerializer.Deserialize<OrderStatusUpdatePayload>(json);
-                    if (dto != null && !string.IsNullOrEmpty(dto.newStatus))
-                    {
-                        _orderStatus = dto.newStatus;
-                        _lastUpdate = DateTime.Now;
-                        UpdateStatusSteps();
-                        StateHasChanged();
-                    }
-                }
-                catch { /* ignore malformed payload */ }
-            });
-
-            await _hubConnection.StartAsync();
-            await _hubConnection.InvokeAsync("JoinOrderTracking", OrderId.ToString());
-            _isLiveTracking = true;
-        }
-        catch (Exception)
-        {
-            // SignalR connection failure is non-fatal — polling covers order status
-        }
-    }
-
     /// <summary>
-    /// P4 (UI-11): join the generic tracking hub (/hubs/tracking, group loc_Order_{orderId}) so
-    /// pings recorded through the generic surface (POST /api/realtime/location/ping) move the
-    /// shipper marker live. The legacy hub above still carries status pushes (DeliveryStatusUpdate,
-    /// OrderStatusUpdated); guests have no SignalR and rely on the 15s polling fallback.
+    /// P4 (UI-11) + QC fix (2026-12-29): the generic tracking hub (/hubs/tracking, group
+    /// loc_Order_{orderId}) is now the ONLY SignalR connection on this page — it carries live
+    /// pings plus DeliveryStatusUpdate/OrderStatusUpdated pushes that the Gateway mirrors onto
+    /// the loc_ group. The legacy /hubs/location connection was removed so LEGACY-HUB telemetry
+    /// can reach zero joins. Guests have no SignalR and rely on the 15s polling fallback.
     /// </summary>
     private async Task ConnectTrackingHubAsync()
     {
@@ -676,8 +609,40 @@
                 StateHasChanged();
             });
 
+            // Moved from the legacy /hubs/location connection (QC fix): delivery status pushes
+            // are mirrored onto loc_Order_{orderId} by PublishDeliveryStatusUpdateAsync.
+            _trackingHubConnection.On<string, string, string>("DeliveryStatusUpdate", (orderId, status, timestamp) =>
+            {
+                _deliveryStatus = status;
+                _lastUpdate = DateTime.Now;
+                if (status == "Delivered" || status == "Failed")
+                    _isLiveTracking = false;
+                StateHasChanged();
+            });
+
+            // Moved from the legacy /hubs/location connection (QC fix): order status pushes are
+            // mirrored onto loc_Order_{orderId} by OrderNotificationService.
+            _trackingHubConnection.On<object>("OrderStatusUpdated", (payload) =>
+            {
+                try
+                {
+                    // Payload is anonymous object { orderId, oldStatus, newStatus, timestamp }
+                    var json = System.Text.Json.JsonSerializer.Serialize(payload);
+                    var dto = System.Text.Json.JsonSerializer.Deserialize<OrderStatusUpdatePayload>(json);
+                    if (dto != null && !string.IsNullOrEmpty(dto.newStatus))
+                    {
+                        _orderStatus = dto.newStatus;
+                        _lastUpdate = DateTime.Now;
+                        UpdateStatusSteps();
+                        StateHasChanged();
+                    }
+                }
+                catch { /* ignore malformed payload */ }
+            });
+
             await _trackingHubConnection.StartAsync();
             await _trackingHubConnection.InvokeAsync("JoinTracking", "Order", OrderId.ToString());
+            _isLiveTracking = true;
         }
         catch (Exception)
         {
@@ -763,16 +728,6 @@
     {
         _pollingCts?.Cancel();
         _pollingCts?.Dispose();
-
-        if (_hubConnection != null)
-        {
-            try
-            {
-                await _hubConnection.InvokeAsync("LeaveOrderTracking", OrderId.ToString());
-                await _hubConnection.DisposeAsync();
-            }
-            catch { }
-        }
 
         if (_trackingHubConnection != null)
         {

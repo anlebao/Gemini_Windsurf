@@ -268,15 +268,18 @@
                 {
                     @if (_shipperLat.HasValue && _shipperLng.HasValue)
                     {
+                        @* QC fix (2026-12-29): vị trí thể hiện trực quan qua ghim 🛵 trên bản đồ
+                           thay vì toạ độ thô — giữ timestamp dạng "x phút trước" cho dễ đọc. *@
                         <div class="info-row" data-testid="shipper-coords">
                             <span class="info-label">Vị trí shipper</span>
-                            <span>@_shipperLat.Value.ToString("F5"), @_shipperLng.Value.ToString("F5")</span>
+                            <span>🛵 Ghim xanh trên bản đồ</span>
                         </div>
                         <div class="info-row">
                             <span class="info-label">Cập nhật</span>
-                            <span>@_shipperPingAt?.ToLocalTime().ToString("HH:mm:ss dd/MM")</span>
+                            <span>@ShipperPingAgeLabel() (@_shipperPingAt?.ToLocalTime().ToString("HH:mm:ss"))</span>
                         </div>
-                        <VanAnMap MapElementId="order-shipper-map" ShipperLat="_shipperLat" ShipperLng="_shipperLng" Height="220px" />
+                        <VanAnMap MapElementId="order-shipper-map" ShipperLat="_shipperLat" ShipperLng="_shipperLng"
+                                  ShipperLabel="🛵 Shipper" Height="220px" />
                     }
                     else
                     {
@@ -488,6 +491,20 @@
         {
             Logger.LogWarning(ex, "Shipper location poll stopped for order {OrderId}", OrderId);
         }
+    }
+
+    /// <summary>QC fix (2026-12-29): tuổi của ping GPS dạng dễ đọc ("vừa xong", "5 phút trước",
+    /// cảnh báo khi tín hiệu cũ hơn 2 phút — shipper có thể đã dừng chia sẻ vị trí).</summary>
+    private string ShipperPingAgeLabel()
+    {
+        if (_shipperPingAt is not { } pingAt) return "không rõ";
+        var age = DateTime.UtcNow - pingAt;
+        if (age < TimeSpan.FromSeconds(30)) return "vừa xong";
+        if (age < TimeSpan.FromMinutes(2)) return $"{(int)age.TotalSeconds} giây trước";
+        var label = age < TimeSpan.FromHours(1)
+            ? $"{(int)age.TotalMinutes} phút trước"
+            : pingAt.ToLocalTime().ToString("HH:mm dd/MM");
+        return $"{label} (tín hiệu cũ)";
     }
 
     /// <summary>1 lần fetch — API client fail-open (Available=false khi lỗi/403), chỉ cập nhật khi có ping.</summary>
