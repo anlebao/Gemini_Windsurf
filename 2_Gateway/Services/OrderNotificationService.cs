@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Interfaces;
 using VanAn.Gateway.Hubs;
+using VanAn.Gateway.Realtime;
+using VanAn.Shared.Domain;
 
 namespace VanAn.Gateway.Services
 {
@@ -19,10 +21,12 @@ namespace VanAn.Gateway.Services
     public class OrderNotificationService(
         IHubContext<OrderHub> hubContext,
         IHubContext<LocationHub> locationHubContext,
+        IHubContext<TrackingHub> trackingHubContext,
         ILogger<OrderNotificationService> logger) : IOrderNotificationService
     {
         private readonly IHubContext<OrderHub> _hubContext = hubContext;
         private readonly IHubContext<LocationHub> _locationHubContext = locationHubContext;
+        private readonly IHubContext<TrackingHub> _trackingHubContext = trackingHubContext;
         private readonly ILogger<OrderNotificationService> _logger = logger;
 
         public async Task NotifyOrderStatusChangedAsync(Guid orderId, Guid tenantId, string oldStatus, string newStatus)
@@ -50,6 +54,19 @@ namespace VanAn.Gateway.Services
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to broadcast OrderStatusUpdated to LocationHub for {OrderId}", orderId);
+            }
+
+            // QC fix (2026-12-29): mirror the push onto the generic tracking hub
+            // (loc_Order_{orderId}) so KhachLink OrderTracking can drop the legacy
+            // /hubs/location connection entirely.
+            try
+            {
+                await _trackingHubContext.Clients.Group(RealtimeGroups.Tracking(RealtimeSubjectType.Order, orderId))
+                    .SendAsync("OrderStatusUpdated", new { orderId, oldStatus, newStatus, timestamp = DateTime.UtcNow });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to broadcast OrderStatusUpdated to TrackingHub for {OrderId}", orderId);
             }
         }
 

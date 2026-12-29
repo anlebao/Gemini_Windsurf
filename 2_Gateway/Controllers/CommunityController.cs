@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Services;
 using VanAn.Gateway.Hubs;
+using VanAn.Gateway.Realtime;
 using VanAn.Gateway.Services;
 using VanAn.Shared.Domain;
 
@@ -44,6 +45,7 @@ namespace VanAn.Gateway.Controllers
         IHttpClientFactory httpClientFactory,
         IHubContext<LocationHub> locationHubContext,
         IHubContext<ChatHub> chatHubContext,
+        IHubContext<TrackingHub> trackingHubContext,
         ILogger<CommunityController> logger) : ControllerBase
     {
         private readonly ICommunityOrderService _communityOrderService = communityOrderService;
@@ -59,6 +61,7 @@ namespace VanAn.Gateway.Controllers
         private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
         private readonly IHubContext<LocationHub> _locationHubContext = locationHubContext;
         private readonly IHubContext<ChatHub> _chatHubContext = chatHubContext;
+        private readonly IHubContext<TrackingHub> _trackingHubContext = trackingHubContext;
         private readonly ILogger<CommunityController> _logger = logger;
 
         /// <summary>
@@ -291,6 +294,8 @@ namespace VanAn.Gateway.Controllers
                 };
 
                 var tasks = await _dbContext.DeliveryTasks
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
                     .Where(t => t.ShipperId == customerId.Value && activeStatuses.Contains(t.Status))
                     .OrderByDescending(t => t.AssignedAt)
                     .Select(t => new
@@ -621,7 +626,8 @@ namespace VanAn.Gateway.Controllers
                     var ping = await _dbContext.DeliveryTrackings
                         .IgnoreQueryFilters()
                         .AsNoTracking()
-                        .Where(t => t.DeliveryTaskId == task.Id)
+                        .Where(t => t.DeliveryTaskId == task.Id
+                            || (t.SubjectType == "Order" && t.SubjectId == orderId))
                         .OrderByDescending(t => t.RecordedAt)
                         .FirstOrDefaultAsync();
                     if (ping != null)
@@ -756,6 +762,10 @@ namespace VanAn.Gateway.Controllers
         {
             var timestamp = DateTime.UtcNow.ToString("O");
             await _locationHubContext.Clients.Group($"order_{orderId}")
+                .SendAsync("DeliveryStatusUpdate", orderId.ToString(), status, timestamp);
+            // QC fix (2026-12-29): also push to the generic tracking hub so clients can drop
+            // the legacy /hubs/location connection entirely (LEGACY-HUB telemetry zero-joins).
+            await _trackingHubContext.Clients.Group(RealtimeGroups.Tracking(RealtimeSubjectType.Order, orderId))
                 .SendAsync("DeliveryStatusUpdate", orderId.ToString(), status, timestamp);
         }
 
