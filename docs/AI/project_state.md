@@ -298,6 +298,7 @@ TREO: RV demo host (Tailscale bootstrap) — gom PR6C+PR6D+PR6E. Con lai: PR6F.
 
 > Full log: `docs/AI/project_state_archive.md`
 
+* **2026-12-29 (comms QC pass — manual end-to-end trên demo `:dev`):** personas thật (buyer/shipper/staff/salesman) qua UI — verified: 3-party order thread · staff "Liên lạc" card + shipper GPS map · buyer tracking (map + live ping) · salesman↔referred-customer thread (spam-gate `ReferredCustomerId!=null` deny 403 · third-party deny 403) · LEGACY-HUB telemetry firing. **Bugs found → PR #237 `f7b42f2e` merged:** B1 `my-deliveries` thiếu `IgnoreQueryFilters` → [] → shipper page không resume/GPS chết sau reload · B2 `orders/{id}/tracking` chỉ đọc DeliveryTaskId-keyed pings → `shipperLat:null` (fix match cả SubjectType=Order) · B7 status pushes chỉ lên legacy `/hubs/location` → mirror sang `loc_Order_{id}` + gỡ legacy conn khỏi OrderTracking.razor · B8 shipper vị trí raw-coords → ghim 🛵 + tuổi ping tương đối. **Backlog (chưa fix):** B4 shipper page hard-require geolocation · B5 shipper chat "Offline (HTTP only)" 1 lần · B6 đơn DELIVERY thiếu DeliveryLat/Lng · B3-diagnosis: "Phiên đã hết hạn" = Blazor circuit-rejected sau container restart (không phải JWT). Gotcha: KhachLink identity key = `customer_token` (không phải `customerToken`) — swap sai key → tin stamp nhầm persona.
 * **2026-12-29 (cod_risk_control + comms_matrix — 2 plans hoàn tất):** 8 cards merged main qua 6 PRs (#231–#236) — 3-lane worktree parallel (`-laneA/B/C`, `-comms/comms2/comms3`), mỗi lane 1 background subagent, merge qua `gh api` (worktree chặn `gh pr merge`). COD: cap+SLA-job+shipper-bond+cost-price-block+tenantid-fallback. Comms: staff-join-order-comms + salesman subject + legacy-hub telemetry + livechat gate + voice ops runbook.
 * **2026-12-28 (HTX docs↔code↔demo audit + unify merge):** đối chiếu `docs/HopTacXa` với codebase + demo host → 15 sai lệch · merge develop→main (`2ef4f12d`, 21 conflicts resolved, build 0-err, tests 257/257) · fixes `44502b9d` (charity link config-driven, members endpoint tenant-status, portal guide v1.1) · instance hoptacxa đã có trên demo (#209 closable) · `~/repo` không phải git repo.
 * **2026-12-28 (HTX deploy + seed + RV pass):** PR #230 merged → main/develop đồng bộ `56f9cb16` → CD Dev build :dev → dev-watch auto-pull, gateway/shoperp/khachlink restart · seed 2 tenant-member (Vạn An Cafe + Trading) vào HTX `3c0b2535` → `memberCount=2`, portal "Cửa hàng thành viên" 2 cards · charity link → `trading-demo` (scp `khachlink-appsettings.demo.json` lên host — `~/repo` không tự sync) · member-as-User endpoints live · `7a1bb6ef` page title portal theo instance Label (editable /admin/khachlink-instances).
@@ -310,7 +311,7 @@ TREO: RV demo host (Tailscale bootstrap) — gom PR6C+PR6D+PR6E. Con lai: PR6F.
 * **2026-12-19 (VANAN DEMO HOST LIVE):** Debian 13 unattended trên HP 4GB + CF tunnel · mass-provision + firstboot + make-demo-usb v3 · RV sweep 26+17 PASS · seeding done (instance + metering 100k + tenants).
 * **2026-12-15 (PRIORITY SRS v2.0 + 13 cards):** consent engine PR1A–D implemented + RV prod; PR2A/B/C done 16/12.
 
-> **Last Updated:** 2026-12-29 · **Current Branch:** `main` @ `d62d9b05`+ (comms docs status) · `develop` sync in-flight (PRs #231–#236 merge)
+> **Last Updated:** 2026-12-29 · **Current Branch:** `main` @ `f7b42f2e` (comms QC fixes #237) · `develop` synced
 
 
 ---
