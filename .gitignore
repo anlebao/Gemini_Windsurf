@@ -546,3 +546,6 @@ deploy/demo/cloudflared/cert.pem
 
 # dev-deploy publish staging (local artifacts — never commit)
 .devin/dev-publish/
+.devin/rv-*.env
+deploy/qc/generated/
+**/.env.qc

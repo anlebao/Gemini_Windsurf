@@ -1,6 +1,6 @@
 # Vạn An — Scaling & HA Upgrade Guide
 
-> Created: 2026-12-23 · Context: HP demo host + prod multi-VPS path
+> Created: 2026-12-23 · Updated: 2026-12-29 (SSH audit HP host + thêm QC environment §8) · Context: HP demo host + QC laptop + prod multi-VPS path
 > Mục đích: tài liệu quyết định kiến trúc khi cần nâng cấp/scale hệ thống — đọc file này TRƯỚC, không phải đào lại codebase.
 > Nguồn tham chiếu: `deploy/demo/docker-compose.demo.yml`, `docs/AI/plans/dev-environment-plan.md`, `gateway_router_multi_vps_master_plan.md` (Option C).
 
@@ -199,20 +199,42 @@ CẦN ĐỤNG CODE (re-architect đúng nghĩa):
 
 ---
 
-## 6. Rủi ro vận hành HP demo host (snapshot 2026-12)
+## 6. Rủi ro vận hành HP demo host — VERIFIED snapshot 2026-12-29 (SSH audit thực tế)
 
-| # | Rủi ro | Mức | Mitigation |
+> Audit SSH trực tiếp vào `vanan@192.168.1.146` ngày 2026-12-29. Các phát hiện
+> cập nhật/ghi đè đánh giá lý thuyết trước đó.
+
+### 6.1 Hiện trạng xác nhận (facts)
+
+| Fact | Giá trị đo được |
+|---|---|
+| Containers | **16/16 running + healthy** (kể cả voice/crawler/atrs/tenantai/mediamtx — README cũ ghi "đã cắt" là OUTDATED) |
+| RAM | 3793MB total / 2259MB used / zram active. **Tổng memory limits = ~4.2GB > RAM vật lý** — oversubscribe có chủ đích nhờ zram |
+| Memory limits/service | gateway 768m, shoperp 768m, tenantai 384m, postgres 256m, khachlink/metering/directory/atrs/voice 256m, redis 160m, tenantai-pg 160m, nats/tunnel 128m, crawler 128m, mediamtx 96m, nginx 64m |
+| Images | đều tag **`:dev`** (branch develop, qua cd-dev.yml + dev-watch) — KHÔNG phải :latest |
+| dev-watch.timer | **ENABLED + active** (2min interval) — Phase 1 dev-environment-plan thực tế ĐÃ implement (plan doc ghi deferred là outdated) |
+| Backup | cron `0 2 * * *` chạy đúng — backup 4 ngày liên tiếp (26/27/28/29-12) đều có |
+| Disk | 29G/70G (44%). Docker images 26.95GB — **94% reclaimable** (chưa prune) |
+| `~/repo` trên host | **KHÔNG có .git** (rsync copy) — không fetch/diff/guard được. NHƯNG nội dung compose + 4 dev scripts khớp 100% origin/main (md5 verified). README/setup-host/env.example hơi lệch (bản cũ) |
+| cloudflared | chạy trong compose (`restart: unless-stopped`), KHÔNG phải systemd — outage tự recover khi container restart |
+| Tunnel hostnames | 11: api2/app2/diemthuong2/www2/demo/dir/trading/priority/voice/live/hoptacxa `-demo.timlathay.com` |
+| dev-artifacts | rỗng — artifact-deploy KHÔNG active, host đang chạy pure image mode |
+
+### 6.2 Risk table cập nhật
+
+| # | Rủi ro | Mức (cập nhật) | Hiện trạng thực + mitigation |
 |---|---|---|---|
-| R1 | Backup nằm cùng host (`~/backups`) — ổ cứng chết mất cả hai | Trung bình | Copy backup ra máy khác/cloud hàng tuần. `dev-snapshot.sh`/`dev-restore.sh` chưa implement |
-| R2 | RAM 4GB / ~16 containers → OOM giết container ngẫu nhiên giữa demo | **Cao** | Memory limit từng service; tắt bớt service không cần (crawler/voice/mediamtx); `dev-status.sh` chưa có |
-| R3 | Artifact-deploy (dev) lẫn demo khách — chỉ là quy ước miệng, không enforcement | **Cao** | Script check `DEV_MODE` trước giờ demo; hoặc tách subdomain dev-vs-demo |
-| R4 | cloudflared chết = mất toàn bộ public access (LAN vẫn dùng được) | Thấp-TB | Verify systemd `Restart=always` (chưa làm — Phase 4 deferred) |
-| R5 | Drift config `~/repo` vs `origin/main` (bài học O20–O24) | Thấp-TB | Repo-sync guard cron (deferred); check `git status` tay trước demo |
-| R6 | `DevToken__Secret` thao tác tay dễ quên revert; `.env.demo` plaintext trên LAN | Thấp | `dev-otp-window.sh` chưa có — theo governance `.devin/rules/dev-token-secret.md` |
-| R7 | Single host không redundancy | Trung bình | Chấp nhận cho demo; prod đi `cd-multivps.yml` tách biệt hoàn toàn |
-| R8 | Disk đầy (dev tags mutable + artifacts + backups) | Thấp-TB | `docker system prune` định kỳ tay cho tới khi có cron (deferred) |
-| R9 | GHCR PAT hết hạn → không pull được image mới | Thấp | Fail-safe: container cũ vẫn chạy |
-| R10 | NATS core không persistence → order trong flight mất khi restart | Trung bình | PG là source of truth → reconcile được; fix triệt để = JetStream (G6) |
+| R1 | Backup cùng host — ổ cứng chết mất cả hai | Trung bình | ✅ Backup chạy đúng daily. ⚠️ Vẫn nằm cùng host — copy ra ngoài hàng tuần. `dev-snapshot.sh`/`dev-restore.sh` chưa có |
+| R2 | RAM oversubscribe 4.2GB limits / 3.8GB RAM | **Cao — CONFIRMED** | Memory limits ĐÃ có từng service (tốt) nhưng tổng vượt RAM vật lý — đang sống nhờ zram. OOM vẫn có thể giết container lúc peak. Mitigation: laptop QC nên ≥8GB; nếu tiếp tục 4GB, cân nhắc tắt voice/mediamtx/crawler khi demo |
+| R3 | Artifact-deploy lẫn demo khách | Thấp-TB (giảm) | `~/dev-artifacts` rỗng — host hiện pure image mode. Rủi ro chỉ xuất hiện khi dev dùng dev-deploy.sh trước giờ demo |
+| R4 | cloudflared chết = public down | Thấp | restart: unless-stopped trong compose — tự recover. LAN fallback vẫn sống |
+| R5 | Drift `~/repo` vs origin/main | **Trung bình — CONFIRMED mechanism** | `~/repo` không có .git → drift KHÔNG phát hiện được tự động. Hiện tại nội dung khớp main (md5 verified 2026-12-29) nhưng sẽ lệch dần. Mitigation: re-rsync định kỳ hoặc clone git thật + sync guard |
+| R6 | DevToken thao tác tay | Thấp (giảm) | ✅ `dev-otp-window.sh` ĐÃ tồn tại trên host (auto close + verify 404) — plan doc outdated |
+| R7 | Single host không redundancy | Trung bình | Không đổi — chấp nhận cho demo. **QC host mới (deploy/qc/) giảm rủi ro demo khách bị ảnh hưởng bởi dev/test** |
+| R8 | Disk đầy | Trung bình (tăng nhẹ) | 26.95GB images, **94% reclaimable** — cần `docker system prune` NGAY + cron weekly. 44% disk chưa nguy nhưng images tích lũy nhanh qua :dev mutable |
+| R9 | GHCR PAT hết hạn | Thấp | Không đổi |
+| R10 | NATS core không persistence | Trung bình | Không đổi — JetStream là G6 |
+| R11 — MỚI | Local Windows checkout behind origin/main **147 commits** — đọc code local ≠ hiện thực production | Trung bình | Trước khi đối chiếu/deploy: `git fetch && git checkout origin/main -- <path>`. Đã xảy ra trong chính phiên audit này |
 
 ---
 
@@ -229,10 +251,34 @@ CẦN ĐỤNG CODE (re-architect đúng nghĩa):
 
 ---
 
-## 8. Tài liệu liên quan
+## 8. QC Environment (laptop riêng) — added 2026-12-29
 
-- `deploy/demo/docker-compose.demo.yml` — compose thực tế đang chạy
-- `docs/AI/plans/dev-environment-plan.md` — dev environment plan, implementation status từng phase
+Môi trường QC chạy trên laptop TÁCH BIỆT với demo host — validate production builds
+có kiểm soát. **Runbook đầy đủ: `deploy/qc/README.md`**.
+
+| | Demo host (HP) | QC host |
+|---|---|---|
+| Image tag | `:dev` (develop, mutable, auto-update) | `:latest` (main, prod-parity, manual upgrade) |
+| Update mechanism | dev-watch.timer (2min auto-pull) | `deploy/qc/qc-upgrade.sh` — QC lead quyết định khi nào nâng |
+| Tunnel / hostnames | vanan-demo / `*-demo.timlathay.com` | vanan-qc / `*-qc.timlathay.com` (11 hosts mirror) |
+| Services | 16/16 | 16/16 (giống hệt — artifacts render từ demo compose) |
+| Secrets | `.env.demo` | `.env.qc` — RIÊNG, GUIDs mới, không copy |
+
+**Nguyên tắc single-source:** QC compose KHÔNG copy-paste — `deploy/qc/render-qc.sh`
+generate từ `deploy/demo/` (sed `-demo`→`-qc` hostnames + path depth fix). Demo compose
+đổi → re-render QC. KHÔNG chỉnh tay file trong `deploy/qc/generated/` (gitignored).
+
+**Known limitation:** cookie domain `.timlathay.com` share giữa demo và qc — test 2
+môi trường trên 2 browser profile khác nhau.
+
+---
+
+## 9. Tài liệu liên quan
+
+- `deploy/qc/README.md` — QC host deploy runbook (dựng từ đầu ~45-60 phút)
+- `deploy/demo/docker-compose.demo.yml` — compose thực tế đang chạy (= origin/main, md5 verified 2026-12-29)
+- `deploy/demo/README.md` — demo runbook + fresh-start seeding guide
+- `docs/AI/plans/dev-environment-plan.md` — dev environment plan (⚠️ status outdated: Phase 1 + dev-otp-window thực tế ĐÃ implement)
 - `docs/operations/Multi_VPS_Deployment_Guide.md` — runbook multi-VPS (G5)
 - `docs/operations/ShopInstance_Capacity_Handbook.md` — capacity per shop instance
 - `gateway_router_multi_vps_master_plan.md` — Option C architecture decision

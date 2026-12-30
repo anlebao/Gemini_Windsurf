@@ -419,7 +419,8 @@ namespace VanAn.CoreHub.Services.Onboarding
                 Role = (int)ownerUser.Role,
                 IsActive = ownerUser.IsActive,
                 // ID-P1: chỉ sync TrustLevel (int) — KHÔNG sync raw PhoneNumber/PhoneVerifiedAt (PII, PG-only)
-                TrustLevel = (int)ownerUser.TrustLevel
+                TrustLevel = (int)ownerUser.TrustLevel,
+                MustChangePassword = ownerUser.MustChangePassword
             };
             var outboxEvent = new OutboxEvent(
                 ownerUser.TenantId,

@@ -1281,7 +1281,8 @@ namespace VanAn.Gateway.Services
                     DisplayName = user.DisplayName,
                     Role = (int)user.Role,
                     IsActive = user.IsActive,
-                    TrustLevel = (int)user.TrustLevel
+                    TrustLevel = (int)user.TrustLevel,
+                    MustChangePassword = user.MustChangePassword
                 };
                 await publisher.PublishAsync("vanan.cloud.user.upserted",
                     JsonSerializer.SerializeToUtf8Bytes(upsert), headers: null, ct);

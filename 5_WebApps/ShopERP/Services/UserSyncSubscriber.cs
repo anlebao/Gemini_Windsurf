@@ -195,6 +195,16 @@ namespace VanAn.ShopERP.Services
                     user.ApplyTrustLevel((UserTrustLevel)trustEl.GetInt32());
                 }
 
+                // Member-as-User (2026-12-27): sync MustChangePassword — optional, backward compat.
+                // Payload cũ không có field → skip. Chỉ áp dụng chiều SET (true):
+                // clear flag đi qua ChangePassword trên từng DB, không qua sync.
+                if (root.TryGetProperty("MustChangePassword", out var mcpEl)
+                    && mcpEl.ValueKind == JsonValueKind.True
+                    && !user.MustChangePassword)
+                {
+                    user.RequirePasswordChange();
+                }
+
                 // UserTenant mapping — login fallback tenantId + phân quyền per-tenant
                 var mapping = await dbContext.UserTenants
                     .IgnoreQueryFilters()

@@ -51,10 +51,11 @@ Entry chuyên cho trải nghiệm VIP đã triển khai theo đúng thiết kế
 
 1. Mở KhachLink → **Hồ sơ** (`/profile`)
 2. Mục **Vạn An Priority** → xem màn giới thiệu
-3. Chọn opt-in — hệ thống yêu cầu đồng ý cho các mục đích bắt buộc:
+3. Chọn opt-in — hệ thống yêu cầu đồng ý cho các mục đích **bắt buộc**:
+   - `IdentityProcessing` — xử lý danh tính để tạo hồ sơ Priority
    - `Presence` — xác định khách đang ở tenant
    - `ProfileSharing` — cho phép tenant xem hồ sơ tối thiểu
-   - `Personalization` — cá nhân hoá trải nghiệm
+   - *(tuỳ chọn, không bắt buộc)* `Personalization` — cá nhân hoá trải nghiệm
 4. Sau khi opt-in: Priority Mode có thể bật/tắt tuỳ ý
 
 **Lưu ý:**
@@ -86,6 +87,7 @@ Sau check-in thành công:
 - Phiên `PriorityVisitSession` mở ra, thời hạn ~4 giờ
 - Nhân viên đúng ca, đúng quyền nhận push/SignalR **trong vòng 3 giây** với thông tin tối thiểu theo sharing grant khách đã cho phép
 - Nhân viên **không thấy CustomerId** — chỉ thấy Display Name, tier badge, preferences đã chia sẻ
+- **Lưu ý:** opt-in chưa tự tạo sharing grant — nếu khách chưa bật grant trong Privacy Dashboard, nhân viên chỉ thấy tên generic "Khách Priority". Khách muốn nhân viên thấy tên/tier thì bật sharing grant (BasicProfile...) tại §2.7
 
 ### 2.4. Khách lần đầu — Magic QR onboarding tại quầy (PR-B)
 
@@ -109,8 +111,8 @@ Dành cho khách **chưa từng có tài khoản** — nhân viên tạo mã m�
 
 | Thành phần | Mô tả |
 |---|---|
-| **Thẻ thành viên số** | Display Name, rank hiện tại tại tenant, QR check-in cá nhân (TTL 10 phút, không lưu lâu dài) |
-| **Nút concierge 1-chạm** | Chat/voice/video tới nhân viên đúng ca — không tự chọn staff, hệ thống route tự động |
+| **Thẻ thành viên số** | Display Name, rank hiện tại tại tenant, QR check-in cá nhân (TTL **120 giây**, không lưu lâu dài — hết hạn thì sinh mã mới) |
+| **Nút concierge 1-chạm** | Chat/audio/video tới nhân viên đúng ca — không tự chọn staff, hệ thống route tự động |
 | **Phiên hiện diện** | Đang ở tenant nào, trạng thái phiên |
 | **Benefits** | Đang hưởng ưu đãi gì theo rank |
 | **Lối tắt privacy** | Vào thẳng privacy dashboard |
@@ -249,10 +251,11 @@ Khi khách đến từ partner khác (vd: member HTX A đến shop của HTX B):
 
 | Cấu hình | Mô tả |
 |---|---|
-| **Phụ thu dịch vụ** (`ServiceFeeMode`) | `None` / `PercentOfOrder` (%) / `FixedPerVisit` (đ/lượt) / `FixedPerOrder` (đ/order) |
-| **Effective from/to** | Config **versioned append-only** — mức phí mới chỉ áp dụng từ ngày hiệu lực, KHÔNG retroactive. Lịch sử giữ nguyên |
-| **Notification policy** | Cách staff nhận alert khi khách check-in |
-| **Zone config** | Khu vực/cổng check-in nếu shop lớn |
+| **Chế độ thu phí** (`ServiceFeeMode`) | `None` / `% theo đơn` (≤10%) / `Cố định/lượt` (≤1.000.000đ) + ô "xem thử trên đơn" |
+| **Versioning** | Config **versioned append-only** — mức phí mới chỉ áp dụng từ thời điểm hiệu lực, KHÔNG retroactive. "Lịch sử version" liệt kê các version + lý do |
+| **Xác nhận kế toán trưởng** | Blocking gate — phí chỉ thu trên đơn mới sau khi có xác nhận; thu hồi xác nhận ngừng thu ngay (đơn cũ giữ snapshot) |
+| **AI assist** | Toggle gợi ý bằng AI trong Priority Inbox (chỉ chạy sau click nhân viên, không gửi PII định danh) |
+| **Phí check-in VIP (credit)** | Phí mỗi lượt check-in trừ ví credit của khách + % giảm cho member năm (10–15%); để 0đ nếu miễn phí |
 
 ### 4.3. Kế toán phụ thu — quy trình bắt buộc trước khi thu thật
 
@@ -291,8 +294,8 @@ Tại `/admin/users`, mỗi nhân viên có nút toggle **VIP**:
 ### 5.1. Feature flags & tenant onboarding
 
 `/admin/tenants` → tenant detail:
-- Toggle `Priority_Enabled` per-tenant
 - Xem subscription tier, metering usage, trạng thái onboarding
+- Flag `Priority_Enabled` **không** nằm ở tenant detail — owner tự bật tại `/settings/shop-features` của tenant; mechanism toggles chi tiết tại `/admin/priority-mechanisms`
 
 `/admin/tenant-registrations`:
 - Review đơn đăng ký tenant mới (external onboarding)
@@ -326,7 +329,7 @@ Admin UI đã đầy đủ tại `/admin/privacy-requests` — workflow 72h SLA 
 
 ### 5.5. Metering & commercialization
 
-`/admin/metering-packages` + `/admin/metering-ratecards`:
+`/admin/metering/packages` + `/admin/metering/rate-cards`:
 - Seed/quản lý scoped rate-cards `priority.starter/business/premium` + `priority.platform`
 - Review wallet tenant, top-up, usage history
 - `priority.platform` fee = doanh thu B2B của Vạn An — tách bạch hoàn toàn khỏi phụ thu khách→shop

@@ -12,5 +12,8 @@
   "Voice": {
     "ServiceUrl": "https://voice-demo.timlathay.com",
     "HubUrl": "https://voice-demo.timlathay.com/hubs/voice"
+  },
+  "HtxPortal": {
+    "CharityStorefrontUrl": "https://trading-demo.timlathay.com"
   }
 }

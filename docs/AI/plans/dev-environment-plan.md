@@ -1,6 +1,7 @@
 # Dev Environment Plan — HP Demo Host as Development Environment
 
 > Created: 2026-12-20 · Status: **CORE IMPLEMENTED** (scope cut 2026-12-20)
+> **Audit 2026-12-29:** Phase 1 thực tế ĐÃ implement xong (dev-watch.timer active, cd-dev.yml tồn tại, host chạy :dev). Phase 4 `dev-otp-window.sh` cũng đã có. Cập nhật checkbox bên dưới.
 > **Scope quyết định:** chỉ làm lõi §4 (artifact-deploy) + §5 (backup) — 80% benefit
 > cho ~20% công. Phần còn lại (develop branch + cd-dev.yml + dev-watch + Dozzle…)
 > giữ trong plan, implement khi thấy đau thực sự.

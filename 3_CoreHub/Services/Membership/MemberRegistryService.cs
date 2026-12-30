@@ -1,6 +1,8 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using VanAn.CoreHub.Infrastructure;
+using VanAn.CoreHub.Infrastructure.Messaging;
 using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Aggregates.MembershipAggregate;
 using VanAn.Shared.Domain.Aggregates.TenantAggregate;
@@ -21,7 +23,9 @@ namespace VanAn.CoreHub.Services.Membership
     /// </summary>
     public class MemberRegistryService(
         IVanAnDbContext dbContext,
-        ILogger<MemberRegistryService> logger) : IMemberRegistryService
+        ILogger<MemberRegistryService> logger,
+        IOutboxRepository? outboxRepository = null,
+        INatsEventPublisher? natsPublisher = null) : IMemberRegistryService
     {
         /// <summary>Member-as-User: mật khẩu mặc định khi officer cấp tài khoản — bắt buộc đổi lần đầu.</summary>
         public const string DefaultMemberPassword = "Demo@2026";
@@ -280,6 +284,7 @@ namespace VanAn.CoreHub.Services.Membership
             user.RequirePasswordChange();
             user.BumpTokenVersion(); // revoke mọi JWT cũ — security reset
             await dbContext.SaveChangesAsync(ct);
+            await PropagateUserUpsertedAsync(user, ct);
 
             logger.LogInformation(
                 "Member account reprovisioned (password reset): member {MemberId} ({MemberNumber}) → user {UserId} ({Username}) by {ActorId}",
@@ -340,6 +345,7 @@ namespace VanAn.CoreHub.Services.Membership
             dbContext.UserTenants.Add(new UserTenant(user.Id, member.TenantId.Value, UserRole.HtxMember));
             member.AssignUserAccount(user.Id);
             await dbContext.SaveChangesAsync(ct);
+            await PropagateUserUpsertedAsync(user, ct);
 
             logger.LogInformation(
                 "Member account provisioned: member {MemberId} ({MemberNumber}) → user {UserId} ({Username}) by {ActorId} — must-change-password",
@@ -348,6 +354,59 @@ namespace VanAn.CoreHub.Services.Membership
         }
 
         // ── Helpers ──────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// PG→SQLite mirror: user provision/reset trên Gateway (PG) phải xuống SQLite
+        /// để member login ShopERP được — giống TenantOnboardingService.PublishUserUpsertedEventAsync.
+        /// 2 legs: outbox "UserUpserted" (durable — NatsSyncWorker → vanan.cloud.user.upserted)
+        /// + direct publish (immediate, non-fatal nếu NATS chết).
+        /// Payload kèm MustChangePassword (contract extension — subscriber apply khi có field).
+        /// </summary>
+        private async Task PropagateUserUpsertedAsync(DemoUser user, CancellationToken ct)
+        {
+            var payload = new
+            {
+                UserId = user.Id,
+                TenantId = user.TenantId.Value,
+                Username = user.Username,
+                PasswordHash = user.PasswordHash,
+                DisplayName = user.DisplayName,
+                Role = (int)user.Role,
+                IsActive = user.IsActive,
+                TrustLevel = (int)user.TrustLevel,
+                MustChangePassword = user.MustChangePassword
+            };
+            var json = JsonSerializer.Serialize(payload);
+
+            if (outboxRepository is not null)
+            {
+                await outboxRepository.EnqueueAsync(new OutboxEvent(
+                    user.TenantId,
+                    new ElectronicInvoiceId(Guid.Empty),
+                    "UserUpserted",
+                    json,
+                    correlationId: user.Id), ct);
+                // EnqueueAsync chỉ AddAsync (UoW pattern) — phải SaveChanges để event persist
+                // → NatsSyncWorker publish lên vanan.cloud.user.upserted.
+                await dbContext.SaveChangesAsync(ct);
+            }
+
+            if (natsPublisher is not null)
+            {
+                try
+                {
+                    await natsPublisher.PublishAsync(
+                        "vanan.cloud.user.upserted",
+                        JsonSerializer.SerializeToUtf8Bytes(payload),
+                        headers: null, ct);
+                }
+                catch (Exception ex)
+                {
+                    // Local write đã commit — direct publish fail non-fatal (outbox leg vẫn deliver).
+                    logger.LogWarning(ex, "Member account user.upserted direct publish failed for {UserId}", user.Id);
+                }
+            }
+        }
 
         /// <summary>Member number MEM-{htxSlug}-{seq:D6} (SRS §18) — unique index bảo vệ race.</summary>
         private async Task<string> GenerateMemberNumberAsync(TenantId htxTenantId, CancellationToken ct)

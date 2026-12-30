@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Services.Membership;
 using VanAn.CoreHub.Tests.TestInfrastructure;
@@ -160,5 +161,52 @@ public class MemberAccountProvisioningTests
 
         Assert.False(user.MustChangePassword);
         Assert.Equal("newhash", user.PasswordHash);
+    }
+
+    [Fact]
+    public async Task Provision_PropagatesUserUpserted_ForSqliteMirror()
+    {
+        // Seam coverage: ShopERP login đọc SQLite — provision trên Gateway (PG) phải
+        // publish user.upserted (outbox durable + direct) với MustChangePassword=true.
+        var (_, db, _, _, member) = await SetupMemberAsync();
+        var outbox = new Mock<VanAn.CoreHub.Infrastructure.Messaging.IOutboxRepository>();
+        var publisher = new Mock<VanAn.CoreHub.Infrastructure.Messaging.INatsEventPublisher>();
+        var svc = new MemberRegistryService(db, NullLogger<MemberRegistryService>.Instance,
+            outbox.Object, publisher.Object);
+
+        var dto = await svc.ProvisionUserAccountAsync(member.Id, Guid.NewGuid());
+
+        outbox.Verify(o => o.EnqueueAsync(
+            It.Is<VanAn.Shared.Domain.OutboxEvent>(e =>
+                e.EventType == "UserUpserted" && e.EventData.Contains("\"MustChangePassword\":true")),
+            It.IsAny<CancellationToken>()), Times.Once);
+
+        publisher.Verify(p => p.PublishAsync(
+            "vanan.cloud.user.upserted",
+            It.Is<byte[]>(b => System.Text.Encoding.UTF8.GetString(b).Contains("\"MustChangePassword\":true")
+                && System.Text.Encoding.UTF8.GetString(b).Contains(dto.Username)),
+            It.IsAny<IReadOnlyDictionary<string, string>?>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Reprovision_PropagatesUpserted_WithResetHashAndFlag()
+    {
+        var (_, db, _, _, member) = await SetupMemberAsync();
+        var outbox = new Mock<VanAn.CoreHub.Infrastructure.Messaging.IOutboxRepository>();
+        var publisher = new Mock<VanAn.CoreHub.Infrastructure.Messaging.INatsEventPublisher>();
+        var svc = new MemberRegistryService(db, NullLogger<MemberRegistryService>.Instance,
+            outbox.Object, publisher.Object);
+        await svc.ProvisionUserAccountAsync(member.Id, Guid.NewGuid());
+
+        publisher.Invocations.Clear();
+        var dto = await svc.ReprovisionUserAccountAsync(member.Id, Guid.NewGuid());
+
+        publisher.Verify(p => p.PublishAsync(
+            "vanan.cloud.user.upserted",
+            It.Is<byte[]>(b => System.Text.Encoding.UTF8.GetString(b).Contains("\"MustChangePassword\":true")),
+            It.IsAny<IReadOnlyDictionary<string, string>?>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+        Assert.True(dto.MustChangePassword);
     }
 }
