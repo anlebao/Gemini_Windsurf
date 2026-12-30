@@ -60,7 +60,8 @@ public class PriorityMembershipCardTests : TestContext
     }
 
     private static PriorityMembershipViewModel PremiumActive(
-        DateTime? periodEnd = null, string? pendingUrl = null, bool autoRenew = true)
+        DateTime? periodEnd = null, string? pendingUrl = null, bool autoRenew = true,
+        DateTime? cancelledAt = null)
         => new(MembershipId, CustomerId,
             Level: PriorityMembershipLevelMirror.Premium,
             Status: PriorityMembershipStatusMirror.Active,
@@ -72,7 +73,7 @@ public class PriorityMembershipCardTests : TestContext
             CurrentPeriodEnd: periodEnd ?? DateTime.UtcNow.AddDays(20),
             AutoRenew: autoRenew,
             GraceUntil: null,
-            CancelledAt: null,
+            CancelledAt: cancelledAt,
             PendingCheckoutUrl: pendingUrl);
 
     private static PriorityMembershipViewModel FreeNoSubscription()
@@ -146,6 +147,66 @@ public class PriorityMembershipCardTests : TestContext
         cut.Find("[data-testid='membership-subscribe-btn']").TextContent.Should().Contain("Đăng ký Premium");
         Assert.Throws<ElementNotFoundException>(
             () => cut.Find("[data-testid='membership-cancel-btn']"));
+    }
+
+    [Fact(DisplayName = "VIP-days a: hạn còn xa → expiry hiện 'còn N ngày'")]
+    public void Expiry_Shows_Days_Left()
+    {
+        RegisterServices();
+        var end = DateTime.UtcNow.AddDays(10);
+
+        var cut = RenderComponent<PriorityMembershipCard>(p => p
+            .Add(c => c.Membership, PremiumActive(end))
+            .Add(c => c.CustomerToken, "tok"));
+
+        var expected = Math.Max(0, (end.ToLocalTime().Date - DateTime.Today).Days);
+        cut.Find("[data-testid='membership-days-left']").TextContent
+            .Should().Contain($"còn {expected} ngày");
+    }
+
+    [Fact(DisplayName = "VIP-days a2: ≤7 ngày → days-left tô màu warning")]
+    public void Expiry_Days_Left_Warning_Under_Week()
+    {
+        RegisterServices();
+        var end = DateTime.UtcNow.AddDays(5);
+
+        var cut = RenderComponent<PriorityMembershipCard>(p => p
+            .Add(c => c.Membership, PremiumActive(end))
+            .Add(c => c.CustomerToken, "tok"));
+
+        cut.Find("[data-testid='membership-days-left']").ClassList
+            .Should().Contain("text-warning");
+    }
+
+    [Fact(DisplayName = "VIP-days b: hết hạn hôm nay → 'hết hạn hôm nay', không 'còn 0 ngày'")]
+    public void Expiry_Today_Shows_Het_Han_Hom_Nay()
+    {
+        RegisterServices();
+        var end = DateTime.UtcNow; // cùng ngày local → DaysLeft = 0
+
+        var cut = RenderComponent<PriorityMembershipCard>(p => p
+            .Add(c => c.Membership, PremiumActive(end))
+            .Add(c => c.CustomerToken, "tok"));
+
+        var el = cut.Find("[data-testid='membership-days-left']");
+        el.TextContent.Should().Contain("hết hạn hôm nay");
+        el.TextContent.Should().NotContain("còn 0 ngày");
+    }
+
+    [Fact(DisplayName = "VIP-days c: đã hủy gia hạn → cancelled note hiện '(còn N ngày)'")]
+    public void Cancelled_Note_Shows_Days_Left()
+    {
+        RegisterServices();
+        var end = DateTime.UtcNow.AddDays(10);
+
+        var cut = RenderComponent<PriorityMembershipCard>(p => p
+            .Add(c => c.Membership, PremiumActive(end, cancelledAt: DateTime.UtcNow.AddDays(-1)))
+            .Add(c => c.CustomerToken, "tok"));
+
+        var expected = Math.Max(0, (end.ToLocalTime().Date - DateTime.Today).Days);
+        var note = cut.Find("[data-testid='membership-cancelled-note']").TextContent;
+        note.Should().Contain(end.ToLocalTime().ToString("dd/MM/yyyy"));
+        note.Should().Contain($"còn {expected} ngày");
     }
 
     [Fact(DisplayName = "T22e: Membership null → card không render (fail-open)")]

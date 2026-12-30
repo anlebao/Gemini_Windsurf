@@ -81,8 +81,21 @@
     private static string LotLabel(PriorityCreditLotModel lot)
     {
         var expiry = lot.ExpiresAt.HasValue
-            ? $" — hết hạn {lot.ExpiresAt.Value.ToLocalTime():dd/MM/yyyy}"
+            ? ExpiryLabel(lot.ExpiresAt.Value)
             : " — không hết hạn";
         return $"Gói {lot.PlanCode}{expiry}";
+    }
+
+    /// <summary>Số ngày còn lại đến hạn (theo ngày local, clamp ≥0).</summary>
+    private static int DaysLeft(DateTime utc)
+        => Math.Max(0, (utc.ToLocalTime().Date - DateTime.Today).Days);
+
+    /// <summary>0 → "hết hạn hôm nay"; &gt;0 → "còn N ngày (hết hạn dd/MM/yyyy)".</summary>
+    private static string ExpiryLabel(DateTime expiresAtUtc)
+    {
+        var d = DaysLeft(expiresAtUtc);
+        return d == 0
+            ? " — hết hạn hôm nay"
+            : $" — còn {d} ngày (hết hạn {expiresAtUtc.ToLocalTime():dd/MM/yyyy})";
     }
 }
