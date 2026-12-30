@@ -1,6 +1,7 @@
 # Task Card #2: Remit SLA Job — auto-flag shipper trễ hạn nộp COD
 
-> **Status:** 📋 PLANNED
+> **Status:** ✅ DONE — merged PR #231 (Lane B, commit 5aa8b972)
+>   `FraudFlagType.RemittanceOverdue=8` (Option A), RemittanceSlaJob hourly, keys Community_MaxCodOutstanding + Community_RemitSlaHours
 > **Priority:** P0 — Critical, gate trước pilot COD thật
 > **Created:** 2026-10-30
 > **Master plan:** `docs/AI/tasks/cod_risk_control/master_plan.md`

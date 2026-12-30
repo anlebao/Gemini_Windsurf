@@ -91,7 +91,7 @@ public class PriorityCheckInGatewayTests
         bookingSvc.Setup(b => b.CheckInAsync(tenant, booking.Id, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(booking);
         var priority = new Mock<IPrioritySessionGatewayService>();
-        priority.Setup(p => p.CheckInFromBookingAsync(It.IsAny<TenantId>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+        priority.Setup(p => p.CheckInFromBookingAsync(It.IsAny<TenantId>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ThrowsAsync(new HttpRequestException("shoperp down"));
 
         var ctrl = BuildController(bookingSvc, priority, TenantA);
@@ -117,7 +117,7 @@ public class PriorityCheckInGatewayTests
 
         result.Result.Should().BeOfType<OkObjectResult>();
         priority.Verify(p => p.CheckInFromBookingAsync(
-            tenant, booking.Id, CustomerX, It.IsAny<CancellationToken>()), Times.Once);
+            tenant, booking.Id, CustomerX, It.IsAny<CancellationToken>(), null), Times.Once);
     }
 
     [Fact(DisplayName = "T26b: booking SIN CustomerId → no llama orchestrator")]
@@ -135,7 +135,7 @@ public class PriorityCheckInGatewayTests
         await ctrl.CheckIn(booking.Id);
 
         priority.Verify(p => p.CheckInFromBookingAsync(
-            It.IsAny<TenantId>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<TenantId>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Never);
     }
 
     // ── T32: multi-VPS routing ────────────────────────────────────────────────

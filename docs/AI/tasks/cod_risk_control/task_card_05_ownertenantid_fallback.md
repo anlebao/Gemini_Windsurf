@@ -1,6 +1,6 @@
 # Task Card #5: OwnerTenantId null — fallback reseller + einvoice issuer verify
 
-> **Status:** 📋 PLANNED
+> **Status:** 🟡 PARTIAL — G5 fallback chain DONE (merged PR #232, Lane A) · G6 Phase V einvoice-issuer verify CHƯA làm → tách follow-up
 > **Priority:** P1 — High (sai/thiếu sổ kế toán âm thầm cho đơn không-qua-domain)
 > **Created:** 2026-10-30
 > **Master plan:** `docs/AI/tasks/cod_risk_control/master_plan.md`

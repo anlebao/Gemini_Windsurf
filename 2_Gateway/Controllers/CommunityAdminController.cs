@@ -18,10 +18,12 @@ namespace VanAn.Gateway.Controllers
     [Route("api/admin/community")]
     public class CommunityAdminController(
         ICommunityAdminService communityAdminService,
+        IWalletService walletService,
         VanAnDbContext dbContext,
         ILogger<CommunityAdminController> logger) : ControllerBase
     {
         private readonly ICommunityAdminService _communityAdminService = communityAdminService;
+        private readonly IWalletService _walletService = walletService;
         private readonly VanAnDbContext _dbContext = dbContext;
         private readonly ILogger<CommunityAdminController> _logger = logger;
 
@@ -102,6 +104,96 @@ namespace VanAn.Gateway.Controllers
                     return NotFound(new { error = ex.Message });
                 return BadRequest(new { error = ex.Message });
             }
+        }
+
+        /// <summary>
+        /// CC-RC (G3): POST /api/admin/community/{customerId}/bond/deposit
+        /// Ghi nhận ký quỹ COD của shipper sau khi admin xác nhận chuyển khoản
+        /// (manual bank-ref model — giống MarkWithdrawalPaidAsync). Bond là earmark
+        /// trong ví: +Balance nhưng không tính vào AvailableBalance.
+        /// </summary>
+        [HttpPost("{customerId}/bond/deposit")]
+        [Authorize(Policy = "SystemAdmin", AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+        public async Task<IActionResult> DepositBond(Guid customerId, [FromBody] BondDepositRequest request)
+        {
+            if (request == null || request.Amount <= 0)
+                return BadRequest(new { error = "Amount must be positive." });
+
+            var adminId = GetAdminUserId();
+            if (adminId == Guid.Empty)
+                return Unauthorized(new { error = "Cannot resolve admin user id." });
+
+            try
+            {
+                var tx = await _walletService.DepositBondAsync(customerId, request.Amount, request.Reference, adminId);
+                var bondBalance = await _walletService.GetBondBalanceAsync(customerId);
+                _logger.LogInformation(
+                    "Bond deposited: Customer={CustomerId} Amount={Amount} Admin={AdminId}",
+                    customerId, request.Amount, adminId);
+                return Ok(new { transactionId = tx.Id, bondBalance });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+        }
+
+        /// <summary>
+        /// CC-RC (G3): GET /api/admin/community/{customerId}/bond — bond balance
+        /// + các leg ký quỹ (ShipperBond / BondForfeit) để admin chọn tx khi release.
+        /// </summary>
+        [HttpGet("{customerId}/bond")]
+        [Authorize(Policy = "SystemAdmin", AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+        public async Task<IActionResult> GetBond(Guid customerId)
+        {
+            var bondBalance = await _walletService.GetBondBalanceAsync(customerId);
+            var legs = await _dbContext.WalletTransactions
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(w => w.OwnerId == customerId &&
+                    (w.Type == WalletTransactionType.ShipperBond || w.Type == WalletTransactionType.BondForfeit))
+                .OrderByDescending(w => w.CreatedAt)
+                .Select(w => new { w.Id, type = w.Type.ToString(), w.Amount, w.Description, w.CreatedAt })
+                .ToListAsync();
+            return Ok(new { bondBalance, legs });
+        }
+
+        /// <summary>
+        /// CC-RC (G3): POST /api/admin/community/{customerId}/bond/release
+        /// Hoàn ký quỹ cho shipper nghỉ việc — reversal của leg ShipperBond deposit
+        /// (append-only; giảm cả Balance lẫn BondHeld; tiền hoàn out-of-band qua ngân hàng).
+        /// </summary>
+        [HttpPost("{customerId}/bond/release")]
+        [Authorize(Policy = "SystemAdmin", AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
+        public async Task<IActionResult> ReleaseBond(Guid customerId, [FromBody] BondReleaseRequest request)
+        {
+            if (request == null || request.TransactionId == Guid.Empty)
+                return BadRequest(new { error = "TransactionId required (the ShipperBond deposit leg to release)." });
+
+            try
+            {
+                var reversal = await _walletService.ReverseTransactionAsync(customerId, request.TransactionId);
+                var bondBalance = await _walletService.GetBondBalanceAsync(customerId);
+                _logger.LogInformation(
+                    "Bond released: Customer={CustomerId} DepositTx={TxId} ReversalTx={ReversalId} Admin={AdminId}",
+                    customerId, request.TransactionId, reversal.Id, GetAdminUserId());
+                return Ok(new { reversalTransactionId = reversal.Id, bondBalance });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+        }
+
+        public class BondDepositRequest
+        {
+            public decimal Amount { get; set; }
+            public string? Reference { get; set; }
+        }
+
+        public class BondReleaseRequest
+        {
+            public Guid TransactionId { get; set; }
         }
 
         /// <summary>

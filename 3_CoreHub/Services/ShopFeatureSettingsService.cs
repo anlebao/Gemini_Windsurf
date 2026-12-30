@@ -135,7 +135,19 @@ public class ShopFeatureSettingsService : IShopFeatureSettingsService
             // PR1D: Priority network pilot — DTO non-null bool → luôn truyền explicit
             priorityEnabled: settings.Priority_Enabled,
             // VS1: loại hình quán — DTO non-null enum → luôn truyền explicit
-            venueType: settings.VenueType);
+            venueType: settings.VenueType,
+            // F25: giá catalog gross/net — DTO non-null bool → luôn truyền explicit
+            priceIncludesVat: settings.Price_Includes_Vat);
+
+        // PR6A: priority mechanism toggles — dedicated setter, null-preserve per flag.
+        // Chạy cả sync path (UpsertSyncedSettingsAsync) lẫn UI update path: DTO nullable,
+        // payload cũ thiếu field → null → preserve giá trị hiện có thay vì reset.
+        entity.SetPriorityMechanismToggles(
+            settings.Priority_CheckinBooking_Enabled,
+            settings.Priority_CheckinNfc_Enabled,
+            settings.Priority_CheckinGeofencePrompt_Enabled,
+            settings.Priority_CheckinStaffInitiated_Enabled,
+            settings.Priority_StaffAssistedOnboarding_Enabled);
 
         return entity;
     }
@@ -169,6 +181,7 @@ public class ShopFeatureSettingsService : IShopFeatureSettingsService
             nameof(ShopFeatureSettingsDto.Accounting_Sync_Enabled) => settings.Accounting_Sync_Enabled,
             nameof(ShopFeatureSettingsDto.EInvoice_Auto_Export_Enabled) => settings.EInvoice_Auto_Export_Enabled,
             nameof(ShopFeatureSettingsDto.VAT_Display_Enabled) => settings.VAT_Display_Enabled,
+            nameof(ShopFeatureSettingsDto.Price_Includes_Vat) => settings.Price_Includes_Vat,
             nameof(ShopFeatureSettingsDto.Price_Validation_Enabled) => settings.Price_Validation_Enabled,
             nameof(ShopFeatureSettingsDto.Campaign_Section_Enabled) => settings.Campaign_Section_Enabled,
             nameof(ShopFeatureSettingsDto.VibeShowcase_Section_Enabled) => settings.VibeShowcase_Section_Enabled,
@@ -275,6 +288,7 @@ public class ShopFeatureSettingsService : IShopFeatureSettingsService
         Accounting_Sync_Enabled = entity.Accounting_Sync_Enabled,
         EInvoice_Auto_Export_Enabled = entity.EInvoice_Auto_Export_Enabled,
         VAT_Display_Enabled = entity.VAT_Display_Enabled,
+        Price_Includes_Vat = entity.Price_Includes_Vat,
         Price_Validation_Enabled = entity.Price_Validation_Enabled,
         PollingIntervalSeconds = entity.PollingIntervalSeconds,
         // VALCN v2.0 Phase 1
@@ -312,6 +326,12 @@ public class ShopFeatureSettingsService : IShopFeatureSettingsService
         // PR1D: null coalesce → false (null = OFF for legacy rows)
         Priority_Enabled = entity.Priority_Enabled == true,
         // VS1: non-nullable entity column, default Generic
-        VenueType = entity.VenueType
+        VenueType = entity.VenueType,
+        // PR6A: nullable pass-through — null = chưa set (gate coalesce D-TGL3 default)
+        Priority_CheckinBooking_Enabled = entity.Priority_CheckinBooking_Enabled,
+        Priority_CheckinNfc_Enabled = entity.Priority_CheckinNfc_Enabled,
+        Priority_CheckinGeofencePrompt_Enabled = entity.Priority_CheckinGeofencePrompt_Enabled,
+        Priority_CheckinStaffInitiated_Enabled = entity.Priority_CheckinStaffInitiated_Enabled,
+        Priority_StaffAssistedOnboarding_Enabled = entity.Priority_StaffAssistedOnboarding_Enabled
     };
 }

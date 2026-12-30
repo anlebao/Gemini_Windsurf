@@ -773,7 +773,7 @@
 
         }
 
-        else
+        else if (_checkoutInitDone)
 
         {
 
@@ -788,6 +788,22 @@
                 </VanAnButton>
 
             </div>
+
+        }
+
+        else
+
+        {
+
+            <VanAnCard>
+
+                <div class="text-center">
+
+                    <VanASpinner Label="Đang tải giỏ hàng..." />
+
+                </div>
+
+            </VanAnCard>
 
         }
 
@@ -818,6 +834,8 @@
     private bool showQrModal;
 
     private bool showGuestForm;
+
+    private bool _checkoutInitDone;
 
     private string? qrImageUrl;
 
@@ -1030,6 +1048,45 @@
 
         {
 
+            try
+
+            {
+
+                await InitializeCheckoutFormAsync();
+
+            }
+
+            finally
+
+            {
+
+                _checkoutInitDone = true;
+
+                StateHasChanged();
+
+            }
+
+        }
+
+        else if (selectedOrderType == "DELIVERY" && !_pinMapInitialized)
+
+        {
+
+            // User vừa chuyển sang "Giao hàng" → map div vừa render → khởi tạo pin.
+
+            await InitializePinMapAsync();
+
+        }
+
+
+    }
+
+
+    private async Task InitializeCheckoutFormAsync()
+
+    {
+
+
             // JSRuntime is only available after hydration (not during static prerender).
 
             await CartService.LoadCartFromStorageAsync();
@@ -1071,6 +1128,18 @@
             // Bucket A feature (approved 2026-07-07): guest fills form before order creation.
 
             cartSnapshot = cartState.Items.ToList();
+
+            // F25: tenant pricing mode — fetch trước khi tính tổng để dòng VAT/net đúng semantic.
+            var firstCartTenantId = cartState.Items.FirstOrDefault(i => i.TenantId != Guid.Empty)?.TenantId ?? Guid.Empty;
+            if (firstCartTenantId != Guid.Empty)
+            {
+                try
+                {
+                    cartState.PriceIncludesVat = await FeatureSettings.IsEnabledAsync(
+                        firstCartTenantId, nameof(ShopFeatureSettingsDto.Price_Includes_Vat));
+                }
+                catch { /* non-critical — default gross */ }
+            }
 
             orderTotal = cartState.TotalAmount;
 
@@ -1241,19 +1310,8 @@
 
             StateHasChanged();
 
-        }
-
-        else if (selectedOrderType == "DELIVERY" && !_pinMapInitialized)
-
-        {
-
-            // User vừa chuyển sang "Giao hàng" → map div vừa render → khởi tạo pin.
-
-            await InitializePinMapAsync();
-
-        }
-
     }
+
 
 
 

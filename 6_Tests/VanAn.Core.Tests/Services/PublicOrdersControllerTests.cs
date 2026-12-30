@@ -50,6 +50,7 @@ public class PublicOrdersControllerTests
             pickupCodeService: null, // CAFE TAKE-AWAY W3-1: không test pickup code ở đây
             livestreamService: null, // PU4: live-deal check không test ở đây
             priorityConfigService: null, // PR2D: fee config không test ở đây
+            prioritySessionResolver: null, // PR-C: session resolution không test ở đây
             NullLogger<PublicOrdersController>.Instance);
 
         // Controllers resolve HttpContext.RequestAborted during GetPublicOrder.
@@ -168,4 +169,24 @@ public class PublicOrdersControllerTests
         Assert.Null(dto.PointsAwarded);
         Assert.False(dto.LoyaltyEnabled);
     }
+
+    [Fact(DisplayName = "REVIEW-F1a: order with PriorityServiceFee → tracking DTO exposes the fee for customer transparency")]
+    public async Task GetPublicOrder_WithPriorityFee_ExposesFeeInDto()
+    {
+        var order = BuildOrder(new OrderStatusId("pending"));
+        typeof(Order).GetProperty(nameof(Order.PriorityServiceFee))!.SetValue(order, (decimal?)15000m);
+
+        var (dto, _) = await GetPublicOrderAsync(order);
+
+        Assert.Equal(15000m, dto!.PriorityServiceFee);
+    }
+
+    [Fact(DisplayName = "REVIEW-F1b: order without priority fee → tracking DTO fee is null (no fee row rendered)")]
+    public async Task GetPublicOrder_WithoutPriorityFee_FeeIsNull()
+    {
+        var (dto, _) = await GetPublicOrderAsync(BuildOrder(new OrderStatusId("pending")));
+
+        Assert.Null(dto!.PriorityServiceFee);
+    }
+
 }

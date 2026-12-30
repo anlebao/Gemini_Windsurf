@@ -57,7 +57,8 @@ public class InternalPrioritySessionController(
             BookingId: request.BookingId,
             IdempotencyKey: request.IdempotencyKey,
             DeviceId: request.DeviceId,
-            UtcNow: DateTime.UtcNow), ct);
+            UtcNow: DateTime.UtcNow,
+            CheckInSource: request.Source is { Length: <= 20 } ? request.Source : null), ct);
 
         var payload = new
         {
@@ -230,7 +231,8 @@ public sealed record InternalCheckInRequest(
     string? Method,
     Guid? BookingId = null,
     string? IdempotencyKey = null,
-    string? DeviceId = null);
+    string? DeviceId = null,
+    string? Source = null);
 
 public sealed record InternalCheckOutRequest(
     Guid TenantId,

@@ -85,6 +85,13 @@ public class PriorityPresentationCheckinTests : IDisposable
         services.AddSingleton(new Moq.Mock<IPriorityStaffInboxService>().Object);
         services.AddSingleton(new Moq.Mock<IPriorityRealtimeTokenService>().Object);
         services.AddSingleton(new Moq.Mock<IStaffPushSubscriptionService>().Object);
+        // C2: presentation-checkin giờ qua RequireVipEligibleAsync — mock eligible
+        // (matrix eligibility thật cover ở PriorityStaffControllerTests).
+        var elig = new Moq.Mock<IPriorityStaffEligibilityService>();
+        elig.Setup(e => e.IsEligibleAsync(
+                Moq.It.IsAny<Guid>(), Moq.It.IsAny<Guid>(), Moq.It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        services.AddSingleton(elig.Object);
         _sp = services.BuildServiceProvider();
         using var scope = _sp.CreateScope();
         scope.ServiceProvider.GetRequiredService<ShopERPDbContext>().Database.EnsureCreated();
@@ -112,7 +119,8 @@ public class PriorityPresentationCheckinTests : IDisposable
             scope.ServiceProvider.GetRequiredService<IPriorityRealtimeTokenService>(),
             scope.ServiceProvider.GetRequiredService<IStaffPushSubscriptionService>(),
             scope.ServiceProvider.GetRequiredService<IShopFeatureSettingsService>(),
-            scope.ServiceProvider.GetRequiredService<IPriorityPresentationCheckinService>());
+            scope.ServiceProvider.GetRequiredService<IPriorityPresentationCheckinService>(),
+            scope.ServiceProvider.GetRequiredService<IPriorityStaffEligibilityService>());
         var claims = new List<Claim>
         {
             new("tenant_id", tenant.ToString()),

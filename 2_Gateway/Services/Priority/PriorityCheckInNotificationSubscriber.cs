@@ -35,6 +35,7 @@ public enum PriorityOwnerNotifyResult
 public class PriorityCheckInNotificationSubscriber : BackgroundService
 {
     internal const string Subject = "vanan.shoperp.priority.check.in.completed";
+    private const string SubscriberName = "PriorityCheckInNotification";
     private const string Subscription = "vanan.shoperp.priority.check.in.>"; // trailing routingKey wildcard
     internal const string ReferenceType = "PriorityVisitSession";
     internal const string ActionUrl = "/priority/inbox";
@@ -135,7 +136,7 @@ public class PriorityCheckInNotificationSubscriber : BackgroundService
 
             // Dedup eventId → ProcessedSyncEvent (idempotent redelivery).
             if (await db.ProcessedSyncEvents.IgnoreQueryFilters()
-                    .AnyAsync(e => e.EventId == eventId.Value, cancellationToken))
+                    .AnyAsync(e => e.EventId == eventId.Value && e.Subscriber == SubscriberName, cancellationToken))
             {
                 _logger.LogDebug("Priority check-in notify dedup: eventId={EventId}", eventId);
                 return PriorityOwnerNotifyResult.Duplicate;
@@ -158,6 +159,7 @@ public class PriorityCheckInNotificationSubscriber : BackgroundService
             db.ProcessedSyncEvents.Add(new ProcessedSyncEvent
             {
                 EventId = eventId.Value,
+                Subscriber = SubscriberName,
                 Subject = subject,
                 EventType = "PriorityCheckInCompleted",
                 ProcessedAt = DateTime.UtcNow

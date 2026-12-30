@@ -23,6 +23,7 @@ namespace VanAn.CoreHub.Services
         [
             ("EInvoiceSyncSubscriber", "E-Invoice Sync Subscriber", "NATS subscriber — e-invoice sync-back from ShopERP to PG", "Gateway"),
             ("CoolingPeriodJob", "Cooling Period Job", "Auto-approves SalesReferral + AppInstallAttribution after 24h", "Gateway"),
+            ("RemittanceSlaJob", "Remittance SLA Job", "Hourly — FraudFlag + suspend shipper giữ COD quá Community_RemitSlaHours chưa nộp", "Gateway"),
             ("BirthdayBonusJob", "Birthday Bonus Job", "Daily — awards birthday bonus points + sends notification", "ShopERP"),
             ("VoucherExpiryReminderJob", "Voucher Expiry Reminder", "Daily — sends push notification for vouchers expiring soon", "ShopERP"),
             ("PromoCampaignJob", "Promo Campaign Job", "Polls 30s — sends bulk push notifications for pending campaigns", "ShopERP"),

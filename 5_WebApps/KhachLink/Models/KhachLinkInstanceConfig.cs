@@ -10,6 +10,8 @@ namespace VanAn.KhachLink.Models;
 public sealed class KhachLinkInstanceConfig
 {
     public KhachLinkProfile Profile { get; set; } = KhachLinkProfile.FullCommerce;
+    /// <summary>Instance label (admin-editable tại /admin/khachlink-instances) — dùng làm page title portal.</summary>
+    public string? Label { get; set; }
     public Guid? OwnerTenantId { get; set; }
     public KhachLinkNavFlagsDto NavFlags { get; set; } = new();
     /// <summary>#134: If false, the instance is disabled — KhachLinkLayout shows a "disabled" page.</summary>

@@ -13,10 +13,23 @@ namespace VanAn.CoreHub.Services;
 /// </summary>
 public class CommunityOrderService(
     IVanAnDbContext dbContext,
+    IWalletService walletService,
     ILogger<CommunityOrderService> logger) : ICommunityOrderService
 {
     private readonly IVanAnDbContext _dbContext = dbContext;
+    private readonly IWalletService _walletService = walletService;
     private readonly ILogger<CommunityOrderService> _logger = logger;
+
+    // COD risk control (G1) — SystemSetting key. Decimal; 0 = gate disabled,
+    // missing/unparseable = default 3tr (pattern CommerceModeService settings).
+    private const string KeyMaxCodOutstanding = "Community_MaxCodOutstanding";
+    private const decimal DefaultMaxCodOutstanding = 3_000_000m;
+
+    // COD risk control (G3) — shipper bond (ký quỹ). RequireShipperBond=false
+    // default → rollout không block shipper cũ; BondAmount = mức quỹ tối thiểu.
+    private const string KeyRequireShipperBond = "Community_RequireShipperBond";
+    private const string KeyShipperBondAmount = "Community_ShipperBondAmount";
+    private const decimal DefaultShipperBondAmount = 1_000_000m;
 
     public async Task<List<NearbyOrderDto>> GetNearbyOrdersAsync(double lat, double lng, int radiusKm, Guid shipperId)
     {
@@ -132,6 +145,47 @@ public class CommunityOrderService(
             return null; // 409 Conflict
         }
 
+        // CC-RC-1 (G1): COD outstanding cap — shipper giữ COD chưa nộp quá ngưỡng
+        // thì không được nhận thêm đơn thu hộ tiền.
+        // Phân biệt đơn COD: tại thời điểm accept, CodAmount + PaymentMethod đều
+        // CHƯA được ghi (chỉ set bởi MarkCodCollected/ConfirmPayment lúc thu tiền).
+        // Đơn shipper phải thu hộ tiền tại cửa = PaymentStatus != "Paid" — cùng
+        // ngữ nghĩa ConfirmCodAsync ("already paid — no COD to collect"). Đơn
+        // prepaid (VIETQR/EXTERNAL → Paid) không bị chặn vì shipper không ôm tiền.
+        if (order.PaymentStatus != "Paid")
+        {
+            var maxCodOutstanding = await GetSettingDecimalAsync(KeyMaxCodOutstanding, DefaultMaxCodOutstanding);
+            if (maxCodOutstanding > 0) // 0 = gate disabled
+            {
+                var pending = await _walletService.GetPendingRemittancesAsync(shipperId);
+                var outstanding = pending.Sum(r => r.Amount);
+                if (outstanding >= maxCodOutstanding)
+                {
+                    _logger.LogWarning(
+                        "AcceptOrder: Shipper {ShipperId} blocked — outstanding COD {Outstanding} >= cap {Cap}",
+                        shipperId, outstanding, maxCodOutstanding);
+                    throw new InvalidOperationException(
+                        $"Bạn đang giữ {outstanding:N0}đ COD chưa nộp — nộp trước khi nhận đơn mới.");
+                }
+            }
+
+            // CC-RC (G3): shipper bond — khi RequireShipperBond ON, đơn COD yêu cầu
+            // shipper có ký quỹ >= Community_ShipperBondAmount trước khi nhận.
+            if (await GetSettingBoolAsync(KeyRequireShipperBond))
+            {
+                var requiredBond = await GetSettingDecimalAsync(KeyShipperBondAmount, DefaultShipperBondAmount);
+                var bondBalance = await _walletService.GetBondBalanceAsync(shipperId);
+                if (bondBalance < requiredBond)
+                {
+                    _logger.LogWarning(
+                        "AcceptOrder: Shipper {ShipperId} blocked — bond {Bond} < required {Required}",
+                        shipperId, bondBalance, requiredBond);
+                    throw new InvalidOperationException(
+                        $"Bạn cần ký quỹ COD tối thiểu {requiredBond:N0}đ để nhận đơn thu hộ tiền (hiện có {bondBalance:N0}đ).");
+                }
+            }
+        }
+
         // Load tenant for shop coordinates
         var tenant = await _dbContext.Tenants
             .IgnoreQueryFilters()
@@ -183,6 +237,33 @@ public class CommunityOrderService(
             orderId, shipperId, deliveryTask.Id);
 
         return deliveryTask;
+    }
+
+    /// <summary>
+    /// COD risk control: đọc SystemSetting (global, cross-tenant) dạng decimal —
+    /// cùng mechanism CommerceModeService.GetSettingValueAsync.
+    /// </summary>
+    private async Task<decimal> GetSettingDecimalAsync(string key, decimal defaultValue)
+    {
+        var raw = await _dbContext.SystemSettings
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.Key == key)
+            .Select(s => s.Value)
+            .FirstOrDefaultAsync();
+        return decimal.TryParse(raw, out var value) ? value : defaultValue;
+    }
+
+    /// <summary>CC-RC (G3): bool SystemSetting — "true"/"1" (case-insensitive); missing → false.</summary>
+    private async Task<bool> GetSettingBoolAsync(string key)
+    {
+        var raw = await _dbContext.SystemSettings
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.Key == key)
+            .Select(s => s.Value)
+            .FirstOrDefaultAsync();
+        return string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase) || raw == "1";
     }
 
     /// <summary>

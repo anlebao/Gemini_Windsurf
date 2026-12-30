@@ -46,15 +46,23 @@ public class ShopSettingsController : ControllerBase
     }
 
     /// <summary>Update feature settings for the current tenant.</summary>
+    /// <remarks>QC 2026-12-28 (C1): Owner/SysAdmin only — trước đây chỉ [Authorize],
+    /// Staff gọi thẳng API vẫn flip được mọi flag (gồm Priority_Enabled).</remarks>
     [HttpPut("features")]
+    [Authorize(Roles = "Owner,SystemAdmin")]
     public async Task<ActionResult<ShopFeatureSettingsDto>> UpdateFeatures(
         [FromBody] ShopFeatureSettingsDto settings,
         [FromQuery] Guid? tenantId,
         CancellationToken ct)
     {
-        Guid tid = tenantId ?? GetTenantIdFromContext();
+        Guid claimTid = GetTenantIdFromContext();
+        Guid tid = tenantId ?? claimTid;
         if (tid == Guid.Empty)
             return BadRequest("TenantId is required.");
+
+        // QC 2026-12-28 (C1): cross-tenant guard — chỉ SystemAdmin được ghi tenant khác.
+        if (!User.IsInRole("SystemAdmin") && tid != claimTid)
+            return Forbid();
 
         ShopFeatureSettingsDto updated = await _settingsService.UpdateSettingsAsync(tid, settings, ct);
         return Ok(updated);

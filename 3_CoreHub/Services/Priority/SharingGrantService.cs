@@ -24,15 +24,18 @@ public class SharingGrantService : ISharingGrantService
     private readonly IVanAnDbContext _context;
     private readonly IOutboxRepository _outboxRepository;
     private readonly ILogger<SharingGrantService>? _logger;
+    private readonly IConsentService? _consentService;
 
     public SharingGrantService(
         IVanAnDbContext context,
         IOutboxRepository outboxRepository,
-        ILogger<SharingGrantService>? logger = null)
+        ILogger<SharingGrantService>? logger = null,
+        IConsentService? consentService = null)
     {
         _context = context;
         _outboxRepository = outboxRepository;
         _logger = logger;
+        _consentService = consentService;
     }
 
     public async Task<SharingGrantDto> CreateOrReactivateAsync(CreateSharingGrantCommand command, CancellationToken ct)
@@ -47,6 +50,14 @@ public class SharingGrantService : ISharingGrantService
             .AnyAsync(t => t.Id == new TenantId(command.TenantId), ct);
         if (!tenantExists)
             throw new KeyNotFoundException($"Tenant {command.TenantId} not found.");
+
+        // C6 (QC 2026-12-28): hành động bật grant của khách CHÍNH LÀ act đồng ý — ghi
+        // consent purpose tương ứng (tenant-scoped) nếu chưa có. Trước đây grant
+        // Preferences/Credentials tạo được nhưng enforcement luôn deny vì consent
+        // purpose (PreferenceSharing/CredentialSharing) không có đường grant nào →
+        // grant "Active" nhưng không share được → audit fieldsAccessed thiếu category.
+        // Chạy trước cả nhánh "already active" để heal grant tạo trước fix.
+        await EnsurePurposeConsentAsync(command, ct);
 
         // PLATFORM-LEVEL: consent/sharing rows live under PlatformTenant; access is constrained by CustomerId/tenant business keys.
         var existing = await _context.SharingGrants
@@ -158,6 +169,37 @@ public class SharingGrantService : ISharingGrantService
 
         var now = DateTime.UtcNow;
         return rows.Any(g => g.IsCurrentlyValid(now));
+    }
+
+    /// <summary>
+    /// C6: category → consent purpose enforcement yêu cầu (mirror RequiredPurpose trong
+    /// Gateway PriorityConsentEnforcementService). Grant create/reactivate ghi consent
+    /// tenant-scoped idempotent — revoke grant KHÔNG tự revoke consent (consent là legal
+    /// basis độc lập; enforcement vẫn deny vì grant gate đóng).
+    /// </summary>
+    private async Task EnsurePurposeConsentAsync(CreateSharingGrantCommand command, CancellationToken ct)
+    {
+        if (_consentService is null) return;
+        var purpose = command.DataCategory switch
+        {
+            SharingDataCategory.BasicProfile or SharingDataCategory.ContactInfo
+                or SharingDataCategory.LoyaltySummary => ConsentPurposeKind.ProfileSharing,
+            SharingDataCategory.Preferences => ConsentPurposeKind.PreferenceSharing,
+            SharingDataCategory.VisitHistory => ConsentPurposeKind.Presence,
+            SharingDataCategory.Credentials or SharingDataCategory.CredentialIdentity
+                or SharingDataCategory.CredentialBusiness or SharingDataCategory.CredentialMembership
+                => ConsentPurposeKind.CredentialSharing,
+            _ => (ConsentPurposeKind?)null,
+        };
+        if (purpose is null) return;
+
+        await _consentService.GrantAsync(new GrantConsentCommand(
+            command.CustomerId,
+            purpose.Value,
+            TenantScopeId: command.TenantId,
+            Source: ConsentSource.Api,
+            EvidenceReference: $"sharing-grant:{command.DataCategory}",
+            IdempotencyKey: $"grant-consent:{command.CustomerId:N}:{command.TenantId:N}:{command.DataCategory}"), ct);
     }
 
     private async Task<SharingGrant?> FindTupleAsync(CreateSharingGrantCommand command, CancellationToken ct)

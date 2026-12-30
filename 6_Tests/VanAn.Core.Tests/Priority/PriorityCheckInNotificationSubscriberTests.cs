@@ -171,4 +171,56 @@ public class PriorityCheckInNotificationSubscriberTests : IDisposable
         Assert.Equal(9, (int)NotificationCategory.Payment);
         Assert.Equal(10, (int)NotificationCategory.BizReg);
     }
+
+    // ── T13: cross-subscriber dedupe isolation (RACE fix 2026-12-24) ─────────
+    // Regression cho silent-drop bug: cùng eventId đã được subscriber KHÁC (DataSync)
+    // xử lý → notification subscriber vẫn PHẢI xử lý của chính mình. Trước fix,
+    // PK đơn EventId khiến dedupe check của notification thấy row của DataSync → skip
+    // (silent drop) hoặc race insert → duplicate key crash.
+
+    [Fact(DisplayName = "T13: eventId đã xử lý bởi subscriber khác (DataSync) → notification vẫn xử lý độc lập")]
+    public async Task T13_CrossSubscriber_IndependentProcessing()
+    {
+        // Pre-seed row như DataSync đã ingest cùng eventId (khác Subscriber).
+        using (var seedScope = _rootSp.CreateScope())
+        {
+            var seedDb = seedScope.ServiceProvider.GetRequiredService<VanAnDbContext>();
+            seedDb.ProcessedSyncEvents.Add(new VanAn.CoreHub.Infrastructure.ProcessedSyncEvent
+            {
+                EventId = EventId,
+                Subscriber = "DataSync",
+                Subject = Subject,
+                EventType = "PriorityCheckInCompleted",
+                ProcessedAt = DateTime.UtcNow
+            });
+            await seedDb.SaveChangesAsync();
+        }
+
+        var sub = NewSubscriber();
+        var r1 = await sub.HandleMessageAsync(Payload(EventId), Subject, Header(EventId), CancellationToken.None);
+        Assert.Equal(PriorityOwnerNotifyResult.Notified, r1);
+
+        using var scope = _rootSp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<VanAnDbContext>();
+        Assert.Equal(1, await db.TenantNotifications.IgnoreQueryFilters().CountAsync());
+        // 2 rows cùng EventId, khác Subscriber — composite key cho phép.
+        Assert.Equal(2, await db.ProcessedSyncEvents.IgnoreQueryFilters()
+            .CountAsync(e => e.EventId == EventId));
+    }
+
+    [Fact(DisplayName = "T13b: redelivery cùng subscriber vẫn dedupe (composite key không phá idempotency)")]
+    public async Task T13b_SameSubscriber_StillDedupes()
+    {
+        var sub = NewSubscriber();
+        var r1 = await sub.HandleMessageAsync(Payload(EventId), Subject, Header(EventId), CancellationToken.None);
+        var r2 = await sub.HandleMessageAsync(Payload(EventId), Subject, Header(EventId), CancellationToken.None);
+        Assert.Equal(PriorityOwnerNotifyResult.Notified, r1);
+        Assert.Equal(PriorityOwnerNotifyResult.Duplicate, r2);
+
+        using var scope = _rootSp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<VanAnDbContext>();
+        Assert.Equal(1, await db.TenantNotifications.IgnoreQueryFilters().CountAsync());
+        Assert.Equal(1, await db.ProcessedSyncEvents.IgnoreQueryFilters()
+            .CountAsync(e => e.EventId == EventId));
+    }
 }

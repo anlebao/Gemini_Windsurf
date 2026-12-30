@@ -36,6 +36,12 @@
                 <div class="display-6 fw-bold @(_balance >= 0 ? "text-success" : "text-danger")">
                     @_balance.ToString("N0")đ
                 </div>
+                @if (_bondHeld > 0)
+                {
+                    <div class="small text-info mt-2">
+                        <i class="bi bi-shield-lock"></i> Ký quỹ COD: @_bondHeld.ToString("N0")đ
+                    </div>
+                }
                 @if (_codHeld > 0)
                 {
                     <div class="small text-warning mt-2">
@@ -218,6 +224,7 @@
     private string? _customerToken;
     private decimal _balance;
     private decimal _codHeld;
+    private decimal _bondHeld;
     private decimal _availableBalance;
     private string? _walletMessage;
     private bool _walletMessageIsError;
@@ -280,6 +287,7 @@
         {
             _balance = result.Balance;
             _codHeld = result.CodHeld;
+            _bondHeld = result.BondHeld;
             _availableBalance = result.AvailableBalance;
             _transactions = result.Transactions;
         }

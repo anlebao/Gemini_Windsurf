@@ -19,6 +19,7 @@ namespace VanAn.Gateway.Services.Priority;
 /// </summary>
 public class PriorityConciergeGrantRevocationSubscriber : BackgroundService
 {
+    private const string SubscriberName = "PriorityConciergeGrantRevocation";
     internal const string SessionEndedSubject = "vanan.shoperp.priority.session.ended";
     internal const string ConsentRevokedSubject = "vanan.cloud.consent.revoked";
 
@@ -93,7 +94,7 @@ public class PriorityConciergeGrantRevocationSubscriber : BackgroundService
         var svc = scope.ServiceProvider.GetRequiredService<IPriorityConciergeCallService>();
 
         if (eventId.HasValue
-            && await db.ProcessedSyncEvents.IgnoreQueryFilters().AnyAsync(x => x.EventId == eventId.Value, ct))
+            && await db.ProcessedSyncEvents.IgnoreQueryFilters().AnyAsync(x => x.EventId == eventId.Value && x.Subscriber == SubscriberName, ct))
         {
             return; // already ingested
         }
@@ -131,6 +132,7 @@ public class PriorityConciergeGrantRevocationSubscriber : BackgroundService
                 db.ProcessedSyncEvents.Add(new ProcessedSyncEvent
                 {
                     EventId = eventId.Value,
+                    Subscriber = SubscriberName,
                     Subject = subject,
                     EventType = subject == SessionEndedSubject ? "PrioritySessionEnded" : "ConsentRevoked",
                     ProcessedAt = DateTime.UtcNow

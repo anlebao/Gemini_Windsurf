@@ -813,6 +813,22 @@ window.vananPWA = {
         });
     },
 
+    // PR6E CI-C: non-prompting position — chỉ trả vị trí khi quyền geolocation đã granted.
+    // null khi chưa cấp quyền/denied/lỗi — banner geofence KHÔNG được prompt quyền (SRS: hiện
+    // khi trong geofence, tức cần biết vị trí trước mà không làm phiền khách).
+    getPositionIfGranted: async function () {
+        try {
+            if (!navigator.permissions || !navigator.geolocation) return null;
+            var perm = await navigator.permissions.query({ name: 'geolocation' });
+            if (perm.state !== 'granted') return null;
+            var pos = await new Promise(function (resolve, reject) {
+                navigator.geolocation.getCurrentPosition(resolve, reject,
+                    { timeout: 5000, maximumAge: 60000, enableHighAccuracy: false });
+            });
+            return { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        } catch (e) { return null; }
+    },
+
     // CC-S3 (Sprint 3): Scroll a container to bottom (for chat auto-scroll)
     scrollToSection(elementId) {
         const el = document.getElementById(elementId);

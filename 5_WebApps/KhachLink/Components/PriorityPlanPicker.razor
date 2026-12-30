@@ -1,0 +1,244 @@
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Services.Http
+@inject PriorityMembershipHttpService MembershipHttp
+@inject PriorityGiftHttpService GiftHttp
+@inject NavigationManager Navigation
+
+@* PR6C (SRS v2.2): plan picker — vé VIP ngắn hạn + membership từ plan catalog.
+   Self-contained: tự load plans, fail-open (empty/error → ẩn hẳn).
+   Mua → subscribe-plan → redirect checkoutUrl (Tingee/VietQR). Credit grant
+   xảy ra server-side khi payment confirm — UI không cần reload sau redirect. *@
+
+@if (_plans.Count > 0)
+{
+    <div class="card p-4 mb-3" data-testid="plan-picker">
+        <h5 class="vanan-priority-display mb-3">Nạp credit VIP</h5>
+        <p class="small" style="color:var(--vanan-priority-text-secondary);">
+            Credit dùng để trả phí check-in ưu tiên tại cửa hàng đối tác — trừ dần mỗi lần sử dụng.
+        </p>
+
+        @foreach (var group in PlanGroups)
+        {
+            @if (ShowGroupHeaders)
+            {
+                <div class="plan-group-header" data-testid="plan-group-@group.Key">@group.Title</div>
+            }
+            <div class="plan-grid">
+            @foreach (var plan in group.Plans)
+            {
+                @PlanCard(plan)
+            }
+            </div>
+        }
+
+        @if (_giftCode is not null)
+        {
+            <div class="alert alert-success small mt-3 mb-0" data-testid="gift-created">
+                <div class="fw-semibold mb-1">🎁 Mã quà của bạn (gửi cho người nhận):</div>
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <code class="fs-5 fw-bold" data-testid="gift-code-value">@_giftCode</code>
+                </div>
+                @if (!string.IsNullOrEmpty(_giftCheckoutUrl))
+                {
+                    <a href="@_giftCheckoutUrl" class="btn btn-sm btn-primary" data-testid="gift-pay-link">
+                        Thanh toán để kích hoạt mã
+                    </a>
+                }
+                <div class="mt-2" style="color:var(--vanan-priority-text-secondary);">
+                    Mã chỉ dùng được sau khi bạn thanh toán. Người nhận nhập mã tại mục Priority → Nhận quà,
+                    hoặc mở link <code>/priority/claim/@_giftCode</code>. Mã cũng được lưu trong hộp thư thông báo của bạn.
+                </div>
+            </div>
+        }
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="mt-2 small text-danger" data-testid="plan-picker-error">@_error</div>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>Token khách — null/empty → picker ẩn (chưa login không mua được).</summary>
+    [Parameter] public string? CustomerToken { get; set; }
+
+    /// <summary>PR7E (task card §3): tenant context — nhóm silo của quán này sort lên đầu
+    /// (deep-link từ shop page /priority?tenant={id}).</summary>
+    [Parameter] public Guid? ContextTenant { get; set; }
+
+    private IReadOnlyList<PriorityPlanModel> _plans = Array.Empty<PriorityPlanModel>();
+    private string? _busyCode;
+    private string? _error;
+
+    /// <summary>Header nhóm chỉ hiện khi có ít nhất 1 silo plan — khách chỉ-platform
+    /// thấy pixel-identical UI cũ (zero regression).</summary>
+    private bool ShowGroupHeaders => _plans.Any(p => p.IsSilo);
+
+    /// <summary>Groups: ContextTenant trước → platform → tenant khác theo tên.</summary>
+    private IReadOnlyList<(string Key, string Title, IReadOnlyList<PriorityPlanModel> Plans)> PlanGroups
+    {
+        get
+        {
+            var platform = _plans.Where(p => !p.IsSilo).ToList();
+            var siloGroups = _plans.Where(p => p.IsSilo)
+                .GroupBy(p => p.IssuingTenant!.Id)
+                .Select(g => (Key: g.Key.ToString(), Title: g.First().IssuingTenant!.Name,
+                    TenantId: (Guid?)g.Key, Plans: (IReadOnlyList<PriorityPlanModel>)g.ToList()))
+                .ToList();
+
+            var groups = new List<(string, string, IReadOnlyList<PriorityPlanModel>)>();
+            if (ContextTenant is { } ctx)
+            {
+                foreach (var g in siloGroups.Where(g => g.TenantId == ctx))
+                    groups.Add((g.Key, g.Title, g.Plans));
+            }
+            if (platform.Count > 0)
+                groups.Add(("platform", "Vạn An Priority", platform));
+            foreach (var g in siloGroups
+                .Where(g => g.TenantId != ContextTenant)
+                .OrderBy(g => g.Title))
+            {
+                groups.Add((g.Key, g.Title, g.Plans));
+            }
+            return groups;
+        }
+    }
+
+    /// <summary>Plan card — silo plans thêm badge "Dành riêng cho quán này" +
+    /// subline "Chỉ dùng tại {tenant}" (SRS §3.2 — KHÔNG nói "quán bán").</summary>
+    private RenderFragment PlanCard(PriorityPlanModel plan) =>
+        @<div class="plan-card @(plan.Code == RecommendedCode ? "plan-card-recommended" : "")"
+              data-testid="plan-option-@plan.Code">
+            @if (plan.Code == RecommendedCode)
+            {
+                <div class="plan-badge" data-testid="plan-badge-@plan.Code">Đề xuất</div>
+            }
+            <div class="plan-name vanan-priority-display" data-testid="plan-name-@plan.Code">@plan.NameVi</div>
+            @if (plan.IsSilo)
+            {
+                <div class="plan-silo-badge" data-testid="plan-silo-badge-@plan.Code">Dành riêng cho quán này</div>
+            }
+            <div class="plan-price-row">
+                <span class="plan-price" data-testid="plan-price-@plan.Code">@plan.PriceVnd.ToString("N0")đ</span>
+                <span class="plan-perday">≈ @PerDayText(plan)/ngày</span>
+            </div>
+            <ul class="plan-benefits">
+                <li>
+                    <i class="bi bi-check2"></i>
+                    Hiệu lực @plan.DurationDays ngày
+                </li>
+                <li>
+                    <i class="bi bi-check2"></i>
+                    @(plan.IsTicket ? "Credit hết hạn cùng vé" : "Credit không hết hạn — chuyển kỳ sau")
+                </li>
+                @if (plan.GrantsAnnualDiscount)
+                {
+                    <li>
+                        <i class="bi bi-check2"></i>
+                        Giảm giá phí check-in tại cửa hàng áp dụng
+                    </li>
+                }
+            </ul>
+            @if (plan.IsSilo)
+            {
+                <div class="plan-scope" data-testid="plan-scope-@plan.Code">Chỉ dùng tại @plan.IssuingTenant!.Name</div>
+            }
+            <VanAnButton Variant="ButtonVariant.Primary" FullWidth="true"
+                         OnClick="() => BuyAsync(plan.Code)"
+                         Disabled="@(_busyCode is not null)"
+                         data-testid="@($"plan-buy-{plan.Code}")">
+                @(_busyCode == plan.Code ? "Đang tạo..." : "Mua gói này")
+            </VanAnButton>
+            <button type="button" class="plan-gift-btn"
+                    @onclick="() => GiftAsync(plan.Code)"
+                    disabled="@(_busyCode is not null)"
+                    title="Mua tặng người khác qua mã nhận quà"
+                    data-testid="@($"plan-gift-{plan.Code}")">
+                <i class="bi bi-gift me-1"></i>Tặng người thân
+            </button>
+        </div>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (string.IsNullOrEmpty(CustomerToken)) return;
+        _plans = await MembershipHttp.GetPlansAsync();
+    }
+
+    /// <summary>Plan "Đề xuất": vé ngắn hạn rẻ nhất (entry product) — fallback plan rẻ nhất.</summary>
+    private string? RecommendedCode =>
+        (_plans.Where(p => p.IsTicket).OrderBy(p => p.PriceVnd).FirstOrDefault()
+         ?? _plans.OrderBy(p => p.PriceVnd).FirstOrDefault())?.Code;
+
+    /// <summary>Framing giá theo ngày — 50k/7 ngày đọc rẻ hơn "50.000đ" một cục.</summary>
+    private static string PerDayText(PriorityPlanModel plan) =>
+        plan.DurationDays > 0
+            ? (plan.PriceVnd / plan.DurationDays).ToString("N0") + "đ"
+            : plan.PriceVnd.ToString("N0") + "đ";
+
+    private async Task BuyAsync(string planCode)
+    {
+        if (_busyCode is not null || string.IsNullOrEmpty(CustomerToken)) return;
+        _busyCode = planCode;
+        _error = null;
+        try
+        {
+            var result = await MembershipHttp.SubscribePlanAsync(planCode, CustomerToken);
+            if (result?.Success == true && !string.IsNullOrEmpty(result.CheckoutUrl))
+            {
+                Navigation.NavigateTo(result.CheckoutUrl);
+                return;
+            }
+            _error = result?.Error switch
+            {
+                "unauthorized" => "Phiên đăng nhập đã hết hạn — đăng nhập lại rồi mua tiếp.",
+                "already_subscribed" => "Bạn đã có gói đang hiệu lực — hết hạn mới mua tiếp được.",
+                "mechanism_disabled" or "membership_disabled" or "price_not_configured" or "plan_inactive"
+                    => "Gói này tạm chưa mở bán — vui lòng quay lại sau.",
+                _ => "Không tạo được link thanh toán — vui lòng thử lại."
+            };
+        }
+        catch
+        {
+            _error = "Không tạo được link thanh toán — vui lòng thử lại.";
+        }
+        finally
+        {
+            _busyCode = null;
+        }
+    }
+
+    private string? _giftCode;
+    private string? _giftCheckoutUrl;
+
+    private async Task GiftAsync(string planCode)
+    {
+        if (_busyCode is not null || string.IsNullOrEmpty(CustomerToken)) return;
+        _busyCode = planCode;
+        _error = null;
+        _giftCode = null;
+        try
+        {
+            var result = await GiftHttp.CreateGiftAsync(planCode, CustomerToken);
+            if (result.Success && !string.IsNullOrEmpty(result.Code))
+            {
+                _giftCode = result.Code;
+                _giftCheckoutUrl = result.CheckoutUrl;
+                return;
+            }
+            _error = result.Error switch
+            {
+                "mechanism_disabled" or "plan_inactive" or "price_not_configured"
+                    => "Gói này tạm chưa mở bán — vui lòng quay lại sau.",
+                _ => "Không tạo được quà — vui lòng thử lại."
+            };
+        }
+        catch
+        {
+            _error = "Không tạo được quà — vui lòng thử lại.";
+        }
+        finally
+        {
+            _busyCode = null;
+        }
+    }
+}

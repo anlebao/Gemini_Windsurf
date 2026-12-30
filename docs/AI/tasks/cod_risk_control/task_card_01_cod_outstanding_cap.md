@@ -1,6 +1,6 @@
 # Task Card #1: COD Outstanding Cap — chặn shipper ôm tiền vô hạn
 
-> **Status:** 📋 PLANNED
+> **Status:** ✅ DONE — merged PR #231 (Lane B, commit 5aa8b972)
 > **Priority:** P0 — Critical, gate trước pilot COD thật
 > **Created:** 2026-10-30
 > **Master plan:** `docs/AI/tasks/cod_risk_control/master_plan.md`

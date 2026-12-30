@@ -942,6 +942,13 @@ namespace VanAn.Shared.Domain
         public CustomerId CustomerId { get; protected set; } = new CustomerId(Guid.NewGuid());
         public string FullName { get; protected set; } = string.Empty;
         public string PhoneNumber { get; protected set; } = string.Empty;
+
+        // PHONE-HASH (2026-12-23): HMAC-SHA256 hex của canonical tail-9 digits — deterministic
+        // lookup key. BẮT BUỘC vì PhoneNumber encrypted random-IV nên mọi SQL equality trên
+        // ciphertext không bao giờ match. Auto-computed bởi DbContext SaveChanges hook;
+        // null khi phone không đủ 9 digits. KHÔNG phải PII (keyed hash, không reverse được
+        // nếu không có key) nhưng vẫn treat như dữ liệu nội bộ — không trả về client.
+        public string? PhoneNumberHash { get; set; }
         public string? Email { get; protected set; }
         public int LoyaltyPoints { get; protected set; }
         public string CustomerTier { get; protected set; } = "Bronze"; // Bronze, Silver, Gold, Platinum
@@ -2712,6 +2719,24 @@ namespace VanAn.Shared.Domain
 
         /// <summary>PR2D: session priority gắn với đơn (nullable — khách opt-in qua session QR).</summary>
         public Guid? PrioritySessionId { get; protected set; }
+
+        /// <summary>
+        /// PR-C (VIP ops flow): gắn order vào priority session ĐỘC LẬP với fee — trước PR-C
+        /// link chỉ persist khi fee áp (trong ApplyPriorityServiceFee), khiến order của khách
+        /// VIP không link được nếu fee không áp (config thiếu/flag off) → inbox không tracking
+        /// được. Idempotent: cùng session → no-op; session khác → error (không bao giờ ghi đè).
+        /// </summary>
+        public void LinkPrioritySession(Guid sessionId)
+        {
+            if (sessionId == Guid.Empty)
+                throw new ArgumentException("SessionId cannot be empty.", nameof(sessionId));
+            if (PrioritySessionId == sessionId)
+                return;
+            if (PrioritySessionId is not null)
+                throw new InvalidOperationException("Order already linked to another priority session.");
+            PrioritySessionId = sessionId;
+            UpdateAudit();
+        }
 
         /// <summary>
         /// PR2D: áp phụ thu priority — snapshot-only, KHÔNG recalc item lines.
@@ -5382,7 +5407,10 @@ namespace VanAn.Shared.Domain
         SmsOtpFee = 13,          // SMS OTP verification fee deducted from deposit wallet
         // Settlement Batch-3 (TC-08, Q1) — shipper nộp tiền COD thu hộ về chủ sở hữu
         Remittance = 14,         // Shipper remits collected COD (Marketplace→shop / Reseller→PlatformWallet)
-        TncnWithholding = 15     // A1: khấu trừ TNCN tại nguồn (liability, không phải ví owner — chỉ metadata link)
+        TncnWithholding = 15,    // A1: khấu trừ TNCN tại nguồn (liability, không phải ví owner — chỉ metadata link)
+        // COD risk control (G3) — shipper bond (ký quỹ COD)
+        ShipperBond = 16,        // Admin-confirmed bond deposit — held, không rút được khi đang active
+        BondForfeit = 17         // Bond trừ khi shipper quá SLA nộp COD (bù cho PlatformWallet)
     }
 
     public enum CommissionStatus
@@ -5426,7 +5454,10 @@ namespace VanAn.Shared.Domain
         WashTrading = 4,           // order → cancel → re-order
         SuspiciousFingerprint = 5, // fingerprint match blacklisted
         DeviceLimitExceeded = 6,   // >3 devices per customer
-        HighRiskScore = 7          // RiskScore>=60 catch-all
+        HighRiskScore = 7,         // RiskScore>=60 catch-all
+        // COD risk control (G2, Option A approved): shipper thu COD quá
+        // Community_RemitSlaHours chưa nộp — raised by RemittanceSlaJob.
+        RemittanceOverdue = 8
     }
 
     public enum FraudFlagStatus // v1.2 NEW
@@ -5632,7 +5663,10 @@ namespace VanAn.Shared.Domain
         Ticket = 5,
 
         /// <summary>Module-defined subject — the module owns the meaning of SubjectId.</summary>
-        Custom = 6
+        Custom = 6,
+
+        /// <summary>Salesman ↔ referred customer — SubjectId is the SalesReferral id.</summary>
+        Salesman = 7
     }
 
     /// <summary>
@@ -7115,6 +7149,117 @@ namespace VanAn.Shared.Domain
     /// per tenant trong các row chưa xoá; Label là tên hiển thị tuỳ chọn.
     /// IsActive=false giữ code nhưng ẩn khỏi picker.
     /// </summary>
+    /// <summary>
+    /// PR-D (VIP ops flow): đánh dấu nhân viên phục vụ VIP — phân luồng CỨNG (option a,
+    /// user chốt 2026-12-24): nhân viên không có assignment KHÔNG được gán/nhận khách VIP.
+    /// SQLite-only per-tenant (precedent VenueSlot — edge-owned, không sync PG): owner
+    /// quản trực tiếp trên thiết bị quán. Unique (TenantId, StaffUserId) — idempotent add.
+    /// </summary>
+    public class VipStaffAssignment : BaseEntity, IMustHaveTenant
+    {
+        public Guid StaffUserId { get; protected set; }
+
+        /// <summary>Owner/manager đã gán — audit trail ai quyết định nâng nhân viên lên VIP.</summary>
+        public Guid AssignedByUserId { get; protected set; }
+
+        protected VipStaffAssignment() { }
+
+        private VipStaffAssignment(TenantId tenantId) : base(tenantId) { }
+
+        public static VipStaffAssignment Create(TenantId tenantId, Guid staffUserId, Guid assignedByUserId)
+        {
+            if (staffUserId == Guid.Empty)
+                throw new ArgumentException("StaffUserId cannot be empty.", nameof(staffUserId));
+            if (assignedByUserId == Guid.Empty)
+                throw new ArgumentException("AssignedByUserId cannot be empty.", nameof(assignedByUserId));
+            return new VipStaffAssignment(tenantId)
+            {
+                Id = Guid.NewGuid(),
+                StaffUserId = staffUserId,
+                AssignedByUserId = assignedByUserId
+            };
+        }
+
+        /// <summary>Gỡ khỏi đội VIP — soft delete giữ audit row.</summary>
+        public void SoftDelete() => MarkAsDeleted();
+
+        /// <summary>Gán lại sau khi gỡ — revive row cũ (unique index IsDeleted=0 không cho insert trùng).</summary>
+        public void Restore()
+        {
+            IsDeleted = false;
+            UpdateAudit();
+        }
+    }
+
+
+    /// <summary>
+    /// PR-B (magic QR onboarding): bootstrap token one-time cho khách lần đầu tại quầy.
+    /// Staff tạo QR → khách quét → consume token → auto-login không OTP. Server state
+    /// bắt buộc vì single-use enforcement — khác presentation pass (stateless, multi-use
+    /// trong TTL ngắn). Raw token KHÔNG bao giờ persist — chỉ SHA256 hash.
+    /// SQLite-only per-tenant (theo precedent VipStaffAssignment/VenueSlot).
+    /// </summary>
+    public class PriorityBootstrapToken : BaseEntity, IMustHaveTenant
+    {
+        public const int TokenHashLength = 64;
+        public const int PlanCodeMaxLength = 50;
+
+        /// <summary>Canonical customer reference — logical only, no FK (theo precedent session).</summary>
+        public Guid CustomerId { get; protected set; }
+
+        public Guid? CreatedByStaffUserId { get; protected set; }
+
+        /// <summary>Gói VIP khách sẽ subscribe sau khi consume — lowercase invariant.</summary>
+        public string PlanCode { get; protected set; } = string.Empty;
+
+        /// <summary>SHA256 hex (64 chars) của raw token — raw token chỉ trả về 1 lần lúc mint.</summary>
+        public string TokenHash { get; protected set; } = string.Empty;
+
+        public DateTime ExpiresAtUtc { get; protected set; }
+        public DateTime? ConsumedAtUtc { get; protected set; }
+
+        protected PriorityBootstrapToken() { }
+
+        private PriorityBootstrapToken(TenantId tenantId) : base(tenantId) { }
+
+        public static PriorityBootstrapToken Create(
+            TenantId tenantId,
+            Guid customerId,
+            string planCode,
+            string tokenHash,
+            DateTime expiresAtUtc,
+            Guid? createdByStaffUserId = null)
+        {
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            if (string.IsNullOrWhiteSpace(planCode))
+                throw new ArgumentException("PlanCode is required.", nameof(planCode));
+            if (string.IsNullOrWhiteSpace(tokenHash) || tokenHash.Length != TokenHashLength)
+                throw new ArgumentException("TokenHash must be a 64-char SHA256 hex.", nameof(tokenHash));
+            return new PriorityBootstrapToken(tenantId)
+            {
+                Id = Guid.NewGuid(),
+                CustomerId = customerId,
+                PlanCode = planCode.Trim().ToLowerInvariant(),
+                TokenHash = tokenHash,
+                ExpiresAtUtc = expiresAtUtc,
+                CreatedByStaffUserId = createdByStaffUserId
+            };
+        }
+
+        public bool IsExpired(DateTime utcNow) => utcNow >= ExpiresAtUtc;
+        public bool IsConsumed => ConsumedAtUtc.HasValue;
+
+        /// <summary>Single-use enforcement — mark consumed atomically với validate ở service layer.</summary>
+        public void Consume(DateTime utcNow)
+        {
+            if (IsConsumed)
+                throw new InvalidOperationException("Bootstrap token đã được sử dụng.");
+            ConsumedAtUtc = utcNow;
+            UpdateAudit();
+        }
+    }
+
     public class VenueSlot : BaseEntity, IMustHaveTenant
     {
         public const int CodeMaxLength = 16;
@@ -7199,6 +7344,171 @@ namespace VanAn.Shared.Domain
         Manual = 4
     }
 
+    /// <summary>PR6A (SRS v2.1 D-TGL1): priority mechanisms — mỗi mechanism gate sau
+    /// toggle 2 cấp global (SystemAdmin, SystemSetting PG) AND tenant (owner, ShopFeatureSettings).
+    /// Platform-level = chỉ global gate (Subscription/VipTicket — bán bởi Vạn An, không phải tenant).
+    /// Tenant-scoped = cả 2 cấp.</summary>
+    public enum PriorityMechanism
+    {
+        /// <summary>ONB-1: membership subscription monthly/annual (PR3B). Platform-level.</summary>
+        Subscription = 1,
+        /// <summary>ONB-2: vé VIP ngắn hạn (day/week pass). Platform-level.</summary>
+        VipTicket = 2,
+        /// <summary>ONB-3: staff-assisted onboarding tại quầy (sale payment link / owner grant). Tenant-scoped.</summary>
+        StaffAssistedOnboarding = 3,
+        /// <summary>CI-A: booking auto check-in (zero-touch). Tenant-scoped.</summary>
+        CheckinBooking = 4,
+        /// <summary>CI-B: NFC tap entry point. Tenant-scoped.</summary>
+        CheckinNfc = 5,
+        /// <summary>CI-C: geofence 1-tap prompt. Tenant-scoped.</summary>
+        CheckinGeofencePrompt = 6,
+        /// <summary>CI-D: staff-initiated check-in tại quầy. Tenant-scoped.</summary>
+        CheckinStaffInitiated = 7
+    }
+
+    /// <summary>PR7A (SRS v2.3 §4.1): chế độ bán gói VIP — mirror LoyaltyMode { Silo, Alliance }.
+    /// Resolve qua IPrioritySalesModeResolver: tenant TenantPriorityConfig.VipSiloEnabled=true → Silo,
+    /// còn lại → Platform (default an toàn — không cần global config row).</summary>
+    public enum PrioritySalesMode
+    {
+        /// <summary>Platform bán hết — gói TenantId.Empty, credit dùng mọi tenant (mô hình hiện tại).</summary>
+        Platform = 0,
+        /// <summary>Tenant có gói riêng — catalog rows TenantId=shop, credit khóa AttributedTenantId
+        /// ngay lúc purchase, chỉ burn tại tenant phát hành. Tiền vẫn platform thu (D1-A).</summary>
+        Silo = 1
+    }
+
+    /// <summary>PR6A (SRS v2.1 §5.1): catalog gói/vé VIP — PG global (platform-owned, Vạn An là bên thu).
+    /// SystemAdmin CRUD qua /admin/priority-mechanisms. TenantId.Empty theo precedent LoyaltyGlobalConfig.
+    /// Versioned nhẹ: mọi thay đổi giá ghi audit fields; IsActive=false thay vì xóa (giữ audit + history
+    /// cho subscription đã bán).</summary>
+    public record PriorityPlanCatalogId(Guid Value);
+
+    public class PriorityPlanCatalog : BaseEntity
+    {
+        /// <summary>Business key VO — EF Ignore; ctor syncs <see cref="BaseEntity.Id"/> (single-identity).</summary>
+        public PriorityPlanCatalogId PriorityPlanCatalogId { get; protected set; } = new PriorityPlanCatalogId(Guid.NewGuid());
+
+        /// <summary>Mã plan unique — vd "vip-day", "vip-week", "vip-monthly", "vip-annual". Max 50 chars.</summary>
+        public string Code { get; protected set; } = string.Empty;
+        /// <summary>Tên hiển thị tiếng Việt. Max 100 chars.</summary>
+        public string NameVi { get; protected set; } = string.Empty;
+        /// <summary>Thời hạn hiệu lực membership sau khi kích hoạt — ngày (1/7/30/365…).</summary>
+        public int DurationDays { get; protected set; }
+        /// <summary>Giá bán VND — doanh thu platform Vạn An, hóa đơn VAT qua pipeline e-invoice hiện có.</summary>
+        public decimal PriceVnd { get; protected set; }
+        /// <summary>true = subscription tự gia hạn (monthly/annual); false = vé ngắn hạn một lần (không grace, không renewal).</summary>
+        public bool AutoRenew { get; protected set; }
+        /// <summary>false = ẩn khỏi catalog bán nhưng giữ row cho audit/subscription đã phát hành.</summary>
+        public bool IsActive { get; protected set; } = true;
+
+        /// <summary>PR6C (SRS v2.2): credit vé hết hạn theo duration; membership không hết hạn (NeverExpires).</summary>
+        public CreditExpiryPolicy ExpiryPolicy { get; protected set; } = CreditExpiryPolicy.ExpiresWithDuration;
+
+        /// <summary>PR6C: true = passholder được giảm phí check-in theo % tenant thiết lập (annual).</summary>
+        public bool GrantsAnnualDiscount { get; protected set; }
+
+        /// <summary>PR6C: thứ tự hiển thị trong plan picker — nhỏ trước.</summary>
+        public int SortOrder { get; protected set; }
+
+        /// <summary>PR6C: mechanism gate khi mua plan này — null = Subscription mặc định. Vé pilot = VipTicket.</summary>
+        public PriorityMechanism? Mechanism { get; protected set; }
+
+        // PR7A (SRS v2.3 §4.4): caps cho silo plans do tenant owner tự đặt — chặt hơn platform
+        // (platform plans vẫn dùng range đầy đủ của ctor). Giá trị chốt tại design review,
+        // đổi ở đây đồng bộ cho cả validation + UI label.
+        public const decimal SiloMaxPriceVnd = 500_000m;
+        public const int SiloMaxDurationDays = 90;
+
+        protected PriorityPlanCatalog() { }
+
+        public PriorityPlanCatalog(string code, string nameVi, int durationDays, decimal priceVnd, bool autoRenew, Guid? createdBy = null,
+            CreditExpiryPolicy expiryPolicy = CreditExpiryPolicy.ExpiresWithDuration, bool grantsAnnualDiscount = false, int sortOrder = 0,
+            PriorityMechanism? mechanism = null)
+            : this(TenantId.Empty, code, nameVi, durationDays, priceVnd, autoRenew,
+                   expiryPolicy, grantsAnnualDiscount, sortOrder, mechanism)
+        {
+        }
+
+        /// <summary>PR7A: ctor nội bộ nhận tenant — platform plans truyền TenantId.Empty.</summary>
+        private PriorityPlanCatalog(TenantId tenantId, string code, string nameVi, int durationDays, decimal priceVnd, bool autoRenew,
+            CreditExpiryPolicy expiryPolicy, bool grantsAnnualDiscount, int sortOrder, PriorityMechanism? mechanism)
+            : base(tenantId)
+        {
+            if (string.IsNullOrWhiteSpace(code) || code.Length > 50)
+                throw new ArgumentException("Code required, max 50 chars", nameof(code));
+            if (string.IsNullOrWhiteSpace(nameVi) || nameVi.Length > 100)
+                throw new ArgumentException("NameVi required, max 100 chars", nameof(nameVi));
+            if (durationDays < 1 || durationDays > 3660)
+                throw new ArgumentOutOfRangeException(nameof(durationDays), "Duration 1–3660 days");
+            if (priceVnd < 0 || priceVnd > 1_000_000_000m)
+                throw new ArgumentOutOfRangeException(nameof(priceVnd), "Price 0–1 tỷ VND");
+
+            Code = code.Trim().ToLowerInvariant();
+            NameVi = nameVi.Trim();
+            DurationDays = durationDays;
+            PriceVnd = priceVnd;
+            AutoRenew = autoRenew;
+            IsActive = true;
+            ExpiryPolicy = expiryPolicy;
+            GrantsAnnualDiscount = grantsAnnualDiscount;
+            SortOrder = sortOrder;
+            Mechanism = mechanism;
+            Id = PriorityPlanCatalogId.Value; // single-identity sync
+        }
+
+        /// <summary>
+        /// PR7A (SRS v2.3 §4.4): tạo silo plan cho tenant — tenant owner CRUD qua ShopERP (PR7B),
+        /// tiền vẫn platform thu qua Tingee (D1-A). Caps chặt hơn platform: giá ≤ <see cref="SiloMaxPriceVnd"/>,
+        /// duration ≤ <see cref="SiloMaxDurationDays"/>. Code phải unique global (index unique trên Code).
+        /// </summary>
+        public static PriorityPlanCatalog CreateSiloPlan(
+            TenantId tenantId, string code, string nameVi, int durationDays, decimal priceVnd,
+            bool autoRenew = false, CreditExpiryPolicy expiryPolicy = CreditExpiryPolicy.ExpiresWithDuration,
+            bool grantsAnnualDiscount = false, int sortOrder = 0, PriorityMechanism? mechanism = null)
+        {
+            if (tenantId.Value == Guid.Empty)
+                throw new ArgumentException("Silo plan requires a real tenant — use ctor for platform plans.", nameof(tenantId));
+            if (priceVnd > SiloMaxPriceVnd)
+                throw new ArgumentOutOfRangeException(nameof(priceVnd),
+                    $"Silo plan price ≤ {SiloMaxPriceVnd:N0}đ (SRS v2.3 cap).");
+            if (durationDays > SiloMaxDurationDays)
+                throw new ArgumentOutOfRangeException(nameof(durationDays),
+                    $"Silo plan duration ≤ {SiloMaxDurationDays} days (SRS v2.3 cap).");
+            return new PriorityPlanCatalog(tenantId, code, nameVi, durationDays, priceVnd, autoRenew,
+                expiryPolicy, grantsAnnualDiscount, sortOrder, mechanism);
+        }
+
+        /// <summary>Admin chỉnh giá/tên/thời hạn — audit qua UpdateAudit. KHÔNG đổi Code (identity nghiệp vụ).</summary>
+        public void Update(string nameVi, int durationDays, decimal priceVnd, bool autoRenew,
+            CreditExpiryPolicy? expiryPolicy = null, bool? grantsAnnualDiscount = null, int? sortOrder = null,
+            PriorityMechanism? mechanism = null)
+        {
+            if (string.IsNullOrWhiteSpace(nameVi) || nameVi.Length > 100)
+                throw new ArgumentException("NameVi required, max 100 chars", nameof(nameVi));
+            if (durationDays < 1 || durationDays > 3660)
+                throw new ArgumentOutOfRangeException(nameof(durationDays), "Duration 1–3660 days");
+            if (priceVnd < 0 || priceVnd > 1_000_000_000m)
+                throw new ArgumentOutOfRangeException(nameof(priceVnd), "Price 0–1 tỷ VND");
+
+            NameVi = nameVi.Trim();
+            DurationDays = durationDays;
+            PriceVnd = priceVnd;
+            AutoRenew = autoRenew;
+            if (expiryPolicy.HasValue) ExpiryPolicy = expiryPolicy.Value;
+            if (grantsAnnualDiscount.HasValue) GrantsAnnualDiscount = grantsAnnualDiscount.Value;
+            if (sortOrder.HasValue) SortOrder = sortOrder.Value;
+            if (mechanism.HasValue) Mechanism = mechanism.Value;
+            UpdateAudit();
+        }
+
+        public void SetActive(bool active)
+        {
+            IsActive = active;
+            UpdateAudit();
+        }
+    }
+
     /// <summary>PR2A: session lifecycle — Active/Acknowledged/Assigned là "open" (A6).</summary>
     public enum PriorityVisitSessionStatus
     {
@@ -7249,6 +7559,11 @@ namespace VanAn.Shared.Domain
         /// <summary>Logical booking reference khi CheckInMethod = Booking.</summary>
         public Guid? BookingId { get; protected set; }
 
+        /// <summary>PR6B CI-B (SRS v2.1 §4): nguồn vào của check-in — qr/nfc/door/booking-auto/staff.
+        /// Nullable additive; max 20 ký tự; null = legacy qr. Propagate vào staff inbox
+        /// để tenant đo kênh entry (NFC ROI).</summary>
+        public string? CheckInSource { get; protected set; }
+
         /// <summary>A5: unique-when-set (`priority-open:{tenant}:{customer}`); cleared on close.</summary>
         public string? OpenSessionKey { get; protected set; }
 
@@ -7277,7 +7592,8 @@ namespace VanAn.Shared.Domain
             TimeSpan timeout,
             string? openSessionKey,
             Guid? bookingId = null,
-            string? idempotencyKey = null)
+            string? idempotencyKey = null,
+            string? checkInSource = null)
         {
             if (tenantId.Value == Guid.Empty)
                 throw new ArgumentException("TenantId cannot be empty.", nameof(tenantId));
@@ -7291,6 +7607,8 @@ namespace VanAn.Shared.Domain
                 throw new ArgumentException("OpenSessionKey too long (max 100).", nameof(openSessionKey));
             if (idempotencyKey is not null && idempotencyKey.Length > 100)
                 throw new ArgumentException("IdempotencyKey too long (max 100).", nameof(idempotencyKey));
+            if (checkInSource is not null && checkInSource.Length > 20)
+                throw new ArgumentException("CheckInSource too long (max 20).", nameof(checkInSource));
 
             var session = new PriorityVisitSession
             {
@@ -7302,7 +7620,8 @@ namespace VanAn.Shared.Domain
                 ExpiresAt = checkedInAtUtc.ToUniversalTime() + timeout,
                 BookingId = bookingId,
                 OpenSessionKey = string.IsNullOrWhiteSpace(openSessionKey) ? null : openSessionKey.Trim(),
-                IdempotencyKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim()
+                IdempotencyKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim(),
+                CheckInSource = string.IsNullOrWhiteSpace(checkInSource) ? null : checkInSource.Trim().ToLowerInvariant()
             };
             session.Id = session.PriorityVisitSessionId.Value; // single-identity sync
             return session;
@@ -7578,6 +7897,41 @@ namespace VanAn.Shared.Domain
             UpdateAudit();
         }
 
+        /// <summary>PR6C (SRS v2.2): phí check-in VIP trừ từ credit prepaid của khách — tenant tự định giá. 0 = miễn phí.</summary>
+        public decimal? VipCheckinFeeVnd { get; protected set; }
+        /// <summary>PR6C: % giảm phí check-in cho annual passholder — range 10–15, null = không giảm.</summary>
+        public int? AnnualDiscountPercent { get; protected set; }
+
+        /// <summary>PR6C: thiết lập giá check-in VIP trên version row hiện tại — in-place theo precedent AI guidance.</summary>
+        public void SetVipCheckinPricing(decimal feeVnd, int? annualDiscountPercent)
+        {
+            if (feeVnd < 0m || feeVnd > 1_000_000m)
+                throw new ArgumentOutOfRangeException(nameof(feeVnd), "Phí check-in 0–1.000.000đ.");
+            if (annualDiscountPercent is not null && (annualDiscountPercent < 10 || annualDiscountPercent > 15))
+                throw new ArgumentOutOfRangeException(nameof(annualDiscountPercent), "Discount annual phải trong 10–15% (SRS v2.2).");
+            VipCheckinFeeVnd = feeVnd;
+            AnnualDiscountPercent = annualDiscountPercent;
+            UpdateAudit();
+        }
+
+        /// <summary>PR7A (SRS v2.3 §4.2): tenant opt-in bán gói VIP riêng — precedent IsAllianceMember (loyalty).
+        /// Default false = Platform mode. Resolver phía PG đọc version đang hiệu lực (EffectiveTo null).</summary>
+        public bool VipSiloEnabled { get; protected set; } = false;
+
+        /// <summary>PR7A: % doanh thu gói silo quyết toán về tenant (D1-A — platform vẫn thu tiền,
+        /// settle B2B theo attribution). null = global default do platform quyết. Range [0, 100].</summary>
+        public decimal? VipSiloSettlementPercent { get; protected set; }
+
+        /// <summary>PR7A: thiết lập silo mode trên version row hiện tại — in-place như SetVipCheckinPricing.</summary>
+        public void SetVipSilo(bool enabled, decimal? settlementPercent)
+        {
+            if (settlementPercent is not null && (settlementPercent < 0m || settlementPercent > 100m))
+                throw new ArgumentOutOfRangeException(nameof(settlementPercent), "Settlement % phải trong 0–100.");
+            VipSiloEnabled = enabled;
+            VipSiloSettlementPercent = settlementPercent;
+            UpdateAudit();
+        }
+
         protected TenantPriorityConfig() { }
 
         public static TenantPriorityConfig Create(
@@ -7844,7 +8198,7 @@ namespace VanAn.Shared.Domain
     public enum PriorityMembershipStatus { None = 0, Active = 1, Grace = 2, Expired = 3, Cancelled = 4 }
 
     /// <summary>PR3B: chu kỳ thu phí subscription.</summary>
-    public enum SubscriptionPeriod { Monthly = 1, Annual = 2 }
+    public enum SubscriptionPeriod { Monthly = 1, Annual = 2, Ticket = 3 }
 
     /// <summary>PR3B: vòng đời subscription (card §3.3 — state machine chốt).</summary>
     public enum PrioritySubscriptionStatus { PendingPayment = 0, Active = 1, Grace = 2, Expired = 3, Cancelled = 4 }
@@ -7941,7 +8295,70 @@ namespace VanAn.Shared.Domain
         /// <summary>Optimistic concurrency chống race renew/cancel.</summary>
         public int Version { get; protected set; }
 
+        /// <summary>PR6C (SRS v2.2): plan catalog code snapshot — null = legacy period-based (config pricing).</summary>
+        public string? PlanCode { get; protected set; }
+        /// <summary>PR6C: thời hạn ngày snapshot từ plan — kích hoạt dùng thay AddPeriod khi có giá trị.</summary>
+        public int? DurationDays { get; protected set; }
+        /// <summary>PR6C: credit expiry policy snapshot từ plan — vé hết hạn theo duration, membership NeverExpires.</summary>
+        public CreditExpiryPolicy? CreditExpiryPolicy { get; protected set; }
+
+        /// <summary>PR6D (SRS v2.1 ONB-3): staff/owner đã grant — null = mua thường qua payment.</summary>
+        public Guid? GrantedByUserId { get; protected set; }
+        /// <summary>PR6D: lý do grant — bắt buộc ≥10 ký tự khi grant (validate tầng service).</summary>
+        public string? GrantReason { get; protected set; }
+        /// <summary>PR6D: tenant thực hiện grant — quota đếm theo tenant/tháng + audit cross-tenant.</summary>
+        public Guid? GrantedTenantId { get; protected set; }
+
+        /// <summary>PR7A (SRS v2.3 §4.6): null = subscription platform (hiệu lực mọi tenant);
+        /// {tenant} = silo sub — chỉ mở quyền VIP tại tenant đó trong check-in resolution.</summary>
+        public Guid? ScopedTenantId { get; protected set; }
+
         protected PrioritySubscription() { }
+
+        /// <summary>
+        /// PR6D (ONB-3): tạo subscription ACTIVE ngay không qua payment — owner grant tặng.
+        /// Price 0, non-renewable, không grace (Ticket semantics). Credit grant xử lý riêng
+        /// ở wallet service (idempotent theo subscription Id).
+        /// </summary>
+        public static PrioritySubscription CreateGrant(
+            Guid membershipId, Guid customerId, int durationDays,
+            Guid grantedByUserId, Guid grantedTenantId, string grantReason, DateTime nowUtc)
+        {
+            if (membershipId == Guid.Empty)
+                throw new ArgumentException("MembershipId cannot be empty.", nameof(membershipId));
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            if (durationDays <= 0)
+                throw new ArgumentOutOfRangeException(nameof(durationDays), "Grant duration must be positive.");
+            if (grantedByUserId == Guid.Empty)
+                throw new ArgumentException("GrantedByUserId cannot be empty.", nameof(grantedByUserId));
+            if (grantedTenantId == Guid.Empty)
+                throw new ArgumentException("GrantedTenantId cannot be empty.", nameof(grantedTenantId));
+            if (string.IsNullOrWhiteSpace(grantReason) || grantReason.Trim().Length < 10)
+                throw new ArgumentException("Grant reason phải ≥10 ký tự (audit ONB-3).", nameof(grantReason));
+            nowUtc = nowUtc.ToUniversalTime();
+            var s = new PrioritySubscription
+            {
+                TenantId = TenantId.Empty,
+                PrioritySubscriptionId = new PrioritySubscriptionId(Guid.NewGuid()),
+                MembershipId = membershipId,
+                CustomerId = customerId,
+                Period = SubscriptionPeriod.Ticket,
+                PriceVnd = 0m,
+                Status = PrioritySubscriptionStatus.Active,
+                CurrentPeriodStart = nowUtc,
+                CurrentPeriodEnd = nowUtc.AddDays(durationDays),
+                AutoRenew = false,
+                PlanCode = "staff-grant",
+                DurationDays = durationDays,
+                CreditExpiryPolicy = VanAn.Shared.Domain.CreditExpiryPolicy.ExpiresWithDuration,
+                GrantedByUserId = grantedByUserId,
+                GrantedTenantId = grantedTenantId,
+                GrantReason = grantReason.Trim(),
+            };
+            s.Id = s.PrioritySubscriptionId.Value; // single-identity sync
+            return s;
+        }
 
         /// <summary>PendingPayment TTL — chốt trong card §3.3 (72h, pattern metering topup lazy expiry).</summary>
         public bool IsPendingExpired(DateTime nowUtc, int ttlHours)
@@ -7956,7 +8373,9 @@ namespace VanAn.Shared.Domain
 
         public static PrioritySubscription CreatePending(
             Guid membershipId, Guid customerId, SubscriptionPeriod period,
-            decimal priceVnd)
+            decimal priceVnd, string? planCode = null, int? durationDays = null,
+            bool autoRenew = true, CreditExpiryPolicy? creditExpiryPolicy = null,
+            Guid? scopedTenantId = null)
         {
             if (membershipId == Guid.Empty)
                 throw new ArgumentException("MembershipId cannot be empty.", nameof(membershipId));
@@ -7973,7 +8392,11 @@ namespace VanAn.Shared.Domain
                 Period = period,
                 PriceVnd = priceVnd,
                 Status = PrioritySubscriptionStatus.PendingPayment,
-                AutoRenew = true,
+                AutoRenew = autoRenew,
+                PlanCode = planCode,
+                DurationDays = durationDays,
+                CreditExpiryPolicy = creditExpiryPolicy,
+                ScopedTenantId = scopedTenantId,
             };
             s.Id = s.PrioritySubscriptionId.Value; // single-identity sync
             return s;
@@ -8071,7 +8494,355 @@ namespace VanAn.Shared.Domain
         }
 
         private DateTime AddPeriod(DateTime start)
-            => Period == SubscriptionPeriod.Annual ? start.AddYears(1) : start.AddMonths(1);
+            => DurationDays.HasValue ? start.AddDays(DurationDays.Value)
+               : Period == SubscriptionPeriod.Annual ? start.AddYears(1)
+               : Period == SubscriptionPeriod.Ticket ? start.AddDays(7) // fallback an toàn — plan-driven luôn có DurationDays
+               : start.AddMonths(1);
+    }
+
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // PR6C (SRS v2.2): Priority prepaid credit wallet — vé VIP + membership burn-down.
+    // PG-only global entities (TenantId.Empty trừ attribution). LEGAL: credit dịch vụ
+    // closed-loop — KHÔNG hoàn tiền, KHÔNG quy ra tiền mặt, KHÔNG lãi. Cấm dùng thuật
+    // ngữ "ký quỹ/tiền gửi" trong mọi surface.
+    // ═══════════════════════════════════════════════════════════════════════════
+
+    /// <summary>Chính sách hết hạn credit của plan: vé ngắn hạn hết hạn theo duration; membership không hết hạn.</summary>
+    public enum CreditExpiryPolicy { ExpiresWithDuration = 1, NeverExpires = 2 }
+
+    /// <summary>Loại ledger entry — append-only, không update/delete.</summary>
+    public enum CreditLedgerKind { Purchase = 1, Burn = 2, Expiry = 3, Adjustment = 4 }
+
+    public enum CreditLotStatus { Open = 1, Exhausted = 2, Expired = 3 }
+
+    public record PriorityCreditAccountId(Guid Value);
+    public record PriorityCreditLedgerId(Guid Value);
+    public record PriorityCreditLotId(Guid Value);
+
+    /// <summary>
+    /// Ví credit VIP của khách — 1 customer tối đa 1 account, tạo lazy khi nạp lần đầu.
+    /// Balance invariant: luôn ≥ 0, chỉ thay đổi qua ledger entry (service layer enforce).
+    /// </summary>
+    /// <summary>
+    /// PR6E (SRS v2.1 CI-D): audit trail cho staff-initiated check-in — mọi session
+    /// source "staff" phải có audit row (staff user + timestamp) cho accountability.
+    /// PG platform-level (TenantId.Empty theo precedent priority entities).
+    /// </summary>
+    public record PriorityStaffCheckinAuditId(Guid Value);
+
+    public class PriorityStaffCheckinAudit : BaseEntity
+    {
+        public PriorityStaffCheckinAuditId PriorityStaffCheckinAuditId { get; protected set; } = new PriorityStaffCheckinAuditId(Guid.NewGuid());
+
+        /// <summary>Tenant nơi xảy ra check-in (không phải tenant sở hữu row — row global).</summary>
+        public Guid TenantRef { get; protected set; }
+        public Guid StaffUserId { get; protected set; }
+        public Guid CustomerId { get; protected set; }
+        public Guid SessionId { get; protected set; }
+        public DateTime CreatedAtUtc { get; protected set; }
+
+        public static PriorityStaffCheckinAudit Create(
+            Guid tenantRef, Guid staffUserId, Guid customerId, Guid sessionId, DateTime nowUtc)
+        {
+            var a = new PriorityStaffCheckinAudit
+            {
+                TenantId = TenantId.Empty,
+                PriorityStaffCheckinAuditId = new PriorityStaffCheckinAuditId(Guid.NewGuid()),
+                TenantRef = tenantRef,
+                StaffUserId = staffUserId,
+                CustomerId = customerId,
+                SessionId = sessionId,
+                CreatedAtUtc = nowUtc.ToUniversalTime(),
+            };
+            a.Id = a.PriorityStaffCheckinAuditId.Value;
+            return a;
+        }
+    }
+
+    // ============ PR6F (SRS v2.1 ONB-4): GIFT VIP — mua tặng qua claim code ============
+
+    public enum PriorityGiftStatus
+    {
+        /// <summary>Đã tạo + chờ thanh toán.</summary>
+        PendingPayment = 0,
+        /// <summary>Đã thanh toán — code claim được.</summary>
+        Claimable = 1,
+        /// <summary>Đã có người redeem.</summary>
+        Redeemed = 2,
+        /// <summary>Quá hạn claim (30 ngày sau thanh toán) — không redeem được nữa.</summary>
+        Expired = 3,
+    }
+
+    public record PriorityGiftCodeId(Guid Value);
+
+    /// <summary>
+    /// PR6F (ONB-4): gift VIP — người mua trả tiền, nhận claim code gửi cho người nhận;
+    /// người nhận redeem → kích hoạt subscription + credit cho CHÍNH MÌNH (không phải người mua).
+    /// Global entity (TenantId.Empty) — platform-level như subscription. Code entropy 50 bits
+    /// (10 ký tự alphabet 32) — brute-force bất khả thi, vẫn kèm rate-limit redeem phía service.
+    /// Append-mostly: chỉ transition một chiều PendingPayment → Claimable → Redeemed/Expired.
+    /// </summary>
+    public class PriorityGiftCode : BaseEntity
+    {
+        public PriorityGiftCodeId PriorityGiftCodeId { get; protected set; } = new PriorityGiftCodeId(Guid.NewGuid());
+
+        /// <summary>Claim code public — unique, uppercase, alphabet không nhầm lẫn (bỏ 0/O/1/I).</summary>
+        public string Code { get; protected set; } = string.Empty;
+        public string PlanCode { get; protected set; } = string.Empty;
+        public Guid PurchaserCustomerId { get; protected set; }
+        public PriorityGiftStatus Status { get; protected set; }
+
+        /// <summary>GatewayPayment id của link thanh toán — trace + idempotency.</summary>
+        public Guid? GatewayPaymentId { get; protected set; }
+
+        public Guid? RedeemedByCustomerId { get; protected set; }
+        public DateTime? RedeemedAtUtc { get; protected set; }
+
+        /// <summary>Subscription tạo ra khi redeem — trace chuỗi kích hoạt.</summary>
+        public Guid? RedeemedSubscriptionId { get; protected set; }
+
+        /// <summary>Hạn claim — 30 ngày sau khi thanh toán thành công.</summary>
+        public DateTime? ClaimExpiresAtUtc { get; protected set; }
+
+        public static PriorityGiftCode Create(
+            string code, string planCode, Guid purchaserCustomerId, DateTime nowUtc)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(code);
+            ArgumentException.ThrowIfNullOrWhiteSpace(planCode);
+            if (purchaserCustomerId == Guid.Empty)
+                throw new ArgumentException("PurchaserCustomerId cannot be empty.", nameof(purchaserCustomerId));
+            var g = new PriorityGiftCode
+            {
+                TenantId = TenantId.Empty,
+                PriorityGiftCodeId = new PriorityGiftCodeId(Guid.NewGuid()),
+                Code = code,
+                PlanCode = planCode,
+                PurchaserCustomerId = purchaserCustomerId,
+                Status = PriorityGiftStatus.PendingPayment,
+            };
+            g.Id = g.PriorityGiftCodeId.Value;
+            return g;
+        }
+
+        /// <summary>Webhook payment confirm → claimable. Idempotent-guard ở service layer.</summary>
+        public void MarkClaimable(Guid gatewayPaymentId, DateTime nowUtc, int claimWindowDays = 30)
+        {
+            if (Status != PriorityGiftStatus.PendingPayment)
+                throw new InvalidOperationException($"Gift {Id} is {Status} — only PendingPayment can become Claimable.");
+            Status = PriorityGiftStatus.Claimable;
+            GatewayPaymentId = gatewayPaymentId;
+            ClaimExpiresAtUtc = nowUtc.ToUniversalTime().AddDays(claimWindowDays);
+            UpdateAudit();
+        }
+
+        public void Redeem(Guid customerId, Guid subscriptionId, DateTime nowUtc)
+        {
+            if (Status != PriorityGiftStatus.Claimable)
+                throw new InvalidOperationException($"Gift {Id} is {Status} — only Claimable can be redeemed.");
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            Status = PriorityGiftStatus.Redeemed;
+            RedeemedByCustomerId = customerId;
+            RedeemedSubscriptionId = subscriptionId;
+            RedeemedAtUtc = nowUtc.ToUniversalTime();
+            UpdateAudit();
+        }
+
+        /// <summary>Quá hạn claim → Expired. Trả true nếu transition xảy ra.</summary>
+        public bool ExpireIfOverdue(DateTime nowUtc)
+        {
+            if (Status == PriorityGiftStatus.Claimable
+                && ClaimExpiresAtUtc.HasValue
+                && nowUtc.ToUniversalTime() > ClaimExpiresAtUtc.Value)
+            {
+                Status = PriorityGiftStatus.Expired;
+                UpdateAudit();
+                return true;
+            }
+            return false;
+        }
+    }
+
+    public class PriorityCreditAccount : BaseEntity
+    {
+        public PriorityCreditAccountId PriorityCreditAccountId { get; protected set; } = new PriorityCreditAccountId(Guid.NewGuid());
+        public Guid CustomerId { get; protected set; }
+        public decimal BalanceVnd { get; protected set; }
+        /// <summary>Optimistic concurrency chống race burn/grant đồng thời.</summary>
+        public int Version { get; protected set; }
+
+        protected PriorityCreditAccount() { }
+
+        public static PriorityCreditAccount CreateFor(Guid customerId)
+        {
+            if (customerId == Guid.Empty)
+                throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            var a = new PriorityCreditAccount
+            {
+                TenantId = TenantId.Empty,
+                PriorityCreditAccountId = new PriorityCreditAccountId(Guid.NewGuid()),
+                CustomerId = customerId,
+                BalanceVnd = 0m,
+            };
+            a.Id = a.PriorityCreditAccountId.Value; // single-identity sync
+            return a;
+        }
+
+        /// <summary>Áp delta từ ledger entry — service layer phải clamp trước, invariant balance không âm.</summary>
+        public void ApplyDelta(decimal amountVnd)
+        {
+            if (BalanceVnd + amountVnd < 0m)
+                throw new InvalidOperationException($"Account {Id} balance {BalanceVnd} cannot go negative by {amountVnd}.");
+            BalanceVnd += amountVnd;
+            Version++;
+            UpdateAudit();
+        }
+    }
+
+    /// <summary>
+    /// Ledger append-only — HARD RULE giống AccountingEntry: không update, không delete,
+    /// correction = entry ngược (Adjustment). BalanceAfterVnd snapshot tại thời điểm ghi.
+    /// AttributedTenantId phục vụ settlement report tương lai (Burn ghi tenant nơi check-in).
+    /// </summary>
+    public class PriorityCreditLedger : BaseEntity
+    {
+        public PriorityCreditLedgerId PriorityCreditLedgerId { get; protected set; } = new PriorityCreditLedgerId(Guid.NewGuid());
+        public Guid AccountId { get; protected set; }
+        /// <summary>Tenant attribution cho Burn (nơi check-in) — Empty = entry platform-level. KHÔNG dùng BaseEntity.TenantId để tránh tenant-filter ẩn entries.</summary>
+        public Guid AttributedTenantId { get; protected set; }
+        public CreditLedgerKind Kind { get; protected set; }
+        /// <summary>Signed: + grant, − burn/expiry. Decimal VND.</summary>
+        public decimal AmountVnd { get; protected set; }
+        public decimal BalanceAfterVnd { get; protected set; }
+        /// <summary>payment | session | expiry-batch | adjustment — phân loại nguồn phát sinh.</summary>
+        public string ReferenceType { get; protected set; } = string.Empty;
+        /// <summary>Id của nguồn: GatewayPaymentId / PrioritySessionId / batch id / null.</summary>
+        public Guid? ReferenceId { get; protected set; }
+        /// <summary>Lot bị trừ (Burn) hoặc lot được tạo (Purchase) — FEFO trace.</summary>
+        public Guid? LotId { get; protected set; }
+        /// <summary>Dedupe unique — mọi mutation phải có key (paymentId/sessionId/batch+lot).</summary>
+        public string IdempotencyKey { get; protected set; } = string.Empty;
+        /// <summary>Audit note — Adjustment BẮT BUỘC có lý do; Burn ghi snapshot giá gốc/discount.</summary>
+        public string? Note { get; protected set; }
+
+        protected PriorityCreditLedger() { }
+
+        public static PriorityCreditLedger Create(
+            Guid accountId, Guid attributedTenantId, CreditLedgerKind kind, decimal amountVnd,
+            decimal balanceAfterVnd, string referenceType, Guid? referenceId, Guid? lotId,
+            string idempotencyKey, string? note)
+        {
+            if (accountId == Guid.Empty)
+                throw new ArgumentException("AccountId cannot be empty.", nameof(accountId));
+            if (string.IsNullOrWhiteSpace(referenceType) || referenceType.Length > 40)
+                throw new ArgumentException("ReferenceType required, max 40 chars", nameof(referenceType));
+            if (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > 120)
+                throw new ArgumentException("IdempotencyKey required, max 120 chars", nameof(idempotencyKey));
+            if (kind == CreditLedgerKind.Adjustment && string.IsNullOrWhiteSpace(note))
+                throw new ArgumentException("Adjustment requires Note lý do.", nameof(note));
+            if (note is not null && note.Length > 500)
+                throw new ArgumentException("Note max 500 chars", nameof(note));
+
+            var e = new PriorityCreditLedger
+            {
+                TenantId = TenantId.Empty,
+                PriorityCreditLedgerId = new PriorityCreditLedgerId(Guid.NewGuid()),
+                AccountId = accountId,
+                AttributedTenantId = attributedTenantId,
+                Kind = kind,
+                AmountVnd = amountVnd,
+                BalanceAfterVnd = balanceAfterVnd,
+                ReferenceType = referenceType,
+                ReferenceId = referenceId,
+                LotId = lotId,
+                IdempotencyKey = idempotencyKey,
+                Note = note,
+            };
+            e.Id = e.PriorityCreditLedgerId.Value; // single-identity sync
+            return e;
+        }
+    }
+
+    /// <summary>
+    /// Credit lot theo từng lần nạp — FEFO: burn trừ lot sắp hết hạn trước (ExpiresAt asc, null-last).
+    /// Vé pilot: ExpiresAt = purchased + duration. Membership: ExpiresAt = null (không hết hạn).
+    /// </summary>
+    public class PriorityCreditLot : BaseEntity
+    {
+        public PriorityCreditLotId PriorityCreditLotId { get; protected set; } = new PriorityCreditLotId(Guid.NewGuid());
+        public Guid AccountId { get; protected set; }
+        /// <summary>Plan code snapshot tại thời điểm mua — vd "vip-ticket-week".</summary>
+        public string PlanCode { get; protected set; } = string.Empty;
+        public DateTime PurchasedAt { get; protected set; }
+        public DateTime? ExpiresAt { get; protected set; }
+        public decimal GrantedVnd { get; protected set; }
+        public decimal RemainingVnd { get; protected set; }
+        public CreditLotStatus Status { get; protected set; }
+
+        /// <summary>PR7A (SRS v2.3 §4.5): tenant phát hành credit — NULL = platform credit (dùng mọi
+        /// tenant), {shop} = silo lot chỉ burn được tại tenant đó. Immutable sau purchase.</summary>
+        public Guid? AttributedTenantId { get; protected set; }
+
+        protected PriorityCreditLot() { }
+
+        public static PriorityCreditLot Create(
+            Guid accountId, string planCode, decimal grantedVnd, DateTime purchasedAtUtc, DateTime? expiresAtUtc,
+            Guid? attributedTenantId = null)
+        {
+            if (accountId == Guid.Empty)
+                throw new ArgumentException("AccountId cannot be empty.", nameof(accountId));
+            if (string.IsNullOrWhiteSpace(planCode) || planCode.Length > 50)
+                throw new ArgumentException("PlanCode required, max 50 chars", nameof(planCode));
+            if (grantedVnd <= 0)
+                throw new ArgumentOutOfRangeException(nameof(grantedVnd), "Granted must be positive.");
+
+            var lot = new PriorityCreditLot
+            {
+                TenantId = TenantId.Empty,
+                PriorityCreditLotId = new PriorityCreditLotId(Guid.NewGuid()),
+                AccountId = accountId,
+                PlanCode = planCode,
+                PurchasedAt = purchasedAtUtc.ToUniversalTime(),
+                ExpiresAt = expiresAtUtc?.ToUniversalTime(),
+                GrantedVnd = grantedVnd,
+                RemainingVnd = grantedVnd,
+                Status = CreditLotStatus.Open,
+                AttributedTenantId = attributedTenantId,
+            };
+            lot.Id = lot.PriorityCreditLotId.Value; // single-identity sync
+            return lot;
+        }
+
+        /// <summary>Trừ credit khỏi lot — trả về số thực trừ (clamped tại remaining).</summary>
+        public decimal BurnUpTo(decimal amountVnd)
+        {
+            if (Status != CreditLotStatus.Open)
+                throw new InvalidOperationException($"Lot {Id} is {Status} — cannot burn.");
+            var burned = Math.Min(amountVnd, RemainingVnd);
+            RemainingVnd -= burned;
+            if (RemainingVnd <= 0m)
+            {
+                RemainingVnd = 0m;
+                Status = CreditLotStatus.Exhausted;
+            }
+            UpdateAudit();
+            return burned;
+        }
+
+        /// <summary>Expiry worker đóng lot quá hạn — trả về số credit bị mất (forfeit).</summary>
+        public decimal MarkExpired()
+        {
+            if (Status != CreditLotStatus.Open) return 0m;
+            var forfeited = RemainingVnd;
+            RemainingVnd = 0m;
+            Status = CreditLotStatus.Expired;
+            UpdateAudit();
+            return forfeited;
+        }
+
+        public bool IsExpiredAt(DateTime nowUtc)
+            => ExpiresAt.HasValue && nowUtc.ToUniversalTime() >= ExpiresAt.Value;
     }
 
     /// <summary>PR2B: business key VO cho StaffPushSubscription — EF Ignore (single-identity).</summary>

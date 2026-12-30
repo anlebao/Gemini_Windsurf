@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Services;
 using VanAn.Shared.Domain;
+using VanAn.Shared.Domain.Aggregates.SystemSettingAggregate;
 using VanAn.Shared.Domain.Aggregates.TenantAggregate;
 using Xunit;
 using Tenant = VanAn.Shared.Domain.Aggregates.TenantAggregate.Tenant;
@@ -20,6 +21,7 @@ public class CommunityOrderServiceTests : IDisposable
     private readonly SqliteConnection _connection;
     private readonly VanAnDbContext _context;
     private readonly CommunityOrderService _service;
+    private readonly FakeWalletService _walletService = new();
     private static readonly Guid ShipperId = Guid.NewGuid();
     private static readonly Guid Tenant1Id = Guid.Parse("00000000-0000-0000-0000-000000000001");
     private static readonly Guid Tenant2Id = Guid.Parse("00000000-0000-0000-0000-000000000002");
@@ -38,7 +40,7 @@ public class CommunityOrderServiceTests : IDisposable
 
         _context = new VanAnDbContext(options);
         _context.Database.EnsureCreated();
-        _service = new CommunityOrderService(_context, NullLogger<CommunityOrderService>.Instance);
+        _service = new CommunityOrderService(_context, _walletService, NullLogger<CommunityOrderService>.Instance);
     }
 
     public void Dispose()
@@ -94,6 +96,12 @@ public class CommunityOrderServiceTests : IDisposable
     private async Task SeedDeliveryTaskAsync(DeliveryTask task)
     {
         _context.DeliveryTasks.Add(task);
+        await _context.SaveChangesAsync();
+    }
+
+    private async Task SeedSystemSettingAsync(string key, string value)
+    {
+        _context.SystemSettings.Add(new SystemSetting(new TenantId(Guid.Empty), key, value));
         await _context.SaveChangesAsync();
     }
 
@@ -324,5 +332,205 @@ public class CommunityOrderServiceTests : IDisposable
         var result = await _service.AcceptOrderAsync(orderId, ShipperId);
 
         Assert.Null(result);
+    }
+
+    // === CC-RC-1 (G1): COD outstanding cap tests ===
+
+    private void SetPendingRemittances(params decimal[] amounts)
+    {
+        _walletService.Pending = amounts
+            .Select(a => new PendingRemittanceDto { OrderId = Guid.NewGuid(), Amount = a, CollectedAt = DateTime.UtcNow })
+            .ToList();
+    }
+
+    [Fact(DisplayName = "RC1: AcceptOrder_CodOrder_OutstandingOverCap_Throws")]
+    public async Task AcceptOrder_CodOrder_OutstandingOverCap_Throws()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        // PaymentStatus mặc định "Pending" = đơn COD (shipper sẽ thu hộ tại cửa)
+        await SeedOrderAsync(CreateDeliveryOrder(orderId, Tenant1Id, "ready"));
+        await SeedSystemSettingAsync("Community_MaxCodOutstanding", "100000");
+        SetPendingRemittances(150_000m); // outstanding 150k >= cap 100k
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _service.AcceptOrderAsync(orderId, ShipperId));
+
+        Assert.Contains("COD chưa nộp", ex.Message);
+        Assert.Contains("150,000", ex.Message);
+        // Không tạo DeliveryTask
+        Assert.Empty(await _context.DeliveryTasks.IgnoreQueryFilters().Where(t => t.OrderId == orderId).ToListAsync());
+    }
+
+    [Fact(DisplayName = "RC2: AcceptOrder_CodOrder_UnderCap_Succeeds")]
+    public async Task AcceptOrder_CodOrder_UnderCap_Succeeds()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        await SeedOrderAsync(CreateDeliveryOrder(orderId, Tenant1Id, "ready"));
+        await SeedSystemSettingAsync("Community_MaxCodOutstanding", "100000");
+        SetPendingRemittances(50_000m); // outstanding 50k < cap 100k
+
+        var result = await _service.AcceptOrderAsync(orderId, ShipperId);
+
+        Assert.NotNull(result);
+        Assert.Equal(orderId, result!.OrderId);
+    }
+
+    [Fact(DisplayName = "RC3: AcceptOrder_PrepaidOrder_NotBlocked_EvenWhenOverCap")]
+    public async Task AcceptOrder_PrepaidOrder_NotBlocked_EvenWhenOverCap()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        var order = CreateDeliveryOrder(orderId, Tenant1Id, "ready");
+        SetProp(order, "PaymentStatus", "Paid"); // prepaid (VIETQR/EXTERNAL) — shipper không ôm tiền
+        SetProp(order, "PaymentMethod", "VIETQR");
+        await SeedOrderAsync(order);
+        await SeedSystemSettingAsync("Community_MaxCodOutstanding", "1");
+        SetPendingRemittances(9_999_999m); // outstanding cực lớn — vẫn phải pass
+
+        var result = await _service.AcceptOrderAsync(orderId, ShipperId);
+
+        Assert.NotNull(result);
+    }
+
+    [Fact(DisplayName = "RC4: AcceptOrder_CapDisabled_WhenSettingZero")]
+    public async Task AcceptOrder_CapDisabled_WhenSettingZero()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        await SeedOrderAsync(CreateDeliveryOrder(orderId, Tenant1Id, "ready"));
+        await SeedSystemSettingAsync("Community_MaxCodOutstanding", "0"); // 0 = gate tắt
+        SetPendingRemittances(9_999_999m);
+
+        var result = await _service.AcceptOrderAsync(orderId, ShipperId);
+
+        Assert.NotNull(result);
+    }
+
+    [Fact(DisplayName = "RC5: AcceptOrder_DefaultCap3Tr_WhenSettingMissing")]
+    public async Task AcceptOrder_DefaultCap3Tr_WhenSettingMissing()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        await SeedOrderAsync(CreateDeliveryOrder(orderId, Tenant1Id, "ready"));
+        // Không seed setting → default 3_000_000
+        SetPendingRemittances(3_500_000m); // outstanding 3.5tr >= default cap
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _service.AcceptOrderAsync(orderId, ShipperId));
+
+        Assert.Contains("COD chưa nộp", ex.Message);
+    }
+
+    // === CC-RC-3 (G3): shipper bond gate tests ===
+
+    [Fact(DisplayName = "RC6: AcceptOrder_RequireBond_NoBond_Throws")]
+    public async Task AcceptOrder_RequireBond_NoBond_Throws()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        await SeedOrderAsync(CreateDeliveryOrder(orderId, Tenant1Id, "ready"));
+        await SeedSystemSettingAsync("Community_RequireShipperBond", "true");
+        _walletService.BondBalance = 0m; // chưa ký quỹ
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _service.AcceptOrderAsync(orderId, ShipperId));
+
+        Assert.Contains("ký quỹ COD", ex.Message);
+        Assert.Empty(await _context.DeliveryTasks.IgnoreQueryFilters().Where(t => t.OrderId == orderId).ToListAsync());
+    }
+
+    [Fact(DisplayName = "RC7: AcceptOrder_RequireBond_InsufficientBond_Throws")]
+    public async Task AcceptOrder_RequireBond_InsufficientBond_Throws()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        await SeedOrderAsync(CreateDeliveryOrder(orderId, Tenant1Id, "ready"));
+        await SeedSystemSettingAsync("Community_RequireShipperBond", "true");
+        await SeedSystemSettingAsync("Community_ShipperBondAmount", "2000000");
+        _walletService.BondBalance = 500_000m; // < 2tr required
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _service.AcceptOrderAsync(orderId, ShipperId));
+
+        Assert.Contains("ký quỹ COD", ex.Message);
+    }
+
+    [Fact(DisplayName = "RC8: AcceptOrder_RequireBond_SufficientBond_Succeeds")]
+    public async Task AcceptOrder_RequireBond_SufficientBond_Succeeds()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        await SeedOrderAsync(CreateDeliveryOrder(orderId, Tenant1Id, "ready"));
+        await SeedSystemSettingAsync("Community_RequireShipperBond", "true");
+        _walletService.BondBalance = 1_000_000m; // >= default 1tr
+
+        var result = await _service.AcceptOrderAsync(orderId, ShipperId);
+
+        Assert.NotNull(result);
+    }
+
+    [Fact(DisplayName = "RC9: AcceptOrder_BondOff_NoBond_Succeeds")]
+    public async Task AcceptOrder_BondOff_NoBond_Succeeds()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        await SeedOrderAsync(CreateDeliveryOrder(orderId, Tenant1Id, "ready"));
+        // Không seed RequireShipperBond → default OFF (rollout-safe)
+        _walletService.BondBalance = 0m;
+
+        var result = await _service.AcceptOrderAsync(orderId, ShipperId);
+
+        Assert.NotNull(result);
+    }
+
+    [Fact(DisplayName = "RC10: AcceptOrder_PrepaidOrder_BondGateSkipped")]
+    public async Task AcceptOrder_PrepaidOrder_BondGateSkipped()
+    {
+        var orderId = Guid.NewGuid();
+        await SeedTenantAsync(Tenant1Id, "Shop A", 10.8, 106.7);
+        var order = CreateDeliveryOrder(orderId, Tenant1Id, "ready");
+        SetProp(order, "PaymentStatus", "Paid"); // prepaid — shipper không ôm tiền → không cần bond
+        await SeedOrderAsync(order);
+        await SeedSystemSettingAsync("Community_RequireShipperBond", "true");
+        _walletService.BondBalance = 0m;
+
+        var result = await _service.AcceptOrderAsync(orderId, ShipperId);
+
+        Assert.NotNull(result);
+    }
+
+    // ── Fake IWalletService — chỉ GetPendingRemittancesAsync hoạt động ──
+    private sealed class FakeWalletService : IWalletService
+    {
+        public List<PendingRemittanceDto> Pending { get; set; } = new();
+        public Task<List<PendingRemittanceDto>> GetPendingRemittancesAsync(Guid shipperId) => Task.FromResult(Pending);
+
+        // CC-RC (G3): bond gate — settable balance cho test RequireShipperBond.
+        public decimal BondBalance { get; set; }
+        public Task<decimal> GetBondBalanceAsync(Guid ownerId) => Task.FromResult(BondBalance);
+        public Task<WalletTransaction> DepositBondAsync(Guid ownerId, decimal amount, string? reference, Guid adminId) => throw new NotImplementedException();
+        public Task<WalletTransaction> ForfeitBondAsync(Guid ownerId, Guid orderId, decimal amount) => throw new NotImplementedException();
+
+        public Task<WalletTransaction> CreateTransactionAsync(Guid ownerId, WalletTransactionType type, decimal amount, string description,
+            Guid? relatedOrderId = null, Guid? relatedTransactionId = null, TenantId? tenantIdOverride = null) => throw new NotImplementedException();
+        public Task<decimal> GetBalanceAsync(Guid ownerId) => throw new NotImplementedException();
+        public Task<WalletSummaryDto> GetWalletAsync(Guid ownerId) => throw new NotImplementedException();
+        public Task<WalletTransaction> ConfirmCodAsync(Guid shipperId, Guid orderId, decimal amount) => throw new NotImplementedException();
+        public Task<WalletTransaction> ConfirmAdvanceAsync(Guid shipperId, Guid orderId, decimal amount) => throw new NotImplementedException();
+        public Task<WalletTransaction> ConfirmAdvanceReceivedAsync(Guid shopOwnerId, Guid advanceTransactionId) => throw new NotImplementedException();
+        public Task<List<PendingAdvanceDto>> GetPendingAdvancesAsync(Guid shopOwnerId) => throw new NotImplementedException();
+        public Task<WalletTransaction> ReverseTransactionAsync(Guid ownerId, Guid originalTransactionId) => throw new NotImplementedException();
+        public Task<WalletTransaction> ConfirmExternalPaymentAsync(Guid orderId, decimal amount, string paymentRef) => throw new NotImplementedException();
+        public Task<WalletTransaction> SpendCommunityFundAsync(decimal amount, string reason, Guid approvedBy) => throw new NotImplementedException();
+        public Task<WalletTransaction> RemitCodAsync(Guid shipperId, Guid orderId) => throw new NotImplementedException();
+        public Task<VanAn.Shared.Domain.Aggregates.WalletAggregate.WithdrawalRequest> RequestWithdrawalAsync(Guid ownerId, decimal amount) => throw new NotImplementedException();
+        public Task<List<WithdrawalRequestDto>> GetWithdrawalsAsync(Guid ownerId) => throw new NotImplementedException();
+        public Task CancelWithdrawalAsync(Guid ownerId, Guid requestId) => throw new NotImplementedException();
+        public Task<WithdrawalRequestListResult> GetWithdrawalRequestsAsync(VanAn.Shared.Domain.Aggregates.WalletAggregate.WithdrawalStatus? status, int page, int pageSize) => throw new NotImplementedException();
+        public Task ApproveWithdrawalAsync(Guid requestId, Guid adminId) => throw new NotImplementedException();
+        public Task RejectWithdrawalAsync(Guid requestId, Guid adminId, string reason) => throw new NotImplementedException();
+        public Task<VanAn.Shared.Domain.Aggregates.WalletAggregate.WithdrawalRequest> MarkWithdrawalPaidAsync(Guid requestId, Guid adminId, string bankReference) => throw new NotImplementedException();
     }
 }

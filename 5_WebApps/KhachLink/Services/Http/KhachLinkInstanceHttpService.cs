@@ -86,6 +86,7 @@ public class KhachLinkInstanceHttpService(
             var config = new KhachLinkInstanceConfig
             {
                 Profile = Enum.TryParse<KhachLinkProfile>(dto.Profile, true, out var profile) ? profile : KhachLinkProfile.FullCommerce,
+                Label = dto.Label,
                 OwnerTenantId = dto.OwnerTenantId,
                 IsActive = dto.IsActive,
                 // Issue #143: style override fields
@@ -174,6 +175,7 @@ public class KhachLinkInstanceHttpService(
     private sealed class ByDomainResponse
     {
         public string Profile { get; set; } = "FullCommerce";
+        public string? Label { get; set; }
         public Guid? OwnerTenantId { get; set; }
         public bool IsActive { get; set; } = true;
         // Issue #143: style override fields

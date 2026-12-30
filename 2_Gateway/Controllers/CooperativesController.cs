@@ -45,9 +45,13 @@ namespace VanAn.Gateway.Controllers
         public async Task<ActionResult<List<CooperativeMemberDto>>> Members(Guid htxTenantId, CancellationToken ct = default)
         {
             var htxVo = new TenantId(htxTenantId);
+            // HTX = có HtxProfile VÀ tenant còn Active — giống List (tenant suspended → ẩn khỏi portal).
             var isHtx = await _dbContext.HtxProfiles
                 .IgnoreQueryFilters().AsNoTracking()
-                .AnyAsync(p => p.TenantId == htxVo, ct);
+                .AnyAsync(p => p.TenantId == htxVo, ct)
+                && await _dbContext.Tenants
+                    .IgnoreQueryFilters().AsNoTracking()
+                    .AnyAsync(t => t.Id == htxVo && t.Status == TenantStatus.Active, ct);
             if (!isHtx)
                 return NotFound();
 

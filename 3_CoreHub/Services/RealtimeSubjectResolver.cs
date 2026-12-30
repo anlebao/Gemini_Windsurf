@@ -56,6 +56,15 @@ public class RealtimeSubjectResolver(
 
                 return exists ? new TenantId(subjectId) : null;
 
+            case RealtimeSubjectType.Salesman:
+                // Comms matrix card #2: SubjectId is the SalesReferral id — tenant = referral's tenant.
+                return await _dbContext.SalesReferrals
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(r => r.Id == subjectId)
+                    .Select(r => (TenantId?)r.TenantId)
+                    .FirstOrDefaultAsync(ct);
+
             default:
                 // Shipment/JobApplication/Ticket/Custom have no entity yet (R3) — a module that
                 // introduces one must also extend this resolver, otherwise its pings have no tenant.

@@ -2,7 +2,10 @@
    KHÔNG duplicate palette (no hex literals): C# PriorityElevationTokens là single
    source of truth, scope component render biến vào style attribute.
    Map Bootstrap CSS vars để atomic components (VanAnButton/VanAnCard/VanAnAlert)
-   nhận visual qua cascade — không sửa core atomic components. */
+   nhận visual qua cascade — không sửa core atomic components.
+   F21: mọi rule target phần tử con PHẢI dùng ::deep — scoped CSS attribute không
+   lan sang child components, nếu không card/text/btn rơi về Bootstrap default
+   (card trắng + text kem = trắng-on-trắng, đã verify trên production). */
 
 .vanan-priority-elevation {
     /* Bootstrap cascade map — descendants nhận visual premium qua vars. */
@@ -24,63 +27,63 @@
 }
 
 /* Heading/display typography — serif display token. */
-.vanan-priority-elevation h1,
-.vanan-priority-elevation h2,
-.vanan-priority-elevation h3,
-.vanan-priority-elevation .vanan-priority-display {
+.vanan-priority-elevation ::deep h1,
+.vanan-priority-elevation ::deep h2,
+.vanan-priority-elevation ::deep h3,
+.vanan-priority-elevation ::deep .vanan-priority-display {
     font-family: var(--vanan-priority-font-display);
     color: var(--vanan-priority-text-primary);
     letter-spacing: 0.01em;
 }
 
-.vanan-priority-elevation .text-muted,
-.vanan-priority-elevation .text-secondary {
+.vanan-priority-elevation ::deep .text-muted,
+.vanan-priority-elevation ::deep .text-secondary {
     color: var(--vanan-priority-text-secondary) !important;
 }
 
 /* Cards/alerts consume surface tokens. */
-.vanan-priority-elevation .card,
-.vanan-priority-elevation .vanan-card {
+.vanan-priority-elevation ::deep .card,
+.vanan-priority-elevation ::deep .vanan-card {
     background-color: var(--vanan-priority-surface);
     border: 1px solid var(--vanan-priority-border);
     border-radius: var(--vanan-priority-radius-card);
     color: var(--vanan-priority-text-primary);
 }
 
-.vanan-priority-elevation .card.raised,
-.vanan-priority-elevation .vanan-card.raised,
-.vanan-priority-elevation [data-testid="priority-member-card"] {
+.vanan-priority-elevation ::deep .card.raised,
+.vanan-priority-elevation ::deep .vanan-card.raised,
+.vanan-priority-elevation ::deep [data-testid="priority-member-card"] {
     background-color: var(--vanan-priority-surface-raised);
     box-shadow: var(--vanan-priority-shadow-raised);
 }
 
 /* Buttons: primary consume accent. */
-.vanan-priority-elevation .btn-primary {
+.vanan-priority-elevation ::deep .btn-primary {
     background-color: var(--vanan-priority-accent);
     border-color: var(--vanan-priority-accent);
     color: var(--vanan-priority-bg);
 }
 
-.vanan-priority-elevation .btn-outline-primary {
+.vanan-priority-elevation ::deep .btn-outline-primary {
     border-color: var(--vanan-priority-accent);
     color: var(--vanan-priority-accent);
 }
 
-.vanan-priority-elevation .btn-outline-primary:hover,
-.vanan-priority-elevation .btn-outline-primary:focus {
+.vanan-priority-elevation ::deep .btn-outline-primary:hover,
+.vanan-priority-elevation ::deep .btn-outline-primary:focus {
     background-color: var(--vanan-priority-accent);
     color: var(--vanan-priority-bg);
 }
 
 /* Badges/alerts muted. */
-.vanan-priority-elevation .alert {
+.vanan-priority-elevation ::deep .alert {
     background-color: var(--vanan-priority-surface);
     border-color: var(--vanan-priority-border);
     color: var(--vanan-priority-text-primary);
 }
 
-.vanan-priority-elevation .badge,
-.vanan-priority-elevation .vanan-priority-tier {
+.vanan-priority-elevation ::deep .badge,
+.vanan-priority-elevation ::deep .vanan-priority-tier {
     background-color: var(--vanan-priority-surface-raised);
     border: 1px solid var(--vanan-priority-border);
     color: var(--vanan-priority-accent);
@@ -88,7 +91,7 @@
 
 /* Motion tinh tế — respect prefers-reduced-motion. */
 @media (prefers-reduced-motion: no-preference) {
-    .vanan-priority-elevation .vanan-priority-fadein {
+    .vanan-priority-elevation ::deep .vanan-priority-fadein {
         animation: vanan-priority-fade 240ms ease-out;
     }
     @keyframes vanan-priority-fade {
@@ -98,7 +101,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .vanan-priority-elevation * {
+    .vanan-priority-elevation ::deep * {
         animation-duration: 0.01ms !important;
         transition-duration: 0.01ms !important;
     }

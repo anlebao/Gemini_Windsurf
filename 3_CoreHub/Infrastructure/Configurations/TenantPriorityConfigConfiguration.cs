@@ -42,6 +42,10 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             _ = builder.Property(e => e.EnableAiGuidance).HasDefaultValue(false);
             _ = builder.Property(e => e.AiGuidanceChangedByUserId);
 
+            // PR7A (SRS v2.3 §4.2): VIP silo opt-in + settlement % — per-version.
+            _ = builder.Property(e => e.VipSiloEnabled).HasDefaultValue(false);
+            _ = builder.Property(e => e.VipSiloSettlementPercent).HasPrecision(5, 2);
+
             _ = builder.Property(e => e.CreatedAt);
             _ = builder.Property(e => e.UpdatedAt);
 

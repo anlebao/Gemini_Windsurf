@@ -1,0 +1,157 @@
+@page "/priority/magic/{TenantId:guid}/{Token}"
+@using VanAn.UI.Platform.Components.Atomic
+@using VanAn.KhachLink.Components.Layout
+@using VanAn.KhachLink.Services.Http
+@inject PriorityMagicHttpService MagicService
+@inject NavigationManager Navigation
+@inject IJSRuntime JSRuntime
+@inject ILogger<PriorityMagic> Logger
+
+<PageTitle>Kích hoạt VIP — KhachLink</PageTitle>
+
+<KhachLinkLayout>
+    <div class="container py-4" style="max-width: 480px;">
+        @if (_stage == Stage.Loading)
+        {
+            <div class="text-center py-5" data-testid="magic-loading">
+                <div class="spinner-border text-primary" role="status" style="width:3rem;height:3rem;">
+                    <span class="visually-hidden">Đang kích hoạt...</span>
+                </div>
+                <p class="mt-3 text-muted">@_loadingMessage</p>
+                <p class="small text-muted mt-2" data-testid="magic-consent-notice">
+                    Bằng việc tiếp tục, bạn đồng ý bật chế độ ưu tiên tại cửa hàng này —
+                    nhân viên sẽ biết khi bạn đến để phục vụ nhanh hơn. Có thể tắt bất cứ lúc nào trong app.
+                </p>
+            </div>
+        }
+        else if (_stage == Stage.Error)
+        {
+            <VanAnCard Shadow="true" CssClass="text-center p-5" data-testid="magic-error">
+                <i class="bi bi-exclamation-circle text-warning" style="font-size:3rem;"></i>
+                <h4 class="mt-3">@_errorTitle</h4>
+                <p class="text-muted">@_errorMessage</p>
+                @if (_canRetry)
+                {
+                    <VanAnButton Variant="ButtonVariant.Primary" OnClick="RunAsync">
+                        Thử lại
+                    </VanAnButton>
+                }
+            </VanAnCard>
+        }
+    </div>
+</KhachLinkLayout>
+
+@code {
+    /// <summary>PR-B: magic QR onboarding — tenantId trong path để consume routing đúng ShopERP instance.</summary>
+    [Parameter] public Guid TenantId { get; set; }
+    [Parameter] public string Token { get; set; } = string.Empty;
+
+    private enum Stage { Loading, Error }
+    private Stage _stage = Stage.Loading;
+    private string _loadingMessage = "Đang xác thực mã kích hoạt...";
+    private string _errorTitle = "Mã không hợp lệ";
+    private string? _errorMessage;
+    private bool _canRetry;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await RunAsync();
+        StateHasChanged();
+    }
+
+    private async Task RunAsync()
+    {
+        _stage = Stage.Loading;
+        _loadingMessage = "Đang xác thực mã kích hoạt...";
+        _errorMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            // 1. Consume bootstrap token → customer session (auto-login, không OTP).
+            var consume = await MagicService.ConsumeAsync(TenantId, Token);
+            if (!consume.Success)
+            {
+                switch (consume.Error)
+                {
+                    case "token_consumed":
+                        _errorTitle = "Mã đã được sử dụng";
+                        _errorMessage = "Mã kích hoạt này chỉ dùng được một lần. Nếu bạn chưa hoàn tất, nhờ nhân viên tạo mã mới.";
+                        break;
+                    case "token_expired":
+                        _errorTitle = "Mã đã hết hạn";
+                        _errorMessage = "Mã kích hoạt có hiệu lực trong 30 phút. Nhờ nhân viên tạo mã mới.";
+                        break;
+                    case "network_error":
+                        _errorTitle = "Không có kết nối";
+                        _errorMessage = "Kiểm tra mạng và thử lại.";
+                        _canRetry = true;
+                        break;
+                    default:
+                        _errorTitle = "Mã không hợp lệ";
+                        _errorMessage = "Mã kích hoạt không đúng hoặc đã bị thu hồi. Nhờ nhân viên tạo mã mới.";
+                        break;
+                }
+                _stage = Stage.Error;
+                return;
+            }
+
+            // 2. Store session — cùng keys với Login.razor để toàn app nhận login state.
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", "customer_token", consume.CustomerToken);
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", "customer_id", consume.CustomerId.ToString());
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", "login_provider", "magic-bootstrap");
+
+            // 2b. Opt-in priority + consent (IdentityProcessing/Presence/ProfileSharing — required
+            // purposes) để sau thanh toán khách check-in được ngay. Notice hiển thị trên màn
+            // hình loading trong suốt quá trình — customer opt-out bất cứ lúc nào trong app.
+            // Non-blocking: fail vẫn tiếp tục subscribe (critical path là thanh toán).
+            _loadingMessage = "Đang bật chế độ ưu tiên cho bạn...";
+            StateHasChanged();
+            try
+            {
+                await MagicService.OptInAsync(TenantId, consume.CustomerToken!);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Magic opt-in failed — continue subscribe anyway");
+            }
+
+            // 3. Subscribe plan → checkoutUrl Tingee. already_subscribed → thẳng hub (đã VIP).
+            _loadingMessage = "Đang chuẩn bị thanh toán...";
+            StateHasChanged();
+
+            // Loop closure: sau khi trả xong, Tingee redirect về check-in deep link —
+            // khách auto check-in → quầy alert realtime (không cần thao tác nào nữa).
+            var returnUrl = new Uri(new Uri(Navigation.BaseUri), $"priority/checkin/{TenantId}").ToString();
+            var subscribe = await MagicService.SubscribeAsync(
+                consume.PlanCode ?? string.Empty, consume.CustomerToken!, returnUrl);
+
+            if (subscribe.Error == "already_subscribed")
+            {
+                Navigation.NavigateTo("/priority", forceLoad: false);
+                return;
+            }
+
+            if (!subscribe.Success || string.IsNullOrWhiteSpace(subscribe.CheckoutUrl))
+            {
+                _errorTitle = "Chưa tạo được thanh toán";
+                _errorMessage = "Gói VIP chưa sẵn sàng. Nhờ nhân viên kiểm tra lại cấu hình gói.";
+                _canRetry = true;
+                _stage = Stage.Error;
+                return;
+            }
+
+            // 4. Redirect Tingee checkout — full navigation rời app.
+            Navigation.NavigateTo(subscribe.CheckoutUrl, forceLoad: true);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Magic onboarding failed: tenant={TenantId}", TenantId);
+            _errorTitle = "Có lỗi xảy ra";
+            _errorMessage = "Vui lòng thử lại hoặc nhờ nhân viên hỗ trợ.";
+            _canRetry = true;
+            _stage = Stage.Error;
+        }
+    }
+}

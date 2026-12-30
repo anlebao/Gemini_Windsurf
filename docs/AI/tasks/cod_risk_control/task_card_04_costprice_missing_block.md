@@ -1,6 +1,7 @@
 # Task Card #4: Reseller thiếu ProductCostPrice — chống margin phình im lặng
 
-> **Status:** 📋 PLANNED
+> **Status:** ✅ DONE — merged PR #232 (Lane A, commit 7dcce8d6)
+>   ResellerPricingException + missing-cost block; margin<0 flag
 > **Priority:** P1 — High (sai sổ kế toán âm thầm, phát hiện muộn)
 > **Created:** 2026-10-30
 > **Master plan:** `docs/AI/tasks/cod_risk_control/master_plan.md`

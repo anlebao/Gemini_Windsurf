@@ -31,7 +31,8 @@ public sealed record InternalCheckInForward(
     string Method,
     Guid? BookingId = null,
     string? IdempotencyKey = null,
-    string? DeviceId = null);
+    string? DeviceId = null,
+    string? Source = null);
 
 /// <summary>Gateway → ShopERP internal check-out forward body.</summary>
 public sealed record InternalCheckOutForward(
@@ -65,8 +66,15 @@ public interface IPrioritySessionGatewayService
     Task<HttpResponseMessage> ForwardConciergeRouteAsync(
         Guid tenantId, Guid sessionId, Guid? customerId, Guid? staffUserId, int escalationLevel, CancellationToken ct);
 
+    /// <summary>PR-B: forward tạo bootstrap token (find-or-create customer) tới ShopERP internal.</summary>
+    Task<HttpResponseMessage> ForwardCreateBootstrapAsync(
+        Guid tenantId, Guid staffUserId, string customerPhone, string? displayName, string planCode, CancellationToken ct);
+
+    /// <summary>PR-B: forward consume bootstrap token tới ShopERP public endpoint (routing cần tenant).</summary>
+    Task<HttpResponseMessage> ForwardConsumeBootstrapAsync(Guid tenantId, string token, CancellationToken ct);
+
     /// <summary>Booking hook (§4.5): eligibility no-op khi fail; method Booking + idempotency booking-checkin:{id}.</summary>
-    Task CheckInFromBookingAsync(TenantId tenantId, Guid bookingId, Guid customerId, CancellationToken ct);
+    Task CheckInFromBookingAsync(TenantId tenantId, Guid bookingId, Guid customerId, CancellationToken ct, string? source = null);
 }
 
 public sealed class PrioritySessionGatewayService : IPrioritySessionGatewayService
@@ -83,6 +91,7 @@ public sealed class PrioritySessionGatewayService : IPrioritySessionGatewayServi
     private readonly ILogger<PrioritySessionGatewayService> _logger;
     private readonly IShopFeatureSettingsService? _features;
     private readonly IConsentService? _consents;
+    private readonly VanAn.CoreHub.Services.Priority.IPriorityMechanismGate? _mechanismGate;
 
     public PrioritySessionGatewayService(
         IHttpClientFactory httpFactory,
@@ -91,7 +100,8 @@ public sealed class PrioritySessionGatewayService : IPrioritySessionGatewayServi
         IConfiguration config,
         ILogger<PrioritySessionGatewayService> logger,
         IShopFeatureSettingsService? features = null,
-        IConsentService? consents = null)
+        IConsentService? consents = null,
+        VanAn.CoreHub.Services.Priority.IPriorityMechanismGate? mechanismGate = null)
     {
         _httpFactory = httpFactory;
         _shopInstances = shopInstances;
@@ -100,6 +110,7 @@ public sealed class PrioritySessionGatewayService : IPrioritySessionGatewayServi
         _logger = logger;
         _features = features;
         _consents = consents;
+        _mechanismGate = mechanismGate;
     }
 
     public async Task<PriorityEligibility> EvaluateEligibilityAsync(Guid tenantId, Guid customerId, CancellationToken ct)
@@ -216,8 +227,44 @@ public sealed class PrioritySessionGatewayService : IPrioritySessionGatewayServi
         return await client.SendAsync(req, ct);
     }
 
-    public async Task CheckInFromBookingAsync(TenantId tenantId, Guid bookingId, Guid customerId, CancellationToken ct)
+    public async Task<HttpResponseMessage> ForwardCreateBootstrapAsync(
+        Guid tenantId, Guid staffUserId, string customerPhone, string? displayName, string planCode, CancellationToken ct)
     {
+        var (client, prefix) = await ResolveShopAsync(tenantId, ct);
+        using var req = new HttpRequestMessage(HttpMethod.Post, prefix + "api/internal/priority/bootstrap");
+        req.Headers.Add("X-Internal-Api-Key", InternalKey());
+        req.Content = JsonContent.Create(new
+        {
+            tenantId,
+            staffUserId,
+            customerPhone,
+            displayName,
+            planCode
+        }, options: WireJson);
+        return await client.SendAsync(req, ct);
+    }
+
+    public async Task<HttpResponseMessage> ForwardConsumeBootstrapAsync(
+        Guid tenantId, string token, CancellationToken ct)
+    {
+        var (client, prefix) = await ResolveShopAsync(tenantId, ct);
+        using var req = new HttpRequestMessage(HttpMethod.Post, prefix + "api/priority/bootstrap/consume");
+        req.Content = JsonContent.Create(new { token }, options: WireJson);
+        return await client.SendAsync(req, ct);
+    }
+
+    public async Task CheckInFromBookingAsync(TenantId tenantId, Guid bookingId, Guid customerId, CancellationToken ct, string? source = null)
+    {
+        // PR6B (SRS v2.1 D-TGL1): mechanism gate — global AND tenant OFF → no-op.
+        if (_mechanismGate is not null
+            && !await _mechanismGate.IsActiveAsync(PriorityMechanism.CheckinBooking, tenantId.Value, ct))
+        {
+            _logger.LogInformation(
+                "Priority booking check-in skipped (mechanism disabled): tenant={TenantId} booking={BookingId}",
+                tenantId.Value, bookingId);
+            return;
+        }
+
         // §4.5: eligibility fail → no-op (không lỗi, không gọi downstream).
         var eligibility = await EvaluateEligibilityAsync(tenantId.Value, customerId, ct);
         if (eligibility != PriorityEligibility.Allowed)
@@ -232,7 +279,8 @@ public sealed class PrioritySessionGatewayService : IPrioritySessionGatewayServi
             tenantId.Value, customerId, "Booking",
             BookingId: bookingId,
             IdempotencyKey: $"booking-checkin:{bookingId}",
-            DeviceId: null), ct);
+            DeviceId: null,
+            Source: source ?? "booking"), ct);
         if (!resp.IsSuccessStatusCode)
         {
             _logger.LogWarning(

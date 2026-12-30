@@ -1,6 +1,6 @@
 # Task Card #5: Voice call ops enablement — runbook bật call shipper↔buyer/shop↔khách
 
-> **Status:** 📋 PLANNED — ops/runbook, prerequisite trước khi bật `Voice_Call_Enabled` ở tenant thật
+> **Status:** ✅ MERGED 2026-12-29 (PR #234 → `d6b8b039`) — runbook at `docs/ops/voice-call-enablement.md`; TURN provisioning + live `ContextVerifySql` pins vẫn là ops TODO
 > **Priority:** P1
 > **Created:** 2026-12-29
 > **Master plan:** `docs/AI/tasks/comms_matrix/master_plan.md`

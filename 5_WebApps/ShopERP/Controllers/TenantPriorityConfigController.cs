@@ -40,7 +40,8 @@ public class TenantPriorityConfigController(
             {
                 c.Id, c.Version, mode = c.ServiceFeeMode.ToString(),
                 c.ServiceFeePercent, c.ServiceFeeFixedVnd,
-                c.EffectiveFrom, c.EffectiveTo, c.Reason, c.ChangedByUserId, c.CreatedAt
+                c.EffectiveFrom, c.EffectiveTo, c.Reason, c.ChangedByUserId, c.CreatedAt,
+                c.VipSiloEnabled, c.VipSiloSettlementPercent
             })
             .ToListAsync(ct);
 
@@ -51,7 +52,8 @@ public class TenantPriorityConfigController(
                 current.Id, current.Version, mode = current.ServiceFeeMode.ToString(),
                 current.ServiceFeePercent, current.ServiceFeeFixedVnd,
                 current.EffectiveFrom, current.EffectiveTo,
-                current.AccountantConfirmedAt, current.AccountantConfirmedByName
+                current.AccountantConfirmedAt, current.AccountantConfirmedByName,
+                current.VipSiloEnabled, current.VipSiloSettlementPercent
             },
             history
         });
@@ -138,6 +140,33 @@ public class TenantPriorityConfigController(
             return Ok(new { row.Id, row.Version, row.AccountantConfirmedAt, row.AccountantConfirmedByName });
         }
         catch (VanAn.Shared.Domain.Common.MeteringDeniedException ex) { return MeteringDenied(ex); }
+        catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message }); }
+    }
+
+    /// <summary>PR7B request body — bật/tắt bán gói VIP riêng + % settle (optional).</summary>
+    public sealed record VipSiloRequest(bool Enabled, decimal? SettlementPercent);
+
+    /// <summary>
+    /// PR7B (SRS v2.3 §4.2): owner opt-in VIP Silo mode — tenant tự tạo gói riêng.
+    /// In-place version hiện tại; sync sang PG replica cho resolver + plan-buy path.
+    /// </summary>
+    [HttpPost("vip-silo")]
+    public async Task<IActionResult> SetVipSilo(
+        Guid tenantId, [FromBody] VipSiloRequest req, CancellationToken ct)
+    {
+        if (tenantId == Guid.Empty) return BadRequest(new { error = "tenantId required" });
+        if (!IsTenantAuthorized(tenantId)) return Forbid();
+        if (req is null) return BadRequest(new { error = "body required" });
+
+        try
+        {
+            var row = await configService.SetVipSiloAsync(
+                new TenantId(tenantId), req.Enabled, req.SettlementPercent, GetUserIdFromContext(), ct);
+            logger.LogInformation("VIP silo {State} for tenant {TenantId} v{Version} settle={Settle} by {UserId}",
+                req.Enabled ? "enabled" : "disabled", tenantId, row.Version, req.SettlementPercent, GetUserIdFromContext());
+            return Ok(new { row.Id, row.Version, row.VipSiloEnabled, row.VipSiloSettlementPercent });
+        }
         catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
         catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message }); }
     }
