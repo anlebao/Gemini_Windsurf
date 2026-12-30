@@ -37,6 +37,34 @@ else if (_state == PrivacySectionState.Ready)
             </div>
         }
 
+        @* Compact mode (dùng trên /profile): chỉ hiện teaser thân thiện + link sang
+           trang /privacy — tránh đổ dashboard legal nặng vào trang profile. *@
+        @if (Compact)
+        {
+            <VanAnCard Shadow="true" CssClass="mb-0" data-testid="privacy-compact">
+                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                    <div class="flex-grow-1" style="min-width:0;">
+                        <strong>
+                            <i class="bi bi-shield-check text-success me-1"></i>Dữ liệu của bạn — bạn kiểm soát
+                        </strong>
+                        <div class="text-muted small mt-1" data-testid="privacy-compact-summary">
+                            @if (_grants.Count > 0)
+                            {
+                                <span>Đang chia sẻ hồ sơ tối thiểu với @_grants.Count cửa hàng. Bạn xem, chỉnh hoặc thu hồi bất cứ lúc nào.</span>
+                            }
+                            else
+                            {
+                                <span>Không bắt buộc chia sẻ gì — mọi quyền đều do bạn quyết định.</span>
+                            }
+                        </div>
+                    </div>
+                    <a class="btn btn-sm btn-outline-primary text-nowrap flex-shrink-0"
+                       href="/privacy" data-testid="privacy-manage-link">Quản lý</a>
+                </div>
+            </VanAnCard>
+        }
+        else
+        {
         <VanAnCard Shadow="true" CssClass="mb-2">
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
                 <h6 class="fw-semibold mb-0">
@@ -195,10 +223,14 @@ else if (_state == PrivacySectionState.Ready)
                 }
             </VanAnCard>
         }
+        }
     </div>
 }
 
 @code {
+    /// <summary>true → chỉ render teaser + link /privacy (dùng trên /profile).</summary>
+    [Parameter] public bool Compact { get; set; }
+
     private enum PrivacySectionState { Loading, Hidden, Error, Ready }
 
     private sealed record HideToggle(string Key, string LabelVi,

@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Text;
 using System.Text.Json;
 using Bunit;
@@ -492,4 +492,47 @@ public class PriorityPrivacySectionTests : TestContext
             cut.Markup.Should().Contain("Erasure");
         }, TimeSpan.FromSeconds(5));
     }
+
+    // ── Compact mode (/profile teaser): chỉ teaser + link, không render dashboard nặng ──
+
+    [Fact(DisplayName = "Compact: renders teaser + manage link, hides full dashboard")]
+    public void Compact_RendersTeaser_NotFullDashboard()
+    {
+        PrimeAuth();
+        MockAllEndpoints();
+
+        var cut = RenderComponent<PriorityPrivacySection>(p => p.Add(c => c.Compact, true));
+
+        WaitForSection(cut);
+        cut.Find("[data-testid='privacy-compact']").Should().NotBeNull();
+        cut.Find("[data-testid='privacy-manage-link']").GetAttribute("href").Should().Be("/privacy");
+        cut.Find("[data-testid='privacy-compact-summary']").TextContent.Should().Contain("1 cửa hàng");
+        cut.FindAll("[data-testid='privacy-export-btn']").Should().BeEmpty();
+        cut.FindAll("[data-testid='privacy-history-row']").Should().BeEmpty();
+        cut.FindAll("[data-testid^='privacy-toggle-']").Should().BeEmpty();
+        cut.FindAll("[data-testid='privacy-submit-open-btn']").Should().BeEmpty();
+    }
+
+    [Fact(DisplayName = "Compact: no grants → generic friendly line, still manage link")]
+    public void Compact_NoGrants_GenericLine()
+    {
+        PrimeAuth();
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/consents/me*")
+            .Respond("application/json", ConsentsJson());
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/sharing/me*")
+            .Respond("application/json", "{\"items\":[]}");
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/settings*")
+            .Respond("application/json", SettingsJson());
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/access-history*")
+            .Respond("application/json", HistoryJson());
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/requests*")
+            .Respond("application/json", RequestsJson());
+
+        var cut = RenderComponent<PriorityPrivacySection>(p => p.Add(c => c.Compact, true));
+
+        WaitForSection(cut);
+        cut.Find("[data-testid='privacy-compact-summary']").TextContent
+            .Should().Contain("mọi quyền đều do bạn quyết định");
+    }
 }
+
