@@ -1,0 +1,73 @@
+@using VanAn.KhachLink.Services.Http
+@inject IJSRuntime JSRuntime
+@inject PriorityMembershipHttpService MembershipHttp
+
+@* Profile VIP summary — tóm tắt gói membership + ví credit VIP ngay trên /profile,
+   mount sau PriorityOptInSection. Self-loads qua customer_token + khachlink_logged_out
+   trong localStorage (OnAfterRenderAsync — JS chỉ khả dụng sau render đầu tiên).
+   Fail-open: chưa login / logged_out / không có gói đáng hiển thị / lỗi API → ẩn hẳn
+   (marker vip-summary-hidden), khách thường thấy trang y nguyên. Khách VIP thấy level +
+   hạn gói + số dư credit (kèm scope per-shop silo) mà không cần mở /priority hub. *@
+
+@if (_state == SectionState.Hidden)
+{
+    <span data-testid="vip-summary-hidden" style="display:none"></span>
+}
+else if (_state == SectionState.Visible && _membership is not null)
+{
+    <div data-testid="profile-vip-summary" class="mb-3">
+        <PriorityMembershipCard Membership="_membership" CustomerToken="_token" OnChanged="ReloadAsync" />
+        <PriorityWalletCard CustomerToken="_token" />
+        <div class="text-end">
+            <a href="/priority" class="small" data-testid="vip-summary-hub-link">Mở Priority Hub →</a>
+        </div>
+    </div>
+}
+
+@code {
+    private enum SectionState { Loading, Hidden, Visible }
+
+    private SectionState _state = SectionState.Loading;
+    private PriorityMembershipViewModel? _membership;
+    private string? _token;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var loggedOut = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "khachlink_logged_out");
+            if (loggedOut == "1") { _state = SectionState.Hidden; StateHasChanged(); return; }
+
+            _token = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", "customer_token");
+            if (string.IsNullOrWhiteSpace(_token)) { _state = SectionState.Hidden; StateHasChanged(); return; }
+
+            _membership = await MembershipHttp.GetMyMembershipAsync(_token);
+            _state = HasVisibleInfo(_membership) ? SectionState.Visible : SectionState.Hidden;
+            StateHasChanged();
+        }
+        catch
+        {
+            _state = SectionState.Hidden;
+            StateHasChanged();
+        }
+    }
+
+    /// <summary>Chỉ hiển thị khi có gì đáng xem: level Premium, subscription đang
+    /// hiệu lực/grace, hoặc pending payment cần trả tiếp. Free + không gói → ẩn.</summary>
+    private static bool HasVisibleInfo(PriorityMembershipViewModel? m)
+        => m is not null && (m.IsPremium || m.HasActiveSubscription || m.HasPendingPayment);
+
+    /// <summary>Reload sau subscribe/cancel từ membership card — ẩn nếu không còn gì để hiển thị.</summary>
+    private async Task ReloadAsync()
+    {
+        if (_token is null) return;
+        try
+        {
+            _membership = await MembershipHttp.GetMyMembershipAsync(_token);
+            if (!HasVisibleInfo(_membership)) _state = SectionState.Hidden;
+            StateHasChanged();
+        }
+        catch { /* giữ UI hiện tại — fail-open, không crash */ }
+    }
+}
