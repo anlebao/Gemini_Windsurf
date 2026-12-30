@@ -302,8 +302,17 @@ public class ComponentTestBase : TestContext
             .ReturnsAsync(new VanAn.ShopERP.Modules.Priority.PriorityInboxResult(
                 true, Array.Empty<VanAn.ShopERP.Modules.Priority.PriorityInboxItem>()));
         Services.AddSingleton(mockInbox.Object);
+        // PR-D deny-state: bare mock trả IsEligibleAsync=false → non-owner test user bị deny.
+        // Default eligible=true (pre-PR-D semantics); deny-state tests override registration.
+        var mockEligibility = new Mock<VanAn.ShopERP.Modules.Priority.IPriorityStaffEligibilityService>();
+        mockEligibility.Setup(s => s.IsEligibleAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        mockEligibility.Setup(s => s.GetEligibleStaffAsync(
+                It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<VanAn.ShopERP.Modules.Priority.EligibleStaffMember>());
         Services.AddSingleton<VanAn.ShopERP.Modules.Priority.IPriorityStaffEligibilityService>(
-            _ => new Mock<VanAn.ShopERP.Modules.Priority.IPriorityStaffEligibilityService>().Object);
+            _ => mockEligibility.Object);
         Services.AddSingleton<VanAn.CoreHub.Services.Priority.IPriorityRealtimeTokenService>(
             _ => new Mock<VanAn.CoreHub.Services.Priority.IPriorityRealtimeTokenService>().Object);
         Services.AddSingleton<VanAn.ShopERP.Modules.Priority.IStaffPushSubscriptionService>(
