@@ -85,7 +85,8 @@ public class PriorityGrantService(
         var monthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
         var quota = await ReadIntSettingAsync("priority.grant.monthly_quota", DefaultMonthlyQuota, ct);
         var used = await db.PrioritySubscriptions.IgnoreQueryFilters()
-            .CountAsync(s => s.GrantedTenantId == tenantId && s.CreatedAt >= monthStart, ct);
+            .CountAsync(s => s.GrantedTenantId == tenantId
+                && (s.CurrentPeriodStart ?? s.CreatedAt) >= monthStart, ct);
         return (used, quota);
     }
 
@@ -117,7 +118,7 @@ public class PriorityGrantService(
         var monthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
         var grantedThisMonth = await db.PrioritySubscriptions.IgnoreQueryFilters()
             .AnyAsync(s => s.CustomerId == customerId && s.GrantedByUserId != null
-                && s.CreatedAt >= monthStart, ct);
+                && (s.CurrentPeriodStart ?? s.CreatedAt) >= monthStart, ct);
         if (grantedThisMonth)
             return PriorityGrantResult.Fail("already_granted_this_month", used, quota);
 

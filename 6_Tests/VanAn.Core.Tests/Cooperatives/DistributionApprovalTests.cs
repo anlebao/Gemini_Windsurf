@@ -277,7 +277,9 @@ public class DistributionApprovalTests
         var voucher = await svc.CreatePayoutVoucherAsync(run.Id, Guid.NewGuid());
 
         Assert.NotEqual(Guid.Empty, voucher.JournalEntryId);
-        Assert.Equal("PC-2026-00001", voucher.VoucherNumber);
+        // Year rész a számozás során DateTime.UtcNow-ből jön — ne hardcode-oljuk az évet.
+        var expectedNumber = $"PC-{DateTime.UtcNow.Year}-00001";
+        Assert.Equal(expectedNumber, voucher.VoucherNumber);
 
         var je = await db.JournalEntries.IgnoreQueryFilters()
             .Include(j => j.Lines)
@@ -291,7 +293,7 @@ public class DistributionApprovalTests
 
         var updated = await svc.GetRunAsync(run.Id);
         Assert.Equal(voucher.JournalEntryId, updated!.PayoutJournalEntryId);
-        Assert.Equal("PC-2026-00001", updated.PayoutVoucherNumber);
+        Assert.Equal(expectedNumber, updated.PayoutVoucherNumber);
     }
 
     [Fact]

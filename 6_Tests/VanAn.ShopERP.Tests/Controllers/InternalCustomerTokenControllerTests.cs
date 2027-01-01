@@ -5,12 +5,17 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using VanAn.CoreHub.Domain.Repositories;
+using VanAn.CoreHub.Infrastructure.Messaging;
+using VanAn.CoreHub.Repositories;
 using VanAn.ShopERP.Controllers;
 using VanAn.ShopERP.Filters;
+using VanAn.ShopERP.Infrastructure;
 using VanAn.ShopERP.Services;
 using VanAn.Shared.Domain;
 using Xunit;
@@ -22,14 +27,17 @@ namespace VanAn.ShopERP.Tests.Controllers;
 /// Auth = [InternalApiKey] (X-Internal-Api-Key == InternalLoyalty:ApiKey). by-device find-or-create
 /// stub (DeviceVerified), by-id resolve sẵn. Token = ICustomerTokenService (DataProtection).
 /// </summary>
-public class InternalCustomerTokenControllerTests
+public class InternalCustomerTokenControllerTests : IDisposable
 {
     private static readonly Guid DeviceId = Guid.Parse("11111111-2222-3333-4444-555555555555");
     private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
 
     private readonly Mock<ICustomerRepository> _repo = new();
+    private readonly Mock<IOutboxRepository> _outbox = new();
     private readonly CustomerTokenService _tokenService;
     private readonly IConfiguration _config;
+    private readonly SqliteConnection _connection;
+    private readonly ShopERPDbContext _db;
 
     public InternalCustomerTokenControllerTests()
     {
@@ -38,10 +46,22 @@ public class InternalCustomerTokenControllerTests
         _config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Seed:TenantId"] = TenantId.ToString() })
             .Build();
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+        _db = new ShopERPDbContext(new DbContextOptionsBuilder<ShopERPDbContext>()
+            .UseSqlite(_connection).Options);
+        _db.Database.EnsureCreated();
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        _connection.Dispose();
     }
 
     private InternalCustomerTokenController CreateController()
-        => new(_repo.Object, _tokenService, _config, NullLogger<InternalCustomerTokenController>.Instance);
+        => new(_repo.Object, _tokenService, _config, _outbox.Object, _db,
+            NullLogger<InternalCustomerTokenController>.Instance);
 
     // ── Auth (InternalApiKey attribute — same contract as MirrorOrders) ──────
 
@@ -139,6 +159,9 @@ public class InternalCustomerTokenControllerTests
             c.DeviceId == DeviceId
             && c.IdentityLevel == IdentityLevel.Guest // passkey = device possession, không claim verified
             && c.TenantId.Value == TenantId)), Times.Once);
+        // TD-CUSTSYNC-001: stub mới CustomerCreated outbox nélkül sosem syncelne PG-be.
+        _outbox.Verify(o => o.EnqueueAsync(It.Is<OutboxEvent>(e =>
+            e.EventType == "CustomerCreated"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
