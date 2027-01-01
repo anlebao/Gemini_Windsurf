@@ -161,6 +161,7 @@ QC test toàn bộ guide `docs/guides/htx-user-guide.md` trên demo. **14 issues
 
 | # | Việc | Context |
 |---|---|---|
+| 0 | ~~Customer CRM L1+L2+L3 (CRM-0..5)~~ ✅ DONE 2027-01-01 — `ea27f8ec`+`2f706b09`, deployed demo + **RV browser PASS**: retention strip 6 chips (Khách mới 50) · tag filter→50 rows · Customer 360 (8 đơn thật, ghi chú, điểm) · promo perf "0/1 · 0 quay lại (0%)" · recipient→customer link 2 chiều · composer "Thưởng kèm" Không/Điểm/Voucher · migration drift-stripped (không drop bảng credential) · PromoCampaignJob toggle-check ERR = pre-existing (ko mint được admin token trong background) | `docs/AI/tasks/customer_crm/` |
 | 0 | ~~Customer Privacy Visibility PV0–PV2~~ ✅ DONE 2027-01-01 — deployed demo + **RV 17 PASS·0 FAIL** + 3 RV-found bugs fixed (`a1155e0c`,`7634f616`,`2534da43`); CD Multi-VPS SSH timeout = infra flake (prod VPS down) | `docs/AI/tasks/customer_privacy/` |
 | 0 | ~~Priority C1–C7~~ ✅ DONE 2026-12-28 — push `46e945b2` + deploy + RV PASS (C1/C2/C3); C4–C7 service-level đã cover bằng tests | develop `46e945b2` |
 | 0.5 | ~~BCT Compliance G1–G3 + QC fix~~ ✅ DONE 2026-12-28 — audit demo 0 FAIL; còn G0 business + G4 pilot | task card `docs/AI/tasks/bct_compliance/task_bct_concierge_mvp.md` |
@@ -328,7 +329,7 @@ TREO: RV demo host (Tailscale bootstrap) — gom PR6C+PR6D+PR6E. Con lai: PR6F.
 * **2026-12-19 (VANAN DEMO HOST LIVE):** Debian 13 unattended trên HP 4GB + CF tunnel · mass-provision + firstboot + make-demo-usb v3 · RV sweep 26+17 PASS · seeding done (instance + metering 100k + tenants).
 * **2026-12-15 (PRIORITY SRS v2.0 + 13 cards):** consent engine PR1A–D implemented + RV prod; PR2A/B/C done 16/12.
 
-> **Last Updated:** 2027-01-01 · **Current Branch:** `main` @ `2534da43` (PV0–PV2 privacy shipped + RV green + 3 fixes) · `develop` synced
+> **Last Updated:** 2027-01-01 · **Current Branch:** `main` @ `2f706b09` (CRM L1+L2+L3 shipped + RV demo PASS) · `develop` synced
 
 
 ---
