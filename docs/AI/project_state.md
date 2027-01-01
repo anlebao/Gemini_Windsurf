@@ -58,13 +58,18 @@
 
 ---
 
-### 2027-01-01 — Customer Privacy Visibility (PV0–PV2) implemented local, chưa push
+### 2027-01-01 — Customer Privacy Visibility (PV0–PV2) ✅ SHIPPED + DEPLOYED + RV GREEN (`14f20def`→`2534da43`)
 
 - **Master plan + 3 task cards:** `docs/AI/plans/customer-privacy-visibility-master-plan.md` + `docs/AI/tasks/customer_privacy/` (PV0 audit PASS V1–V13). **Không đụng Domain, không migration** — `DataAccessAudit.ActorUserId` đã có sẵn column, chỉ chưa từng được ghi.
 - **PV1 (audit "ai xem gì"):** `actorUserId` optional param xuyên chuỗi ShopERP `PrioritySharedProfileClient` → `BuildSharedProfileAsync` → enforcement ghi `ActorUserId` vào audit. `PrivacyRightsService` batch-resolve `AccessorTenantName` + `ActorLabel` (owner/staff qua `UserTenants`). History UI render vi: "Nhân viên — <Tên shop> xem Hồ sơ cơ bản — Được phép/Đã chặn".
 - **PV2 (per-tenant matrix):** `GET /api/v1/priority/privacy/tenants` (union grant tenants + consent-scope tenants → status granted/no_grant/hidden_global per category) + toggles → POST/DELETE `/sharing/grants` (server auto-ensure consent purpose C6) + NavMenu link `/privacy` (`nav-privacy` + mobile item) cho mọi user đăng nhập. Page `/privacy` đã có từ trước (full dashboard; `/profile` chỉ compact teaser).
-- **Tests:** `PrivacyVisibilityMatrixTests` 9/9 xanh · `PriorityPrivacySectionTests` 13/13 xanh (thêm mock `/privacy/tenants` + `MatrixJson`) · ShopERP tests 931/931 · guard-check PASS (build+analyzers+architecture+sliced test gate) · E2E spec Gate 4: `6_Testing/e2e-tests/priority-privacy-tenant-matrix.spec.ts` (self-gated e2e tier).
-- **Pre-existing flakes KHÔNG liên quan diff (year-rollover 2027):** `PR6D-T5` quota test (`PrioritySubscriptions.CreatedAt` = wall-clock vs fictional T0 — sau 2027-01-01 grants "tháng 12" bị đếm quota tháng 1) + `DistributionApprovalTests.Voucher_BalancedJournalEntry_WithTncn` (hardcode `PC-2026-00001`). Cần fix riêng — không thuộc scope PV.
+- **Tests:** `PrivacyVisibilityMatrixTests` 9/9 · `PriorityPrivacySectionTests` 13/13 · ShopERP 931/931 · guard-check PASS · E2E spec Gate 4 `priority-privacy-tenant-matrix.spec.ts`.
+- **RV demo `privacy-visibility-rv.sh`: 17 PASS · 3 PASS-STRUCT · 0 FAIL** — 401 gating, token mint, customer sync SQLite→PG, opt-in, grant create/revoke/re-grant, matrix tenant name "Vạn An Trading Co.", shared-profile Allowed+fields, audit ActorUserId + Denied(2) post-revoke, actorLabel "Chủ shop", WASM marker, `/privacy` 200.
+- **3 bug thật tìm ra qua RV (fixed `a1155e0c`, `7634f616`, `2534da43`):**
+  1. `InternalCustomerTokenController.by-device` tạo stub customer SQLite **không enqueue `CustomerCreated`** → khách ATRS-21 passkey login vĩnh viễn không sync PG → opt-in/shared-profile 404 (cùng class dev-token fix `7a1c315a`). Fix: enqueue `CustomerCreated` (TD-CUSTSYNC-001 pattern).
+  2. **Stale-allow privacy window:** `PriorityAccessDecisionCache` positive TTL 30s, `InvalidateCustomer` chỉ được gọi qua NATS invalidation subscriber (~1s sau outbox publish) → post-revoke shared-profile vẫn 200+profile trong window. Fix: controller gọi `InvalidateCustomer` sync sau mọi mutat­ion (grants create/revoke, opt-in/opt-out/mode).
+  3. **Year-rollover 2027 flakes (real bugs):** `PriorityGrantService` quota + same-month guard đếm theo `CreatedAt` (wall clock) thay vì `CurrentPeriodStart` (grant effective time) → fixed `(CurrentPeriodStart ?? CreatedAt)`; voucher test hardcode `PC-2026-00001` → compute `DateTime.UtcNow.Year`; `InternalCustomerTokenControllerTests` ctor args + outbox assert.
+- **Hạn chế còn lại (documented):** audit chỉ phủ đường Gateway (shared-profile/credential/self-service) — đọc local trong ShopERP POS (SQLite replica) không ghi audit; `PriorityProfileViewed` event dead (ShopERP emit, không consumer) — future scope để phủ "staff mở khách trong POS".
 - **Hạn chế đã ghi trong plan:** audit chỉ phủ Gateway PG path; đọc local POS SQLite không audit; `PriorityProfileViewed` event chưa có consumer (future).
 
 ### 2026-12-27 — VIP SILO MODE shipped + RV demo PASS
@@ -156,7 +161,7 @@ QC test toàn bộ guide `docs/guides/htx-user-guide.md` trên demo. **14 issues
 
 | # | Việc | Context |
 |---|---|---|
-| 0 | ~~Customer Privacy Visibility PV0–PV2~~ ✅ CODE DONE 2027-01-01 — per-tenant matrix `/privacy` + enriched audit + NavMenu; tests+guard xanh; **chưa commit/push** | `docs/AI/tasks/customer_privacy/` |
+| 0 | ~~Customer Privacy Visibility PV0–PV2~~ ✅ DONE 2027-01-01 — deployed demo + **RV 17 PASS·0 FAIL** + 3 RV-found bugs fixed (`a1155e0c`,`7634f616`,`2534da43`); CD Multi-VPS SSH timeout = infra flake (prod VPS down) | `docs/AI/tasks/customer_privacy/` |
 | 0 | ~~Priority C1–C7~~ ✅ DONE 2026-12-28 — push `46e945b2` + deploy + RV PASS (C1/C2/C3); C4–C7 service-level đã cover bằng tests | develop `46e945b2` |
 | 0.5 | ~~BCT Compliance G1–G3 + QC fix~~ ✅ DONE 2026-12-28 — audit demo 0 FAIL; còn G0 business + G4 pilot | task card `docs/AI/tasks/bct_compliance/task_bct_concierge_mvp.md` |
 | 1 | **HTX member-as-User Phase 2** — ShopERP `/htx/me` dashboard + nav filter + officer actions + seed creds doc · sau đó dashboard P2/3 (action center, GroupOffer) · **CD prod blocked: GCP billing `vanan-prod`** | xem mục 3b |
@@ -323,7 +328,7 @@ TREO: RV demo host (Tailscale bootstrap) — gom PR6C+PR6D+PR6E. Con lai: PR6F.
 * **2026-12-19 (VANAN DEMO HOST LIVE):** Debian 13 unattended trên HP 4GB + CF tunnel · mass-provision + firstboot + make-demo-usb v3 · RV sweep 26+17 PASS · seeding done (instance + metering 100k + tenants).
 * **2026-12-15 (PRIORITY SRS v2.0 + 13 cards):** consent engine PR1A–D implemented + RV prod; PR2A/B/C done 16/12.
 
-> **Last Updated:** 2027-01-01 · **Current Branch:** `main` @ `952806ac` + uncommitted PV0–PV2 privacy visibility changes · `develop` synced
+> **Last Updated:** 2027-01-01 · **Current Branch:** `main` @ `2534da43` (PV0–PV2 privacy shipped + RV green + 3 fixes) · `develop` synced
 
 
 ---
