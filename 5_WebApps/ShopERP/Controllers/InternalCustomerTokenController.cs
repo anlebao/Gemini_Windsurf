@@ -1,6 +1,9 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using VanAn.CoreHub.Domain.Repositories;
+using VanAn.CoreHub.Infrastructure.Messaging;
+using VanAn.CoreHub.Repositories;
 using VanAn.ShopERP.Filters;
 using VanAn.ShopERP.Services;
 using VanAn.Shared.Domain;
@@ -21,6 +24,8 @@ public class InternalCustomerTokenController(
     ICustomerRepository customerRepository,
     ICustomerTokenService customerTokenService,
     IConfiguration configuration,
+    IOutboxRepository outboxRepository,
+    Infrastructure.ShopERPDbContext dbContext,
     ILogger<InternalCustomerTokenController> logger) : ControllerBase
 {
     public sealed record ByDeviceRequest(Guid DeviceId, Guid? TenantId);
@@ -60,6 +65,9 @@ public class InternalCustomerTokenController(
             // Guest stub mergeable về account thật khi user OAuth/OTP sau này (CustomerMergeService).
             customer.MarkAsGuestStub();
             customer = await customerRepository.AddAsync(customer);
+            // TD-CUSTSYNC-001: stub mới PHẢI đi CustomerCreated outbox → PG, không thì
+            // mọi Gateway call sau (opt-in, shared-profile) fail "Customer not found".
+            await EnqueueCustomerCreatedAsync(customer);
             created = true;
             logger.LogInformation("InternalCustomerToken by-device: created stub customer {CustomerId} for device {DeviceId}",
                 customer.Id, request.DeviceId);
@@ -87,5 +95,35 @@ public class InternalCustomerTokenController(
     {
         var raw = configuration["Seed:TenantId"];
         return Guid.TryParse(raw, out var id) ? id : Guid.Empty;
+    }
+
+    // Mirror EnqueueCustomerCreatedAsync trong CustomerIdentityController (TD-CUSTSYNC-001).
+    private async Task EnqueueCustomerCreatedAsync(Customer customer)
+    {
+        try
+        {
+            var payload = new
+            {
+                CustomerId = customer.Id,
+                TenantId = customer.TenantId.Value,
+                FullName = customer.FullName,
+                PhoneNumber = customer.PhoneNumber,
+                Email = customer.Email,
+                DeviceId = customer.DeviceId,
+                IdentityLevel = (int)customer.IdentityLevel
+            };
+            var outboxEvent = new OutboxEvent(
+                customer.TenantId,
+                new ElectronicInvoiceId(Guid.Empty),
+                "CustomerCreated",
+                JsonSerializer.Serialize(payload));
+            await outboxRepository.EnqueueAsync(outboxEvent);
+            await dbContext.SaveChangesAsync();
+            logger.LogInformation("Enqueued CustomerCreated event to Outbox for customer {CustomerId}", customer.Id);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to enqueue CustomerCreated event for customer {CustomerId}", customer.Id);
+        }
     }
 }
