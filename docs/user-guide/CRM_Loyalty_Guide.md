@@ -330,9 +330,9 @@ Khi bạn thường xuyên lọc cùng 1 điều kiện (vd: "khách chi > 500k 
 | Sinh nhật trong tháng | Khách sinh tháng nào (1-12, 0 = tất cả) | 7 (tháng 7) |
 | Doanh số từ / đến (VND) | Lọc theo tổng chi tiêu | 500000 → 5000000 |
 
-Bấm **Lọc** để áp dụng, **Xóa lọc** để reset.
+Bấm **Lọc** để áp dụng, **Xóa lọc** để reset về trạng thái ban đầu (hiện toàn bộ khách hàng — tất cả trường trống).
 
-> **Lưu ý quan trọng — danh sách mặc định:** Khi mới mở trang, bộ lọc **"Sinh nhật trong tháng"** đang được đặt sẵn ở **tháng hiện tại** → trang chỉ hiện khách sinh nhật tháng này. Nếu thấy danh sách trống ("Không có khách hàng nào thỏa bộ lọc"), chọn **"— Tất cả —"** ở ô Sinh nhật trong tháng rồi bấm **Lọc** để xem toàn bộ khách. Nút **Xóa lọc** cũng trả về mặc định tháng hiện tại (không phải "tất cả"). Cách nhanh hơn: bấm chip **Khách mới** ở thanh phân loại trên cùng (bỏ qua bộ lọc thủ công).
+> **Mặc định:** Khi mới mở trang, danh sách hiển thị **toàn bộ khách hàng** (không áp bộ lọc nào). Chỉ khi bạn nhập/chọn ít nhất một tiêu chí và bấm **Lọc** thì danh sách mới bị giới hạn.
 
 **Bảng kết quả** hiển thị các cột:
 - Checkbox chọn (cho bulk action)

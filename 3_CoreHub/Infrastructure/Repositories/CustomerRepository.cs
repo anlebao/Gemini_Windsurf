@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using VanAn.CoreHub.Domain.Repositories;
 using VanAn.Shared.Domain;
+using VanAn.Shared.Domain.Common;
 
 namespace VanAn.CoreHub.Infrastructure.Repositories
 {
@@ -9,14 +10,27 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
     /// Engineering Constitution Compliance: ALWAYS filter by tenant and soft delete
     /// Decoupled from VanAnDbContext using IVanAnDbContext for Offline-First architecture
     /// </summary>
-    public class CustomerRepository(IVanAnDbContext context) : ICustomerRepository
+    public class CustomerRepository(IVanAnDbContext context, ITenantProvider? tenantProvider = null) : ICustomerRepository
     {
         private readonly IVanAnDbContext _context = context;
         private readonly Guid _currentTenantId = context is VanAnDbContext vanAnContext ? vanAnContext.CurrentTenantId : Guid.Empty;
+        private readonly ITenantProvider? _tenantProvider = tenantProvider;
+
+        // QC BUG-1 (cross-tenant leak): ShopERPDbContext (SQLite) không có global TenantId
+        // filter — chỉ VanAnDbContext (PG) có. Shop chia sẻ 1 DB nhiều tenant (demo) →
+        // mọi read path phải tự scope. Chỉ áp khi ambient tenant tồn tại (UI/API path);
+        // background jobs (HasTenant=false) giữ hành vi cũ — đọc toàn DB (per-tenant
+        // deployment) hoặc toàn bộ rows (shared-DB internal flows).
+        private IQueryable<Customer> ScopeToCurrentTenant(IQueryable<Customer> query)
+        {
+            if (_tenantProvider is not { HasTenant: true }) return query;
+            var tid = new TenantId(_tenantProvider.TenantId);
+            return query.Where(c => c.TenantId == tid);
+        }
 
         public async Task<Customer?> GetByIdAsync(Guid id)
         {
-            return await _context.Customers
+            return await ScopeToCurrentTenant(_context.Customers)
                 .Where(c => c.Id == id && !c.IsDeleted)
                 .FirstOrDefaultAsync();
         }
@@ -27,7 +41,7 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
             // (guest stubs recreated after each merge + real login accounts). Prefer the highest
             // IdentityLevel (Verified > Social > Guest) then newest — so an order's loyalty/identity
             // resolution lands on the customer's REAL account, not a random stub.
-            return await _context.Customers
+            return await ScopeToCurrentTenant(_context.Customers)
                 .Where(c => c.DeviceId == deviceId && !c.IsDeleted)
                 .OrderByDescending(c => c.IdentityLevel)
                 .ThenByDescending(c => c.CreatedAt)
@@ -62,7 +76,7 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
 
         public async Task<IReadOnlyList<Customer>> GetAllActiveAsync()
         {
-            return await _context.Customers
+            return await ScopeToCurrentTenant(_context.Customers)
                 .Where(c => !c.IsDeleted)
                 .OrderBy(c => c.FullName)
                 .ToListAsync();
@@ -111,13 +125,13 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
 
         public async Task<bool> ExistsByDeviceIdAsync(Guid deviceId)
         {
-            return await _context.Customers
+            return await ScopeToCurrentTenant(_context.Customers)
                 .AnyAsync(c => c.DeviceId == deviceId && !c.IsDeleted);
         }
 
         public async Task<Customer?> GetWithOrdersAsync(Guid id)
         {
-            return await _context.Customers
+            return await ScopeToCurrentTenant(_context.Customers)
                 .Include(c => c.Orders)
                 .Where(c => c.Id == id && !c.IsDeleted)
                 .FirstOrDefaultAsync();
@@ -130,7 +144,7 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
             // (0xxx/84xxx/+84xxx) canonical về cùng hash.
             var hash = Security.PhoneHashAccessor.ComputeHash(phoneNumber);
             if (hash == null) return null;
-            return await _context.Customers
+            return await ScopeToCurrentTenant(_context.Customers)
                 .Where(c => c.PhoneNumberHash == hash && !c.IsDeleted)
                 .FirstOrDefaultAsync();
         }
@@ -141,7 +155,7 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
         /// </summary>
         public async Task<IReadOnlyList<Customer>> GetBySegmentAsync(CustomerSegmentCriteria criteria)
         {
-            IQueryable<Customer> query = _context.Customers
+            IQueryable<Customer> query = ScopeToCurrentTenant(_context.Customers)
                 .Where(c => !c.IsDeleted && c.IsActive);
 
             if (!string.IsNullOrEmpty(criteria.CustomerTier))
@@ -216,7 +230,7 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
             int month = todayUtc.Month;
             int day = todayUtc.Day;
 
-            return await _context.Customers
+            return await ScopeToCurrentTenant(_context.Customers)
                 .Where(c => !c.IsDeleted && c.IsActive && c.Birthday != null && c.Birthday.Value.Month == month && c.Birthday.Value.Day == day)
                 .OrderBy(c => c.FullName)
                 .ToListAsync();

@@ -281,7 +281,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _filterBirthdayMonth = DateTime.UtcNow.Month; // Default = current month
+        _filterBirthdayMonth = 0; // QC BUG-2: default "tất cả" — preset tháng hiện tại làm trang trống khi không có khách sinh tháng này
         try
         {
             _segmentCounts = await CrmSegmentService.GetAutoTagCountsAsync();
@@ -398,7 +398,7 @@
         _filterMinPoints = null;
         _filterMaxPoints = null;
         _filterLastOrderDays = null;
-        _filterBirthdayMonth = DateTime.UtcNow.Month;
+        _filterBirthdayMonth = 0;
         _filterMinSpent = null;
         _filterMaxSpent = null;
         _activeTag = null;
