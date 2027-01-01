@@ -15,6 +15,7 @@ namespace VanAn.ShopERP.Services
     {
         private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(30);
         private readonly IMemoryCache _cache;
+        private readonly ILogger<BackgroundServiceToggleApiClient> _log;
 
         public BackgroundServiceToggleApiClient(
             IHttpClientFactory httpClientFactory,
@@ -26,6 +27,7 @@ namespace VanAn.ShopERP.Services
             : base(httpClientFactory, configuration, jwtTokenService, authStateProvider, logger)
         {
             _cache = cache;
+            _log = logger;
         }
 
         public async Task<bool> IsEnabledAsync(string serviceName, CancellationToken ct = default)
@@ -34,10 +36,26 @@ namespace VanAn.ShopERP.Services
             if (_cache.TryGetValue(cacheKey, out bool cached))
                 return cached;
 
-            var toggles = await GetAllAsync(ct);
-            bool enabled = toggles.FirstOrDefault(t => t.ServiceName == serviceName)?.IsEnabled ?? true;
-            _cache.Set(cacheKey, enabled, CacheTtl);
-            return enabled;
+            try
+            {
+                var toggles = await GetAllAsync(ct);
+                bool enabled = toggles.FirstOrDefault(t => t.ServiceName == serviceName)?.IsEnabled ?? true;
+                _cache.Set(cacheKey, enabled, CacheTtl);
+                return enabled;
+            }
+            catch (Exception ex)
+            {
+                // Background workers (PromoCampaignJob, PrioritySessionTimeoutWorker) call this
+                // without an ambient authenticated user → MintSystemAdminTokenAsync throws
+                // "no stable GUID identity" → whole poll cycle aborted → jobs silently froze.
+                // Toggle semantics are "default ON" — a kill-switch read failure must not
+                // freeze jobs; log + fail open with the same 30s negative cache.
+                _log.LogWarning(ex,
+                    "Toggle check failed for {ServiceName} — defaulting to ENABLED (kill-switch unreachable)",
+                    serviceName);
+                _cache.Set(cacheKey, true, CacheTtl);
+                return true;
+            }
         }
 
         public async Task<IReadOnlyList<BackgroundServiceToggleDto>> GetAllAsync(CancellationToken ct = default)
