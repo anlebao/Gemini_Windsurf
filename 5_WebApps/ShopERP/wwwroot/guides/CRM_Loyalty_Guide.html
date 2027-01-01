@@ -239,116 +239,6 @@
     code span.vs { color: #4070a0; } /* VerbatimString */
     code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
   </style>
-    <style type="text/css">
-  @page { margin: 1.5cm 2cm; }
-  * { box-sizing: border-box; }
-  body {
-  font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  font-size: 11pt;
-  line-height: 1.55;
-  color: #1f2937;
-  max-width: 900px;
-  margin: 0 auto;
-  padding: 2rem 1rem;
-  background: #fff;
-  }
-  h1 {
-  font-size: 22pt;
-  color: #0f766e;
-  border-bottom: 3px solid #0f766e;
-  padding-bottom: 0.4rem;
-  margin-top: 0;
-  }
-  h2 {
-  font-size: 16pt;
-  color: #0f766e;
-  border-left: 4px solid #14b8a6;
-  padding-left: 0.6rem;
-  margin-top: 2rem;
-  page-break-after: avoid;
-  }
-  h3 {
-  font-size: 13pt;
-  color: #334155;
-  margin-top: 1.4rem;
-  page-break-after: avoid;
-  }
-  h4 {
-  font-size: 11.5pt;
-  color: #475569;
-  margin-top: 1rem;
-  page-break-after: avoid;
-  }
-  p { margin: 0.5rem 0; }
-  a { color: #0f766e; text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  code {
-  font-family: "Cascadia Code", "Fira Code", Consolas, monospace;
-  background: #f1f5f9;
-  padding: 0.1rem 0.35rem;
-  border-radius: 3px;
-  font-size: 9.5pt;
-  color: #be123c;
-  }
-  pre {
-  background: #0f172a;
-  color: #e2e8f0;
-  padding: 1rem;
-  border-radius: 6px;
-  overflow-x: auto;
-  font-size: 9.5pt;
-  line-height: 1.4;
-  }
-  pre code { background: transparent; color: inherit; padding: 0; }
-  blockquote {
-  border-left: 4px solid #14b8a6;
-  background: #f0fdfa;
-  padding: 0.6rem 1rem;
-  margin: 1rem 0;
-  color: #134e4a;
-  border-radius: 0 4px 4px 0;
-  }
-  blockquote p { margin: 0.3rem 0; }
-  table {
-  border-collapse: collapse;
-  width: 100%;
-  margin: 1rem 0;
-  font-size: 10pt;
-  page-break-inside: avoid;
-  }
-  th {
-  background: #0f766e;
-  color: #fff;
-  text-align: left;
-  padding: 0.55rem 0.7rem;
-  font-weight: 600;
-  border: 1px solid #0f766e;
-  }
-  td {
-  padding: 0.5rem 0.7rem;
-  border: 1px solid #e2e8f0;
-  vertical-align: top;
-  }
-  tr:nth-child(even) td { background: #f8fafc; }
-  tr:hover td { background: #f0fdfa; }
-  hr {
-  border: none;
-  border-top: 1px solid #cbd5e1;
-  margin: 2rem 0;
-  }
-  ul, ol { padding-left: 1.5rem; }
-  li { margin: 0.25rem 0; }
-  strong { color: #0f172a; }
-
-  h2 + ul, h2 + ol { page-break-before: avoid; }
-
-  @media print {
-  body { font-size: 10pt; max-width: none; padding: 0; }
-  h2 { page-break-before: auto; }
-  table, pre, blockquote { page-break-inside: avoid; }
-  a { color: #0f766e; }
-  }
-  </style>
 </head>
 <body>
 <header id="title-block-header">
@@ -358,25 +248,33 @@ Ecosystem</h1>
 <h1 id="hướng-dẫn-sử-dụng-crm-loyalty-vạn-an-ecosystem">HƯỚNG DẪN SỬ
 DỤNG CRM &amp; LOYALTY — VẠN AN ECOSYSTEM</h1>
 <blockquote>
-<p><strong>Phiên bản:</strong> MVP 1.3 — cập nhật 2026-09-21 <strong>Áp
+<p><strong>Phiên bản:</strong> MVP 1.4 — cập nhật 2027-01-01 <strong>Áp
 dụng:</strong> Loyalty Phase C + CRM + Promo Push + Loyalty Alliance
 (Phase 1-7 complete) + Loyalty Consistency Fix (BUG #0-#9 resolved) +
-<strong>Loyalty Points Integrity (Batch 1-5: PG ledger = single source
-of truth, budget caps, 1 công thức điểm, Alliance attribution FIFO +
-settlement) + BUG-1/BUG-1b/ordering-guard fixes
-(2026-09-20/21)</strong>. <strong>Phạm vi:</strong> Hệ thống CRM khách
-hàng, chương trình tích điểm (Silo + Alliance cross-tenant), nhiệm vụ
-(missions), chiến dịch khuyến mãi (promo push), đổi thưởng (redemption).
-<strong>Thay đổi v1.3 (2026-09-21):</strong> <strong>PG ledger = single
-source of truth cho CẢ Silo lẫn Alliance</strong> — mọi write (kể cả POS
-ShopERP) đi qua Gateway ledger/internal API; SQLite
-<code>LoyaltyRewards</code> chỉ là <strong>mirror</strong> (NATS sync cả
-2 mode). Budget caps per-tenant (Batch 3). 1 công thức điểm duy nhất D1
-= net revenue + checkout estimate server + banner điểm THẬT từ ledger
-(Batch 4). Alliance attribution khi tiêu điểm (D2: ưu tiên tenant hiện
-tại → FIFO, REDEEM ghi <code>SourceTenantId</code>) + settlement report
-(Batch 5). Legacy <code>POST /api/loyalty/redeem</code> deprecate (410
-Gone). Idempotency keys retry-safe.</p>
+<strong>Loyalty Points Integrity (Batch 1-5) + CRM Upgrade L1+L2+L3
+(Customer 360, auto-tags, saved segments, campaign rewards, hiệu quả
+chiến dịch) (2027-01-01)</strong>. <strong>Thay đổi v1.4
+(2027-01-01):</strong> Trang <code>/admin/customers</code> nâng cấp
+thành CRM đầy đủ — <strong>phân loại tự động 6 nhóm</strong> (Khách
+mới/VIP/Trung thành/Sắp mất/Ngủ đông/Sinh nhật), <strong>phân loại đã
+lưu</strong> (saved segments), <strong>Hồ sơ khách 360°</strong>
+(<code>/admin/customers/{id}</code>), <strong>gửi kèm thưởng</strong>
+(điểm/voucher) khi tạo chiến dịch, <strong>đo hiệu quả</strong> “% khách
+quay lại trong 7 ngày” trên <code>/admin/promo-campaigns</code>, và
+<strong>liên kết 2 chiều</strong> khách ↔︎ chiến dịch. <strong>Phạm
+vi:</strong> Hệ thống CRM khách hàng, chương trình tích điểm (Silo +
+Alliance cross-tenant), nhiệm vụ (missions), chiến dịch khuyến mãi
+(promo push), đổi thưởng (redemption). <strong>Thay đổi v1.3
+(2026-09-21):</strong> <strong>PG ledger = single source of truth cho CẢ
+Silo lẫn Alliance</strong> — mọi write (kể cả POS ShopERP) đi qua
+Gateway ledger/internal API; SQLite <code>LoyaltyRewards</code> chỉ là
+<strong>mirror</strong> (NATS sync cả 2 mode). Budget caps per-tenant
+(Batch 3). 1 công thức điểm duy nhất D1 = net revenue + checkout
+estimate server + banner điểm THẬT từ ledger (Batch 4). Alliance
+attribution khi tiêu điểm (D2: ưu tiên tenant hiện tại → FIFO, REDEEM
+ghi <code>SourceTenantId</code>) + settlement report (Batch 5). Legacy
+<code>POST /api/loyalty/redeem</code> deprecate (410 Gone). Idempotency
+keys retry-safe.</p>
 </blockquote>
 <hr />
 <h2 id="mục-lục">MỤC LỤC</h2>
@@ -969,14 +867,24 @@ mình</strong>.</p>
 <tr>
 <td><strong>CRM Khách hàng</strong></td>
 <td><code>/admin/customers</code></td>
-<td>Danh sách khách + bộ lọc + gửi promo (per-row / bulk / theo lọc) +
-cột Push + phân trang</td>
+<td>Danh sách khách + <strong>phân loại tự động (6 nhóm)</strong> + bộ
+lọc + <strong>phân loại đã lưu</strong> + gửi promo (per-row / bulk /
+theo lọc / theo nhóm) + <strong>thưởng kèm (điểm/voucher)</strong> + cột
+Push + phân trang</td>
+</tr>
+<tr>
+<td><strong>Hồ sơ khách (Customer 360)</strong></td>
+<td><code>/admin/customers/{id}</code></td>
+<td>Toàn bộ thông tin 1 khách: hồ sơ, số lần ghé, nhãn gu &amp; ghi chú,
+đơn hàng gần đây, voucher đang giữ, lịch sử đổi quà, chiến dịch đã
+nhận</td>
 </tr>
 <tr>
 <td><strong>Chiến dịch Promo</strong></td>
 <td><code>/admin/promo-campaigns</code></td>
-<td>Danh sách chiến dịch + progress bar + “Chi tiết” expand + Hủy chiến
-dịch</td>
+<td>Danh sách chiến dịch + progress bar + <strong>hiệu quả (đã gửi X/Y ·
+N khách quay lại 7 ngày)</strong> + “Chi tiết” expand (<strong>tên người
+nhận link về hồ sơ</strong>) + Hủy chiến dịch</td>
 </tr>
 <tr>
 <td>Quản lý Users</td>
@@ -1009,7 +917,8 @@ activate/deactivate</td>
 <h3 id="hướng-dẫn-dùng-crm-khách-hàng-admincustomers">3.2. Hướng dẫn
 dùng — CRM Khách hàng (<code>/admin/customers</code>)</h3>
 <p>Đây là trang <strong>quan trọng nhất</strong> của Owner — quản lý
-khách hàng thân thiết và gửi khuyến mãi.</p>
+khách hàng thân thiết và gửi khuyến mãi. Vào bằng menu <strong>CRM &amp;
+Loyalty → Khách hàng (CRM)</strong>.</p>
 <blockquote>
 <p><strong>Lưu ý mode-aware (v1.2 — BUG #8 fix):</strong> Cột
 <strong>Điểm</strong> trong bảng khách hàng hiển thị <strong>PG wallet
@@ -1018,7 +927,83 @@ fallback về SQLite balance khi Silo mode hoặc Gateway tạm không khả
 dụng. Owner không cần thao tác gì — hệ thống tự route qua
 <code>LoyaltyReadRouter</code>.</p>
 </blockquote>
-<h4 id="xem-lọc-khách-hàng">3.2.1. Xem &amp; lọc khách hàng</h4>
+<h4 id="phân-loại-tự-động-nhóm-khách-1-chạm">3.2.1. Phân loại tự động
+(nhóm khách 1-chạm)</h4>
+<p>Card <strong>“Phân loại khách hàng”</strong> ngay đầu trang hiển thị
+6 nhóm được hệ thống tự tính từ dữ liệu thật — mỗi nhóm có số lượng
+khách hiện tại:</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>Nhóm</th>
+<th>Ý nghĩa</th>
+<th>Điều kiện</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Khách mới</strong></td>
+<td>Khách mới tạo gần đây</td>
+<td>Tạo trong 30 ngày qua</td>
+</tr>
+<tr>
+<td><strong>VIP</strong></td>
+<td>Khách hạng cao</td>
+<td>Hạng Gold hoặc Platinum</td>
+</tr>
+<tr>
+<td><strong>Trung thành</strong></td>
+<td>Khách chi nhiều</td>
+<td>Tổng chi ≥ 2.000.000₫</td>
+</tr>
+<tr>
+<td><strong>Sắp mất</strong></td>
+<td>Khách đang trôi đi — <strong>cần win-back</strong></td>
+<td>Lần mua cuối cách đây 30–90 ngày</td>
+</tr>
+<tr>
+<td><strong>Ngủ đông</strong></td>
+<td>Khách đã mất hẳn</td>
+<td>Lần mua cuối cách đây &gt; 90 ngày</td>
+</tr>
+<tr>
+<td><strong>Sinh nhật tháng này</strong></td>
+<td>Dịp chăm sóc/tặng quà</td>
+<td>Sinh nhật rơi vào tháng hiện tại</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Cách dùng:</strong> Bấm vào chip của nhóm → bảng lọc ngay
+theo nhóm đó → bấm <strong>“Gửi theo lọc (N)”</strong> để gửi chiến dịch
+cho đúng nhóm (vd: gửi ưu đãi win-back cho “Sắp mất”, gửi chúc mừng sinh
+nhật cho “Sinh nhật tháng này”). Bấm <strong>“× Bỏ phân loại”</strong>
+để quay lại danh sách đầy đủ.</p>
+<blockquote>
+<p><strong>Mẹo win-back:</strong> Chu trình kéo khách quay lại = chip
+<strong>Sắp mất</strong> → “Gửi theo lọc” → điền ưu đãi → chọn
+<strong>Thưởng kèm</strong> (mục 3.2.6) → theo dõi % quay lại ở
+<code>/admin/promo-campaigns</code> (mục 3.3.3).</p>
+</blockquote>
+<h4 id="phân-loại-đã-lưu-saved-segments">3.2.2. Phân loại đã lưu (saved
+segments)</h4>
+<p>Khi bạn thường xuyên lọc cùng 1 điều kiện (vd: “khách chi &gt; 500k
+sinh nhật tháng này”), lưu nó lại thay vì nhập lại mỗi lần:</p>
+<ul>
+<li><strong>Lưu:</strong> Nhập tên vào ô <strong>“Lưu bộ lọc hiện
+tại”</strong> (vd: “VIP tháng này”) → bấm <strong>Lưu</strong>. Phân
+loại lưu cả bộ lọc thủ công đang áp dụng.</li>
+<li><strong>Áp dụng:</strong> Chọn tên trong dropdown <strong>“Phân loại
+đã lưu”</strong> → bấm <strong>Áp dụng</strong> → bảng lọc theo đúng
+điều kiện đã lưu.</li>
+<li><strong>Xóa:</strong> Chọn tên trong dropdown → bấm nút
+<strong>×</strong>.</li>
+</ul>
+<h4 id="xem-lọc-khách-hàng">3.2.3. Xem &amp; lọc khách hàng</h4>
 <p><strong>Bộ lọc</strong> (trong card “Bộ lọc khách hàng”): | Trường |
 Ý nghĩa | Ví dụ | |—|—|—| | Điểm thưởng từ / đến | Lọc theo khoảng điểm
 tích lũy | 100 → 1000 | | Lần mua gần nhất (trong N ngày) | Khách có đơn
@@ -1031,8 +1016,10 @@ reset.</p>
 bulk action) - Họ tên, Điện thoại, Hạng (tier), Điểm, Tổng chi - Lần mua
 cuối (dd/MM/yyyy), Sinh nhật (dd/MM) - Định danh (IdentityLevel: Social
 / Verified) - <strong>Push</strong> — ✓ (đã đăng ký push) / ✗ (chưa) -
-<strong>Thao tác</strong> — nút “Gửi” (gửi promo cho 1 khách)</p>
-<h4 id="gửi-khuyến-mãi-cho-1-khách-per-row">3.2.2. Gửi khuyến mãi cho 1
+<strong>Thao tác</strong> — nút <strong>“Chi tiết”</strong> (mở Hồ sơ
+khách 360° — mục 3.2.7) + nút <strong>“Gửi”</strong> (gửi promo cho 1
+khách)</p>
+<h4 id="gửi-khuyến-mãi-cho-1-khách-per-row">3.2.4. Gửi khuyến mãi cho 1
 khách (per-row)</h4>
 <p><strong>Bước 1:</strong> Tìm khách hàng cần gửi → bấm nút
 <strong>“Gửi”</strong> ở cột Thao tác. <strong>Bước 2:</strong> Modal
@@ -1041,39 +1028,130 @@ hàng</strong>”. <strong>Bước 3:</strong> Nhập: - <strong>Tiêu
 đề</strong> (tối đa 100 ký tự) — vd: “Khuyến mãi cuối tuần” -
 <strong>Nội dung thông báo</strong> (tối đa 500 ký tự) — vd: “Giảm 20%
 cho tất cả món nước từ 15h-17h hôm nay!” - <strong>Link đích</strong>
-(tùy chọn) — vd: <code>/rewards</code> hoặc URL đầy đủ <strong>Bước
-4:</strong> Bấm <strong>Tạo chiến dịch</strong>. Hệ thống tạo chiến dịch
-+ gửi push notification đến khách. <strong>Bước 5:</strong> Thông báo
-Success: “Đã tạo chiến dịch ‘…’ với 1 người nhận. Đang xử lý — xem tiến
-độ tại /admin/promo-campaigns.”</p>
-<h4 id="gửi-khuyến-mãi-cho-nhiều-khách-bulk-select">3.2.3. Gửi khuyến
-mãi cho nhiều khách (bulk select)</h4>
-<p><strong>Bước 1:</strong> Tick checkbox ở cột đầu tiên cho từng khách
-cần gửi. - Tick <strong>tất cả trên trang</strong>: checkbox ở header
-bảng - Selection <strong>lưu xuyên suốt phân trang</strong> — tick khách
-trang 1, sang trang 2 tick thêm, tổng chọn được giữ nguyên - Bấm
-<strong>“Gửi cho N đã chọn”</strong> (nút hiển thị số lượng đã chọn)
-<strong>Bước 2:</strong> Modal hiện ra với “Sẽ gửi cho <strong>N khách
-hàng đã chọn</strong> (danh sách tĩnh)”. <strong>Bước 3:</strong> Nhập
-tiêu đề + nội dung + link → bấm <strong>Tạo chiến dịch</strong>.</p>
+(tùy chọn) — vd: <code>/rewards</code> hoặc URL đầy đủ - <strong>Thưởng
+kèm</strong> (tùy chọn) — xem mục 3.2.6 <strong>Bước 4:</strong> Bấm
+<strong>Tạo chiến dịch</strong>. Hệ thống tạo chiến dịch + gửi push
+notification đến khách. <strong>Bước 5:</strong> Thông báo Success: “Đã
+tạo chiến dịch ‘…’ với 1 người nhận. Đang xử lý — xem tiến độ tại
+/admin/promo-campaigns.”</p>
+<h4
+id="gửi-khuyến-mãi-cho-nhiều-khách-bulk-select-theo-lọc-theo-nhóm">3.2.5.
+Gửi khuyến mãi cho nhiều khách (bulk select / theo lọc / theo nhóm)</h4>
+<p><strong>Cách 1 — Tick chọn (danh sách tĩnh):</strong> 1. Tick
+checkbox ở cột đầu tiên cho từng khách cần gửi (tick cả trang = checkbox
+ở header; selection giữ nguyên khi qua trang khác). 2. Bấm <strong>“Gửi
+cho N đã chọn”</strong> → nhập nội dung → <strong>Tạo chiến
+dịch</strong>.</p>
+<p><strong>Cách 2 — Theo bộ lọc hoặc nhóm phân loại (động):</strong> 1.
+Áp dụng bộ lọc thủ công (vd: sinh nhật tháng 7 + điểm &gt; 100), HOẶC
+bấm 1 chip phân loại (vd: “Sắp mất”), HOẶC áp dụng 1 phân loại đã lưu.
+2. Bấm <strong>“Gửi theo lọc (N)”</strong> — N = số khách thỏa điều kiện
+hiện tại → nhập nội dung → <strong>Tạo chiến dịch</strong>.</p>
 <blockquote>
-<p><strong>Lưu ý:</strong> “Danh sách tĩnh” = danh sách ID khách được
-snapshot tại thời điểm tạo. Nếu khách bị xóa/inactive sau đó, hệ thống
-tự skip (không lỗi).</p>
+<p><strong>Khác biệt:</strong> Tick chọn = danh sách ID khách cố định
+tại thời điểm tạo (khách bị xóa sau đó sẽ được tự skip). Theo lọc/nhóm =
+tập khách được tính lại tại thời điểm gửi.</p>
 </blockquote>
-<h4 id="gửi-khuyến-mãi-theo-bộ-lọc-segment">3.2.4. Gửi khuyến mãi theo
-bộ lọc (segment)</h4>
-<p><strong>Bước 1:</strong> Áp dụng bộ lọc (vd: sinh nhật tháng 7 + điểm
-&gt; 100). <strong>Bước 2:</strong> Bấm <strong>“Gửi theo lọc
-(N)”</strong> — N = số khách thỏa bộ lọc. <strong>Bước 3:</strong> Modal
-hiện ra với “Sẽ gửi cho <strong>N khách hàng</strong> (theo bộ lọc hiện
-tại)”. <strong>Bước 4:</strong> Nhập tiêu đề + nội dung + link → bấm
-<strong>Tạo chiến dịch</strong>.</p>
+<h4 id="gửi-kèm-thưởng-thưởng-kèm-điểm-hoặc-voucher">3.2.6. Gửi kèm
+thưởng (Thưởng kèm) — điểm hoặc voucher</h4>
+<p>Trong modal tạo chiến dịch, mục <strong>“Thưởng kèm”</strong> cho
+phép tặng quà tự động cho <strong>từng người nhận</strong> ngay sau khi
+gửi thành công:</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>Lựa chọn</th>
+<th>Nhập thêm</th>
+<th>Khách nhận được</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Không</strong></td>
+<td>—</td>
+<td>Chỉ push notification (mặc định)</td>
+</tr>
+<tr>
+<td><strong>Điểm thưởng</strong></td>
+<td>Số điểm (vd: 50)</td>
+<td>Điểm cộng thẳng vào ví điểm của khách</td>
+</tr>
+<tr>
+<td><strong>Tặng voucher</strong></td>
+<td>Chọn quà trong dropdown (lấy từ Catalog đổi điểm)</td>
+<td>1 mã voucher dạng <code>CMP-XXXXXXXX</code> hiện trong mục “Voucher
+đang giữ” của khách, dùng để đổi món tại quầy</td>
+</tr>
+</tbody>
+</table>
 <blockquote>
-<p><strong>Khác biệt:</strong> Segment = động (dựa trên criteria tại
-thời điểm gửi), Bulk = tĩnh (danh sách ID cố định).</p>
+<p><strong>Dùng khi nào:</strong> Win-back khách “Sắp mất” (tặng voucher
+cà phê miễn phí), chúc mừng sinh nhật (tặng điểm), tri ân VIP.
+<strong>Lưu ý:</strong> Voucher lấy từ <strong>Catalog đổi điểm</strong>
+(<code>/admin/redemption-catalog</code>) — nếu dropdown trống, cần tạo
+quà trong catalog trước. Thưởng chỉ trao cho người nhận gửi
+<strong>thành công</strong>; người gửi lỗi không được trao.</p>
 </blockquote>
-<h4 id="xuất-csv-danh-sách-khách">3.2.5. Xuất CSV danh sách khách</h4>
+<h4 id="hồ-sơ-khách-360-admincustomersid">3.2.7. Hồ sơ khách 360°
+(<code>/admin/customers/{id}</code>)</h4>
+<p>Bấm <strong>“Chi tiết”</strong> ở bất kỳ dòng khách nào → trang hồ sơ
+đầy đủ của khách đó:</p>
+<table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr>
+<th>Khu vực</th>
+<th>Nội dung</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Hồ sơ</strong></td>
+<td>Họ tên, điện thoại, email, hạng, điểm thưởng, định danh, sinh nhật,
+tổng chi, lần mua cuối, xe quen (biển số quen), <strong>số lần
+ghé</strong> + lần ghé cuối</td>
+</tr>
+<tr>
+<td><strong>Nhãn gu &amp; ghi chú</strong></td>
+<td>Sở thích/ràng buộc đã ghi nhận + ghi chú nhân viên (vd: “Không khói
+thuốc lá”)</td>
+</tr>
+<tr>
+<td><strong>Đơn hàng gần đây</strong></td>
+<td>20 đơn mới nhất: ngày, mã đơn, loại đơn, tổng tiền, trạng thái</td>
+</tr>
+<tr>
+<td><strong>Voucher đang giữ</strong></td>
+<td>Mã voucher, ngày cấp, hạn dùng, trạng thái (gồm voucher từ chiến
+dịch “Thưởng kèm”)</td>
+</tr>
+<tr>
+<td><strong>Đổi quà</strong></td>
+<td>Lịch sử đổi điểm lấy quà</td>
+</tr>
+<tr>
+<td><strong>Chiến dịch đã nhận</strong></td>
+<td>Danh sách chiến dịch đã gửi tới khách + ngày gửi + trạng thái — link
+<strong>“Tất cả chiến dịch →”</strong> về
+<code>/admin/promo-campaigns</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Liên kết ngược:</strong> Từ trang
+<code>/admin/promo-campaigns</code> → bấm “Chi tiết” chiến dịch → bấm
+<strong>tên khách</strong> trong danh sách người nhận → quay về đúng hồ
+sơ này (xem mục 3.3.3).</p>
+</blockquote>
+<h4 id="xuất-csv-danh-sách-khách">3.2.8. Xuất CSV danh sách khách</h4>
 <p><strong>Bước 1:</strong> Áp dụng bộ lọc nếu cần. <strong>Bước
 2:</strong> Gọi <code>POST /api/customers/export</code> với body cùng
 cấu trúc <code>/segment</code> (SegmentRequest). <strong>Bước
@@ -1098,12 +1176,25 @@ bar)</h4>
 Processing/Pending</li>
 <li>Khi tất cả chiến dịch Completed/Cancelled → auto-refresh dừng</li>
 </ul>
-<h4 id="xem-chi-tiết-người-nhận">3.3.3. Xem chi tiết người nhận</h4>
+<h4 id="xem-chi-tiết-người-nhận-hiệu-quả-chiến-dịch">3.3.3. Xem chi tiết
+người nhận + hiệu quả chiến dịch</h4>
 <p><strong>Bước 1:</strong> Bấm <strong>“Chi tiết”</strong> trên dòng
-chiến dịch. <strong>Bước 2:</strong> Bảng người nhận hiện ra bên dưới —
-hiển thị: Tên khách, Trạng thái gửi (Sent / Failed / Pending), Thời gian
-gửi, ErrorMessage (nếu fail). <strong>Bước 3:</strong> Phân trang
-20/người nhận — bấm <strong>“Tải thêm”</strong> để xem tiếp.</p>
+chiến dịch. <strong>Bước 2:</strong> Ngay trên bảng người nhận là dòng
+<strong>hiệu quả chiến dịch</strong>:
+<code>Đã gửi X/Y · N khách quay lại trong 7 ngày (P%)</code> -
+<code>X/Y</code> = đã gửi thành công / tổng người nhận - <code>N</code>
+= số người nhận <strong>đặt đơn lại</strong> trong vòng 7 ngày sau khi
+chiến dịch gửi — đây là chỉ số đo thực sự chiến dịch có kéo khách quay
+lại không <strong>Bước 3:</strong> Bảng người nhận hiển thị: <strong>Tên
+khách (link bấm được → mở Hồ sơ khách 360° mục 3.2.7)</strong>, Trạng
+thái gửi (Sent / Failed / Pending), Thời gian gửi, ErrorMessage (nếu
+fail). <strong>Bước 4:</strong> Phân trang 20/người nhận — bấm
+<strong>“Tải thêm”</strong> để xem tiếp.</p>
+<blockquote>
+<p><strong>Đo hiệu quả win-back:</strong> Sau chiến dịch gửi cho nhóm
+“Sắp mất”, quay lại đây sau vài ngày — nếu % quay lại cao → chiến dịch
+thành công; thấp → đổi nội dung ưu đãi hoặc tăng mức “Thưởng kèm”.</p>
+</blockquote>
 <h4 id="hủy-chiến-dịch">3.3.4. Hủy chiến dịch</h4>
 <ul>
 <li>Bấm <strong>“Hủy”</strong> trên chiến dịch ở trạng thái Pending hoặc
@@ -1536,7 +1627,12 @@ Maps, nút “Xem trang cửa hàng”</li>
 <tr>
 <td><code>https://app2.khachvip.online/admin/customers</code></td>
 <td>Owner</td>
-<td>CRM khách hàng</td>
+<td>CRM khách hàng (phân loại, gửi promo + thưởng kèm)</td>
+</tr>
+<tr>
+<td><code>https://app2.khachvip.online/admin/customers/{id}</code></td>
+<td>Owner</td>
+<td>Hồ sơ khách 360° (vào từ nút “Chi tiết”)</td>
 </tr>
 <tr>
 <td><code>https://app2.khachvip.online/admin/customers-global</code></td>
@@ -1825,6 +1921,27 @@ nếu không refresh, kiểm tra trình duyệt có block JavaScript không.</p>
 khi đổi filter, selection được prune (loại bỏ khách không còn trong kết
 quả). Đây là behavior cố định để tránh gửi promo cho khách không thỏa
 điều kiện mới.</p>
+<p><strong>Q: Số trên chip phân loại (vd “Khách mới 50”) là gì — tại sao
+bấm vào lại thấy ít hơn?</strong> A: Số trên chip = <strong>tổng khách
+thỏa điều kiện nhóm</strong> trong toàn bộ dữ liệu tenant. Khi bấm chip,
+bảng lọc theo nhóm đó — nhưng phân trang chỉ hiển thị 20/trang, nên dùng
+nút “Sau ›” để xem hết. Bộ lọc thủ công đang áp dụng sẽ bị clear khi bấm
+chip (và ngược lại — chip tự tắt khi bạn bấm “Lọc” thủ công).</p>
+<p><strong>Q: “Phân loại đã lưu” lưu ở đâu — nhân viên khác có thấy
+không?</strong> A: Phân loại đã lưu lưu <strong>theo tenant</strong>
+trong hệ thống — mọi user Owner/Staff đăng nhập tenant đó đều thấy và
+dùng được. Xóa bằng nút <strong>×</strong> cạnh dropdown.</p>
+<p><strong>Q: Đã chọn “Tặng voucher” trong Thưởng kèm — khách nhận
+voucher ở đâu?</strong> A: Voucher mã <code>CMP-XXXXXXXX</code> được cấp
+tự động cho mỗi người nhận <strong>gửi thành công</strong> — khách xem
+trong app KhachLink mục voucher, còn Owner xem tại Hồ sơ khách →
+<strong>“Voucher đang giữ”</strong>. Nếu dropdown quà trống → tạo quà
+trước tại <code>/admin/redemption-catalog</code>.</p>
+<p><strong>Q: “% khách quay lại trong 7 ngày” tính thế nào?</strong> A:
+Với mỗi người nhận được gửi thành công, hệ thống kiểm tra khách đó có
+đơn hàng nào trong 7 ngày sau thời điểm gửi không. Chi tiết:
+<code>/admin/promo-campaigns</code> → “Chi tiết”. Chiến dịch càng mới
+con số càng thấp — đọc sau ít nhất 7 ngày mới đầy đủ.</p>
 <h3 id="cho-customer">Cho Customer</h3>
 <p><strong>Q: Tôi không đổi được thưởng?</strong> A: Có 3 nguyên nhân:
 1. <strong>Chưa Verified</strong> — vào <code>/profile</code> → bấm
