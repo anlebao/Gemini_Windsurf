@@ -41,6 +41,16 @@ TOKEN=$(echo "$resp" | jq -r '.customerToken // .CustomerToken // empty')
 CID=$(echo "$resp" | jq -r '.customerId // .CustomerId // empty')
 [ -n "$TOKEN" ] && [ -n "$CID" ] && ok "S2 customer token minted (customerId=${CID:0:8}…)" || { bad "S2 mint fail: $resp"; echo "RESULT: $FAIL FAIL"; exit 1; }
 
+# ── S2b: đợi customer sync SQLite→PG (CustomerCreated outbox qua NATS) ────
+inpg=0
+for i in $(seq 1 20); do
+  n=$(docker exec demo-postgres-1 psql -U vanan_admin -d VanAnCoreHub -t -A -c \
+    "SELECT count(*) FROM \"Customers\" WHERE \"Id\"='$CID'" 2>/dev/null | tr -d '[:space:]')
+  [ "$n" = "1" ] && { inpg=1; break; }
+  sleep 1
+done
+[ "$inpg" = "1" ] && ok "S2b customer synced SQLite→PG (CustomerCreated outbox)" || bad "S2b customer NOT in PG after 20s — outbox/sync relay fail"
+
 # ── S3: opt-in 3 consents cho tenant ─────────────────────────────────────
 resp=$(gwT -H 'Content-Type: application/json' -X POST "$BASE/api/v1/priority/opt-in" \
   -d "{\"tenantId\":\"$TENANT\",\"grants\":[{\"purpose\":\"IdentityProcessing\",\"accepted\":true},{\"purpose\":\"Presence\",\"accepted\":true},{\"purpose\":\"ProfileSharing\",\"accepted\":true}],\"idempotencyKey\":\"rv-pv-$(date +%s)\"}")
@@ -73,7 +83,7 @@ echo "$resp" | jq -e '.customerId // .CustomerId // .profile // .Profile' >/dev/
 # ── S7: audit row enriched — ActorUserId ghi + tenant name + actor label ──
 sleep 1
 row=$(docker exec demo-postgres-1 psql -U vanan_admin -d VanAnCoreHub -t -A -c \
-  "SELECT \"ActorUserId\",\"Outcome\",\"Action\" FROM \"DataAccessAudits\" WHERE \"CustomerId\"='$CID' AND \"AccessorTenantId\"='$TENANT' ORDER BY \"AccessedAtUtc\" DESC LIMIT 1")
+  "SELECT \"ActorUserId\",\"Outcome\",\"Action\" FROM \"DataAccessAudits\" WHERE \"CustomerId\"='$CID' AND \"AccessorTenantId\"='$TENANT' ORDER BY \"AccessedAt\" DESC LIMIT 1")
 aud_uid=$(echo "$row" | cut -d'|' -f1); aud_out=$(echo "$row" | cut -d'|' -f2)
 [ "$aud_uid" = "$ACTOR_UID" ] && ok "S7 audit row: ActorUserId=$ACTOR_UID outcome=$aud_out" || bad "S7 audit row ActorUserId=${aud_uid:-<null>} (outcome=$aud_out)"
 
@@ -90,12 +100,18 @@ resp=$(gwT "$BASE/api/v1/priority/privacy/tenants")
 cat_state=$(echo "$resp" | jq -r --arg t "$TENANT" '(.items // .tenants // [])[] | select((.tenantId // .TenantId) == $t) | (.categories // .Categories // [])[] | select((.category // .Category) == "BasicProfile") | (.state // .State // "")')
 [ "$cat_state" = "no_grant" ] && ok "S8 matrix after revoke: BasicProfile=no_grant" || bad "S8 state=$cat_state"
 
-resp=$(curl -s -H "Host: $GW" -H "X-Internal-Api-Key: $GKEY" \
+resp=$(curl -s -w '\n%{http_code}' -H "Host: $GW" -H "X-Internal-Api-Key: $GKEY" \
   "$BASE/api/internal/priority/shared-profile?customerId=$CID&accessorTenantId=$TENANT&categories=BasicProfile&actorUserId=$ACTOR_UID")
-sleep 1
-row=$(docker exec demo-postgres-1 psql -U vanan_admin -d VanAnCoreHub -t -A -c \
-  "SELECT \"Outcome\" FROM \"DataAccessAudits\" WHERE \"CustomerId\"='$CID' ORDER BY \"AccessedAtUtc\" DESC LIMIT 1")
-echo "$row" | grep -qi "Denied" && ok "S8 fail-closed: post-revoke access → audit Denied" || bad "S8 post-revoke outcome=$row"
+rcode=$(echo "$resp" | tail -1)
+[ "$rcode" = "404" ] && ok "S8 fail-closed: post-revoke shared-profile → 404 not_shared" || bad "S8 post-revoke HTTP=$rcode body=$(echo "$resp" | head -c 200)"
+row=""
+for i in 1 2 3; do
+  sleep 1
+  row=$(docker exec demo-postgres-1 psql -U vanan_admin -d VanAnCoreHub -t -A -c \
+    "SELECT \"Outcome\" FROM \"DataAccessAudits\" WHERE \"CustomerId\"='$CID' ORDER BY \"AccessedAt\" DESC LIMIT 1")
+  [ "$(echo "$row" | tr -d '[:space:]')" = "2" ] && break
+done
+[ "$(echo "$row" | tr -d '[:space:]')" = "2" ] && ok "S8 fail-closed: post-revoke access → audit Denied(2)" || bad "S8 post-revoke outcome=$row"
 
 # ── S9: re-grant → matrix granted lại (round-trip) ───────────────────────
 resp=$(gwT -H 'Content-Type: application/json' -X POST "$BASE/api/v1/priority/sharing/grants" \

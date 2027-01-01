@@ -17,7 +17,8 @@ namespace VanAn.Gateway.Controllers;
 public class PriorityOnboardingController(
     IPriorityOnboardingService onboardingService,
     IHttpClientFactory httpClientFactory,
-    VanAn.Gateway.Services.Priority.IPrioritySessionGatewayService sessionGateway) : ControllerBase
+    VanAn.Gateway.Services.Priority.IPrioritySessionGatewayService sessionGateway,
+    VanAn.Gateway.Services.Priority.PriorityAccessDecisionCache decisionCache) : ControllerBase
 {
     /// <summary>Current Priority status for the authenticated customer at a tenant.</summary>
     [HttpGet("me")]
@@ -65,6 +66,7 @@ public class PriorityOnboardingController(
                 grants,
                 request.IdempotencyKey,
                 request.EvidenceReference), HttpContext.RequestAborted);
+            decisionCache.InvalidateCustomer(customerId!.Value); // consent flip → drop cached decisions now, not at TTL
             return Ok(status);
         }
         catch (PriorityOnboardingException ex) { return MapOnboardingError(ex); }
@@ -89,6 +91,7 @@ public class PriorityOnboardingController(
                 request?.TenantId ?? Guid.Empty,
                 request?.Reason,
                 request?.IdempotencyKey), HttpContext.RequestAborted);
+            decisionCache.InvalidateCustomer(customerId!.Value); // opt-out revokes consents — must not be masked by stale allow
             return Ok(status);
         }
         catch (PriorityOnboardingException ex) { return MapOnboardingError(ex); }
@@ -115,6 +118,7 @@ public class PriorityOnboardingController(
                 request.Enabled,
                 request.IdempotencyKey,
                 HttpContext.RequestAborted);
+            decisionCache.InvalidateCustomer(customerId!.Value); // mode toggle changes access surface
             return Ok(status);
         }
         catch (PriorityOnboardingException ex) { return MapOnboardingError(ex); }

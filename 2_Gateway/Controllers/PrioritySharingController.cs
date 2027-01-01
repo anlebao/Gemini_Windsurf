@@ -12,7 +12,8 @@ namespace VanAn.Gateway.Controllers;
 [Route("api/v1/priority")]
 public class PrioritySharingController(
     ISharingGrantService sharingGrantService,
-    IHttpClientFactory httpClientFactory) : ControllerBase
+    IHttpClientFactory httpClientFactory,
+    Services.Priority.PriorityAccessDecisionCache decisionCache) : ControllerBase
 {
     [HttpPost("sharing/grants")]
     [AllowAnonymous]
@@ -38,6 +39,9 @@ public class PrioritySharingController(
                 request.ExpiresAt,
                 source,
                 request.IdempotencyKey), HttpContext.RequestAborted);
+            // Eager invalidation: NATS event arrives ~1s later; without this a stale cached
+            // deny would mask the brand-new grant for up to the negative TTL (10s).
+            decisionCache.InvalidateCustomer(customerId!.Value);
             return StatusCode(StatusCodes.Status201Created, result);
         }
         catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
@@ -68,6 +72,9 @@ public class PrioritySharingController(
         try
         {
             await sharingGrantService.RevokeAsync(grantId, customerId!.Value, HttpContext.RequestAborted);
+            // Eager invalidation: revoke must take effect in this process immediately —
+            // the NATS-broadcast invalidation still covers other instances ~1s later.
+            decisionCache.InvalidateCustomer(customerId!.Value);
             return NoContent();
         }
         catch (KeyNotFoundException ex) { return NotFound(new { error = ex.Message }); }
