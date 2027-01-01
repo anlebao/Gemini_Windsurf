@@ -738,6 +738,17 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<
                 VanAn.ShopERP.Modules.CustomerContext.IVisitNotifier,
                 VanAn.ShopERP.Modules.CustomerContext.VisitNotifier>();
+
+            // CRM (2027-01-01): Customer 360 + segments + campaign rewards (/admin/customers upgrade)
+            _ = builder.Services.AddScoped<
+                VanAn.ShopERP.Modules.Crm.ICrmCustomerService,
+                VanAn.ShopERP.Modules.Crm.CrmCustomerService>();
+            _ = builder.Services.AddScoped<
+                VanAn.ShopERP.Modules.Crm.ICrmSegmentService,
+                VanAn.ShopERP.Modules.Crm.CrmSegmentService>();
+            _ = builder.Services.AddScoped<
+                VanAn.ShopERP.Modules.Crm.ICampaignRewardService,
+                VanAn.ShopERP.Modules.Crm.CampaignRewardService>();
             _ = builder.Services.AddScoped<VanAn.ShopERP.Services.ICustomerTokenService, VanAn.ShopERP.Services.CustomerTokenService>();
 
             // PR2A (VanAn Priority): visit session — canonical trong SQLite (A1/D-ARCH1).

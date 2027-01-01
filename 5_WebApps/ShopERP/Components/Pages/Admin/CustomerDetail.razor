@@ -1,0 +1,395 @@
+@page "/admin/customers/{Id:guid}"
+@rendermode InteractiveServer
+@layout AdminLayout
+@using VanAn.UI.Platform.Components
+@using VanAn.UI.Platform.Components.Composite
+@using Microsoft.AspNetCore.Authorization
+@using VanAn.Shared.Domain
+@using VanAn.Shared.Services
+@using VanAn.ShopERP.Modules.Crm
+@using VanAn.ShopERP.Modules.CustomerContext
+@inject ICrmCustomerService CrmCustomerService
+@inject ILogger<CustomerDetail> Logger
+
+@attribute [Authorize(Policy = "OwnerOnly")]
+
+<div class="customer-detail-admin-page">
+    <header class="page-header">
+        <h1><i class="bi bi-person-badge"></i> Hồ sơ khách hàng</h1>
+        <div class="header-actions">
+            <a href="/admin/customers" class="btn btn-secondary"><i class="bi bi-arrow-left"></i> Danh sách khách</a>
+            <VanAButton Variant="secondary" OnClick="LoadDetail">Làm mới</VanAButton>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrEmpty(_alertMessage))
+    {
+        <VanAAlert Variant="@_alertVariant" Message="@_alertMessage" />
+    }
+
+    @if (_loading)
+    {
+        <div class="text-center py-5"><div class="spinner-border"></div></div>
+    }
+    else if (_loadFailed)
+    {
+        <VanACard Header="Lỗi tải dữ liệu">
+            <div class="text-center py-4 text-muted">
+                <i class="bi bi-exclamation-triangle" style="font-size:2rem;"></i>
+                <p class="mt-2">Không tải được hồ sơ khách hàng. Vui lòng thử lại.</p>
+                <VanAButton Variant="primary" OnClick="LoadDetail">Thử lại</VanAButton>
+            </div>
+        </VanACard>
+    }
+    else if (_dto is null)
+    {
+        <VanACard Header="Không tìm thấy khách hàng" data-testid="customer360-notfound">
+            <div class="text-center py-4 text-muted">
+                <i class="bi bi-person-x" style="font-size:2rem;"></i>
+                <p class="mt-2">Không tìm thấy khách hàng này (đã xóa hoặc thuộc cửa hàng khác).</p>
+                <a href="/admin/customers" class="btn btn-secondary"><i class="bi bi-arrow-left"></i> Quay lại danh sách</a>
+            </div>
+        </VanACard>
+    }
+    else
+    {
+        var c = _dto.Profile;
+        var ctx = _dto.Context;
+
+        @* === ① Hồ sơ === *@
+        <VanACard Header="Hồ sơ" data-testid="customer360-profile">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <div class="text-muted small">Họ tên</div>
+                    <div class="fw-semibold">@c.FullName</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Điện thoại</div>
+                    <div>@(string.IsNullOrEmpty(c.PhoneNumber) ? ctx?.PhoneNumber ?? "—" : c.PhoneNumber)</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Email</div>
+                    <div>@(c.Email ?? "—")</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Hạng</div>
+                    <div><span class="badge bg-info text-dark">@(string.IsNullOrEmpty(c.CustomerTier) ? "—" : c.CustomerTier)</span></div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Điểm thưởng</div>
+                    <div class="fw-semibold">@_dto.PointBalance.ToString("N0")</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Định danh</div>
+                    <div>@c.IdentityLevel</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Sinh nhật</div>
+                    <div>@(c.Birthday?.ToString("dd/MM/yyyy") ?? (ctx?.BirthYear is int by ? $"Năm {by}" : "—"))</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Tổng chi</div>
+                    <div>@c.TotalSpent.ToString("N0") ₫</div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-muted small">Lần mua cuối</div>
+                    <div>@(c.LastOrderDate?.ToString("dd/MM/yyyy") ?? "—")</div>
+                </div>
+                @if (ctx is not null)
+                {
+                    <div class="col-md-4">
+                        <div class="text-muted small">Xe quen</div>
+                        <div>@(ctx.PlateNormalized ?? "—")</div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="text-muted small">Số lần ghé</div>
+                        <div>@ctx.VisitCount</div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="text-muted small">Lần ghé cuối</div>
+                        <div>@(ctx.LastVisitAt?.ToString("dd/MM/yyyy HH:mm") ?? "—")</div>
+                    </div>
+                }
+            </div>
+        </VanACard>
+
+        @* === ② Nhãn gu & ghi chú (readonly — chỉnh sửa ở quầy) === *@
+        <VanACard Header="Nhãn gu &amp; ghi chú" data-testid="customer360-labels">
+            @if (ctx is null || (ctx.Labels.Count == 0 && string.IsNullOrEmpty(ctx.StaffNote)))
+            {
+                <p class="text-muted mb-0">Chưa có nhãn gu hay ghi chú.</p>
+            }
+            else
+            {
+                @if (ctx.Labels.Count > 0)
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm">
+                            <thead>
+                                <tr>
+                                    <th>Loại</th>
+                                    <th>Nhãn</th>
+                                    <th>Trạng thái</th>
+                                    <th>Bằng chứng</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var l in ctx.Labels)
+                                {
+                                    <tr>
+                                        <td>@LabelKindText(l.Kind)</td>
+                                        <td>@l.Label@(string.IsNullOrEmpty(l.Value) ? "" : $" ({l.Value})")</td>
+                                        <td><span class="badge @LabelStatusBadgeClass(l.Status)">@l.Status</span></td>
+                                        <td class="text-muted small">@l.Evidence</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                @if (!string.IsNullOrEmpty(ctx.StaffNote))
+                {
+                    <div class="alert alert-secondary mb-0" data-testid="customer360-staffnote">
+                        <i class="bi bi-sticky"></i> <strong>Ghi chú nhân viên:</strong> @ctx.StaffNote
+                    </div>
+                }
+            }
+        </VanACard>
+
+        @* === ③ Đơn hàng gần đây === *@
+        <VanACard Header="Đơn hàng gần đây" data-testid="customer360-orders">
+            @if (_dto.RecentOrders.Count == 0)
+            {
+                <p class="text-muted mb-0">Chưa có đơn hàng nào.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Ngày</th>
+                                <th>Mã đơn</th>
+                                <th>Loại</th>
+                                <th class="text-end">Tổng tiền</th>
+                                <th>Trạng thái</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var o in _dto.RecentOrders)
+                            {
+                                <tr>
+                                    <td>@o.OrderDate.ToString("dd/MM/yyyy HH:mm")</td>
+                                    <td><code>@o.Id.ToString()[..8]</code></td>
+                                    <td>@o.OrderType</td>
+                                    <td class="text-end">@o.TotalAmount.ToString("N0") ₫</td>
+                                    <td><span class="badge @OrderStatusBadgeClass(o.Status.Value)">@o.Status.Value</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </VanACard>
+
+        @* === ④ Voucher đang giữ === *@
+        <VanACard Header="Voucher đang giữ" data-testid="customer360-vouchers">
+            @if (_dto.Vouchers.Count == 0)
+            {
+                <p class="text-muted mb-0">Khách chưa có voucher nào.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Mã voucher</th>
+                                <th>Ngày cấp</th>
+                                <th>Hạn dùng</th>
+                                <th>Trạng thái</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var v in _dto.Vouchers)
+                            {
+                                <tr>
+                                    <td><code>@v.VoucherCode</code></td>
+                                    <td>@v.IssuedAt.ToString("dd/MM/yyyy")</td>
+                                    <td>@v.ExpiresAt.ToString("dd/MM/yyyy")</td>
+                                    <td><span class="badge @VoucherBadgeClass(v)">@VoucherStatusText(v)</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </VanACard>
+
+        @* === ⑤ Đổi quà === *@
+        <VanACard Header="Đổi quà" data-testid="customer360-redemptions">
+            @if (_dto.Redemptions.Count == 0)
+            {
+                <p class="text-muted mb-0">Chưa có lượt đổi quà nào.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Quà</th>
+                                <th class="text-end">Điểm dùng</th>
+                                <th>Ngày đổi</th>
+                                <th>Nguồn</th>
+                                <th>Trạng thái</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in _dto.Redemptions)
+                            {
+                                <tr>
+                                    <td>@CatalogItemName(r.CatalogItemId)</td>
+                                    <td class="text-end">@r.PointsSpent.ToString("N0")</td>
+                                    <td>@r.RedeemedAt.ToString("dd/MM/yyyy")</td>
+                                    <td>@RedemptionSourceText(r.Source)</td>
+                                    <td><span class="badge @RedemptionBadgeClass(r.Status)">@r.Status</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </VanACard>
+
+        @* === ⑥ Chiến dịch đã nhận === *@
+        <VanACard Header="Chiến dịch đã nhận" data-testid="customer360-campaigns">
+            <HeaderActions>
+                <a href="/admin/promo-campaigns" class="small">Tất cả chiến dịch →</a>
+            </HeaderActions>
+            <ChildContent>
+                @if (_dto.Campaigns.Count == 0)
+                {
+                    <p class="text-muted mb-0">Khách chưa nhận chiến dịch nào.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Chiến dịch</th>
+                                    <th>Ngày gửi</th>
+                                    <th>Trạng thái</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var e in _dto.Campaigns)
+                                {
+                                    <tr>
+                                        <td>@e.Title</td>
+                                        <td>@(e.SentAt?.ToString("dd/MM/yyyy HH:mm") ?? "—")</td>
+                                        <td><span class="badge @CampaignBadgeClass(e.RecipientStatus)">@e.RecipientStatus</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </ChildContent>
+        </VanACard>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private bool _loading = true;
+    private bool _loadFailed;
+    private string _alertMessage = string.Empty;
+    private string _alertVariant = "info";
+    private CustomerDetailDto? _dto;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadDetail();
+    }
+
+    private async Task LoadDetail()
+    {
+        _loading = true;
+        _loadFailed = false;
+        _alertMessage = string.Empty;
+        try
+        {
+            _dto = await CrmCustomerService.GetDetailAsync(Id);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load customer detail {CustomerId}", Id);
+            _alertMessage = $"Lỗi: {ex.Message}";
+            _alertVariant = "error";
+            _dto = null;
+            _loadFailed = true;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // === Display helpers ===
+
+    private static string LabelKindText(string kind) => kind switch
+    {
+        "Constraint" => "Ràng buộc",
+        "Like" => "Gu thích",
+        _ => kind
+    };
+
+    private static string LabelStatusBadgeClass(string status) => status switch
+    {
+        "Confirmed" => "bg-success",
+        "Proposed" => "bg-warning text-dark",
+        "Rejected" => "bg-secondary",
+        _ => "bg-secondary"
+    };
+
+    private static string OrderStatusBadgeClass(string status) => status switch
+    {
+        "completed" => "bg-success",
+        "cancelled" => "bg-danger",
+        "ready" or "delivering" => "bg-info text-dark",
+        "pending" or "confirmed" or "preparing" => "bg-primary",
+        _ => "bg-secondary"
+    };
+
+    private static string VoucherStatusText(Voucher v)
+        => v.Status == "Active" && !v.IsValid ? "Hết hạn" : v.Status;
+
+    private static string VoucherBadgeClass(Voucher v)
+        => v.IsValid ? "bg-success" : v.Status == "Used" ? "bg-secondary" : "bg-danger";
+
+    private string CatalogItemName(Guid catalogItemId)
+        => _dto is not null && _dto.CatalogItemNames.TryGetValue(catalogItemId, out var name) ? name : "—";
+
+    private static string RedemptionSourceText(string source)
+        => source == "Campaign" ? "Chiến dịch" : "Đổi điểm";
+
+    private static string RedemptionBadgeClass(string status) => status switch
+    {
+        "Fulfilled" => "bg-success",
+        "Pending" => "bg-warning text-dark",
+        "Cancelled" => "bg-secondary",
+        "Expired" => "bg-danger",
+        _ => "bg-secondary"
+    };
+
+    private static string CampaignBadgeClass(string status) => status switch
+    {
+        "Sent" => "bg-success",
+        "Failed" => "bg-danger",
+        "Pending" => "bg-warning text-dark",
+        _ => "bg-secondary"
+    };
+}

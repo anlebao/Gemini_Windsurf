@@ -17,12 +17,15 @@ namespace VanAn.CoreHub.Services
         ICustomerSegmentationService customerSegmentationService,
         ICustomerRepository customerRepository,
         ITenantProvider tenantProvider,
+        IRedemptionRepository redemptionRepository,
         ILogger<PromoCampaignService> logger) : IPromoCampaignService
     {
         private readonly IPromoCampaignRepository _campaignRepository = campaignRepository;
         private readonly ICustomerSegmentationService _customerSegmentationService = customerSegmentationService;
         private readonly ICustomerRepository _customerRepository = customerRepository;
         private readonly ITenantProvider _tenantProvider = tenantProvider;
+        // CRM-4: validates "Voucher" rewards — the catalog item must exist and be available.
+        private readonly IRedemptionRepository _redemptionRepository = redemptionRepository;
         private readonly ILogger<PromoCampaignService> _logger = logger;
 
         public async Task<IReadOnlyList<Customer>> PreviewSegmentAsync(CustomerSegmentCriteria criteria)
@@ -32,7 +35,8 @@ namespace VanAn.CoreHub.Services
         }
 
         public async Task<PromoCampaign> CreateCampaignAsync(
-            string title, string message, string? url, CustomerSegmentCriteria criteria)
+            string title, string message, string? url, CustomerSegmentCriteria criteria,
+            CampaignReward? reward = null)
         {
             if (string.IsNullOrWhiteSpace(title))
                 throw new ArgumentException("Title is required.", nameof(title));
@@ -47,9 +51,11 @@ namespace VanAn.CoreHub.Services
             // 2. Snapshot criteria for audit trail
             string segmentJson = JsonSerializer.Serialize(criteria);
 
-            // 3. Create campaign entity
+            // 3. Create campaign entity (CRM-4: attach reward before persist — ConfigureReward requires Status="Pending")
             var tenantId = new TenantId(_tenantProvider.TenantId);
             var campaign = new PromoCampaign(tenantId, title, message, url, customers.Count, segmentJson);
+            if (reward is not null)
+                await ApplyRewardAsync(campaign, reward);
             campaign = await _campaignRepository.AddAsync(campaign);
 
             // 4. Create recipient records (one per customer)
@@ -68,7 +74,8 @@ namespace VanAn.CoreHub.Services
         /// unknown/inactive/inaccessible IDs are silently skipped (defensive — UI only shows active customers).
         /// </summary>
         public async Task<PromoCampaign> CreateCampaignAsync(
-            string title, string message, string? url, IReadOnlyList<Guid> selectedCustomerIds)
+            string title, string message, string? url, IReadOnlyList<Guid> selectedCustomerIds,
+            CampaignReward? reward = null)
         {
             if (string.IsNullOrWhiteSpace(title))
                 throw new ArgumentException("Title is required.", nameof(title));
@@ -90,9 +97,11 @@ namespace VanAn.CoreHub.Services
             // 2. Snapshot explicit ID list for audit trail (segment criteria not applicable here)
             string segmentJson = JsonSerializer.Serialize(new { kind = "explicit", ids = selectedCustomerIds.Distinct().ToArray() });
 
-            // 3. Create campaign entity
+            // 3. Create campaign entity (CRM-4: attach reward before persist — ConfigureReward requires Status="Pending")
             var tenantId = new TenantId(_tenantProvider.TenantId);
             var campaign = new PromoCampaign(tenantId, title, message, url, resolved.Count, segmentJson);
+            if (reward is not null)
+                await ApplyRewardAsync(campaign, reward);
             campaign = await _campaignRepository.AddAsync(campaign);
 
             // 4. Create recipient records (one per resolved customer)
@@ -102,6 +111,25 @@ namespace VanAn.CoreHub.Services
             _logger.LogInformation("CreateCampaign(explicit): campaign {CampaignId} created with {Count} recipients (title='{Title}')",
                 campaign.Id, resolved.Count, title);
             return campaign;
+        }
+
+        /// <summary>
+        /// CRM-4: validates + applies the reward to a Pending campaign.
+        /// "Voucher" rewards require an existing, available RedemptionCatalogItem —
+        /// throws InvalidOperationException otherwise so the campaign is never created
+        /// with a reward it cannot grant.
+        /// </summary>
+        private async Task ApplyRewardAsync(PromoCampaign campaign, CampaignReward reward)
+        {
+            if (reward.Type == "Voucher")
+            {
+                if (!reward.CatalogItemId.HasValue)
+                    throw new ArgumentException("Voucher reward requires a catalog item.", nameof(reward));
+                RedemptionCatalogItem? item = await _redemptionRepository.GetCatalogItemByIdAsync(reward.CatalogItemId.Value);
+                if (item is null || !item.IsAvailable)
+                    throw new InvalidOperationException("Sản phẩm tặng kèm không tồn tại hoặc không còn khả dụng (hết hàng/hết hạn).");
+            }
+            campaign.ConfigureReward(reward.Type, reward.Points, reward.CatalogItemId);
         }
 
         public Task<PromoCampaign?> GetCampaignAsync(Guid id)

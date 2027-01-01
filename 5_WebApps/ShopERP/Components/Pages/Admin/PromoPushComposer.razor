@@ -1,5 +1,8 @@
 ﻿@* AF-P3-T1: Extracted from CustomerList.razor — pure modal composer for promo push campaigns. *@
 @using VanAn.UI.Platform.Components
+@using VanAn.Shared.Domain
+@using VanAn.Shared.Services
+@inject IRedemptionService RedemptionService
 
 @if (Show)
 {
@@ -25,6 +28,43 @@
                     <div class="mb-3">
                         <label class="form-label">Link đích (tùy chọn)</label>
                         <input class="form-control" @bind="_url" placeholder="/rewards hoặc https://..." />
+                    </div>
+                    @* CRM-4: optional per-recipient reward granted after a successful send. *@
+                    <div class="mb-3">
+                        <label class="form-label">Thưởng kèm</label>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="promoReward" id="rewardNone"
+                                   checked="@(_rewardType == "none")" @onchange="@(() => _rewardType = "none")" />
+                            <label class="form-check-label" for="rewardNone">Không</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="promoReward" id="rewardPoints"
+                                   checked="@(_rewardType == "points")" @onchange="@(() => _rewardType = "points")" />
+                            <label class="form-check-label" for="rewardPoints">Điểm thưởng</label>
+                        </div>
+                        @if (_rewardType == "points")
+                        {
+                            <input type="number" class="form-control mt-1" @bind="_rewardPoints" min="1" placeholder="Số điểm (vd: 50)" />
+                        }
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="promoReward" id="rewardVoucher"
+                                   checked="@(_rewardType == "voucher")" @onchange="@(() => _rewardType = "voucher")" />
+                            <label class="form-check-label" for="rewardVoucher">Tặng voucher</label>
+                        </div>
+                        @if (_rewardType == "voucher")
+                        {
+                            <select class="form-select mt-1" @bind="_rewardCatalogItemIdStr">
+                                <option value="">— Chọn quà tặng —</option>
+                                @foreach (var item in _catalogItems ?? Array.Empty<RedemptionCatalogItem>())
+                                {
+                                    <option value="@item.Id">@item.ProductName (@item.PointsRequired điểm)</option>
+                                }
+                            </select>
+                            @if (_catalogItems is { Count: 0 })
+                            {
+                                <div class="form-text text-muted">Chưa có quà tặng nào trong danh mục đổi điểm.</div>
+                            }
+                        }
                     </div>
                     @if (!string.IsNullOrEmpty(ErrorMessage))
                     {
@@ -71,8 +111,13 @@
     private string _title = string.Empty;
     private string _message = string.Empty;
     private string _url = string.Empty;
+    private string _rewardType = "none"; // none | points | voucher
+    private int? _rewardPoints;
+    private string _rewardCatalogItemIdStr = string.Empty;
+    private IReadOnlyList<RedemptionCatalogItem>? _catalogItems;
+    private bool _catalogLoadAttempted;
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
         // Reset form fields each time the modal is opened (Show transitions to true).
         if (Show)
@@ -80,15 +125,44 @@
             _title = string.Empty;
             _message = string.Empty;
             _url = string.Empty;
+            _rewardType = "none";
+            _rewardPoints = null;
+            _rewardCatalogItemIdStr = string.Empty;
+
+            // CRM-4: load active redemption catalog once (first show) for the voucher dropdown.
+            if (!_catalogLoadAttempted)
+            {
+                _catalogLoadAttempted = true;
+                try
+                {
+                    _catalogItems = await RedemptionService.GetActiveCatalogAsync();
+                }
+                catch
+                {
+                    _catalogItems = Array.Empty<RedemptionCatalogItem>();
+                }
+            }
         }
     }
 
     private async Task SubmitAsync()
     {
         if (IsSubmitting) return;
-        await OnSubmit.InvokeAsync(new PromoPushPayload(_title, _message, _url));
+        // Map internal radio values to domain reward types: none → "none" (parent treats as no reward).
+        string rewardType = _rewardType switch
+        {
+            "points" => "Points",
+            "voucher" => "Voucher",
+            _ => "none"
+        };
+        Guid? catalogItemId = Guid.TryParse(_rewardCatalogItemIdStr, out Guid parsed) ? parsed : null;
+        await OnSubmit.InvokeAsync(new PromoPushPayload(_title, _message, _url, rewardType, _rewardPoints, catalogItemId));
     }
 
-    /// <summary>Payload delivered to the parent via OnSubmit.</summary>
-    public sealed record PromoPushPayload(string Title, string Message, string Url);
+    /// <summary>
+    /// Payload delivered to the parent via OnSubmit.
+    /// CRM-4: RewardType "none" | "Points" | "Voucher"; RewardPoints/CatalogItemId carry the reward config.
+    /// </summary>
+    public sealed record PromoPushPayload(string Title, string Message, string Url,
+        string RewardType = "none", int? RewardPoints = null, Guid? RewardCatalogItemId = null);
 }

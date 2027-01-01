@@ -6,6 +6,7 @@ using VanAn.CoreHub.Domain.Repositories;
 using VanAn.CoreHub.Services;
 using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Common;
+using VanAn.ShopERP.Modules.Crm;
 
 namespace VanAn.ShopERP.Services
 {
@@ -14,6 +15,8 @@ namespace VanAn.ShopERP.Services
     /// to each recipient (batch 50, 100ms delay between sends to avoid push provider rate limits).
     /// Outbox pattern: campaign stays Pending → Processing → Completed/Failed.
     /// Per-recipient tracking: PromoCampaignRecipient.Status (Pending/Sent/Failed).
+    /// CRM-4: after a successful send (MarkSent), grants the configured campaign reward
+    /// (points/voucher) via ICampaignRewardService — best-effort, failures only log.
     /// </summary>
     public class PromoCampaignJob : BackgroundService
     {
@@ -77,13 +80,16 @@ namespace VanAn.ShopERP.Services
 
             // E17: resolve push service only when there is real work — avoids ctor noise every 30s poll.
             var pushNotificationService = scope.ServiceProvider.GetService<PushNotificationService>();
+            // CRM-4: reward service + tenant provider — resolved per cycle from the same scope.
+            var rewardService = scope.ServiceProvider.GetService<ICampaignRewardService>();
+            var tenantProvider = scope.ServiceProvider.GetService<ITenantProvider>();
 
             _logger.LogInformation("PromoCampaignJob: processing {Count} pending campaign(s)", pendingCampaigns.Count);
 
             foreach (var campaign in pendingCampaigns)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await ProcessOneCampaignAsync(campaign, campaignRepository, pushNotificationService, cancellationToken);
+                await ProcessOneCampaignAsync(campaign, campaignRepository, pushNotificationService, rewardService, tenantProvider, cancellationToken);
             }
         }
 
@@ -91,10 +97,16 @@ namespace VanAn.ShopERP.Services
             PromoCampaign campaign,
             IPromoCampaignRepository campaignRepository,
             PushNotificationService? pushNotificationService,
+            ICampaignRewardService? rewardService,
+            ITenantProvider? tenantProvider,
             CancellationToken cancellationToken)
         {
             _logger.LogInformation("PromoCampaignJob: starting campaign {CampaignId} ('{Title}') with {Total} recipients",
                 campaign.Id, campaign.Title, campaign.TotalRecipients);
+
+            // CRM-4: set tenant context for reward issuance (AddPointsAsync attribution +
+            // any tenant-scoped services). Background scope has no HTTP tenant claim.
+            tenantProvider?.SetTenant(campaign.TenantId.Value);
 
             campaign.MarkProcessing();
             _ = await campaignRepository.UpdateAsync(campaign);
@@ -143,6 +155,22 @@ namespace VanAn.ShopERP.Services
                                 // No active subscriptions — not an error, just no channel
                                 recipient.MarkSent(); // Mark as processed (no subscription = silently skipped)
                                 campaign.IncrementSent();
+                            }
+
+                            // CRM-4: grant the configured campaign reward (points/voucher) after MarkSent.
+                            // Best-effort: a reward failure must NOT mark the recipient failed —
+                            // own try/catch, log warning, continue.
+                            if (rewardService != null)
+                            {
+                                try
+                                {
+                                    _ = await rewardService.GrantRewardAsync(campaign, recipient, cancellationToken);
+                                }
+                                catch (Exception rex)
+                                {
+                                    _logger.LogWarning(rex, "PromoCampaignJob: reward grant failed for recipient {RecipientId} (campaign {CampaignId}, type {RewardType})",
+                                        recipient.Id, campaign.Id, campaign.RewardType);
+                                }
                             }
                         }
                         catch (Exception ex)

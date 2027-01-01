@@ -11,18 +11,26 @@ namespace VanAn.Shared.Services
         /// <summary>Preview segment (dry-run filter) — returns matching customers without creating a campaign.</summary>
         Task<IReadOnlyList<Customer>> PreviewSegmentAsync(CustomerSegmentCriteria criteria);
 
-        /// <summary>Create a new campaign + recipient records. Returns campaign with TotalRecipients count.</summary>
+        /// <summary>
+        /// Create a new campaign + recipient records. Returns campaign with TotalRecipients count.
+        /// CRM-4: optional <paramref name="reward"/> configures the per-recipient reward
+        /// ("Points" → loyalty points; "Voucher" → catalog gift voucher) granted on send.
+        /// </summary>
         Task<PromoCampaign> CreateCampaignAsync(
-            string title, string message, string? url, CustomerSegmentCriteria criteria);
+            string title, string message, string? url, CustomerSegmentCriteria criteria,
+            CampaignReward? reward = null);
 
         /// <summary>
         /// AF-P2-T1/T2: Create a new campaign targeting an explicit list of customer IDs
         /// (per-row "Gửi" + bulk select). Recipients are resolved by ICustomerRepository.GetByIdAsync
         /// (tenant-scoped, active, non-deleted). Unknown/inactive IDs are silently skipped.
         /// SegmentSnapshotJson captures the explicit ID list for audit trail.
+        /// CRM-4: optional <paramref name="reward"/> configures the per-recipient reward
+        /// ("Points" → loyalty points; "Voucher" → catalog gift voucher) granted on send.
         /// </summary>
         Task<PromoCampaign> CreateCampaignAsync(
-            string title, string message, string? url, IReadOnlyList<Guid> selectedCustomerIds);
+            string title, string message, string? url, IReadOnlyList<Guid> selectedCustomerIds,
+            CampaignReward? reward = null);
 
         /// <summary>Get campaign by ID.</summary>
         Task<PromoCampaign?> GetCampaignAsync(Guid id);

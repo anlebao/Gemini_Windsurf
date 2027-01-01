@@ -13,6 +13,7 @@
 @inject ICustomerRepository CustomerRepository
 @inject ILoyaltyRewardsService LoyaltyRewardsService
 @inject IPushSubscriptionRepository PushSubscriptionRepository
+@inject VanAn.ShopERP.Modules.Crm.ICrmSegmentService CrmSegmentService
 @inject ILogger<CustomerList> Logger
 
 @attribute [Authorize(Policy = "OwnerOnly")]
@@ -29,6 +30,34 @@
     {
         <VanAAlert Type="@_alertType" Message="@_alertMessage" OnClose="() => _alertMessage = string.Empty" />
     }
+
+    @* === CRM-5: Retention strip — phân loại khách + win-back 1-click === *@
+    <VanACard Header="Phân loại khách hàng" data-testid="retention-strip">
+        @if (_segmentCounts is null)
+        {
+            <div class="text-muted small">Đang tải phân loại…</div>
+        }
+        else
+        {
+            <div class="d-flex flex-wrap gap-2">
+                @foreach (var seg in _segmentCounts)
+                {
+                    <button type="button"
+                            class="btn btn-sm @(_activeTag == seg.Key ? "btn-primary" : "btn-outline-secondary")"
+                            data-testid="tag-chip-@seg.Key"
+                            @onclick="() => ApplyTagFilterAsync(seg.Key)">
+                        @seg.Label <span class="badge bg-light text-dark">@seg.Count</span>
+                    </button>
+                }
+                @if (_activeTag is not null)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-danger"
+                            data-testid="tag-chip-clear"
+                            @onclick="ClearTagFilterAsync">× Bỏ phân loại</button>
+                }
+            </div>
+        }
+    </VanACard>
 
     @* === Filter Bar === *@
     <VanACard Title="Bộ lọc khách hàng">
@@ -66,6 +95,37 @@
             <div class="col-md-3 d-flex align-items-end gap-2">
                 <VanAButton Variant="primary" OnClick="ApplyFilter">Lọc</VanAButton>
                 <VanAButton Variant="secondary" OnClick="ClearFilter">Xóa lọc</VanAButton>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Phân loại đã lưu</label>
+                <div class="input-group input-group-sm">
+                    <select class="form-select" @bind="_selectedSavedSegmentId" data-testid="saved-segment-select">
+                        <option value="">— Chọn —</option>
+                        @foreach (var s in _savedSegments)
+                        {
+                            <option value="@s.Id">@s.Name</option>
+                        }
+                    </select>
+                    <button class="btn btn-outline-primary" type="button"
+                            data-testid="saved-segment-apply"
+                            @onclick="ApplySavedSegmentAsync"
+                            disabled="@(string.IsNullOrEmpty(_selectedSavedSegmentId))">Áp dụng</button>
+                    <button class="btn btn-outline-secondary" type="button"
+                            data-testid="saved-segment-delete"
+                            @onclick="DeleteSavedSegmentAsync"
+                            disabled="@(string.IsNullOrEmpty(_selectedSavedSegmentId))" title="Xóa phân loại">×</button>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Lưu bộ lọc hiện tại</label>
+                <div class="input-group input-group-sm">
+                    <input type="text" class="form-control" @bind="_newSegmentName"
+                           placeholder="Tên phân loại" data-testid="saved-segment-name" />
+                    <button class="btn btn-outline-primary" type="button"
+                            data-testid="saved-segment-save"
+                            @onclick="SaveCurrentFilterAsync"
+                            disabled="@(string.IsNullOrWhiteSpace(_newSegmentName))">Lưu</button>
+                </div>
             </div>
             <div class="col-md-3 d-flex align-items-end gap-2 flex-wrap">
                 <VanAButton Variant="primary" OnClick="OpenPromoModalFromFilter" Disabled="@(_filteredCustomers.Count == 0)">
@@ -142,9 +202,13 @@
                                     }
                                 </td>
                                 <td class="text-center">
-                                    <VanAButton Variant="secondary" OnClick="@(() => OpenPromoModalForSingle(c))">
-                                        <i class="bi bi-send"></i> Gửi
-                                    </VanAButton>
+                                    <div class="btn-group btn-group-sm">
+                                        <a href="/admin/customers/@c.Id" class="btn btn-sm btn-outline-primary"
+                                           data-testid="customer-detail-link">Chi tiết</a>
+                                        <VanAButton Variant="secondary" OnClick="@(() => OpenPromoModalForSingle(c))">
+                                            <i class="bi bi-send"></i> Gửi
+                                        </VanAButton>
+                                    </div>
                                 </td>
                             </tr>
                         }
@@ -195,6 +259,13 @@
     private decimal? _filterMinSpent;
     private decimal? _filterMaxSpent;
 
+    // CRM-5: auto-tag chips + saved segments state
+    private IReadOnlyList<VanAn.ShopERP.Modules.Crm.SegmentCount>? _segmentCounts;
+    private string? _activeTag;
+    private IReadOnlyList<VanAn.ShopERP.Modules.Crm.SavedSegment> _savedSegments = [];
+    private string? _selectedSavedSegmentId;
+    private string? _newSegmentName;
+
     // AF-P2-T2: selection state (across all pages — survives pagination)
     private HashSet<Guid> _selectedCustomerIds = new();
 
@@ -211,6 +282,16 @@
     protected override async Task OnInitializedAsync()
     {
         _filterBirthdayMonth = DateTime.UtcNow.Month; // Default = current month
+        try
+        {
+            _segmentCounts = await CrmSegmentService.GetAutoTagCountsAsync();
+            _savedSegments = (await CrmSegmentService.GetSavedSegmentsAsync()).ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to load CRM segment data — continuing without chips");
+            _segmentCounts = [];
+        }
         await LoadCustomers();
     }
 
@@ -231,9 +312,19 @@
                 MinTotalSpent: _filterMinSpent,
                 MaxTotalSpent: _filterMaxSpent);
 
-            IReadOnlyList<Customer> customers = hasFilter
-                ? await CustomerSegmentationService.GetCustomersBySegmentAsync(criteria)
-                : await CustomerRepository.GetAllActiveAsync();
+            // CRM-5: active auto-tag overrides the criteria path (tag predicates
+            // include segments the criteria record can't express — vip/new).
+            IReadOnlyList<Customer> customers;
+            if (_activeTag is not null)
+            {
+                customers = await CrmSegmentService.GetCustomersByTagAsync(_activeTag);
+            }
+            else
+            {
+                customers = hasFilter
+                    ? await CustomerSegmentationService.GetCustomersBySegmentAsync(criteria)
+                    : await CustomerRepository.GetAllActiveAsync();
+            }
 
             // AF-P2-T5: batch-load push subscription CustomerIds once per load
             var pushSubs = await PushSubscriptionRepository.GetAllActiveAsync();
@@ -243,18 +334,23 @@
                 if (ps.IsActive && !ps.IsDeleted) pushCustomerIds.Add(ps.CustomerId);
             }
 
+            // CRM-5: batch-load point balances once (was per-customer N+1)
+            var allRewards = await LoyaltyRewardsService.GetAllRewardsAsync();
+            var pointsByCustomer = allRewards
+                .GroupBy(r => r.CustomerId)
+                .ToDictionary(g => g.Key, g => g.Sum(r => r.PointBalance));
+
             // Enrich with loyalty point balance + push subscription flag
             _filteredCustomers = new List<CustomerRow>(customers.Count);
             foreach (var c in customers)
             {
-                var rewards = await LoyaltyRewardsService.GetCustomerRewardsAsync(c.Id);
                 _filteredCustomers.Add(new CustomerRow
                 {
                     Id = c.Id,
                     FullName = c.FullName,
                     PhoneNumber = c.PhoneNumber,
                     CustomerTier = c.CustomerTier,
-                    PointBalance = rewards?.PointBalance ?? 0,
+                    PointBalance = pointsByCustomer.GetValueOrDefault(c.Id),
                     TotalSpent = c.TotalSpent,
                     LastOrderDate = c.LastOrderDate,
                     Birthday = c.Birthday,
@@ -292,6 +388,7 @@
 
     private async Task ApplyFilter()
     {
+        _activeTag = null; // manual criteria overrides tag mode
         _page = 1;
         await LoadCustomers();
     }
@@ -304,8 +401,69 @@
         _filterBirthdayMonth = DateTime.UtcNow.Month;
         _filterMinSpent = null;
         _filterMaxSpent = null;
+        _activeTag = null;
         _page = 1;
         await LoadCustomers();
+    }
+
+    // === CRM-5: auto-tag chips + saved segments ===
+
+    private async Task ApplyTagFilterAsync(string tagKey)
+    {
+        _activeTag = tagKey;
+        _page = 1;
+        await LoadCustomers();
+    }
+
+    private async Task ClearTagFilterAsync()
+    {
+        _activeTag = null;
+        _page = 1;
+        await LoadCustomers();
+    }
+
+    private async Task ApplySavedSegmentAsync()
+    {
+        if (string.IsNullOrEmpty(_selectedSavedSegmentId)) return;
+        var seg = _savedSegments.FirstOrDefault(s => s.Id.ToString() == _selectedSavedSegmentId);
+        if (seg is null) return;
+
+        var c = seg.Criteria;
+        _filterMinPoints = c.MinPointBalance;
+        _filterMaxPoints = c.MaxPointBalance;
+        _filterLastOrderDays = c.LastOrderWithinDays;
+        _filterBirthdayMonth = c.BirthdayMonth ?? 0;
+        _filterMinSpent = c.MinTotalSpent;
+        _filterMaxSpent = c.MaxTotalSpent;
+        _activeTag = null;
+        _page = 1;
+        await LoadCustomers();
+    }
+
+    private async Task SaveCurrentFilterAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_newSegmentName)) return;
+        var criteria = new CustomerSegmentCriteria(
+            MinPointBalance: _filterMinPoints,
+            MaxPointBalance: _filterMaxPoints,
+            LastOrderWithinDays: _filterLastOrderDays,
+            BirthdayMonth: _filterBirthdayMonth > 0 ? _filterBirthdayMonth : null,
+            MinTotalSpent: _filterMinSpent,
+            MaxTotalSpent: _filterMaxSpent);
+        var saved = await CrmSegmentService.SaveSegmentAsync(_newSegmentName.Trim(), criteria);
+        _savedSegments = [.. _savedSegments, saved];
+        _newSegmentName = null;
+        _alertMessage = $"Đã lưu phân loại '{saved.Name}'.";
+        _alertType = "success";
+    }
+
+    private async Task DeleteSavedSegmentAsync()
+    {
+        if (string.IsNullOrEmpty(_selectedSavedSegmentId)) return;
+        var id = Guid.Parse(_selectedSavedSegmentId);
+        await CrmSegmentService.DeleteSegmentAsync(id);
+        _savedSegments = _savedSegments.Where(s => s.Id != id).ToList();
+        _selectedSavedSegmentId = null;
     }
 
     private void PrevPage()
@@ -395,6 +553,11 @@
         _promoSubmitting = true;
         try
         {
+            // CRM-4/5: map composer reward payload ("none" → no reward)
+            CampaignReward? reward = payload.RewardType is "Points" or "Voucher"
+                ? new CampaignReward(payload.RewardType, payload.RewardPoints, payload.RewardCatalogItemId)
+                : null;
+
             PromoCampaign campaign;
             if (_promoMode == PromoMode.Selection && _promoSelectionIds is { Count: > 0 })
             {
@@ -402,7 +565,16 @@
                 campaign = await PromoCampaignService.CreateCampaignAsync(
                     payload.Title, payload.Message,
                     string.IsNullOrWhiteSpace(payload.Url) ? null : payload.Url,
-                    _promoSelectionIds);
+                    _promoSelectionIds, reward);
+            }
+            else if (_activeTag is not null)
+            {
+                // CRM-5: tag-filtered list — recipients must match the visible set exactly
+                var tagCustomers = await CrmSegmentService.GetCustomersByTagAsync(_activeTag);
+                campaign = await PromoCampaignService.CreateCampaignAsync(
+                    payload.Title, payload.Message,
+                    string.IsNullOrWhiteSpace(payload.Url) ? null : payload.Url,
+                    tagCustomers.Select(c => c.Id).ToList(), reward);
             }
             else
             {
@@ -418,7 +590,7 @@
                 campaign = await PromoCampaignService.CreateCampaignAsync(
                     payload.Title, payload.Message,
                     string.IsNullOrWhiteSpace(payload.Url) ? null : payload.Url,
-                    criteria);
+                    criteria, reward);
             }
 
             _showPromoModal = false;

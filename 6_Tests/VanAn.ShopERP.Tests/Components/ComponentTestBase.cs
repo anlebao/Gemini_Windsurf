@@ -101,6 +101,17 @@ public class ComponentTestBase : TestContext
         // FinancialReports hub (W3): IDnsnBookService — mock by default.
         Services.AddSingleton<IDnsnBookService>(_ => new Mock<IDnsnBookService>().Object);
 
+        // CRM (T2 rule — CustomerList [Inject]): default loose mocks so existing
+        // CustomerList tests keep working; tests override via Services.AddSingleton re-registration.
+        Services.AddSingleton<VanAn.ShopERP.Modules.Crm.ICrmSegmentService>(
+            _ => new Mock<VanAn.ShopERP.Modules.Crm.ICrmSegmentService>().Object);
+        Services.AddSingleton<VanAn.ShopERP.Modules.Crm.ICrmCustomerService>(
+            _ => new Mock<VanAn.ShopERP.Modules.Crm.ICrmCustomerService>().Object);
+
+        // CRM-4 (T2 rule — PromoPushComposer [Inject] IRedemptionService for reward catalog).
+        Services.AddSingleton<VanAn.Shared.Services.IRedemptionService>(
+            _ => new Mock<VanAn.Shared.Services.IRedemptionService>().Object);
+
         // Register VanAnDbContext (PG) mock — required by UserHeader/NavMenu/Sitemap
         // (2026-10-09 fix: tenant name đọc TRỰC TIẾP từ PG — source of truth, không qua SQLite mirror).
         // Mock instance: constructor chỉ lưu options; query Tenants sẽ trả null → component catch (fallback giữ chuỗi gốc).

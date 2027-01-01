@@ -95,6 +95,13 @@
                             {
                                 <tr>
                                     <td colspan="8" class="bg-light">
+                                        @if (_campaignPerf.TryGetValue(c.Id, out var perf) && perf is not null)
+                                        {
+                                            var perfPct = perf.Sent > 0 ? (int)Math.Round((double)perf.ReturnedWithin7d / perf.Sent * 100) : 0;
+                                            <div class="small text-muted mb-2" data-testid="campaign-perf">
+                                                <i class="bi bi-graph-up"></i> Đã gửi @perf.Sent/@perf.Total · @perf.ReturnedWithin7d khách quay lại trong 7 ngày (@perfPct%)@(perf.Failed > 0 ? $" · {perf.Failed} lỗi" : "")
+                                            </div>
+                                        }
                                         @if (_recipientLoadingFor == c.Id)
                                         {
                                             <div class="text-center py-2"><div class="spinner-border spinner-border-sm"></div> Đang tải danh sách người nhận…</div>
@@ -114,7 +121,7 @@
                                                     @foreach (var r in recipients)
                                                     {
                                                         <tr>
-                                                            <td>@r.CustomerName</td>
+                                                            <td><a href="/admin/customers/@r.CustomerId">@r.CustomerName</a></td>
                                                             <td>@RenderRecipientStatusBadge(r.Status)</td>
                                                             <td>@(r.SentAt?.ToString("dd/MM/yyyy HH:mm") ?? "—")</td>
                                                             <td class="text-danger small">@(r.ErrorMessage ?? "—")</td>
@@ -166,6 +173,9 @@
     private Dictionary<Guid, int> _recipientPage = new();
     private Guid? _recipientLoadingFor;
     private const int RecipientPageSize = 20;
+
+    // CRM-3 (D5): campaign effectiveness — loaded once per expanded campaign, cached by campaignId.
+    private Dictionary<Guid, CampaignPerformance?> _campaignPerf = new();
 
     // AF-P2-T3: auto-refresh timer
     private PeriodicTimer? _refreshTimer;
@@ -306,9 +316,29 @@
         }
 
         _expandedCampaignIds.Add(campaignId);
+        var loads = new List<Task>();
         if (!_recipientRows.ContainsKey(campaignId))
         {
-            await LoadRecipientsAsync(campaignId);
+            loads.Add(LoadRecipientsAsync(campaignId));
+        }
+        if (!_campaignPerf.ContainsKey(campaignId))
+        {
+            loads.Add(LoadCampaignPerformanceAsync(campaignId));
+        }
+        await Task.WhenAll(loads);
+    }
+
+    // CRM-3 (D5): delivery + 7-day-return effectiveness for the expanded campaign.
+    private async Task LoadCampaignPerformanceAsync(Guid campaignId)
+    {
+        try
+        {
+            _campaignPerf[campaignId] = await PromoCampaignService.GetCampaignPerformanceAsync(campaignId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load campaign performance for {CampaignId}", campaignId);
+            _campaignPerf[campaignId] = null;
         }
     }
 
