@@ -332,6 +332,8 @@ Khi bạn thường xuyên lọc cùng 1 điều kiện (vd: "khách chi > 500k 
 
 Bấm **Lọc** để áp dụng, **Xóa lọc** để reset.
 
+> **Lưu ý quan trọng — danh sách mặc định:** Khi mới mở trang, bộ lọc **"Sinh nhật trong tháng"** đang được đặt sẵn ở **tháng hiện tại** → trang chỉ hiện khách sinh nhật tháng này. Nếu thấy danh sách trống ("Không có khách hàng nào thỏa bộ lọc"), chọn **"— Tất cả —"** ở ô Sinh nhật trong tháng rồi bấm **Lọc** để xem toàn bộ khách. Nút **Xóa lọc** cũng trả về mặc định tháng hiện tại (không phải "tất cả"). Cách nhanh hơn: bấm chip **Khách mới** ở thanh phân loại trên cùng (bỏ qua bộ lọc thủ công).
+
 **Bảng kết quả** hiển thị các cột:
 - Checkbox chọn (cho bulk action)
 - Họ tên, Điện thoại, Hạng (tier), Điểm, Tổng chi
