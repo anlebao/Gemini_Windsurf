@@ -1728,8 +1728,14 @@ namespace VanAn.Shared.Domain
         public DateTime? FulfilledAt { get; protected set; }
         public DateTime? CancelledAt { get; protected set; }
         public string? Notes { get; protected set; }
+        // CRM-4 (2027-01-01): "Customer" (đổi điểm) or "Campaign" (campaign voucher grant, PointsSpent=0).
+        public string Source { get; protected set; } = "Customer";
+        public Guid? PromoCampaignId { get; protected set; }
 
         protected RedemptionRecord() { }
+
+        // CRM-4: internal ctor for the campaign-grant factory (bypasses pointsSpent>0 of the public ctor).
+        private RedemptionRecord(TenantId tenantId) : base(tenantId) { }
 
         public RedemptionRecord(TenantId tenantId, Guid customerId, Guid catalogItemId, int pointsSpent)
             : base(tenantId)
@@ -1743,6 +1749,32 @@ namespace VanAn.Shared.Domain
             PointsSpent = pointsSpent;
             Status = "Pending";
             RedeemedAt = DateTime.UtcNow;
+        }
+
+        /// <summary>
+        /// CRM-4: campaign-granted redemption — gift voucher issued by a promo campaign.
+        /// PointsSpent=0 (no points deducted), immediately Fulfilled, Source="Campaign".
+        /// This is the ONLY path allowed to create a 0-point record — the public ctor stays strict.
+        /// </summary>
+        public static RedemptionRecord CreateCampaignGrant(TenantId tenantId, Guid customerId, Guid catalogItemId, Guid promoCampaignId)
+        {
+            if (customerId == Guid.Empty) throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+            if (catalogItemId == Guid.Empty) throw new ArgumentException("CatalogItemId cannot be empty.", nameof(catalogItemId));
+            if (promoCampaignId == Guid.Empty) throw new ArgumentException("PromoCampaignId cannot be empty.", nameof(promoCampaignId));
+
+            var record = new RedemptionRecord(tenantId)
+            {
+                CustomerId = customerId,
+                CatalogItemId = catalogItemId,
+                PointsSpent = 0,
+                Source = "Campaign",
+                PromoCampaignId = promoCampaignId,
+                Status = "Fulfilled",
+                FulfilledAt = DateTime.UtcNow,
+                RedeemedAt = DateTime.UtcNow,
+                Notes = $"Campaign grant: {promoCampaignId}"
+            };
+            return record;
         }
 
         public void AssignVoucher(Guid voucherId)
@@ -1844,8 +1876,42 @@ namespace VanAn.Shared.Domain
         public string? SegmentSnapshotJson { get; protected set; }     // Criteria used (audit trail)
         public string? ErrorMessage { get; protected set; }
 
+        // CRM-4 (2027-01-01): campaign reward — granted to each recipient on successful send.
+        // RewardType: null/"Points"/"Voucher". Points → LoyaltyRewards.AddPointsAsync.
+        // Voucher → campaign-grant RedemptionRecord (Source="Campaign", 0 points) + Voucher
+        // issued from RewardCatalogItemId (expiry = item.VoucherExpiryDays).
+        public string? RewardType { get; protected set; }
+        public int? RewardPoints { get; protected set; }
+        public Guid? RewardCatalogItemId { get; protected set; }
+
         // Internal constructor for EF Core
         protected PromoCampaign() { }
+
+        /// <summary>CRM-4: attach a reward to this campaign. Type "Points" requires points>0;
+        /// type "Voucher" requires a RedemptionCatalogItem id. null/empty type clears reward.</summary>
+        public void ConfigureReward(string? rewardType, int? rewardPoints, Guid? rewardCatalogItemId)
+        {
+            if (Status is not "Pending") throw new InvalidOperationException("Reward can only be configured before campaign processing starts.");
+            if (string.IsNullOrWhiteSpace(rewardType))
+            {
+                RewardType = null; RewardPoints = null; RewardCatalogItemId = null;
+            }
+            else if (rewardType == "Points")
+            {
+                if (!rewardPoints.HasValue || rewardPoints.Value <= 0) throw new ArgumentOutOfRangeException(nameof(rewardPoints));
+                RewardType = "Points"; RewardPoints = rewardPoints.Value; RewardCatalogItemId = null;
+            }
+            else if (rewardType == "Voucher")
+            {
+                if (!rewardCatalogItemId.HasValue) throw new ArgumentNullException(nameof(rewardCatalogItemId));
+                RewardType = "Voucher"; RewardPoints = null; RewardCatalogItemId = rewardCatalogItemId.Value;
+            }
+            else
+            {
+                throw new ArgumentException($"Unknown reward type '{rewardType}'.", nameof(rewardType));
+            }
+            UpdateAudit();
+        }
 
         public PromoCampaign(TenantId tenantId, string title, string message, string? url,
             int totalRecipients, string? segmentSnapshotJson) : base(tenantId)
@@ -1900,6 +1966,8 @@ namespace VanAn.Shared.Domain
         public string Status { get; protected set; } = "Pending";  // Pending/Sent/Failed
         public DateTime? SentAt { get; protected set; }
         public string? ErrorMessage { get; protected set; }
+        // CRM-4: voucher issued to this recipient when the campaign has a Voucher reward.
+        public Guid? VoucherId { get; protected set; }
 
         protected PromoCampaignRecipient() { }
 
@@ -1920,6 +1988,14 @@ namespace VanAn.Shared.Domain
         {
             Status = "Failed";
             ErrorMessage = error;
+            UpdateAudit();
+        }
+
+        /// <summary>CRM-4: link the voucher issued as this campaign's reward.</summary>
+        public void AttachVoucher(Guid voucherId)
+        {
+            if (voucherId == Guid.Empty) throw new ArgumentException("VoucherId cannot be empty.", nameof(voucherId));
+            VoucherId = voucherId;
             UpdateAudit();
         }
     }

@@ -116,6 +116,9 @@ public class OrderWorkflowTenantFormulaTests
         public Task<int> GetCountByDateRangeAsync(TenantId tenantId, DateTime startDate, DateTime endDate, CancellationToken cancellationToken = default)
             => _inner.GetCountByDateRangeAsync(tenantId, startDate, endDate, cancellationToken);
 
+        public Task<IEnumerable<Order>> GetByCustomerIdAsync(Guid customerId, TenantId tenantId, int take = 20, CancellationToken cancellationToken = default)
+            => _inner.GetByCustomerIdAsync(customerId, tenantId, take, cancellationToken);
+
         public Task<IEnumerable<Order>> GetByDeviceIdAndNullCustomerAsync(string deviceId, CancellationToken cancellationToken = default)
             => _inner.GetByDeviceIdAndNullCustomerAsync(deviceId, cancellationToken);
 

@@ -27,6 +27,9 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             builder.Property(e => e.CompletedAt);
             builder.Property(e => e.SegmentSnapshotJson);
             builder.Property(e => e.ErrorMessage).HasMaxLength(1000);
+            builder.Property(e => e.RewardType).HasMaxLength(20);
+            builder.Property(e => e.RewardPoints);
+            builder.Property(e => e.RewardCatalogItemId);
 
             builder.Property(e => e.TenantId).IsRequired();
 

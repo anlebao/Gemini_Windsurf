@@ -133,5 +133,22 @@ namespace VanAn.CoreHub.Services
             int failed = await _campaignRepository.GetRecipientCountByStatusAsync(campaignId, "Failed");
             return (pending, sent, failed);
         }
+
+        /// <inheritdoc />
+        public async Task<IReadOnlyList<CustomerCampaignEntry>> GetCampaignsForCustomerAsync(Guid customerId, int take = 20)
+        {
+            var rows = await _campaignRepository.GetCampaignsForCustomerAsync(customerId, take);
+            return rows.Select(x => new CustomerCampaignEntry(
+                x.Campaign.Id, x.Campaign.Title, x.Campaign.Status,
+                x.Recipient.Status, x.Recipient.SentAt, x.Campaign.CreatedAt)).ToList();
+        }
+
+        /// <inheritdoc />
+        public async Task<CampaignPerformance> GetCampaignPerformanceAsync(Guid campaignId)
+        {
+            var (pending, sent, failed) = await GetRecipientStatusSummaryAsync(campaignId);
+            int returned = await _campaignRepository.GetRecipientReturnCountAsync(campaignId, windowDays: 7);
+            return new CampaignPerformance(pending + sent + failed, sent, failed, pending, returned);
+        }
     }
 }

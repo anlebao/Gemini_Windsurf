@@ -27,6 +27,11 @@ namespace VanAn.CoreHub.Repositories
         Task<Order?> GetByIdWithIncludesIgnoreFiltersAsync(Guid orderId, CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// CRM-1: gets the most recent orders for a customer within a tenant (detail page order history).
+        /// </summary>
+        Task<IEnumerable<Order>> GetByCustomerIdAsync(Guid customerId, TenantId tenantId, int take = 20, CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// Gets all orders for a tenant
         /// </summary>
         Task<IEnumerable<Order>> GetByTenantAsync(TenantId tenantId, CancellationToken cancellationToken = default);

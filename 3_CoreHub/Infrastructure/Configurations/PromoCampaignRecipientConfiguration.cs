@@ -22,6 +22,7 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             builder.Property(e => e.Status).IsRequired().HasMaxLength(20).HasDefaultValue("Pending");
             builder.Property(e => e.SentAt);
             builder.Property(e => e.ErrorMessage).HasMaxLength(1000);
+            builder.Property(e => e.VoucherId);
 
             builder.Property(e => e.TenantId).IsRequired();
 

@@ -91,5 +91,53 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
             _ = Recipients.Update(recipient);
             _ = await _context.SaveChangesAsync();
         }
+
+        /// <inheritdoc />
+        public async Task<IReadOnlyList<(PromoCampaign Campaign, PromoCampaignRecipient Recipient)>> GetCampaignsForCustomerAsync(Guid customerId, int take = 20)
+        {
+            var rows = await Recipients
+                .Where(r => !r.IsDeleted && r.CustomerId == customerId)
+                .Join(Campaigns.Where(c => !c.IsDeleted),
+                    r => r.PromoCampaignId,
+                    c => c.Id,
+                    (r, c) => new { Campaign = c, Recipient = r })
+                .OrderByDescending(x => x.Campaign.CreatedAt)
+                .Take(take)
+                .ToListAsync();
+            return rows.Select(x => (x.Campaign, x.Recipient)).ToList();
+        }
+
+        /// <inheritdoc />
+        public async Task<int> GetRecipientReturnCountAsync(Guid campaignId, int windowDays)
+        {
+            // Distinct sent recipients who placed >=1 order within windowDays after their SentAt.
+            var sentRecipients = await Recipients
+                .Where(r => !r.IsDeleted && r.PromoCampaignId == campaignId && r.Status == "Sent" && r.SentAt != null)
+                .Select(r => new { r.CustomerId, SentAt = r.SentAt!.Value })
+                .ToListAsync();
+            if (sentRecipients.Count == 0) return 0;
+
+            var customerIds = sentRecipients.Select(r => r.CustomerId).Distinct().ToList();
+            var minSentAt = sentRecipients.Min(r => r.SentAt);
+            var maxEnd = sentRecipients.Max(r => r.SentAt).AddDays(windowDays);
+
+            // Narrow the order scan to the union window, then match per-recipient in memory
+            // (SQLite can't express per-row window joins cleanly; recipient sets are small).
+            var orders = await _context.Orders
+                .AsNoTracking()
+                .Where(o => o.CustomerId != null && customerIds.Contains(o.CustomerId.Value)
+                            && o.CreatedAt >= minSentAt && o.CreatedAt <= maxEnd)
+                .Select(o => new { o.CustomerId, o.CreatedAt })
+                .ToListAsync();
+
+            var ordersByCustomer = orders
+                .GroupBy(o => o.CustomerId!.Value)
+                .ToDictionary(g => g.Key, g => g.Select(o => o.CreatedAt).ToList());
+
+            int returned = sentRecipients.Count(r =>
+                ordersByCustomer.TryGetValue(r.CustomerId, out var dates)
+                && dates.Any(d => d >= r.SentAt && d <= r.SentAt.AddDays(windowDays)));
+            return returned;
+        }
     }
 }

@@ -25,6 +25,8 @@ namespace VanAn.CoreHub.Infrastructure.Configurations
             builder.Property(e => e.FulfilledAt);
             builder.Property(e => e.CancelledAt);
             builder.Property(e => e.Notes).HasMaxLength(1000);
+            builder.Property(e => e.Source).IsRequired().HasMaxLength(20).HasDefaultValue("Customer");
+            builder.Property(e => e.PromoCampaignId);
 
             builder.Property(e => e.TenantId).IsRequired();
 

@@ -46,6 +46,26 @@ namespace VanAn.CoreHub.Repositories
             }
         }
 
+        /// <inheritdoc />
+        public async Task<IEnumerable<Order>> GetByCustomerIdAsync(Guid customerId, TenantId tenantId, int take = 20, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                return await _context.Orders
+                    .AsNoTracking()
+                    .Include(o => o.Items)
+                    .Where(o => o.TenantId == tenantId && o.CustomerId == customerId)
+                    .OrderByDescending(o => o.CreatedAt)
+                    .Take(take)
+                    .ToListAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error getting orders for customer {CustomerId} tenant {TenantId}", customerId, tenantId.Value);
+                return new List<Order>();
+            }
+        }
+
         public async Task<IEnumerable<Order>> GetByDateRangeAsync(
             TenantId tenantId,
             DateTime startDate,

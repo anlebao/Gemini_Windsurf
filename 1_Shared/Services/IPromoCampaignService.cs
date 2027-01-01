@@ -38,5 +38,25 @@ namespace VanAn.Shared.Services
 
         /// <summary>Get recipient status summary (sent/failed/pending counts).</summary>
         Task<(int Pending, int Sent, int Failed)> GetRecipientStatusSummaryAsync(Guid campaignId);
+
+        /// <summary>
+        /// CRM-1/3: reverse lookup — campaigns a customer received (with per-recipient status), newest first.
+        /// Powers the "Chiến dịch đã nhận" section on the Customer 360 page.
+        /// </summary>
+        Task<IReadOnlyList<CustomerCampaignEntry>> GetCampaignsForCustomerAsync(Guid customerId, int take = 20);
+
+        /// <summary>
+        /// CRM-3: campaign effectiveness — delivery counts + recipients who ordered within 7 days of send.
+        /// </summary>
+        Task<CampaignPerformance> GetCampaignPerformanceAsync(Guid campaignId);
     }
+
+    /// <summary>CRM-1: one row of the customer-facing campaign history.</summary>
+    public sealed record CustomerCampaignEntry(
+        Guid CampaignId, string Title, string CampaignStatus,
+        string RecipientStatus, DateTime? SentAt, DateTime CreatedAt);
+
+    /// <summary>CRM-3: campaign delivery + return effectiveness.</summary>
+    public sealed record CampaignPerformance(
+        int Total, int Sent, int Failed, int Pending, int ReturnedWithin7d);
 }

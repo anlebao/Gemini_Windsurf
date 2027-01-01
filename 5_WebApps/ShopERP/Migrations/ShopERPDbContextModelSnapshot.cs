@@ -1720,169 +1720,6 @@ namespace VanAn.ShopERP.Migrations
                     b.ToTable("TenantDomains", (string)null);
                 });
 
-            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.PartnerNetwork", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("ActivatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Code")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CreatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("CreatedByUserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("DisplayName")
-                        .IsRequired()
-                        .HasMaxLength(120)
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid?>("ManagingHtxTenantId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("RegionCode")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("RegionName")
-                        .IsRequired()
-                        .HasMaxLength(120)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("ReviewedByUserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("Status")
-                        .IsConcurrencyToken()
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("StatusReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("UpdatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("Version")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
-                        .HasDefaultValue(1);
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Code")
-                        .IsUnique()
-                        .HasDatabaseName("UX_PartnerNetworks_Code");
-
-                    b.HasIndex("Status", "RegionCode")
-                        .HasDatabaseName("IX_PartnerNetworks_Status_Region");
-
-                    b.ToTable("PartnerNetworks", (string)null);
-                });
-
-            modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.PartnerNetworkAggregate.PartnerNetworkTenant", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("ApprovedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("ApprovedByUserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CreatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTime>("JoinedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("NetworkId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("RemovedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("Role")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("Status")
-                        .IsConcurrencyToken()
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("StatusReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("TenantIdValue")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("TrustBusinessLicenseCredentials")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("TrustHtxMemberCredentials")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("TrustPlatformCredentials")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("UpdatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("Version")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
-                        .HasDefaultValue(1);
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("NetworkId", "TenantIdValue")
-                        .IsUnique()
-                        .HasDatabaseName("UX_PartnerNetworkTenants_Active_Network_Tenant")
-                        .HasFilter("\"Status\" IN (1, 2, 3)");
-
-                    b.HasIndex("TenantIdValue", "Status")
-                        .HasDatabaseName("IX_PartnerNetworkTenants_Tenant_Status");
-
-                    b.ToTable("PartnerNetworkTenants", (string)null);
-                });
-
             modelBuilder.Entity("VanAn.Shared.Domain.Aggregates.ProductCostPriceAggregate.ProductCostPrice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2961,151 +2798,6 @@ namespace VanAn.ShopERP.Migrations
                     b.ToTable("CommissionRule");
                 });
 
-            modelBuilder.Entity("VanAn.Shared.Domain.CredentialIssuer", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CreatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("CreatedByUserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("DisplayName")
-                        .IsRequired()
-                        .HasMaxLength(120)
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("IssuerType")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("LegalName")
-                        .HasMaxLength(200)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("ReviewNote")
-                        .HasMaxLength(300)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("ReviewedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("ReviewedByUserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("TenantIdValue")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("TrustLevel")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("UpdatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("IssuerType")
-                        .IsUnique()
-                        .HasDatabaseName("UX_CredentialIssuers_Active_Platform")
-                        .HasFilter("\"Status\" = 2 AND \"IssuerType\" = 1");
-
-                    b.HasIndex("IssuerType", "TenantIdValue")
-                        .IsUnique()
-                        .HasDatabaseName("UX_CredentialIssuers_Active_TenantType")
-                        .HasFilter("\"Status\" = 2 AND \"TenantIdValue\" IS NOT NULL");
-
-                    b.HasIndex("TenantIdValue", "IssuerType", "Status")
-                        .HasDatabaseName("IX_CredentialIssuers_Tenant_Type_Status");
-
-                    b.ToTable("CredentialIssuers", (string)null);
-                });
-
-            modelBuilder.Entity("VanAn.Shared.Domain.CredentialPresentation", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CodeHash")
-                        .IsRequired()
-                        .HasMaxLength(128)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("ConsentEvidenceReference")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("ConsumedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("ConsumedByUserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CreatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CredentialIdsJson")
-                        .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("CustomerId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("ExpiresAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("TargetTenantId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("UpdatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CodeHash")
-                        .IsUnique()
-                        .HasDatabaseName("UX_CredentialPresentations_CodeHash");
-
-                    b.HasIndex("CustomerId", "Status")
-                        .HasDatabaseName("IX_CredentialPresentations_Customer_Status");
-
-                    b.ToTable("CredentialPresentations", (string)null);
-                });
-
             modelBuilder.Entity("VanAn.Shared.Domain.Customer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3313,162 +3005,6 @@ namespace VanAn.ShopERP.Migrations
                     b.HasIndex("TenantId", "CustomerId");
 
                     b.ToTable("CustomerCombos", (string)null);
-                });
-
-            modelBuilder.Entity("VanAn.Shared.Domain.CustomerCredential", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CreatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("CredentialType")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("CustomerId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("ExpiresAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTime>("IssuedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("IssuerId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("MetadataJson")
-                        .HasMaxLength(1000)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("SourceMemberId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("Status")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("UpdatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CustomerId", "CredentialType", "IssuerId")
-                        .IsUnique()
-                        .HasDatabaseName("UX_CustomerCredentials_Active_CustomerTypeIssuer")
-                        .HasFilter("\"Status\" = 1");
-
-                    b.HasIndex("CustomerId", "CredentialType", "Status")
-                        .HasDatabaseName("IX_CustomerCredentials_Customer_Type_Status");
-
-                    b.ToTable("CustomerCredentials", (string)null);
-                });
-
-            modelBuilder.Entity("VanAn.Shared.Domain.CustomerCredentialEvent", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("ActorUserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CreatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("CredentialId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("EventType")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("MetadataJson")
-                        .HasMaxLength(1000)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Reason")
-                        .HasMaxLength(300)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("UpdatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CredentialId", "CreatedAt")
-                        .HasDatabaseName("IX_CustomerCredentialEvents_Credential_CreatedAt");
-
-                    b.ToTable("CustomerCredentialEvents", (string)null);
-                });
-
-            modelBuilder.Entity("VanAn.Shared.Domain.CustomerCredentialEvidence", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CreatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("CredentialId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("UpdatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("VaultDocumentId")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("CredentialId")
-                        .HasDatabaseName("IX_CustomerCredentialEvidences_CredentialId");
-
-                    b.HasIndex("VaultDocumentId")
-                        .HasDatabaseName("IX_CustomerCredentialEvidences_VaultDocumentId");
-
-                    b.HasIndex("CredentialId", "VaultDocumentId")
-                        .IsUnique()
-                        .HasDatabaseName("UX_CustomerCredentialEvidences_Cred_Doc");
-
-                    b.ToTable("CustomerCredentialEvidences", (string)null);
                 });
 
             modelBuilder.Entity("VanAn.Shared.Domain.CustomerIncident", b =>
@@ -5491,6 +5027,16 @@ namespace VanAn.ShopERP.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("RewardCatalogItemId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("RewardPoints")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RewardType")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("SegmentSnapshotJson")
                         .HasColumnType("TEXT");
 
@@ -5591,6 +5137,9 @@ namespace VanAn.ShopERP.Migrations
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                     b.Property<string>("UpdatedBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("VoucherId")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
@@ -6034,8 +5583,18 @@ namespace VanAn.ShopERP.Migrations
                     b.Property<int>("PointsSpent")
                         .HasColumnType("INTEGER");
 
+                    b.Property<Guid?>("PromoCampaignId")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("RedeemedAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Customer");
 
                     b.Property<string>("Status")
                         .IsRequired()
