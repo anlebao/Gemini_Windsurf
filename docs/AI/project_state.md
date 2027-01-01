@@ -58,6 +58,15 @@
 
 ---
 
+### 2027-01-01 — Customer Privacy Visibility (PV0–PV2) implemented local, chưa push
+
+- **Master plan + 3 task cards:** `docs/AI/plans/customer-privacy-visibility-master-plan.md` + `docs/AI/tasks/customer_privacy/` (PV0 audit PASS V1–V13). **Không đụng Domain, không migration** — `DataAccessAudit.ActorUserId` đã có sẵn column, chỉ chưa từng được ghi.
+- **PV1 (audit "ai xem gì"):** `actorUserId` optional param xuyên chuỗi ShopERP `PrioritySharedProfileClient` → `BuildSharedProfileAsync` → enforcement ghi `ActorUserId` vào audit. `PrivacyRightsService` batch-resolve `AccessorTenantName` + `ActorLabel` (owner/staff qua `UserTenants`). History UI render vi: "Nhân viên — <Tên shop> xem Hồ sơ cơ bản — Được phép/Đã chặn".
+- **PV2 (per-tenant matrix):** `GET /api/v1/priority/privacy/tenants` (union grant tenants + consent-scope tenants → status granted/no_grant/hidden_global per category) + toggles → POST/DELETE `/sharing/grants` (server auto-ensure consent purpose C6) + NavMenu link `/privacy` (`nav-privacy` + mobile item) cho mọi user đăng nhập. Page `/privacy` đã có từ trước (full dashboard; `/profile` chỉ compact teaser).
+- **Tests:** `PrivacyVisibilityMatrixTests` 9/9 xanh · `PriorityPrivacySectionTests` 13/13 xanh (thêm mock `/privacy/tenants` + `MatrixJson`) · ShopERP tests 931/931 · guard-check PASS (build+analyzers+architecture+sliced test gate) · E2E spec Gate 4: `6_Testing/e2e-tests/priority-privacy-tenant-matrix.spec.ts` (self-gated e2e tier).
+- **Pre-existing flakes KHÔNG liên quan diff (year-rollover 2027):** `PR6D-T5` quota test (`PrioritySubscriptions.CreatedAt` = wall-clock vs fictional T0 — sau 2027-01-01 grants "tháng 12" bị đếm quota tháng 1) + `DistributionApprovalTests.Voucher_BalancedJournalEntry_WithTncn` (hardcode `PC-2026-00001`). Cần fix riêng — không thuộc scope PV.
+- **Hạn chế đã ghi trong plan:** audit chỉ phủ Gateway PG path; đọc local POS SQLite không audit; `PriorityProfileViewed` event chưa có consumer (future).
+
 ### 2026-12-27 — VIP SILO MODE shipped + RV demo PASS
 
 - **PR7A–PR7F merged develop `97f56694`** (docs `494302e5`, SRS `docs/specs/SRS_VanAn_Priority_v2.3_VipSiloMode.md` + plan + 6 task cards `task_pr7a..f`): domain foundation (`PrioritySalesMode`, `VipSiloEnabled`, catalog TenantId scope, lot/sub stamps, resolver) → tenant plan CRUD (PG trực tiếp qua internal API, KHÔNG SQLite→sync) → buy flow (`issuingTenant`/`scopedBalance`/`ScopedTenantId`) → burn ordering 2-tầng + eligibility filter → KhachLink UI (picker group, shop CTA `PrioritySiloCta`, wallet breakdown) → ShopERP `/settings/vip-silo` + admin oversight. ~107 tests mới xanh.
@@ -147,6 +156,7 @@ QC test toàn bộ guide `docs/guides/htx-user-guide.md` trên demo. **14 issues
 
 | # | Việc | Context |
 |---|---|---|
+| 0 | ~~Customer Privacy Visibility PV0–PV2~~ ✅ CODE DONE 2027-01-01 — per-tenant matrix `/privacy` + enriched audit + NavMenu; tests+guard xanh; **chưa commit/push** | `docs/AI/tasks/customer_privacy/` |
 | 0 | ~~Priority C1–C7~~ ✅ DONE 2026-12-28 — push `46e945b2` + deploy + RV PASS (C1/C2/C3); C4–C7 service-level đã cover bằng tests | develop `46e945b2` |
 | 0.5 | ~~BCT Compliance G1–G3 + QC fix~~ ✅ DONE 2026-12-28 — audit demo 0 FAIL; còn G0 business + G4 pilot | task card `docs/AI/tasks/bct_compliance/task_bct_concierge_mvp.md` |
 | 1 | **HTX member-as-User Phase 2** — ShopERP `/htx/me` dashboard + nav filter + officer actions + seed creds doc · sau đó dashboard P2/3 (action center, GroupOffer) · **CD prod blocked: GCP billing `vanan-prod`** | xem mục 3b |
@@ -313,7 +323,7 @@ TREO: RV demo host (Tailscale bootstrap) — gom PR6C+PR6D+PR6E. Con lai: PR6F.
 * **2026-12-19 (VANAN DEMO HOST LIVE):** Debian 13 unattended trên HP 4GB + CF tunnel · mass-provision + firstboot + make-demo-usb v3 · RV sweep 26+17 PASS · seeding done (instance + metering 100k + tenants).
 * **2026-12-15 (PRIORITY SRS v2.0 + 13 cards):** consent engine PR1A–D implemented + RV prod; PR2A/B/C done 16/12.
 
-> **Last Updated:** 2026-12-29 · **Current Branch:** `main` @ `f7b42f2e` (comms QC fixes #237) · `develop` synced
+> **Last Updated:** 2027-01-01 · **Current Branch:** `main` @ `952806ac` + uncommitted PV0–PV2 privacy visibility changes · `develop` synced
 
 
 ---

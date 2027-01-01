@@ -19,6 +19,14 @@ public interface IPrivacyRightsService
     Task<CustomerPrivacySettingDto> UpdateSettingsAsync(Guid customerId, UpdatePrivacySettingsCommand command, CancellationToken ct);
     Task<PagedResult<DataAccessAuditDto>> GetAccessHistoryAsync(Guid customerId, int page, int pageSize, CancellationToken ct);
 
+    /// <summary>
+    /// PV2: per-tenant sharing matrix — every tenant the customer has a privacy
+    /// relationship with (grants ∪ consent scopes ∪ audit accessors), per-category
+    /// effective state (granted / no_grant / hidden_global). Display names resolved
+    /// server-side; tenants that no longer exist still appear (name null).
+    /// </summary>
+    Task<IReadOnlyList<TenantPrivacyMatrixItemDto>> GetTenantPrivacyMatrixAsync(Guid customerId, CancellationToken ct);
+
     /// <summary>Internal ops list ([InternalApiKey] surface): status/type/overdue filters + paging.</summary>
     Task<PagedResult<PrivacyRequestDto>> ListRequestsForOpsAsync(
         PrivacyRequestStatus? status,
@@ -81,7 +89,11 @@ public sealed record CustomerPrivacySettingDto(
     bool MinorRestricted,
     DateTime UpdatedAtUtc);
 
-/// <summary>Customer-facing audit projection — actor type + tenant, never ActorUserId.</summary>
+/// <summary>
+/// Customer-facing audit projection — actor type + tenant, never ActorUserId.
+/// PV1: AccessorTenantName/ActorLabel are server-resolved display labels (actor role in
+/// that tenant, e.g. "Chủ shop"/"Nhân viên"); the raw ActorUserId is never exposed.
+/// </summary>
 public sealed record DataAccessAuditDto(
     Guid AuditId,
     Guid CustomerId,
@@ -95,7 +107,27 @@ public sealed record DataAccessAuditDto(
     DataAccessOutcome Outcome,
     string? ReasonCode,
     DateTime AccessedAtUtc,
-    Guid? CorrelationId);
+    Guid? CorrelationId,
+    string? AccessorTenantName = null,
+    string? ActorLabel = null);
+
+/// <summary>PV2: one tenant row in the customer privacy matrix.</summary>
+public sealed record TenantPrivacyMatrixItemDto(
+    Guid TenantId,
+    string? TenantName,
+    IReadOnlyList<TenantPrivacyCategoryStateDto> Categories,
+    DateTime? LastAccessAtUtc);
+
+/// <summary>
+/// PV2: per-category effective state for a tenant.
+/// State: "granted" (valid active grant) | "no_grant" | "hidden_global" (customer
+/// hide-flag overrides any grant). GrantId set when a grant row exists (any status)
+/// so the client can revoke without another lookup.
+/// </summary>
+public sealed record TenantPrivacyCategoryStateDto(
+    SharingDataCategory Category,
+    string State,
+    Guid? GrantId);
 
 /// <summary>Generic paged result (Page/PageSize reflect the CLAMPED values applied).</summary>
 public sealed record PagedResult<T>(

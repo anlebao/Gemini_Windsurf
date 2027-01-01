@@ -161,8 +161,48 @@ else if (_state == PrivacySectionState.Ready)
                 {
                     <div class="d-flex align-items-center justify-content-between border rounded p-2 mb-1 small"
                          data-testid="@($"privacy-grant-{g.GrantId}")">
-                        <span><strong>@g.DataCategory</strong> → cửa hàng <code>@g.TenantId.ToString("N")[..8]</code></span>
-                        <span class="badge @(g.Status == "Active" ? "bg-success-subtle text-success" : "bg-secondary")">@g.Status</span>
+                        <span><strong>@CategoryVi(g.DataCategory)</strong> → <strong>@TenantVi(g.TenantName, g.TenantId)</strong></span>
+                        <span class="badge @(g.Status == "Active" ? "bg-success-subtle text-success" : "bg-secondary")">@(g.Status == "Active" ? "Đang chia sẻ" : "Đã thu hồi")</span>
+                    </div>
+                }
+            </VanAnCard>
+        }
+
+        @* PV2 — ma trận per-tenant: shop nào đang được xem gì + toggle trực tiếp. *@
+        @if (_matrix.Count > 0)
+        {
+            <VanAnCard Shadow="true" CssClass="mb-2">
+                <h6 class="fw-semibold small text-muted text-uppercase mb-2">Chia sẻ theo từng cửa hàng</h6>
+                @foreach (var t in _matrix)
+                {
+                    <div class="border rounded p-2 mb-2" data-testid="@($"privacy-tenant-{t.TenantId.ToString("N")[..8]}")">
+                        <div class="d-flex align-items-center justify-content-between small mb-1">
+                            <strong><i class="bi bi-shop me-1"></i>@TenantVi(t.TenantName, t.TenantId)</strong>
+                            @if (t.LastAccessAtUtc.HasValue)
+                            {
+                                <span class="text-muted" style="font-size:0.75rem;">
+                                    Truy cập cuối @t.LastAccessAtUtc.Value.ToLocalTime().ToString("HH:mm dd/MM")
+                                </span>
+                            }
+                        </div>
+                        @foreach (var c in t.Categories)
+                        {
+                            <div class="form-check form-switch small mb-1"
+                                 data-testid="@($"privacy-cat-{t.TenantId.ToString("N")[..8]}-{c.Category}")">
+                                <input class="form-check-input" type="checkbox" role="switch"
+                                       id="@($"privacy-cat-input-{t.TenantId.ToString("N")[..8]}-{c.Category}")"
+                                       checked="@(c.State == "granted")"
+                                       disabled="@(_busy || _minorNote || c.State == "hidden_global")"
+                                       @onchange="() => ToggleTenantCategoryAsync(t, c)" />
+                                <label class="form-check-label" for="@($"privacy-cat-input-{t.TenantId.ToString("N")[..8]}-{c.Category}")">
+                                    @CategoryVi(c.Category)
+                                    @if (c.State == "hidden_global")
+                                    {
+                                        <span class="text-muted">— đang ẩn với mọi cửa hàng (cài đặt chung)</span>
+                                    }
+                                </label>
+                            </div>
+                        }
                     </div>
                 }
             </VanAnCard>
@@ -194,13 +234,16 @@ else if (_state == PrivacySectionState.Ready)
                 @foreach (var a in _history)
                 {
                     <div class="border rounded p-2 mb-1 small" data-testid="privacy-history-row">
-                        <span class="badge bg-secondary-subtle text-secondary me-1">@a.ActorType</span>
-                        <strong>@a.Action</strong>
-                        @if (!string.IsNullOrEmpty(a.DataCategory))
+                        <span class="badge @OutcomeBadgeClass(a) me-1">@OutcomeVi(a.Outcome)</span>
+                        <strong>@ActorVi(a)</strong>
+                        @if (a.AccessorTenantId.HasValue)
                         {
-                            <span class="text-muted">· @a.DataCategory</span>
+                            <span> — <strong>@TenantVi(a.AccessorTenantName, a.AccessorTenantId.Value)</strong></span>
                         }
-                        <span class="text-muted d-block">@a.Outcome — @a.AccessedAtUtc.ToLocalTime().ToString("HH:mm dd/MM/yyyy")</span>
+                        <span class="d-block">
+                            @ActionVi(a.Action)@FieldsVi(a)
+                        </span>
+                        <span class="text-muted d-block">@a.AccessedAtUtc.ToLocalTime().ToString("HH:mm dd/MM/yyyy")</span>
                     </div>
                 }
             </VanAnCard>
@@ -270,6 +313,7 @@ else if (_state == PrivacySectionState.Ready)
 
     private List<PrivacyConsentItemModel> _consents = new();
     private List<PrivacySharingGrantModel> _grants = new();
+    private List<PrivacyTenantMatrixItemModel> _matrix = new();
     private PrivacySettingsModel? _settings;
     private List<PrivacyAccessAuditItemModel> _history = new();
     private List<PrivacyRequestItemModel> _requests = new();
@@ -303,11 +347,12 @@ else if (_state == PrivacySectionState.Ready)
         {
             var consents = await PrivacyHttp.GetConsentsAsync(_token);
             var grants = await PrivacyHttp.GetSharingGrantsAsync(_token);
+            var matrix = await PrivacyHttp.GetTenantMatrixAsync(_token);
             var settings = await PrivacyHttp.GetSettingsAsync(_token);
             var history = await PrivacyHttp.GetAccessHistoryAsync(_token);
             var requests = await PrivacyHttp.GetRequestsAsync(_token);
 
-            if (consents is null || grants is null || settings is null || history is null || requests is null)
+            if (consents is null || grants is null || matrix is null || settings is null || history is null || requests is null)
             {
                 _state = PrivacySectionState.Error;
                 StateHasChanged();
@@ -316,6 +361,7 @@ else if (_state == PrivacySectionState.Ready)
 
             _consents = consents;
             _grants = grants;
+            _matrix = matrix;
             _settings = settings;
             _history = history.Items ?? new();
             _requests = requests;
@@ -383,6 +429,39 @@ else if (_state == PrivacySectionState.Ready)
         finally { _busy = false; }
     }
 
+    /// <summary>
+    /// PV2 — per-tenant category toggle. ON → POST /sharing/grants (server auto-ensures
+    /// the matching consent purpose, C6). OFF → DELETE grant only (D4 — consent kept).
+    /// Server state is authoritative: always reload after the write.
+    /// </summary>
+    private async Task ToggleTenantCategoryAsync(PrivacyTenantMatrixItemModel tenant, PrivacyTenantCategoryStateModel category)
+    {
+        if (_busy || _token is null || _settings?.MinorRestricted == true) return;
+        if (category.State == "hidden_global") return;
+
+        _busy = true; _inlineError = null;
+        try
+        {
+            var ok = category.State == "granted"
+                ? category.GrantId.HasValue && await PrivacyHttp.RevokeSharingGrantAsync(category.GrantId.Value, _token)
+                : await PrivacyHttp.CreateSharingGrantAsync(tenant.TenantId, category.Category, _token);
+            if (!ok)
+            {
+                _inlineError = "Không cập nhật được quyền chia sẻ. Vui lòng thử lại.";
+            }
+            await LoadAsync(); // refresh — server state is authoritative
+        }
+        catch
+        {
+            _inlineError = "Không cập nhật được quyền chia sẻ. Vui lòng thử lại.";
+        }
+        finally
+        {
+            _busy = false;
+            StateHasChanged();
+        }
+    }
+
     private void OpenSubmitDialog()
     {
         _inlineError = null;
@@ -447,6 +526,76 @@ else if (_state == PrivacySectionState.Ready)
         }
         finally { _busy = false; }
     }
+
+    // ── PV1 vi-labels — server gửi enum/name; client map sang tiếng Việt ──────
+
+    private static string TenantVi(string? tenantName, Guid tenantId)
+        => !string.IsNullOrWhiteSpace(tenantName) ? tenantName
+            : tenantId == Guid.Empty ? "Cửa hàng không xác định"
+            : $"Cửa hàng {tenantId.ToString("N")[..8]}";
+
+    private static string CategoryVi(string? category) => category switch
+    {
+        "BasicProfile" => "Hồ sơ cơ bản",
+        "ContactInfo" => "Thông tin liên hệ",
+        "Preferences" => "Sở thích",
+        "VisitHistory" => "Lịch sử ghé thăm",
+        "Credentials" or "CredentialIdentity" or "CredentialBusiness" or "CredentialMembership" => "Định danh & chứng nhận",
+        "LoyaltySummary" => "Tóm tắt tích điểm",
+        null or "" => "",
+        _ => category
+    };
+
+    private static string ActorVi(PrivacyAccessAuditItemModel a)
+        => !string.IsNullOrWhiteSpace(a.ActorLabel) ? a.ActorLabel : a.ActorType switch
+        {
+            "Customer" => "Bạn",
+            "Staff" => "Nhân viên cửa hàng",
+            "SystemAdmin" => "Quản trị hệ thống",
+            "System" => "Hệ thống",
+            _ => a.ActorType
+        };
+
+    private static string ActionVi(string action) => action switch
+    {
+        "ViewProfile" => "xem hồ sơ",
+        "ExportData" => "xuất dữ liệu",
+        "SubmitPrivacyRequest" => "gửi yêu cầu quyền riêng tư",
+        "UpdatePrivacySettings" => "đổi cài đặt riêng tư",
+        "RevokeConsent" => "thu hồi đồng ý",
+        "RevokeSharingGrant" => "thu hồi chia sẻ",
+        "ErasureExecuted" => "thực thi xóa dữ liệu",
+        "RestrictionExecuted" => "thực thi hạn chế xử lý",
+        _ => action
+    };
+
+    private static string FieldsVi(PrivacyAccessAuditItemModel a)
+    {
+        if (!string.IsNullOrWhiteSpace(a.FieldsAccessed) && a.FieldsAccessed != "none")
+        {
+            var labels = a.FieldsAccessed.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(CategoryVi).Where(l => !string.IsNullOrEmpty(l));
+            return $" {string.Join(", ", labels)}";
+        }
+        return !string.IsNullOrWhiteSpace(a.DataCategory) ? $" {CategoryVi(a.DataCategory)}" : "";
+    }
+
+    private static string OutcomeVi(string outcome) => outcome switch
+    {
+        "Allowed" => "Được phép",
+        "Denied" => "Đã chặn",
+        "Partial" => "Một phần",
+        "Error" => "Lỗi",
+        _ => outcome
+    };
+
+    private static string OutcomeBadgeClass(PrivacyAccessAuditItemModel a) => a.Outcome switch
+    {
+        "Allowed" => "bg-success-subtle text-success",
+        "Denied" => "bg-danger-subtle text-danger",
+        "Partial" => "bg-warning-subtle text-warning",
+        _ => "bg-secondary-subtle text-secondary"
+    };
 
     // SLA badge is computed client-side from status + dueAtUtc (never trusts wire slaState).
     private static string SlaBadgeClass(PrivacyRequestItemModel r)

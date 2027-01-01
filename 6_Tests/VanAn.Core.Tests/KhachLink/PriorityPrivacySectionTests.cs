@@ -166,6 +166,24 @@ public class PriorityPrivacySectionTests : TestContext
             }
         }, _camel);
 
+    private static string MatrixJson()
+        => JsonSerializer.Serialize(new
+        {
+            items = new[]
+            {
+                new
+                {
+                    tenantId = TenantA,
+                    tenantName = "Cửa hàng Vạn An",
+                    categories = new[]
+                    {
+                        new { category = "BasicProfile", state = "granted", grantId = (Guid?)GrantId }
+                    },
+                    lastAccessAtUtc = DateTime.UtcNow.AddMinutes(-30)
+                }
+            }
+        }, _camel);
+
     /// <summary>Prime every endpoint the section calls with positive data.</summary>
     private void MockAllEndpoints(string consentStatus = "Granted", string grantStatus = "Active",
         bool minor = false, string? requestsBody = null)
@@ -176,6 +194,8 @@ public class PriorityPrivacySectionTests : TestContext
             .Respond("application/json", GrantsJson(grantStatus));
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/settings*")
             .Respond("application/json", SettingsJson(minor));
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/tenants*")
+            .Respond("application/json", MatrixJson());
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/access-history*")
             .Respond("application/json", HistoryJson());
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/requests*")
@@ -249,6 +269,8 @@ public class PriorityPrivacySectionTests : TestContext
             .Respond("application/json", GrantsJson());
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/settings*")
             .Respond("application/json", SettingsJson());
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/tenants*")
+            .Respond("application/json", MatrixJson());
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/access-history*")
             .Respond("application/json", HistoryJson());
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/requests*")
@@ -353,6 +375,7 @@ public class PriorityPrivacySectionTests : TestContext
         _gateway.When(HttpMethod.Get, "*/api/v1/privacy/access-history*").Respond(HttpStatusCode.OK, "application/json", HistoryJson());
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/access-history*").Respond(HttpStatusCode.OK, "application/json", HistoryJson());
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/requests*").Respond(HttpStatusCode.OK, "application/json", RequestsJson());
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/tenants*").Respond(HttpStatusCode.OK, "application/json", MatrixJson());
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/settings*")
             .Respond(_ =>
             {
@@ -419,6 +442,7 @@ public class PriorityPrivacySectionTests : TestContext
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/consents/me*").Respond(HttpStatusCode.OK, "application/json", ConsentsJson());
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/sharing/me*").Respond(HttpStatusCode.OK, "application/json", GrantsJson());
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/settings*").Respond(HttpStatusCode.OK, "application/json", SettingsJson());
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/tenants*").Respond(HttpStatusCode.OK, "application/json", MatrixJson());
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/access-history*").Respond(HttpStatusCode.OK, "application/json", HistoryJson());
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/requests*")
             .Respond(_ =>
@@ -523,6 +547,8 @@ public class PriorityPrivacySectionTests : TestContext
             .Respond("application/json", "{\"items\":[]}");
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/settings*")
             .Respond("application/json", SettingsJson());
+        _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/tenants*")
+            .Respond("application/json", "{\"items\":[]}");
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/access-history*")
             .Respond("application/json", HistoryJson());
         _gateway.When(HttpMethod.Get, "*/api/v1/priority/privacy/requests*")

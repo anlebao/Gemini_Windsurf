@@ -27,4 +27,6 @@ public sealed record SharingGrantDto(
     SharingGrantStatus Status,
     DateTime GrantedAt,
     DateTime? ExpiresAt,
-    DateTime? RevokedAt);
+    DateTime? RevokedAt,
+    // PV1: server-resolved shop display name (null = tenant not found / caller not customer-facing).
+    string? TenantName = null);

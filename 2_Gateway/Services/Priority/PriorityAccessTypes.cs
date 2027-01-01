@@ -101,12 +101,15 @@ public interface IPriorityConsentEnforcementService
     /// <paramref name="visitHistoryPurpose"/> is mandatory when <paramref name="requestedCategories"/>
     /// contains <see cref="SharingDataCategory.VisitHistory"/> (MVP: Presence or ProfileSharing only).
     /// </summary>
+    /// <param name="actorUserId">PV1: optional internal staff/owner identity for the
+    /// access-audit row (display label only — never a security input). Null = unknown actor.</param>
     Task<SharedCustomerProfileResult> BuildSharedProfileAsync(
         Guid customerId,
         Guid accessorTenantId,
         IReadOnlyCollection<SharingDataCategory> requestedCategories,
         ConsentPurposeKind? visitHistoryPurpose,
-        CancellationToken ct);
+        CancellationToken ct,
+        Guid? actorUserId = null);
 
     /// <summary>Evicts every cached decision for a customer (consent/grant lifecycle events).</summary>
     void InvalidateCustomer(Guid customerId);

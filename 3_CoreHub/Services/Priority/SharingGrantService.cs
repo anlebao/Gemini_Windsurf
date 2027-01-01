@@ -122,13 +122,24 @@ public class SharingGrantService : ISharingGrantService
             throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
 
         // PLATFORM-LEVEL: consent/sharing rows live under PlatformTenant; access is constrained by CustomerId/tenant business keys.
-        return await _context.SharingGrants
+        var rows = await _context.SharingGrants
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(g => g.CustomerId == customerId)
             .OrderByDescending(g => g.GrantedAt)
-            .Select(g => ToDto(g))
             .ToListAsync(ct);
+
+        // PV1: batch-resolve shop display names (customer-facing list).
+        var tenantIds = rows.Select(g => new TenantId(g.GrantTenantId)).Distinct().ToList();
+        var names = tenantIds.Count == 0 ? new Dictionary<Guid, string>()
+            : await _context.Tenants
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(t => tenantIds.Contains(t.Id))
+                .ToDictionaryAsync(t => t.Id.Value, t => t.Name, ct);
+
+        return rows.Select(g => ToDto(g,
+            names.TryGetValue(g.GrantTenantId, out var name) ? name : null)).ToList();
     }
 
     public async Task<SharingGrantDto> RevokeAsync(Guid grantId, Guid customerId, CancellationToken ct)
@@ -251,7 +262,7 @@ public class SharingGrantService : ISharingGrantService
         }
     }
 
-    private static SharingGrantDto ToDto(SharingGrant row)
+    private static SharingGrantDto ToDto(SharingGrant row, string? tenantName = null)
         => new(
             row.Id,
             row.CustomerId,
@@ -260,7 +271,8 @@ public class SharingGrantService : ISharingGrantService
             row.Status,
             row.GrantedAt,
             row.ExpiresAt,
-            row.RevokedAt);
+            row.RevokedAt,
+            tenantName);
 
     private static void ValidateCommand(CreateSharingGrantCommand command)
     {

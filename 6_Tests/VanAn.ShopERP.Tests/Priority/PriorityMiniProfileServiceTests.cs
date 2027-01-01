@@ -39,11 +39,14 @@ public class PriorityMiniProfileServiceTests : IDisposable
     {
         public SharedProfileResult? Result { get; set; }
         public (Guid CustomerId, Guid TenantId)? LastCall { get; private set; }
-        public Task<SharedProfileResult?> GetAsync(Guid customerId, Guid accessorTenantId, CancellationToken ct)
+        public Task<SharedProfileResult?> GetAsync(Guid customerId, Guid accessorTenantId, Guid? actorUserId, CancellationToken ct)
         {
             LastCall = (customerId, accessorTenantId);
+            LastActorUserId = actorUserId;
             return Task.FromResult(Result);
         }
+
+        public Guid? LastActorUserId { get; private set; }
     }
 
     public PriorityMiniProfileServiceTests()
@@ -354,13 +357,29 @@ public class PriorityMiniProfileServiceTests : IDisposable
 
         var client = new PrioritySharedProfileClient(
             factory.Object, NullLogger<PrioritySharedProfileClient>.Instance);
-        await client.GetAsync(CustomerX, TenantA, CancellationToken.None);
+        await client.GetAsync(CustomerX, TenantA, null, CancellationToken.None);
 
         var uri = handler.LastRequest!.RequestUri!.ToString();
         Assert.Contains($"customerId={CustomerX}", uri);
         Assert.Contains($"accessorTenantId={TenantA}", uri);
         Assert.Contains("VisitHistory", uri);
         Assert.Contains("visitHistoryPurpose=Presence", uri);
+    }
+
+    [Fact(DisplayName = "PV1-T11: shared-profile client forwards actorUserId when provided")]
+    public async Task PV1_Client_Forwards_ActorUserId()
+    {
+        var handler = new CaptureHandler();
+        var httpClient = new HttpClient(handler) { BaseAddress = new Uri("http://gateway.test") };
+        var factory = new Mock<IHttpClientFactory>();
+        factory.Setup(f => f.CreateClient("GatewayInternal")).Returns(httpClient);
+
+        var client = new PrioritySharedProfileClient(
+            factory.Object, NullLogger<PrioritySharedProfileClient>.Instance);
+        await client.GetAsync(CustomerX, TenantA, StaffU1, CancellationToken.None);
+
+        var uri = handler.LastRequest!.RequestUri!.ToString();
+        Assert.Contains($"actorUserId={StaffU1}", uri);
     }
 
     private sealed class CaptureHandler : HttpMessageHandler

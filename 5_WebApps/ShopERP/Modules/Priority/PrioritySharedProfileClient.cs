@@ -30,7 +30,9 @@ public sealed record SharedProfileResult(
 /// </summary>
 public interface IPrioritySharedProfileClient
 {
-    Task<SharedProfileResult?> GetAsync(Guid customerId, Guid accessorTenantId, CancellationToken ct);
+    /// <param name="actorUserId">PV1: staff/owner đang xem — forward vào access audit
+    /// (display label phía customer; null = không xác định actor).</param>
+    Task<SharedProfileResult?> GetAsync(Guid customerId, Guid accessorTenantId, Guid? actorUserId, CancellationToken ct);
 }
 
 public sealed class PrioritySharedProfileClient(
@@ -47,7 +49,7 @@ public sealed class PrioritySharedProfileClient(
         { "BasicProfile", "ContactInfo", "Preferences", "VisitHistory", "LoyaltySummary" };
 
     public async Task<SharedProfileResult?> GetAsync(
-        Guid customerId, Guid accessorTenantId, CancellationToken ct)
+        Guid customerId, Guid accessorTenantId, Guid? actorUserId, CancellationToken ct)
     {
         if (customerId == Guid.Empty || accessorTenantId == Guid.Empty)
             return null;
@@ -61,7 +63,8 @@ public sealed class PrioritySharedProfileClient(
                 + $"?customerId={customerId}"
                 + $"&accessorTenantId={accessorTenantId}"
                 + $"&visitHistoryPurpose=Presence"
-                + string.Concat(RequestedCategories.Select(c => $"&categories={c}"));
+                + string.Concat(RequestedCategories.Select(c => $"&categories={c}"))
+                + (actorUserId.HasValue ? $"&actorUserId={actorUserId.Value}" : "");
 
             using var resp = await http.GetAsync(url, ct);
             if (resp.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.ServiceUnavailable)

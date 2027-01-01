@@ -49,7 +49,7 @@ public class PrioritySharedProfileEndpointTests
             return inner.CheckAccessAsync(customerId, accessorTenantId, purpose, category, ct);
         }
 
-        public Task<SharedCustomerProfileResult> BuildSharedProfileAsync(Guid customerId, Guid accessorTenantId, IReadOnlyCollection<SharingDataCategory> requestedCategories, ConsentPurposeKind? visitHistoryPurpose, CancellationToken ct)
+        public Task<SharedCustomerProfileResult> BuildSharedProfileAsync(Guid customerId, Guid accessorTenantId, IReadOnlyCollection<SharingDataCategory> requestedCategories, ConsentPurposeKind? visitHistoryPurpose, CancellationToken ct, Guid? actorUserId = null)
         {
             recorder.BuildProfileCalls++;
             if (recorder.ForceUnavailable)
@@ -59,7 +59,7 @@ public class PrioritySharedProfileEndpointTests
                     Array.Empty<SharingDataCategory>(), Array.Empty<SharingDataCategory>(),
                     Array.Empty<PriorityAccessDecision>()));
             }
-            return inner.BuildSharedProfileAsync(customerId, accessorTenantId, requestedCategories, visitHistoryPurpose, ct);
+            return inner.BuildSharedProfileAsync(customerId, accessorTenantId, requestedCategories, visitHistoryPurpose, ct, actorUserId);
         }
 
         public void InvalidateCustomer(Guid customerId) => inner.InvalidateCustomer(customerId);

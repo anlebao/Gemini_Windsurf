@@ -124,7 +124,8 @@ public class PriorityConsentEnforcementService : IPriorityConsentEnforcementServ
         Guid accessorTenantId,
         IReadOnlyCollection<SharingDataCategory> requestedCategories,
         ConsentPurposeKind? visitHistoryPurpose,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? actorUserId = null)
     {
         if (requestedCategories is null || requestedCategories.Count == 0)
             requestedCategories = new[] { SharingDataCategory.BasicProfile };
@@ -143,7 +144,7 @@ public class PriorityConsentEnforcementService : IPriorityConsentEnforcementServ
 
         // PR1C §5.3: every shared-profile build is a personal-data access → audit row.
         // Fail-closed: a failed audit write throws PrivacyAuditWriteException → controller 503.
-        await RecordSharedProfileAuditAsync(customerId, accessorTenantId, visitHistoryPurpose, categories, result, ct);
+        await RecordSharedProfileAuditAsync(customerId, accessorTenantId, visitHistoryPurpose, categories, result, actorUserId, ct);
         return result;
     }
 
@@ -154,6 +155,7 @@ public class PriorityConsentEnforcementService : IPriorityConsentEnforcementServ
         ConsentPurposeKind? visitHistoryPurpose,
         List<SharingDataCategory> categories,
         SharedCustomerProfileResult result,
+        Guid? actorUserId,
         CancellationToken ct)
     {
         if (_accessAudit is null)
@@ -170,6 +172,7 @@ public class PriorityConsentEnforcementService : IPriorityConsentEnforcementServ
         await _accessAudit.RecordAsync(new DataAccessAuditEntry(
             customerId,
             DataAccessActorType.Staff,
+            ActorUserId: actorUserId == Guid.Empty ? null : actorUserId,
             AccessorTenantId: accessorTenantId == Guid.Empty ? null : accessorTenantId,
             Action: DataAccessAction.ViewProfile,
             Purpose: visitHistoryPurpose,

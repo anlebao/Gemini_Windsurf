@@ -237,6 +237,15 @@
                     </NavLink>
                 </div>
             }
+            @* PV2: quyền riêng tư là quyền phổ quát — mọi user đăng nhập, KHÔNG gate _priorityEligible *@
+            @if (_isLoggedIn)
+            {
+                <div class="nav-item">
+                    <NavLink class="nav-link" href="/privacy" data-testid="nav-privacy">
+                        <span class="bi bi-shield-lock me-2" aria-hidden="true"></span> Quyền riêng tư
+                    </NavLink>
+                </div>
+            }
             @if (_navFlags.ShowStaffDashboard && _isStaff)
             {
                 <hr class="my-2" style="border-color: rgba(255,255,255,0.2);" />
@@ -582,6 +591,7 @@
         if (_navFlags.ShowCampaigns) items.Add(new("/campaigns", "bi-megaphone-fill", "Khuyến mãi", new[] { "/campaigns" }));
         if (_navFlags.ShowAllianceWallet && _isAllianceMode) items.Add(new("/alliance-wallet", "bi-globe2", "Liên minh", new[] { "/alliance-wallet" }));
         if (_navFlags.ShowQrClaim) items.Add(new("/qr/wallet", "bi-qr-code", "QR gửi xe", new[] { "/qr/claim", "/qr/wallet" }));
+        if (_isLoggedIn) items.Add(new("/privacy", "bi-shield-lock", "Quyền riêng tư", new[] { "/privacy" }, "nav-privacy-mobile"));
         return items;
     }
 

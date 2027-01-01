@@ -24,6 +24,7 @@ public class PrioritySharedProfileController(
     /// <summary>
     /// GET /api/internal/priority/shared-profile
     /// ?customerId={guid}&amp;accessorTenantId={guid}&amp;categories=BasicProfile,ContactInfo&amp;visitHistoryPurpose=Presence
+    /// [&amp;actorUserId={guid}] — PV1: internal staff/owner id for the access-audit row (display only).
     /// </summary>
     [HttpGet("shared-profile")]
     public async Task<IActionResult> GetSharedProfile(
@@ -31,6 +32,7 @@ public class PrioritySharedProfileController(
         [FromQuery] Guid? accessorTenantId,
         [FromQuery] string[]? categories,
         [FromQuery] string? visitHistoryPurpose,
+        [FromQuery] Guid? actorUserId,
         CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
@@ -59,7 +61,7 @@ public class PrioritySharedProfileController(
         try
         {
             var result = await enforcementService.BuildSharedProfileAsync(
-                customerId.Value, accessorTenantId.Value, parsedCategories, vhp, ct);
+                customerId.Value, accessorTenantId.Value, parsedCategories, vhp, ct, actorUserId);
 
             return result.Status switch
             {

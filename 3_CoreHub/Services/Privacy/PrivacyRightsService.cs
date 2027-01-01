@@ -9,6 +9,7 @@ using VanAn.Shared.Domain;
 using VanAn.Shared.Domain.Aggregates.PriorityConsentAggregate;
 using VanAn.Shared.Domain.Aggregates.PriorityPrivacyAggregate;
 using VanAn.Shared.Domain.Common;
+using UserRole = VanAn.Shared.Domain.Aggregates.UserAggregate.UserRole;
 using CoreOutboxMessage = VanAn.CoreHub.Infrastructure.OutboxMessage;
 
 namespace VanAn.CoreHub.Services.Privacy;
@@ -423,12 +424,156 @@ public class PrivacyRightsService : IPrivacyRightsService
             .Take(size)
             .ToListAsync(ct);
 
+        // PV1: batch-resolve display labels — tenant names + actor roles (owner/staff).
+        // Raw ActorUserId is never returned; only a role-derived label is (D3).
+        var tenantNames = await ResolveTenantNamesAsync(
+            rows.Where(a => a.AccessorTenantId.HasValue).Select(a => a.AccessorTenantId!.Value), ct);
+        var actorLabels = await ResolveActorLabelsAsync(rows, ct);
+
         var items = rows.Select(a => new DataAccessAuditDto(
             a.Id, a.CustomerId, a.ActorType, a.AccessorTenantId, a.Action,
             a.Purpose, a.DataCategory, a.FieldsAccessed, a.Endpoint,
-            a.Outcome, a.ReasonCode, a.AccessedAt, a.CorrelationId)).ToList();
+            a.Outcome, a.ReasonCode, a.AccessedAt, a.CorrelationId,
+            AccessorTenantName: a.AccessorTenantId.HasValue && tenantNames.TryGetValue(a.AccessorTenantId.Value, out var tn) ? tn : null,
+            ActorLabel: ActorLabelFor(a, actorLabels))).ToList();
 
         return new PagedResult<DataAccessAuditDto>(items, page, size, total);
+    }
+
+    /// <summary>PV1: tenantId → shop display name (platform-level batch lookup).</summary>
+    private async Task<Dictionary<Guid, string>> ResolveTenantNamesAsync(IEnumerable<Guid> tenantIds, CancellationToken ct)
+    {
+        var ids = tenantIds.Distinct().Select(g => new TenantId(g)).ToList();
+        if (ids.Count == 0) return new();
+        // PLATFORM-LEVEL: audit rows are cross-tenant by design; constrained by explicit id set.
+        return await _db.Tenants
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(t => ids.Contains(t.Id))
+            .ToDictionaryAsync(t => t.Id.Value, t => t.Name, ct);
+    }
+
+    /// <summary>PV1: (ActorUserId, AccessorTenantId) → role via UserTenants.</summary>
+    private async Task<Dictionary<(Guid UserId, Guid TenantId), UserRole>> ResolveActorLabelsAsync(
+        List<DataAccessAudit> rows, CancellationToken ct)
+    {
+        var actorIds = rows.Where(a => a.ActorUserId.HasValue).Select(a => a.ActorUserId!.Value).Distinct().ToList();
+        if (actorIds.Count == 0) return new();
+        // PLATFORM-LEVEL: UserTenants rows are tenant-scoped; constrained by explicit actor id set.
+        var userTenants = await _db.UserTenants
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(ut => actorIds.Contains(ut.UserId) && ut.IsActive)
+            .ToListAsync(ct);
+        var map = new Dictionary<(Guid, Guid), UserRole>();
+        foreach (var ut in userTenants)
+            map[(ut.UserId, ut.TenantId.Value)] = ut.Role;
+        return map;
+    }
+
+    private static string? ActorLabelFor(DataAccessAudit a, Dictionary<(Guid, Guid), UserRole> roles)
+        => a.ActorType switch
+        {
+            DataAccessActorType.Customer => "Bạn",
+            DataAccessActorType.SystemAdmin => "Quản trị hệ thống",
+            DataAccessActorType.System => "Hệ thống",
+            DataAccessActorType.Staff => a.ActorUserId.HasValue && a.AccessorTenantId.HasValue
+                && roles.TryGetValue((a.ActorUserId.Value, a.AccessorTenantId.Value), out var role)
+                    ? role == UserRole.Owner ? "Chủ shop" : "Nhân viên"
+                    : "Nhân viên cửa hàng",
+            _ => null
+        };
+
+    // ── Tenant privacy matrix (PV2) ──────────────────────────────────────────
+
+    /// <summary>
+    /// Customer-facing categories shown in the matrix — Credential* sub-categories
+    /// collapse into <see cref="SharingDataCategory.Credentials"/> (plan D9).
+    /// </summary>
+    private static readonly SharingDataCategory[] MatrixCategories =
+    [
+        SharingDataCategory.BasicProfile,
+        SharingDataCategory.ContactInfo,
+        SharingDataCategory.Preferences,
+        SharingDataCategory.Credentials,
+        SharingDataCategory.LoyaltySummary,
+        SharingDataCategory.VisitHistory
+    ];
+
+    public async Task<IReadOnlyList<TenantPrivacyMatrixItemDto>> GetTenantPrivacyMatrixAsync(
+        Guid customerId, CancellationToken ct)
+    {
+        if (customerId == Guid.Empty)
+            throw new ArgumentException("CustomerId cannot be empty.", nameof(customerId));
+
+        // PLATFORM-LEVEL: all three sets live under PlatformTenant; constrained by explicit CustomerId.
+        var grantRows = await _db.SharingGrants
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(g => g.CustomerId == customerId)
+            .ToListAsync(ct);
+
+        var consentScopeIds = await _db.CustomerConsents
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(c => c.CustomerId == customerId && c.ScopeTenantId != null)
+            .Select(c => c.ScopeTenantId!.Value)
+            .Distinct()
+            .ToListAsync(ct);
+
+        var lastAccess = await _db.DataAccessAudits
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(a => a.CustomerId == customerId && a.AccessorTenantId != null)
+            .GroupBy(a => a.AccessorTenantId!.Value)
+            .Select(g => new { TenantId = g.Key, Last = g.Max(a => a.AccessedAt) })
+            .ToDictionaryAsync(x => x.TenantId, x => (DateTime?)x.Last, ct);
+
+        var tenantIds = grantRows.Select(g => g.GrantTenantId)
+            .Concat(consentScopeIds)
+            .Concat(lastAccess.Keys)
+            .Distinct()
+            .ToList();
+
+        var names = await ResolveTenantNamesAsync(tenantIds, ct);
+
+        // Global hide flags — read-only load (no row creation on a read path).
+        var settings = await _db.CustomerPrivacySettings
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.CustomerId == customerId, ct);
+
+        var now = DateTime.UtcNow;
+        var items = new List<TenantPrivacyMatrixItemDto>(tenantIds.Count);
+        foreach (var tenantId in tenantIds)
+        {
+            var categories = new List<TenantPrivacyCategoryStateDto>(MatrixCategories.Length);
+            foreach (var category in MatrixCategories)
+            {
+                var grants = grantRows
+                    .Where(g => g.GrantTenantId == tenantId && g.DataCategory == category)
+                    .OrderByDescending(g => g.GrantedAt)
+                    .ToList();
+                if (settings is not null && settings.IsHiddenForCategory(category))
+                {
+                    categories.Add(new TenantPrivacyCategoryStateDto(category, "hidden_global", grants.FirstOrDefault()?.Id));
+                    continue;
+                }
+                var active = grants.FirstOrDefault(g => g.IsCurrentlyValid(now));
+                categories.Add(active is not null
+                    ? new TenantPrivacyCategoryStateDto(category, "granted", active.Id)
+                    : new TenantPrivacyCategoryStateDto(category, "no_grant", grants.FirstOrDefault()?.Id));
+            }
+
+            names.TryGetValue(tenantId, out var name);
+            lastAccess.TryGetValue(tenantId, out var last);
+            items.Add(new TenantPrivacyMatrixItemDto(tenantId, name, categories, last));
+        }
+
+        return items
+            .OrderBy(i => i.TenantName is null ? 1 : 0)
+            .ThenBy(i => i.TenantName)
+            .ToList();
     }
 
     // ── Internal workflow ────────────────────────────────────────────────────

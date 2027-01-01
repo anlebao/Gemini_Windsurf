@@ -46,6 +46,10 @@ public class PriorityPrivacyHttpService(
     public Task<List<PrivacyRequestItemModel>?> GetRequestsAsync(string token, CancellationToken ct = default)
         => GetItemsAsync<PrivacyRequestItemModel>("/api/v1/priority/privacy/requests", token, ct);
 
+    /// <summary>PV2 — GET /api/v1/priority/privacy/tenants (per-shop sharing matrix).</summary>
+    public Task<List<PrivacyTenantMatrixItemModel>?> GetTenantMatrixAsync(string token, CancellationToken ct = default)
+        => GetItemsAsync<PrivacyTenantMatrixItemModel>("/api/v1/priority/privacy/tenants", token, ct);
+
     /// <summary>Export JSON download — short alias route, returns payload + attachment filename.</summary>
     public async Task<(string Json, string FileName)?> GetExportAsync(string token, CancellationToken ct = default)
     {
@@ -73,6 +77,50 @@ public class PriorityPrivacyHttpService(
         });
         var resp = await _httpClient.SendAsync(request, ct);
         resp.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>
+    /// PV2 — POST /api/v1/priority/sharing/grants. Server-side EnsurePurposeConsentAsync
+    /// (C6) auto-grants the matching consent purpose — client needs no separate consent call.
+    /// </summary>
+    public async Task<bool> CreateSharingGrantAsync(Guid tenantId, string category, string token, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/priority/sharing/grants");
+        request.Headers.Add("X-Customer-Token", token);
+        request.Content = JsonContent.Create(new
+        {
+            tenantId,
+            dataCategory = category,
+            source = "KhachLinkProfile",
+            idempotencyKey = Guid.NewGuid().ToString("N")
+        });
+        try
+        {
+            var resp = await _httpClient.SendAsync(request, ct);
+            return resp.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Create sharing grant failed tenant={TenantId} category={Category}", tenantId, category);
+            return false;
+        }
+    }
+
+    /// <summary>PV2 — DELETE /api/v1/priority/sharing/grants/{id} (grant revoke; consent kept — D4).</summary>
+    public async Task<bool> RevokeSharingGrantAsync(Guid grantId, string token, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/priority/sharing/grants/{grantId}");
+        request.Headers.Add("X-Customer-Token", token);
+        try
+        {
+            var resp = await _httpClient.SendAsync(request, ct);
+            return resp.IsSuccessStatusCode || resp.StatusCode == System.Net.HttpStatusCode.NotFound;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Revoke sharing grant failed grant={GrantId}", grantId);
+            return false;
+        }
     }
 
     /// <summary>PUT /privacy/settings — full replace; 409 codes surface as ErrorCode ("minor_restricted").</summary>

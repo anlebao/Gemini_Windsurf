@@ -70,7 +70,7 @@ public sealed class PriorityMiniProfileService(
             return null; // cross-tenant guess → null (không oracle)
 
         // Enforcement call — THE access decision (fail-closed on null).
-        var shared = await sharedProfileClient.GetAsync(session.CustomerId, tenantId, ct);
+        var shared = await sharedProfileClient.GetAsync(session.CustomerId, tenantId, staffUserId, ct);
         var allowed = shared?.AllowedCategories ?? (IReadOnlyList<string>)Array.Empty<string>();
         bool Granted(string category) => allowed.Contains(category, StringComparer.OrdinalIgnoreCase);
 

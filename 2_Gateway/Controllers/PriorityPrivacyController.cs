@@ -141,6 +141,26 @@ public class PriorityPrivacyController(
         catch (PrivacyAuditWriteException) { return AuditUnavailable(); }
     }
 
+    /// <summary>
+    /// PV2: per-tenant sharing matrix — tenant display name + per-category effective
+    /// state (granted/no_grant/hidden_global) for the authenticated customer.
+    /// </summary>
+    [HttpGet("tenants")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetTenantMatrix()
+    {
+        NoStore();
+        var (customerId, error) = await GetCustomerIdFromTokenAsync();
+        if (error is not null) return error;
+
+        try
+        {
+            var items = await privacyService.GetTenantPrivacyMatrixAsync(customerId!.Value, HttpContext.RequestAborted);
+            return Ok(new { items });
+        }
+        catch (ArgumentException ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
     /// <summary>Granular hide-from-tenants settings (auto-created + minor-forced on first read).</summary>
     [HttpGet("settings")]
     [AllowAnonymous]
