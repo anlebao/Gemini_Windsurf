@@ -166,6 +166,8 @@ Every entity inheriting `BaseEntity` MUST use a **single identity**: `BaseEntity
 ## WORKFLOW REFERENCES
 - **New Features:** `.devin/workflows/newfeaturebuild.md` (7-step ANALYZE → IMPLEMENT)
 - **Fix Errors:** `.devin/workflows/Fix_Errors.md` (pattern-based FIX_ONLY)
+- **QC Spine Test:** `.devin/workflows/qc_spine_test.md` (QC_TEST end-to-end, skill qc-lead-testing)
+- **QC ↔ Fix Handoff:** `.devin/workflows/qc_fix_handoff.md` (triage QC findings → FIX_ONLY → RV re-verify → Go/No-Go)
 - **Code Review:** `.devin/workflows/review.md` (REVIEW_ONLY)
 - **Technical Debt:** `.devin/workflows/technical_debt_packaging.md` (post-fix debt marking)
 
