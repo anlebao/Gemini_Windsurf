@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using VanAn.Shared.Domain;
+using VanAn.Shared.Domain.Common;
 using VanAn.CoreHub.Infrastructure;
 
 namespace VanAn.CoreHub.Repositories
@@ -10,10 +11,21 @@ namespace VanAn.CoreHub.Repositories
     /// Repository implementation for Order entities
     /// Implements 5-layer protection: Domain, EF Core, Repository, Service, API
     /// </summary>
-    public class OrderRepository(IVanAnDbContext context, ILogger<OrderRepository> logger) : IOrderRepository
+    public class OrderRepository(IVanAnDbContext context, ILogger<OrderRepository> logger, ITenantProvider? tenantProvider = null) : IOrderRepository
     {
         private readonly IVanAnDbContext _context = context;
         private readonly ILogger<OrderRepository> _logger = logger;
+        private readonly ITenantProvider? _tenantProvider = tenantProvider;
+
+        // QC BUG-1 (cross-tenant leak): ShopERPDbContext (SQLite) has no global TenantId
+        // filter — only VanAnDbContext (PG) does. Scope reads when an ambient tenant
+        // exists (UI/API paths); background jobs (HasTenant=false) keep unscoped behavior.
+        private IQueryable<Order> ScopeToCurrentTenant(IQueryable<Order> query)
+        {
+            if (_tenantProvider is not { HasTenant: true }) return query;
+            var tid = new TenantId(_tenantProvider.TenantId);
+            return query.Where(o => o.TenantId == tid);
+        }
 
         public async Task<Order?> GetByIdAsync(OrderId id, TenantId tenantId, CancellationToken cancellationToken = default)
         {
@@ -210,7 +222,7 @@ namespace VanAn.CoreHub.Repositories
                 // decryption on Customer.PhoneNumber, which throws CryptographicException when the
                 // Customer row has corrupt/unencrypted phone data → query returns null → 404/transition
                 // failure. Customer can still be loaded separately if needed.
-                return await _context.Orders
+                return await ScopeToCurrentTenant(_context.Orders)
                     .Include(o => o.Items)
                     .ThenInclude(i => i.Product)
                     .FirstOrDefaultAsync(o => o.Id == orderId, cancellationToken);

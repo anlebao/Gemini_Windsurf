@@ -76,9 +76,11 @@ namespace VanAn.ShopERP.Controllers
             var nextTier = LoyaltyTierCalculator.NextThreshold(pointBalance);
 
             // Orders — same predicate as CustomerOrdersController (CustomerId OR device guest checkout)
+            // QC BUG-1: pin to the authenticated customer's tenant — client-supplied
+            // X-Customer-Device-Id must not enumerate another tenant's orders.
             string? devId = string.IsNullOrEmpty(deviceId) ? null : deviceId;
             var orderQuery = _dbContext.Orders
-                .Where(o => !o.IsDeleted && (
+                .Where(o => !o.IsDeleted && o.TenantId == customer.TenantId && (
                     o.CustomerId == customerId.Value ||
                     (devId != null && o.CustomerDeviceId == devId)));
             var activeOrderCount = await orderQuery.CountAsync(o =>

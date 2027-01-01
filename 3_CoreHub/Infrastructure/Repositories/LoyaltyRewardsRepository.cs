@@ -2,12 +2,24 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using VanAn.CoreHub.Repositories;
 using VanAn.Shared.Domain;
+using VanAn.Shared.Domain.Common;
 
 namespace VanAn.CoreHub.Infrastructure.Repositories
 {
-    public class LoyaltyRewardsRepository(IVanAnDbContext context) : ILoyaltyRewardsRepository
+    public class LoyaltyRewardsRepository(IVanAnDbContext context, ITenantProvider? tenantProvider = null) : ILoyaltyRewardsRepository
     {
         private readonly IVanAnDbContext _context = context;
+        private readonly ITenantProvider? _tenantProvider = tenantProvider;
+
+        // QC BUG-1 (cross-tenant leak): ShopERPDbContext (SQLite) has no global TenantId
+        // filter — only VanAnDbContext (PG) does. Scope reads when an ambient tenant
+        // exists (UI/API paths); background jobs (HasTenant=false) keep unscoped behavior.
+        private IQueryable<LoyaltyRewards> ScopeToCurrentTenant(IQueryable<LoyaltyRewards> query)
+        {
+            if (_tenantProvider is not { HasTenant: true }) return query;
+            var tid = new TenantId(_tenantProvider.TenantId);
+            return query.Where(r => r.TenantId == tid);
+        }
 
         public async Task<LoyaltyRewards?> GetByCustomerIdAsync(Guid customerId, CancellationToken cancellationToken = default)
         {
@@ -16,7 +28,7 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
             // per-(customer, tenant), reading the first row across tenants can surface the wrong
             // tenant's balance. Fall back to IgnoreQueryFilters (first row) only when the ambient
             // tenant has no row (e.g. SystemAdmin/background scope with TenantId = Empty).
-            LoyaltyRewards? scoped = await _context.LoyaltyRewards
+            LoyaltyRewards? scoped = await ScopeToCurrentTenant(_context.LoyaltyRewards)
                 .FirstOrDefaultAsync(r => r.CustomerId == customerId, cancellationToken);
             if (scoped is not null)
             {
@@ -56,7 +68,7 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
 
         public async Task<IEnumerable<LoyaltyRewards>> GetActiveAsync(CancellationToken cancellationToken = default)
         {
-            return await _context.LoyaltyRewards
+            return await ScopeToCurrentTenant(_context.LoyaltyRewards)
                 .Where(r => r.IsActive)
                 .ToListAsync(cancellationToken);
         }

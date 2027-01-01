@@ -42,9 +42,18 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
 
         public async Task<IReadOnlyList<PushSubscription>> GetAllActiveAsync()
         {
-            return await _context.PushSubscriptions
+            // QC BUG-1 (cross-tenant leak): ShopERPDbContext (SQLite) has no global TenantId
+            // filter — scope by ambient tenant when one exists (UI/API paths); background
+            // jobs (HasTenant=false) keep the previous unscoped behavior.
+            var query = _context.PushSubscriptions
                 .IgnoreQueryFilters()
-                .Where(s => !s.IsDeleted && s.IsActive)
+                .Where(s => !s.IsDeleted && s.IsActive);
+            if (_tenantProvider is { HasTenant: true })
+            {
+                var tid = new TenantId(_tenantProvider.TenantId);
+                query = query.Where(s => s.TenantId == tid);
+            }
+            return await query
                 .OrderByDescending(s => s.LastUsedAt)
                 .ToListAsync();
         }

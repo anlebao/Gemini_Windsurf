@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using VanAn.CoreHub.Domain.Repositories;
 using VanAn.Shared.Domain;
+using VanAn.Shared.Domain.Common;
 
 namespace VanAn.CoreHub.Infrastructure.Repositories
 {
@@ -9,23 +10,35 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
     /// Loyalty-B: EF Core implementation of IRedemptionRepository.
     /// ShopERP SQLite (tenant-scoped). Always filters by tenant + soft-delete.
     /// </summary>
-    public class RedemptionRepository(IVanAnDbContext context) : IRedemptionRepository
+    public class RedemptionRepository(IVanAnDbContext context, ITenantProvider? tenantProvider = null) : IRedemptionRepository
     {
         private readonly IVanAnDbContext _context = context;
         private readonly Guid _currentTenantId = context is VanAnDbContext vanAnContext ? vanAnContext.CurrentTenantId : Guid.Empty;
+        private readonly ITenantProvider? _tenantProvider = tenantProvider;
+
+        // QC BUG-1 (cross-tenant leak): ShopERPDbContext (SQLite) has no global TenantId
+        // filter — only VanAnDbContext (PG) does. Scope every read when an ambient tenant
+        // exists (UI/API paths); background jobs (HasTenant=false) keep unscoped behavior
+        // (e.g., the voucher expiry reminder job).
+        private IQueryable<T> ScopeToCurrentTenant<T>(IQueryable<T> query) where T : BaseEntity
+        {
+            if (_tenantProvider is not { HasTenant: true }) return query;
+            var tid = new TenantId(_tenantProvider.TenantId);
+            return query.Where(e => e.TenantId == tid);
+        }
 
         // === Catalog Items ===
 
         public async Task<RedemptionCatalogItem?> GetCatalogItemByIdAsync(Guid id)
         {
-            return await _context.RedemptionCatalogItems
+            return await ScopeToCurrentTenant(_context.RedemptionCatalogItems)
                 .Where(i => i.Id == id && !i.IsDeleted)
                 .FirstOrDefaultAsync();
         }
 
         public async Task<IReadOnlyList<RedemptionCatalogItem>> GetActiveCatalogItemsAsync()
         {
-            return await _context.RedemptionCatalogItems
+            return await ScopeToCurrentTenant(_context.RedemptionCatalogItems)
                 .Where(i => !i.IsDeleted && i.IsActive)
                 .OrderBy(i => i.PointsRequired)
                 .ToListAsync();
@@ -33,7 +46,7 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
 
         public async Task<IReadOnlyList<RedemptionCatalogItem>> GetAllCatalogItemsAsync()
         {
-            return await _context.RedemptionCatalogItems
+            return await ScopeToCurrentTenant(_context.RedemptionCatalogItems)
                 .Where(i => !i.IsDeleted)
                 .OrderByDescending(i => i.CreatedAt)
                 .ToListAsync();
@@ -55,7 +68,7 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
 
         public async Task<bool> SoftDeleteCatalogItemAsync(Guid id)
         {
-            RedemptionCatalogItem? item = await _context.RedemptionCatalogItems
+            RedemptionCatalogItem? item = await ScopeToCurrentTenant(_context.RedemptionCatalogItems)
                 .Where(i => i.Id == id && !i.IsDeleted)
                 .FirstOrDefaultAsync();
             if (item == null) return false;
@@ -68,14 +81,14 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
 
         public async Task<RedemptionRecord?> GetRecordByIdAsync(Guid id)
         {
-            return await _context.RedemptionRecords
+            return await ScopeToCurrentTenant(_context.RedemptionRecords)
                 .Where(r => r.Id == id && !r.IsDeleted)
                 .FirstOrDefaultAsync();
         }
 
         public async Task<IReadOnlyList<RedemptionRecord>> GetRecordsByCustomerAsync(Guid customerId)
         {
-            return await _context.RedemptionRecords
+            return await ScopeToCurrentTenant(_context.RedemptionRecords)
                 .Where(r => r.CustomerId == customerId && !r.IsDeleted)
                 .OrderByDescending(r => r.RedeemedAt)
                 .ToListAsync();
@@ -83,7 +96,7 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
 
         public async Task<IReadOnlyList<RedemptionRecord>> GetRecentRecordsAsync(int count = 50)
         {
-            return await _context.RedemptionRecords
+            return await ScopeToCurrentTenant(_context.RedemptionRecords)
                 .Where(r => !r.IsDeleted)
                 .OrderByDescending(r => r.RedeemedAt)
                 .Take(count)
@@ -108,21 +121,21 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
 
         public async Task<Voucher?> GetVoucherByIdAsync(Guid id)
         {
-            return await _context.Vouchers
+            return await ScopeToCurrentTenant(_context.Vouchers)
                 .Where(v => v.Id == id && !v.IsDeleted)
                 .FirstOrDefaultAsync();
         }
 
         public async Task<Voucher?> GetVoucherByCodeAsync(string voucherCode)
         {
-            return await _context.Vouchers
+            return await ScopeToCurrentTenant(_context.Vouchers)
                 .Where(v => v.VoucherCode == voucherCode && !v.IsDeleted)
                 .FirstOrDefaultAsync();
         }
 
         public async Task<IReadOnlyList<Voucher>> GetVouchersByCustomerAsync(Guid customerId)
         {
-            return await _context.Vouchers
+            return await ScopeToCurrentTenant(_context.Vouchers)
                 .Where(v => v.CustomerId == customerId && !v.IsDeleted)
                 .OrderByDescending(v => v.IssuedAt)
                 .ToListAsync();
@@ -136,7 +149,7 @@ namespace VanAn.CoreHub.Infrastructure.Repositories
         {
             DateTime now = DateTime.UtcNow;
             DateTime deadline = now.AddDays(days);
-            return await _context.Vouchers
+            return await ScopeToCurrentTenant(_context.Vouchers)
                 .Where(v => v.Status == "Active" && !v.IsDeleted && v.ExpiresAt >= now && v.ExpiresAt <= deadline)
                 .OrderBy(v => v.ExpiresAt)
                 .ToListAsync();

@@ -38,13 +38,21 @@ namespace VanAn.ShopERP.Controllers
             if (!customerId.HasValue)
                 return Unauthorized(new { error = "Token không hợp lệ hoặc đã hết hạn." });
 
+            // QC BUG-1: load the customer to pin the order query to ITS tenant — the
+            // client-supplied X-Customer-Device-Id header must not be able to enumerate
+            // another tenant's orders on a shared (demo) ShopERPDbContext.
+            var customer = await _dbContext.Customers
+                .FirstOrDefaultAsync(c => c.Id == customerId.Value && !c.IsDeleted);
+            if (customer == null)
+                return NotFound(new { error = "Không tìm thấy khách hàng." });
+
             // Issue 10 fix: Orders placed via guest checkout have CustomerId=NULL but CustomerDeviceId set.
             // Query by BOTH CustomerId (logged-in) OR CustomerDeviceId (guest checkout).
             // This ensures order history shows all orders for the customer's device.
             string? deviceId = string.IsNullOrEmpty(deviceid) ? null : deviceid;
 
             IQueryable<Order> query = _dbContext.Orders
-                .Where(o => !o.IsDeleted && (
+                .Where(o => !o.IsDeleted && o.TenantId == customer.TenantId && (
                     o.CustomerId == customerId.Value ||
                     (deviceId != null && o.CustomerDeviceId == deviceId)))
                 .OrderByDescending(o => o.CreatedAt);

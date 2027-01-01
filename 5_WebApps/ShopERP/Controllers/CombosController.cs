@@ -197,7 +197,11 @@ public class CombosController(
         var cleanPhone = phone?.Trim() ?? string.Empty;
         if (cleanPhone.Length > 0)
         {
+            // QC BUG-1: scope the decrypt-scan to the ambient tenant — ShopERPDbContext
+            // has no global TenantId filter (shared demo DB hosts multiple tenants).
+            var ambientTenantId = new TenantId(tenantProvider.TenantId);
             var recent = await db.Customers
+                .Where(c => c.TenantId == ambientTenantId)
                 .OrderByDescending(c => c.CreatedAt)
                 .Take(500)
                 .ToListAsync(ct);
