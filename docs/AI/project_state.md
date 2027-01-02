@@ -58,6 +58,13 @@
 
 ---
 
+### 2027-01-02 — QC-lead Business Formation/ĐKDN (BizReg) ✅ GO có điều kiện
+
+- **Scope:** 3 guides (onboarding + sysadmin + BCT regression) — plan `docs/AI/plans/bizreg-formation-qc-test-plan.md` · report `docs/AI/reports/bizreg-formation-qc-report-2027-01-02.md` · evidence `docs/AI/qc-assets/bizreg-qc-findings-log.md`.
+- **PASS toàn bộ spine:** claim→approve→tenant live (B3) · case lifecycle ×4 loại hình TNHH1/HKD/HTX/Amendment (B4 — state machine + gates + pack + provision→Active tenant + sync-tenant) · membership + vault reuse IDOR-guarded (B5) · mail lane webhook forge đủ 3-tier match + classify + apply `Source=mail:` (B6) · PII boundary 10/10 (B7) · negatives (B8) · BCT audit-site live **0 FAIL** 12/12 legal pages + badge (B9) · ops checklist (B10).
+- **Findings:** BUG-B4-1 [P2] validate≠pack completeness · BUG-B6-1 [P2] MST `-NNN` branch format unmatchable trong mail fallback · BUG-B4-2 [P3] domain-validation → generic 500 envelope · **GUIDE-BUG fixed**: HTX ≥7 → **≥5** (Luật HTX 17/2023).
+- **Ops:** OCR env absent (503 by-design) · `IdentityDocs:EncryptionKey` unset → vault plaintext (opt-in decision) · dev-watch re-enabled · **DevToken__Secret đã gỡ khỏi `.env.demo` + endpoint 404** (backups `.env.demo.bak.*` còn giá trị cũ — rotate nếu cần).
+
 ### 2027-01-01 — Customer Privacy Visibility (PV0–PV2) ✅ SHIPPED + DEPLOYED + RV GREEN (`14f20def`→`2534da43`)
 
 - **Master plan + 3 task cards:** `docs/AI/plans/customer-privacy-visibility-master-plan.md` + `docs/AI/tasks/customer_privacy/` (PV0 audit PASS V1–V13). **Không đụng Domain, không migration** — `DataAccessAudit.ActorUserId` đã có sẵn column, chỉ chưa từng được ghi.

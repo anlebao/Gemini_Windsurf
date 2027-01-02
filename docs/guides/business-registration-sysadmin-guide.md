@@ -20,7 +20,7 @@ Phạm vi loại hình (enum `LegalForm` + procedure registry):
 | Cổ phần | `DN_NEW_CP` | ≥3 cổ đông sáng lập |
 | Doanh nghiệp tư nhân | `DN_NEW_DNTN` | Đúng 1 chủ DN, là ĐDPL |
 | Hộ kinh doanh | `HKD_NEW` | Đúng 1 chủ hộ ĐDPL · **bắt buộc** doc `quyen_dia_diem` · >1 thành viên cần doc `minutes` · **không có vốn điều lệ** |
-| Hợp tác xã | `HTX_NEW` | ≥7 thành viên **[G10 — chờ verify NĐ 295/2026]** · bắt buộc doc `chuong_trinh_hd` |
+| Hợp tác xã | `HTX_NEW` | ≥5 thành viên (khoản 7 Điều 4 Luật HTX 17/2023/QH15 — G10 đã verify) · bắt buộc doc `chuong_trinh_hd` |
 | Thay đổi ĐK (amendment) | `DN_AMEND_*` / `HKD_AMEND` / `HTX_AMEND` | Bắt buộc `linkedTenantId` khi tạo + `amendmentTypes` trong profile |
 
 ## 2. Trạng thái case (state machine)
@@ -223,7 +223,7 @@ Chi tiết ops seed/verify: `docs/AI/tasks/business_registration/ops_runbook.md`
 
 - **[G3]** VSIC catalog ~110/~730 mã — ngành hiếm sẽ fail validate; cần bổ sung data.
 - **[G8]** Mail classify chưa verify trên mail thật — mail đầu kiểm tra kỹ.
-- **[G10]** HTX đang hard-code ≥7 thành viên — verify NĐ 295/2026 trước prod.
+- **[G10]** HTX enforce ≥5 thành viên (khoản 7 Điều 4 Luật HTX 17/2023/QH15, hiệu lực 01/07/2024) — đã verify trong QC 2027-01-02.
 - **Attachments**: mail đính kèm chỉ flag `AttachmentPending` — mở `.eml` trên R2 xử lý tay.
 - **Unmatched mail**: chưa có UI — query `GET /api/v1/business-registration/mails/unmatched`,
   gán qua `POST mails/{id}/assign` (body `{caseId}`).
