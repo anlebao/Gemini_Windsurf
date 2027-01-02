@@ -158,3 +158,33 @@ Còn lại cho B3+: verify order-intent bridge (AccountingPostingIntentWorker) q
 - **Actual:** `ProductionFormulaEngine.ValidateFormula` check `Contains("SUM_ACCOUNT")` trước → formula `SUM_ACCOUNT_BY_INDUSTRY("5","Credit",sector)` match nhầm regex 2-param → false → `InvalidOperationException: Invalid formula` → `GenerateAllBooksAsync` nuốt exception → S1-DNSN (và mọi sổ doanh thu S2a/S3a) vĩnh viễn "Chưa tạo". Evaluate đã check BY_INDUSTRY trước — Validate chưa theo.
 - **→ Handoff A #2:** bounded fix 1 file ProductionFormulaEngine (thêm check BY_INDUSTRY trước SUM_ACCOUNT trong ValidateFormula). Commit `bae31d49`, cd-dev đang build :dev — RV lại trên qc-dnsn sau deploy.
 - **Side-note B6-N1 [P2]:** `GenerateAllBooksAsync` catch-per-book nuốt lỗi → UI "Chưa tạo" mơ hồ, không phân biệt "chưa bấm" vs "generate lỗi". Ledger.
+
+---
+
+## B6 — Runtime Verification (2027-01-02 ~03:00)
+
+### BUG-B6-1 — RV PASS ✅
+- Deployed `:dev` image digest `5a2c4689` (built từ `bae31d49`, headSha verified trong run 53235760072).
+- IL dump image `VanAn.CoreHub.dll`: `ValidateFormula` il=315, first ldstr `SUM_ACCOUNT_BY_INDUSTRY` → fix có trong image.
+- Retest trên app2 (qc-owner-dnsn): **S1-DNSN generated** — 5 chỉ tiêu (Revenue_Distribution/ProductionTransport/Service/OtherBusiness/TotalRevenue) + journal rows. Không còn `Invalid formula`.
+- S4a-DNSN cũng regenerate OK (7 values).
+
+### OPS-2 [ROOT CAUSE của retest-fail loop] — dev-artifacts bind mount
+- `docker-compose.artifacts.yml` mount `./dev-artifacts/<svc>` → `/app` (inner-loop <60s của `dev-deploy.sh`). Mount này **sống sót qua `docker compose pull/up`** → container chạy artifacts cũ (Jan 1 17:43, pre-fix) dù image `:dev` đã đúng.
+- Triệu chứng trước: image label `revision=bae31d49` nhưng runtime vẫn throw `Invalid formula`.
+- Fix: `docker cp` `/app` từ image mới vào `dev-artifacts/{shoperp,gateway}` + restart → binary mới live.
+- **Lesson:** trên HP host, verify binary thực chạy = check `dev-artifacts/<svc>` hoặc drop mount (demo.yml only), KHÔNG chỉ check image digest.
+
+### BUG-B6-2 [P1 — DNSN books all-zero]
+- `SmartPreAggregationService.GetTemplatesForTenantAsync` chỉ resolve template theo `HKDGroup` (Group1→S1a, Group2→S2a-e, Group3→S3a) — **DNSN templates không bao giờ được đưa vào** → `ExtractAccountPatterns` trả 0 patterns → pre-agg `0 values` → mọi `GetAccountSum` miss → `Sector account sum not found` → **S1/S4a tính ra toàn 0**.
+- Evidence: log `Smart pre-aggregation completed … 0 values` + `Account sum not found for pattern 331`; qc-dnsn có 1.2tr Revenue (period 2027-01) nhưng `TotalRevenue=0`.
+- Fix direction: resolve DNSN templates (DnsnTemplates.cs) khi `Standard=Tt58`/DnsnTaxMethod set — cùng cơ chế với DnsnBookService.
+- Note phụ: entries qc-dnsn `IndustrySector=NULL` → bucket OtherBusiness (by design, Section 5.4b) — sau khi B6-2 fix, `Revenue_OtherBusiness` phải = 1,200,000.
+
+### B6 matrix — final
+| Tenant | Sổ | Kết quả |
+|---|---|---|
+| qc-dn | B01a/B02/B03/B09-DNN | PASS |
+| qc-htx | B01/B02/B09-HTX (no B03 by design) | PASS |
+| qc-hkd | Sổ HKD + VAS 403 | PASS |
+| qc-dnsn | S1/S4a generate | PASS (values=0 → BUG-B6-2) |
