@@ -188,3 +188,10 @@ Còn lại cho B3+: verify order-intent bridge (AccountingPostingIntentWorker) q
 | qc-htx | B01/B02/B09-HTX (no B03 by design) | PASS |
 | qc-hkd | Sổ HKD + VAS 403 | PASS |
 | qc-dnsn | S1/S4a generate | PASS (values=0 → BUG-B6-2) |
+
+## B7a — Fix batch 2 + RV (2027-01-02 ~03:35)
+
+- **BUG-B6-2 FIXED** `a7316c0c` + `d8fc16ff` (Lazy<TemplateFactory> DI ×3 host). dev-deploy shoperp → retest: `Smart pre-aggregation: 16 values` (was 0); S1-DNSN `Revenue_OtherBusiness=1,190,909` / `TotalRevenue=1,190,909` (= 1.1tr B3 + 90.9k order net; VAT entry 9,090 riêng). Note: S4a công nợ =0 cho period 2027-01 — đúng dữ kiện (SDDK ở period 12; Closing không carry-forward — P2 note).
+- **BUG-B4-1 FIXED** `a7316c0c`: `{inventory}` placeholder→156 trong `AccountMapResolver.Substitute` + builtin + seeder; **DB patch bắt buộc** (seeder idempotent): `UPDATE AccountMappingRules SET CreditAccount='{inventory}' WHERE EventCode='order-cogs'` — đã chạy trên HP (5 rows). RV: order `01a2d476` → JE `J20270102-B75D03C7` **N632/C156 = 140,000** ✓ (trước: C111).
+- Deploy path: `dev-deploy.sh` (publish local → scp → artifacts → restart) — KHÔNG cần chờ image; cd-dev `53243594023` rebuild `:dev` cho parity.
+- Gotcha mới: payload `POST /api/orders` — `vatRate` fraction (0-1, col numeric(5,4) → 10 = overflow 500) + `sourceType` chỉ pos/checkout/booking.
