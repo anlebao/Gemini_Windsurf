@@ -93,3 +93,68 @@ Còn lại cho B3+: verify order-intent bridge (AccountingPostingIntentWorker) q
 - Re-run order `01a2d414`: **VAT JE N111/C3331 = 18,181.82** — order-vat rule hoạt động. Gross = net+VAT = 200,000 ✓.
 - **NOTE-B3-3:** cogs entry ghi N632/C111 140,000 (=70% doanh thu — ước tính khi không có giá vốn thật; kiểm chứng AT COGS ở B4).
 - QC BUG-B3-1 → FIXED, evidence lưu ở đây; commit `301df1e2`.
+
+---
+
+## B4 — Money Path AT-001→AT-011 (2027-01-02, qc-dn trừ khi ghi khác)
+
+| AT | Kết quả | Evidence |
+|---|---|---|
+| AT-001 | PASS ×4 | B3 voucher spine + order bridge (HTX → N611 đúng TT71) |
+| AT-002 | PASS | Bán chịu KH-B 15tr → JE N131/C511, voucher PT-CN-2027-00001 (UI RevenueEntry) |
+| AT-003 | PASS (mechanism) | Ứng trước = C131 vượt nợ — covered bằng evidence AT-006 (balance −10tr) |
+| AT-004 | PASS | Thu nợ 1 phần 5tr/15tr → JE N111/C131, PT-CN-2027-00002; allocation tracking đúng |
+| AT-005 | PASS | 2 khoản nợ KH-C (5tr+3tr), thu 1 lần 6tr → FIFO allocation, running balance 2tr đúng trên `/accounting/cong-no/khach-hang` |
+| AT-006 | PASS | Thu 20tr > nợ 10tr chấp nhận → balance −10tr tracked per đối tượng (= trả trước); JE N111/C131 20tr |
+| AT-007 | PASS | Nhập mua chịu NCC-B 8.8tr (Draft→Approve→Post): JE N156 8tr + N133 0.8tr / C331 8.8tr; payable entry sinh đúng |
+| AT-008 | PASS | Trả hàng NCC → JE reversal −8.8tr linked chứng từ gốc + công nợ NCC đảo |
+| AT-009 | PARTIAL | Reversal mechanism đúng chiều (đảo N511/C111, IsReversal=t, ReversedJournalId linked) NHƯNG: per-entry, không có order-level return flow đảo đồng thời 511/3331/632/156 — và cogs C-side sai (xem BUG-B4-1) |
+| AT-010 | PASS | Hoàn tiền = reversal receivable-payment → đảo N131/C111 5tr — tiền giảm (C111), nợ phải thu tăng lại (N131), KHÔNG thành 642 |
+| AT-011 | PASS | Chuyển tiền nội bộ 111→1121 50tr qua UI `/accounting/transfers` → JE J20270102-0A428C41 RefType=InternalTransfer N1121/C111 — không phát sinh 511/642 |
+
+### BUG-B4-1 [P1 · seam2 · account-mapping] order-cogs ghi Có 111 thay vì 156
+
+- **Actual:** `AccountMappingRules` event `order-cogs` (mọi regime) = `{src}`/`{cash}` → `{cash}` resolve về **111** → JE N632/C111. Hệ quả: quỹ tiền mặt giảm ảo 140k/order, kho 156 không giảm → sổ quỹ + đối chiếu tồn kho sai.
+- **Expected:** Có 156 (xuất kho giá vốn) cho DN/HTX; HKD/DNSN theo mẫu riêng.
+- **Evidence:** 3 JE cogs qc-dn đều C111; rule rows `order-cogs|*|{src}|{cash}` ×5 regime.
+- **→ Đưa ledger fix batch B7** (đổi rule credit placeholder hoặc resolve cogs → 156; cần design quyết định: credit placeholder `{inventory}` mới?).
+
+### NOTES B4
+- B4-N1: UI VoucherEntry — đổi "Loại phiếu" reset field Ngày (phải nhập lại); dialog thành công phải đóng trước khi submit tiếp (gây false-positive 1 lần tại AT-006). P2 UX.
+- B4-N2: Không có endpoint/order-level "khách trả hàng" — AT-009 full-spec (đảo 4 bút toán cùng giao dịch gốc) không có đường code; reversal per-entry hoạt động đúng. Design gap → ledger.
+
+## B5 — Negative + Compliance (2027-01-02)
+
+| AT | Kết quả | Evidence |
+|---|---|---|
+| AT-012 | PASS* | `CheckDuplicateEntryAsync` chặn trùng 5 phút: req2 → 500 "Bút toán trùng lặp…". Idempotency JE-level: `ExistsByReferenceAsync` (code-verified). *status code 500 thay vì 409 — note B5-N1 |
+| AT-013 | PASS* | Post ky 11/2026 LOCKED → `InvalidOperationException: Kỳ kế toán 2026/11 đã đóng sổ` → 500, entry count=0. Enforced server-side. *500 thay vì 4xx rõ nghĩa — note B5-N1 |
+| AT-014 | PASS | Reversal JE IsReversal=t, ReversedJournalId linked, gốc nguyên vẹn (entry gốc ReversalEntryId vẫn null — append-only giữ) |
+| AT-015 | PASS | Entry thiếu rule → `EntryPostingStatuses` Skipped "not-journalable" (evidence B1 probe); entry vẫn lưu — fail-safe designed |
+| AT-016 | PASS (domain) | `JournalEntry.EnsureBalanced` tại posting boundary + compliance sweep: **46 JE × 4 tenant, 0 unbalanced** |
+| AT-017 | PASS | JE idempotency theo ReferenceId — re-post cùng entry không sinh JE thứ 2 (code + AT-012 dup guard) |
+| AT-018 | PASS | Token hkd GET chỉ thấy rows tenantId=a1; POST body `tenantId=B` bị ignore — claim thắng, entry lưu vào a1. PR-1 batch verified runtime |
+| AT-019 | N/A-test | Không forge được subledger↔GL từ ngoài API (không surface); báo cáo công nợ đọc từ cùng nguồn entries — cơ chế lệch không tái hiện được qua API. Giữ làm checklist manual review |
+| AT-020 | PARTIAL | Đối chiếu tồn kho: cogs C111 (BUG-B4-1) làm lệch 156↔632 theo thiết kế hiện tại — pending fix |
+| AT-021 | PASS | `JournalEntries.MappingVersion` ghi version rule tại post — đổi rule không đụng JE cũ (schema-verified) |
+| AT-022 | PASS (design) | `EntryPostingStatuses` Failed + retry worker; bridge fail-safe không chặn entry (code-verified) |
+| AT-023 | PASS | Amount 123456.789 → JE 123456.79 (round 2 chữ số, Dr=Cr giữ cân) |
+| AT-024 | PASS | PurchaseReceipt Draft→Approve→Post: JE chỉ sinh sau Post — hủy Draft không để lại JE/số dư phụ |
+
+- NOTE-B5-N1 [P2]: Domain validation (`InvalidOperationException`) leak ra HTTP **500 "Internal server error"** thay vì 4xx + message — controller catch-all `StatusCode(500)`. Ảnh hưởng AT-012/013 UX + monitoring noise. Ledger fix batch.
+- NOTE-B5-N2: POST `/api/accounting-entries` (bare) không có route → YARP fallback proxy sang khachlink → **502**. Chỉ `…/revenue` & `…/expense` hợp lệ. Route-shape trap cho API consumers — note tài liệu hoặc add route rõ.
+
+## B6 — Regime Matrix 4 sổ mẫu (2027-01-02)
+
+| Tenant | Mẫu đúng | Verify |
+|---|---|---|
+| qc-dn TT133 | B01a/B02/B03/B09-**DNN** | UI financial-reports render đúng 4 mẫu DNN; trial-balance + balance-sheet API 200, items TT133 (110 Tiền…) |
+| qc-htx TT71 | B01/B02/B09-**HTX** | UI render đúng mẫu HTX (không B03 — đúng TT71); API 200 |
+| qc-hkd TT152 | Sổ HKD | UI `/accounting/hkd-books` hiện S1a_HKD (Group1 — khớp seed không GTGT); **VAS API 403** — regime separation enforced |
+| qc-dnsn TT58 | S1/S4a-DNSN | UI `/accounting/dnsn-books` đúng nhãn TT58 Điều 5 + catalog sổ; **S4a tạo OK, S1-DNSN fail → BUG-B6-1** |
+
+### BUG-B6-1 [P1 · spine dnsn-book] S1-DNSN không tạo — ValidateFormula bắt nhầm SUM_ACCOUNT_BY_INDUSTRY
+
+- **Actual:** `ProductionFormulaEngine.ValidateFormula` check `Contains("SUM_ACCOUNT")` trước → formula `SUM_ACCOUNT_BY_INDUSTRY("5","Credit",sector)` match nhầm regex 2-param → false → `InvalidOperationException: Invalid formula` → `GenerateAllBooksAsync` nuốt exception → S1-DNSN (và mọi sổ doanh thu S2a/S3a) vĩnh viễn "Chưa tạo". Evaluate đã check BY_INDUSTRY trước — Validate chưa theo.
+- **→ Handoff A #2:** bounded fix 1 file ProductionFormulaEngine (thêm check BY_INDUSTRY trước SUM_ACCOUNT trong ValidateFormula). Commit `bae31d49`, cd-dev đang build :dev — RV lại trên qc-dnsn sau deploy.
+- **Side-note B6-N1 [P2]:** `GenerateAllBooksAsync` catch-per-book nuốt lỗi → UI "Chưa tạo" mơ hồ, không phân biệt "chưa bấm" vs "generate lỗi". Ledger.
