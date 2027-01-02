@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using VanAn.CoreHub.Infrastructure;
 using VanAn.CoreHub.Services;
 using VanAn.CoreHub.Hubs;
 using VanAn.Shared.Domain;
@@ -20,9 +22,11 @@ namespace VanAn.Gateway.Controllers
         IOrderWorkflowService orderWorkflowService,
         IMeteringClient metering,
         IMeteringTenantAttributeResolver attributeResolver,
+        IVanAnDbContext? dbContext,
         ILogger<OrdersController> logger) : ControllerBase
     {
         private readonly IOrderService _orderService = orderService;
+        private readonly IVanAnDbContext? _dbContext = dbContext;
         private readonly IVietQrService _vietQrService = vietQrService;
         private readonly IHubContext<OrderHub> _orderHub = orderHub;
         // Section 5 fix (2026-07-23): Unified status transitions via OrderWorkflowService.
@@ -46,7 +50,41 @@ namespace VanAn.Gateway.Controllers
 
                 // Delegate order creation to service layer - Clean Architecture
                 command.SourceType ??= "checkout"; // Issue #195
-                Order createdOrder = await _orderService.CreateOrderFromCommandAsync(command, tenantId);
+
+                // QC BUG-B3-1 fix: resolve ShopInstanceId routing key (same contract as
+                // PublicOrdersController / MarkPaidAsync) — otherwise the OrderCreated outbox
+                // event publishes un-routed and ShopERP never receives the order.
+                string? routingKey = null;
+                if (_dbContext != null)
+                {
+                    Guid? shopInstanceId = await _dbContext.Tenants
+                        .IgnoreQueryFilters()
+                        .Where(t => t.Id == new TenantId(tenantId) && t.ShopInstanceId.HasValue)
+                        .Select(t => t.ShopInstanceId!.Value)
+                        .FirstOrDefaultAsync();
+                    if (shopInstanceId.HasValue && shopInstanceId.Value != Guid.Empty)
+                    {
+                        routingKey = shopInstanceId.Value.ToString();
+                    }
+                    else
+                    {
+                        Guid fallbackShopInstanceId = await _dbContext.ShopInstances
+                            .IgnoreQueryFilters()
+                            .Where(s => s.IsActive)
+                            .OrderBy(s => s.Id)
+                            .Select(s => s.Id)
+                            .FirstOrDefaultAsync();
+                        if (fallbackShopInstanceId != Guid.Empty)
+                        {
+                            routingKey = fallbackShopInstanceId.ToString();
+                            _logger.LogWarning(
+                                "CreateOrder: tenant {TenantId} has no ShopInstanceId — routing to fallback {FallbackShopInstanceId}",
+                                tenantId, fallbackShopInstanceId);
+                        }
+                    }
+                }
+
+                Order createdOrder = await _orderService.CreateOrderFromCommandAsync(command, tenantId, routingKey);
 
                 // Notify ShopERP via SignalR
                 await _orderHub.Clients.All.SendAsync("NewOrderReceived", new
