@@ -191,8 +191,8 @@ namespace VanAn.CoreHub.Services.BusinessRegistration
                 || (body?.Contains(dossierRef, StringComparison.OrdinalIgnoreCase) == true);
         }
 
-        /// <summary>Fallback match: body chứa MST (10/13 số) — caller so IssuedTaxCode.</summary>
-        private static readonly Regex TaxCode = new(@"\b\d{10}(\d{3})?\b", RegexOptions.Compiled);
+        /// <summary>Fallback match: body chứa MST (10 số / 13 số / dạng chi nhánh 10-3) — caller so IssuedTaxCode (normalize digits-only). BUG-B6-1.</summary>
+        private static readonly Regex TaxCode = new(@"\b\d{10}(?:-\d{3}|\d{3})?\b", RegexOptions.Compiled);
         public static IReadOnlyList<string> ExtractTaxCodes(string? text)
             => string.IsNullOrEmpty(text) ? Array.Empty<string>()
                 : TaxCode.Matches(text).Select(m => m.Value).Distinct().ToList();

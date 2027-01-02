@@ -66,14 +66,21 @@ namespace VanAn.CoreHub.Services.BusinessRegistration
                     logger.LogInformation("MailIngest {MessageId}: fallback dossierRef → case {CaseId}.",
                         messageId, kase.Id);
             }
-            // 3) Fallback: MST trong body khớp IssuedTaxCode
-            var mstInBody = RegistrationMailParser.ExtractTaxCodes(parsed.BodyText);
+            // 3) Fallback: MST trong body khớp IssuedTaxCode — so digits-only cả 2 phía
+            //    (BUG-B6-1: MST chi nhánh "0109999888-001" trong body vs stored khác format
+            //    "0109999888001" vẫn phải match).
+            var mstInBody = RegistrationMailParser.ExtractTaxCodes(parsed.BodyText)
+                .Select(DigitsOnly).ToList();
             if (kase == null && mstInBody.Count > 0)
             {
-                kase = await db.BusinessRegistrationCases.IgnoreQueryFilters()
-                    .Where(c => !c.IsDeleted && c.IssuedTaxCode != null
-                        && mstInBody.Contains(c.IssuedTaxCode))
-                    .FirstOrDefaultAsync(ct);
+                var candidates = await db.BusinessRegistrationCases.IgnoreQueryFilters()
+                    .Where(c => !c.IsDeleted && c.IssuedTaxCode != null)
+                    .ToListAsync(ct);
+                kase = candidates.FirstOrDefault(c =>
+                    mstInBody.Contains(DigitsOnly(c.IssuedTaxCode)));
+                if (kase != null)
+                    logger.LogInformation("MailIngest {MessageId}: fallback MST → case {CaseId}.",
+                        messageId, kase.Id);
             }
             confidence = token != null && kase != null ? 1.0
                 : kase != null ? 0.7
@@ -240,6 +247,9 @@ namespace VanAn.CoreHub.Services.BusinessRegistration
             var unmatched = rows.Where(r => r.Key == null).Sum(r => r.Count);
             return new PendingMailSummary(perCase.Values.Sum() + unmatched, unmatched, perCase);
         }
+
+        private static string DigitsOnly(string? s)
+            => string.IsNullOrEmpty(s) ? "" : new string(s.Where(char.IsDigit).ToArray());
     }
 
     public sealed record PendingMailSummary(int Total, int Unmatched,

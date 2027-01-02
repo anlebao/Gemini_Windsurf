@@ -171,6 +171,20 @@ public class RegistrationIntakeTests
             .Should().Contain(e => e.Contains("đại diện") || e.Contains("LegalRepresentative") || e.Contains("chủ sở hữu"));
     }
 
+    // BUG-B4-1 (QC): profile thiếu legalRepresentativeName → validation phải bắt,
+    // không để generate-pack fail ngầm "Thiếu params P.1".
+    [Fact(DisplayName = "Profile_MissingLegalRepName_Error")]
+    public void MissingLegalRepName_Error()
+    {
+        var profile = ValidProfile(capital: null) with { LegalRepresentativeName = null };
+        var c = NewCase(LegalForm.HouseholdBusiness);
+        var members = new List<CaseMember> { Member(c, "Chu Ho", legalRep: true) };
+
+        Validate("HKD_NEW", profile, members,
+                new List<CaseDocument> { Doc(c, "quyen_dia_diem", verified: true) })
+            .Should().Contain(e => e.Contains("legalRepresentativeName") || e.Contains("đại diện"));
+    }
+
     // ══ 3. TNHH2+ / CP / DNTN ══════════════════════════════════════════════
 
     [Fact(DisplayName = "Tnhh2_Valid_TwoMembers_CapitalMatches")]

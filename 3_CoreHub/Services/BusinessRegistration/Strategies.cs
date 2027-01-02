@@ -34,13 +34,18 @@ public abstract class RegistrationStrategyBase : IRegistrationProcedureStrategy
         return errors;
     }
 
-    /// <summary>Profile tối thiểu mọi loại hình: tên phương án + trụ sở/địa điểm.</summary>
+    /// <summary>Profile tối thiểu mọi loại hình: tên phương án + trụ sở/địa điểm + ĐDPL.</summary>
     protected static void AddCommonProfileErrors(CaseProfileData p, List<string> errors)
     {
         if (p.ProposedNames.Count == 0 || p.ProposedNames.All(string.IsNullOrWhiteSpace))
             errors.Add("Cần ít nhất 1 phương án tên (proposedNames).");
         if (string.IsNullOrWhiteSpace(p.HeadquartersAddress))
             errors.Add("Thiếu địa chỉ trụ sở / địa điểm kinh doanh (headquartersAddress).");
+        // BUG-B4-1 (QC 2027-01-02): schema đánh dấu required + template param chu_ho/
+        // dai_dien_phap_luat map từ field này — validation phải chặn để generate-pack không
+        // fail ngầm "Thiếu params".
+        if (string.IsNullOrWhiteSpace(p.LegalRepresentativeName))
+            errors.Add("Thiếu đại diện pháp luật / chủ hộ / chủ tịch (legalRepresentativeName).");
     }
 
     /// <summary>Luật chung DN: vốn ĐL + VSIC + CSHL (FR-04).</summary>

@@ -58,6 +58,11 @@ namespace VanAn.Core.Tests.Services
                 _context,
                 _context,
                 new Lazy<IFormulaEngine>(() => new ProductionFormulaEngine(mockDataProvider.Object, new NullLogger<ProductionFormulaEngine>())),
+                new Lazy<VanAn.CoreHub.Services.Template.TemplateFactory>(() =>
+                    new VanAn.CoreHub.Services.Template.TemplateFactory(
+                        new ProductionFormulaEngine(mockDataProvider.Object, new NullLogger<ProductionFormulaEngine>()),
+                        mockDataProvider.Object,
+                        NullLoggerFactory.Instance)),
                 new NullLogger<SmartPreAggregationService>());
         }
 

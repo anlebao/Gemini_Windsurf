@@ -141,6 +141,33 @@ public class MailIngestTests
         RegistrationMailParser.IsPortalSender("someone@gmail.com").Should().BeFalse();
     }
 
+    // BUG-B6-1: MST chi nhánh dạng 10-3 phải bắt được (trước fix regex bỏ dấu gạch
+    // → extract "0109999888" không bao giờ khớp IssuedTaxCode "0109999888-001").
+    [Theory]
+    [InlineData("Ma so doanh nghiep 0109999888-001 da cap", "0109999888-001")]
+    [InlineData("MST: 0109999888001", "0109999888001")]
+    [InlineData("MST 0109999888", "0109999888")]
+    public void ExtractTaxCodes_BranchAndPlainFormats(string body, string expected)
+        => RegistrationMailParser.ExtractTaxCodes(body).Should().Contain(expected);
+
+    [Fact]
+    public async Task Process_MstFallback_BranchTaxCode_MatchesCase()
+    {
+        using var scope = VanAnDbContextTestFactory.Create();
+        var db = scope.Context;
+        var kase = SeedCase(db, "brc-cc33dd44@hs.x");
+        kase.RecordIssuance("0109999888-001");
+        await db.SaveChangesAsync();
+
+        var mail = await NewIngest(db).ProcessAsync(new RawMail("<mst1@x>",
+            Encoding.UTF8.GetBytes(Eml("dkkd.vanan@gmail.com", "Ket qua",
+                body: "Ma so doanh nghiep 0109999888-001 da duoc cap.")),
+            DateTime.UtcNow, "gmail"));
+
+        mail.Should().NotBeNull();
+        mail!.CaseId.Should().Be(kase.Id);
+    }
+
     // ── Ingest: match / dedup / unmatched ─────────────────────────────────
 
     [Fact]
