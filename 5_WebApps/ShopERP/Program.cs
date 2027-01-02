@@ -573,6 +573,9 @@ namespace VanAn.ShopERP
             _ = builder.Services.AddScoped<CoreHub.Services.Data.IDataProvider, CoreHub.Services.Data.ScopedDataProvider>();
             _ = builder.Services.AddScoped<CoreHub.Services.Cache.IBookResultCache, CoreHub.Services.Cache.BookResultCache>();
             _ = builder.Services.AddScoped<CoreHub.Services.Template.TemplateFactory>();
+            // BUG-B6-2: Lazy<TemplateFactory> cho SmartPreAggregationService — cùng pattern
+            // Lazy<IFormulaEngine> ở trên (phá vòng lặp PreAgg → Factory → DataProvider → PreAgg).
+            _ = builder.Services.AddScoped<Lazy<CoreHub.Services.Template.TemplateFactory>>(sp => new Lazy<CoreHub.Services.Template.TemplateFactory>(() => sp.GetRequiredService<CoreHub.Services.Template.TemplateFactory>()));
             _ = builder.Services.AddScoped<CoreHub.Services.Template.IHKDBookGenerationService, CoreHub.Services.Template.HKDBookGenerationService>();
             _ = builder.Services.AddScoped<CoreHub.Services.IDnsnBookService, CoreHub.Services.DnsnBookService>();
 

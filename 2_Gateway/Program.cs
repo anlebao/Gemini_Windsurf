@@ -1986,6 +1986,11 @@ namespace VanAn.Gateway
 
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Template.TemplateFactory>();
 
+            // BUG-B6-2: Lazy<TemplateFactory> cho SmartPreAggregationService (vòng lặp
+            // PreAgg → Factory → DataProvider → PreAgg — cùng pattern Lazy<IFormulaEngine>).
+            _ = builder.Services.AddScoped<Lazy<VanAn.CoreHub.Services.Template.TemplateFactory>>(
+                sp => new Lazy<VanAn.CoreHub.Services.Template.TemplateFactory>(() => sp.GetRequiredService<VanAn.CoreHub.Services.Template.TemplateFactory>()));
+
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.Template.IHKDBookGenerationService, VanAn.CoreHub.Services.Template.HKDBookGenerationService>();
             _ = builder.Services.AddScoped<VanAn.CoreHub.Services.IDnsnBookService, VanAn.CoreHub.Services.DnsnBookService>();
 

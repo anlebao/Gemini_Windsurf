@@ -173,6 +173,10 @@ namespace VanAn.CoreHub
                     _ = services.AddScoped<IDataProvider, ScopedDataProvider>();
                     _ = services.AddScoped<IBookResultCache, BookResultCache>();
                     _ = services.AddScoped<VanAn.CoreHub.Services.Template.TemplateFactory>();
+                    // BUG-B6-2: Lazy<TemplateFactory> cho SmartPreAggregationService (vòng lặp
+                    // PreAgg → Factory → DataProvider → PreAgg — cùng pattern Lazy<IFormulaEngine>).
+                    _ = services.AddScoped<Lazy<VanAn.CoreHub.Services.Template.TemplateFactory>>(
+                        sp => new Lazy<VanAn.CoreHub.Services.Template.TemplateFactory>(() => sp.GetRequiredService<VanAn.CoreHub.Services.Template.TemplateFactory>()));
                     _ = services.AddScoped<VanAn.CoreHub.Services.Template.IHKDBookGenerationService, VanAn.CoreHub.Services.Template.HKDBookGenerationService>();
                     _ = services.AddScoped<VanAn.CoreHub.Services.IDnsnBookService, VanAn.CoreHub.Services.DnsnBookService>();
 
