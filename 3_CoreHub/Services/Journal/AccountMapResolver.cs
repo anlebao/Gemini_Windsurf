@@ -97,7 +97,10 @@ namespace VanAn.CoreHub.Services.Journal
             }
             string result = account
                 .Replace("{src}", accountHint ?? string.Empty)
-                .Replace("{cash}", string.IsNullOrWhiteSpace(cashHint) ? "111" : cashHint);
+                .Replace("{cash}", string.IsNullOrWhiteSpace(cashHint) ? "111" : cashHint)
+                // BUG-B4-1: {inventory} = TK hàng tồn kho (156 — đồng nhất mọi regime;
+                // tenant cần TK khác tạo tenant rule literal).
+                .Replace("{inventory}", "156");
             return string.IsNullOrWhiteSpace(result) ? null : result;
         }
 
@@ -153,7 +156,7 @@ namespace VanAn.CoreHub.Services.Journal
                 case AccountMapEventCodes.DepositOffset: return ("3387", "{src}");
                 case AccountMapEventCodes.OrderRevenue: return ("111", "{src}");
                 case AccountMapEventCodes.OrderVat: return ("111", "3331");
-                case AccountMapEventCodes.OrderCogs: return ("{src}", "{cash}");
+                case AccountMapEventCodes.OrderCogs: return ("{src}", "{inventory}");
                 // W3/D: hints truyền sẵn — {src}=TK đích (hoặc 113 khi InTransit), {cash}=TK nguồn;
                 // transfer-in: {src}=TK đích, {cash}=113; transfer-fee: {src}=TK phí (642), {cash}=nguồn.
                 case AccountMapEventCodes.TransferOut: return ("{src}", "{cash}");

@@ -16,11 +16,14 @@ namespace VanAn.CoreHub.Services.PreAggregation
         IVanAnDbContext context,
         IAccountingDbContext accountingContext,
         Lazy<IFormulaEngine> formulaEngine,
+        Lazy<Template.TemplateFactory> templateFactory,
         ILogger<SmartPreAggregationService> logger) : IPreAggregationService
     {
         private readonly IVanAnDbContext _context = context;
         private readonly IAccountingDbContext _accountingContext = accountingContext;
         private readonly Lazy<IFormulaEngine> _formulaEngine = formulaEngine;
+        // Lazy: tránh vòng lặp DI PreAgg → TemplateFactory → IDataProvider → PreAgg.
+        private readonly Lazy<Template.TemplateFactory> _templateFactory = templateFactory;
         private readonly ILogger<SmartPreAggregationService> _logger = logger;
 
         public async Task<Dictionary<string, decimal>> GetAccountAggregatesAsync(
@@ -115,6 +118,18 @@ namespace VanAn.CoreHub.Services.PreAggregation
                     break;
                 default:
                     break;
+            }
+
+            // BUG-B6-2 fix (2027-01-02): tenant TT58/DNSN — đưa sổ DNSN (S1/S2x/S3x + S4a
+            // theo DnsnTaxMethod) vào pattern extraction; trước đây chỉ HKDGroup nên
+            // mọi SUM_ACCOUNT_BY_INDUSTRY của sổ DNSN lookup miss → chỉ tiêu = 0.
+            if (tenantData.GetValueOrDefault("AccountingStandard")?.ToString() == nameof(AccountingStandard.TT58_2026))
+            {
+                DnsnTaxMethod dnsnMethod =
+                    Enum.TryParse(tenantData.GetValueOrDefault("DnsnTaxMethod")?.ToString(), out DnsnTaxMethod m)
+                        ? m
+                        : DnsnTaxMethod.VatPercent_TndnPercent;
+                templates.AddRange(_templateFactory.Value.GetDnsnTemplates(dnsnMethod));
             }
 
             _logger.LogDebug("Retrieved {Count} templates for tenant {TenantId} with HKD group {Group}",
@@ -322,6 +337,8 @@ namespace VanAn.CoreHub.Services.PreAggregation
                 ["Name"] = tenant.Name,
                 ["BusinessType"] = tenant.BusinessType.ToString(),
                 ["HKDGroup"] = tenant.HKDGroup?.ToString(),
+                ["AccountingStandard"] = tenant.AccountingStandard?.ToString(),
+                ["DnsnTaxMethod"] = tenant.Settings?.DnsnTaxMethod?.ToString(),
                 ["CreatedAt"] = tenant.CreatedAt,
                 ["IsActive"] = tenant.IsActive
             };

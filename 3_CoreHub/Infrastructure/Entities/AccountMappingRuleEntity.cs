@@ -10,6 +10,7 @@ namespace VanAn.CoreHub.Infrastructure.Entities;
 /// DebitAccount/CreditAccount hỗ trợ placeholder:
 ///   "{src}"  = account hint từ nghiệp vụ (entry.AccountCode — vd 511/512/632/611).
 ///   "{cash}" = TK tiền (entry.CashAccountCode, default "111" — Phase D mở 112x).
+///   "{inventory}" = TK hàng tồn kho, resolve "156" (BUG-B4-1).
 /// Regime values: "TT152" (HKD) · "TT58" (DNSN) · "TT133" · "TT99" · "TT71" (HTX).
 /// </summary>
 public class AccountMappingRuleEntity
