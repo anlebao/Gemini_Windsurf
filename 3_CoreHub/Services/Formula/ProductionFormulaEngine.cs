@@ -323,6 +323,13 @@ namespace VanAn.CoreHub.Services.Formula
                     return false;
                 }
 
+                // Validate FINAL SUM_ACCOUNT_BY_INDUSTRY syntax — check BEFORE SUM_ACCOUNT
+                // because it also contains the substring "SUM_ACCOUNT" (same order as Evaluate).
+                if (formula.Contains("SUM_ACCOUNT_BY_INDUSTRY"))
+                {
+                    return SumAccountByIndustryRegex().IsMatch(formula);
+                }
+
                 // Validate FINAL SUM_ACCOUNT syntax
                 if (formula.Contains("SUM_ACCOUNT"))
                 {

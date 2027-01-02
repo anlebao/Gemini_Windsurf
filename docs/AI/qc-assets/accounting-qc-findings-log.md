@@ -84,3 +84,12 @@ Còn lại cho B3+: verify order-intent bridge (AccountingPostingIntentWorker) q
 - **Expected:** cùng contract với `PublicOrdersController.cs:466` + `BookingService.cs:719` + `MarkPaidAsync` (OrderService:2002) — resolve `Tenant.ShopInstanceId` + fallback first active ShopInstance.
 - **Evidence:** PG `OutboxMessages`: 19 `OrderCreated` routed `41a90252-…` (public path, demo tenant), 1 NULL (qc-dn via /api/orders). SQLite Orders: qc-dn=0. Shoperp log: `PaymentConfirmedSubscriber: order … not found in SQLite after 5 retries — dead-lettering`. SHOP_INSTANCE_ID container = `41a90252` khớp routing key của event payment.
 - **→ Handoff A:** suspend B3 order-bridge, bounded fix OrdersController (pattern copy từ PublicOrdersController), rebuild+deploy :dev, resume.
+
+### B3 resume — FIX VERIFIED + bridge PASS
+
+- Re-test sau fix `301df1e2` (deploy :dev thủ công, dev-watch vẫn off): order `01a2d411` sync PG→SQLite ngay (~6s), `OrderCreated` event giờ có RoutingKey=`41a90252`.
+- Payment confirm → 3 entries: revenue net 181,818.18 + vat 18,181.82 + cogs 140,000; JE N111/C511 + N632/C111 cân đối.
+- **VAT entry lúc đầu không JE** → root cause: `AccountMappingEnabled` flag OFF (default); builtin fallback path không handle Revenue+3331. Flag là ops-managed per-tenant qua **SQLite `SystemSettings`** key `ShopFeature:{tenant}:AccountMappingEnabled` (KHÔNG phải PG — NOTE-B3-2). Seed flag ×4 tenant (kèm `AccrualReceivableJE`).
+- Re-run order `01a2d414`: **VAT JE N111/C3331 = 18,181.82** — order-vat rule hoạt động. Gross = net+VAT = 200,000 ✓.
+- **NOTE-B3-3:** cogs entry ghi N632/C111 140,000 (=70% doanh thu — ước tính khi không có giá vốn thật; kiểm chứng AT COGS ở B4).
+- QC BUG-B3-1 → FIXED, evidence lưu ở đây; commit `301df1e2`.
