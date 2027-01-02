@@ -64,7 +64,7 @@ _(code bug / guide bug / design friction — phân loại tại đây)_
 
 ### FINDINGS
 - **GUIDE-BUG-B4-1 [doc, confirmed]:** sysadmin guide ghi HTX "≥7 thành viên"; code enforce **≥5** (Luật HTX 17/2023, comment BR-10). Guide sai → patch B11.
-- **BUG-B4-1 [P2]:** `ValidateCaseAsync` và `GeneratePackAsync` **không đồng nhất độ đầy đủ** — case HKD pass validation nhưng generate-pack fail "Thiếu params cho mẫu HKD_GIAYDENNGHI: P.1" (P.1=chu_ho ← profile.legalRepresentativeName; validation chỉ check member.IsLegalRepresentative). UX: nút "Tạo hồ sơ" lỗi dù form "hợp lệ".
+- **BUG-B4-1 [P2 — FIXED `29341ccd`]:** `ValidateCaseAsync` và `GeneratePackAsync` **không đồng nhất độ đầy đủ** — case HKD pass validation nhưng generate-pack fail "Thiếu params cho mẫu HKD_GIAYDENNGHI: P.1" (P.1=chu_ho ← profile.legalRepresentativeName; validation chỉ check member.IsLegalRepresentative). UX: nút "Tạo hồ sơ" lỗi dù form "hợp lệ". **Fix:** `AddCommonProfileErrors` giờ require `legalRepresentativeName` (label "Chủ hộ kinh doanh" cho HKD / "Đại diện pháp luật" loại khác) — validation chặn sớm khớp template-required param. Test: `Profile_MissingLegalRepName_Error` (HKD, `capital:null` vì HKD cấm charterCapital). Unit test 157/157 PASS.
 - **BUG-B4-2 [P3]:** domain validation errors → **generic 500-style error envelope** (`errorId`/"Required argument is missing"/"Operation is not valid") thay vì 422 với lý do — Rejected thiếu closeReason, complete thiếu checklist, amendment thiếu linkedTenantId, invalid transitions trong một số path (khớp pattern accounting AT-012/013 — cùng middleware).
 - **NOTE-B4-1 [ops]:** `POST docs/{id}/ocr` → 503 "OCR không khả dụng" — Gateway container thiếu `OcrAssist__*` env (shoperp có provider=gemini nhưng ApiKey rỗng). Degrade đúng design (manual verify vẫn hoạt động); cần set key nếu muốn OCR live.
 - **NOTE-B4-2:** prefill amendment không round-trip `charterCapital`/`vsicCodes` (Tenant.Settings không lưu → về null/[]) — dữ liệu mất chiều case→tenant→case; chấp nhận được nhưng nên ghi docs.
@@ -96,7 +96,7 @@ _(code bug / guide bug / design friction — phân loại tại đây)_
 - `.eml` lưu R2 `bizreg/mail/` ✓
 
 ### FINDINGS
-- **BUG-B6-1 [P2]:** MST fallback **không bao giờ match MST dạng chi nhánh `XXXXXXXXXX-NNN`** — `ExtractTaxCodes` regex `\d{10}(\d{3})?` không bắt được chuỗi có gạch, còn matcher so exact `mstInBody.Contains(c.IssuedTaxCode)` → IssuedTaxCode dạng "0109999888-001" không thể khớp bất kỳ mail nào. Mail về hồ sơ chi nhánh/vpđd luôn rơi unmatched queue. Fix đề xuất: normalize `IssuedTaxCode` (bỏ non-digit) trước khi so, hoặc regex bắt `\d{10}-\d{3}`.
+- **BUG-B6-1 [P2 — FIXED `29341ccd`]:** MST fallback **không bao giờ match MST dạng chi nhánh `XXXXXXXXXX-NNN`** — `ExtractTaxCodes` regex `\d{10}(\d{3})?` không bắt được chuỗi có gạch, còn matcher so exact `mstInBody.Contains(c.IssuedTaxCode)` → IssuedTaxCode dạng "0109999888-001" không thể khớp bất kỳ mail nào. Mail về hồ sơ chi nhánh/vpđd luôn rơi unmatched queue. **Fix:** regex capture optional `-NNN` suffix + matcher normalize dấu gạch 2 phía trước khi so `IssuedTaxCode`. Tests: ExtractTaxCodes dash variants + ingest match `0109999888-001` trong body → case có dashed IssuedTaxCode. Unit test 157/157 PASS.
 - **NOTE-B6-1:** apply-invalid → generic error envelope (cùng issue BUG-B4-2).
 
 ## B7 — Vault & PII boundary sweep (2027-01-02)
